@@ -64,7 +64,8 @@
       "sa327": "Regenerated 2026-10-24 \u2014 the generated project's Django floor rises to >=6.0.8 to match the module manifests (SA327). 1 fixture hash updated per variant: pyproject.toml. All unrelated paths, hashes, and modes remain authoritative.",
       "v88-dockerfile-start-sh": "Regenerated 2026-09-14 \u2014 Dockerfile CMD now runs ./start.sh instead of gunicorn directly, because Railway did not apply railway.json startCommand to a newly created service and the app booted without creating the runtime role or migrating. Only Dockerfile changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
       "v88-privileged-command": "Regenerated 2026-09-13 \u2014 the generated start.sh and production.py privileged-command contract now includes the one-shot migrate_billing_to_orgs command. Only these two generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
-      "v88-runtime-role": "Regenerated 2026-09-14 \u2014 Dockerfile creates the django user with a home directory (useradd -m) so gunicorn's control socket can be written; start.sh gains a runtime-database-role step that creates or updates the restricted role from RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD with the superuser DATABASE_URL before migrating, renumbering its steps to eight; OPERATIONS.md documents that automatic path ahead of the manual role setup. Only these three generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative."
+      "v88-runtime-role": "Regenerated 2026-09-14 \u2014 Dockerfile creates the django user with a home directory (useradd -m) so gunicorn's control socket can be written; start.sh gains a runtime-database-role step that creates or updates the restricted role from RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD with the superuser DATABASE_URL before migrating, renumbering its steps to eight; OPERATIONS.md documents that automatic path ahead of the manual role setup. Only these three generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
+      "sa334-5": "Regenerated 2026-11-02 \u2014 generated production settings stop inventing noreply@/server@/admin@<project>.com error-mail addresses (SA334 slice 5): the email block remembers the sender a module projects onto DEFAULT_FROM_EMAIL and SERVER_EMAIL before installing Django's localhost fallbacks, DEFAULT_FROM_EMAIL and SERVER_EMAIL otherwise keep those localhost defaults, and ADMINS follows the configured sender or an explicit ADMIN_EMAIL and stays empty when neither exists. No module name or module setting appears in the template. 2 fixture hashes updated per variant: testproject/settings/production.py and pyproject.toml (the latter was stale from the 0.90.0 version bump on the base branch, which the parity check reports independently). All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -572,7 +573,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "e04e2b09a38cdc6a78b066b09bd67be8f8d591c67bcdaf7dcdf08a4cb1858c66"
+      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -652,7 +653,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "58b2127dcfa287f1f9b5ff0980b0ca192996165e7a5c5ef93726b57284e76e6f"
+      "sha256": "8815290a59be527bd9246b16dff111a58143ba1e292b0659d3fc68eabe20c451"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -1154,7 +1155,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "e04e2b09a38cdc6a78b066b09bd67be8f8d591c67bcdaf7dcdf08a4cb1858c66"
+      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1234,7 +1235,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "58b2127dcfa287f1f9b5ff0980b0ca192996165e7a5c5ef93726b57284e76e6f"
+      "sha256": "8815290a59be527bd9246b16dff111a58143ba1e292b0659d3fc68eabe20c451"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -1736,7 +1737,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "e04e2b09a38cdc6a78b066b09bd67be8f8d591c67bcdaf7dcdf08a4cb1858c66"
+      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1816,7 +1817,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "58b2127dcfa287f1f9b5ff0980b0ca192996165e7a5c5ef93726b57284e76e6f"
+      "sha256": "8815290a59be527bd9246b16dff111a58143ba1e292b0659d3fc68eabe20c451"
     },
     "testproject/urls.py": {
       "mode": "644",

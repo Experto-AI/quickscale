@@ -34,6 +34,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Read-only admin change views render.** The shared read-only admin mixin honors a subscriber's
     declared `readonly_fields` as well as `_extra_readonly_fields`, so a computed field such as a
     notification message's recipient count renders read-only instead of raising `FieldError`.
+  - **Generated error mail never invents a domain.** Production settings derive
+    `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
+    module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

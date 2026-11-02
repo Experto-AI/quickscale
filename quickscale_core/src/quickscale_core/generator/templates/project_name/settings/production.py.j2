@@ -25,6 +25,9 @@ OPTIONAL ENVIRONMENT VARIABLES:
 - QUICKSCALE_ALLOW_LOCAL_MEDIA: Defaults to ``False``. Set ``1`` only for a development or
   test deployment that deliberately accepts container-local media; production serving refuses
   ``FileSystemStorage`` uploads without it.
+- ADMIN_EMAIL: Address that receives Django error mail. A module that owns outbound email
+  supplies its applied sender address as the default instead; without either, ``ADMINS`` stays
+  empty rather than sending to an invented ``<project>.com`` mailbox.
 
 COMMAND-MODE ENVIRONMENT VARIABLES (mutually exclusive, one-shot):
 - QUICKSCALE_PRIVILEGED_COMMAND: Set by a launcher to ``migrate`` or
@@ -209,16 +212,17 @@ EMAIL_PORT = config("EMAIL_PORT", default=587, cast=int)
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
 EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
+# A module that owns outbound email projects its applied sender address onto
+# DEFAULT_FROM_EMAIL and SERVER_EMAIL, so remember the configured sender before
+# installing the localhost fallbacks. Error mail then follows a real configured
+# address instead of an invented <project>.com domain that may not be delegated.
+_configured_sender = str(globals().get("DEFAULT_FROM_EMAIL", "")).strip()
 if "DEFAULT_FROM_EMAIL" not in globals():
-    DEFAULT_FROM_EMAIL = config(
-        "DEFAULT_FROM_EMAIL",
-        default="noreply@{{ project_name }}.com",
-    )
+    _configured_sender = config("DEFAULT_FROM_EMAIL", default="").strip()
+    DEFAULT_FROM_EMAIL = _configured_sender or "webmaster@localhost"
 if "SERVER_EMAIL" not in globals():
-    SERVER_EMAIL = config(
-        "SERVER_EMAIL",
-        default="server@{{ project_name }}.com",
-    )
+    SERVER_EMAIL = config("SERVER_EMAIL", default="root@localhost")
+_admin_email = config("ADMIN_EMAIL", default=_configured_sender)
 
 # Static files - WhiteNoise for efficient serving
 # STATIC_ROOT and STORAGES are inherited from base.py
@@ -354,7 +358,5 @@ LOGGING = {
 }
 
 # ADMINS - receive error emails
-ADMINS = [
-    ("Admin", config("ADMIN_EMAIL", default="admin@{{ project_name }}.com")),
-]
+ADMINS = [("Admin", _admin_email)] if _admin_email else []
 MANAGERS = ADMINS

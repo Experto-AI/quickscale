@@ -489,6 +489,12 @@ steps:
     adoption_steps:
       - "Update the QuickScale dependency to this release: the managed URLconf in `quickscale_core.runtime.urls` renders the profile/settings and org-scoped shell routes with non-capturing groups, so a project-owned `react_shell_view` declared as `def react_shell_view(request)` serves `/settings/` and `/profile/` instead of raising `TypeError`. No project-side file edit is needed for the managed URLconf; a project that copied the old capturing patterns into its own URLconf replaces them with the non-capturing forms."
 
+  - id: sa334-5-generated-email-fallback
+    minimum: "0.89.0"
+    title: "Adopt the generated error-mail fallbacks"
+    adoption_steps:
+      - "Compare and manually adopt the current settings/production.py email block: DEFAULT_FROM_EMAIL, SERVER_EMAIL, and ADMINS no longer default to noreply@/server@/admin@<project>.com. The block remembers the sender a module projects onto DEFAULT_FROM_EMAIL before installing Django's localhost fallbacks, so error mail follows a configured sender; ADMINS uses that sender or an explicit ADMIN_EMAIL and stays empty when neither exists."
+
   - id: sa334b-read-only-admin-union
     minimum: "0.89.0"
     title: "Adopt the read-only admin union"
