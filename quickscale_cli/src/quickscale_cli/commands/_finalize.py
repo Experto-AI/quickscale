@@ -39,7 +39,7 @@ import quickscale_cli.commands._state as _state
 import quickscale_cli.commands._context as _context
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._config as _config
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.utils._railway_cli as _railway_cli

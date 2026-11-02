@@ -8,7 +8,7 @@ from quickscale_core.contracts.module_catalog import (
     get_module_readiness_reason,
 )
 
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 
 # Available themes for selection
 AVAILABLE_THEMES = [

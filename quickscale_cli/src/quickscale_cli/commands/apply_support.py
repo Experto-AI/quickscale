@@ -21,7 +21,7 @@ from quickscale_core.contracts.resolvers import load_module_manifest_with_fallba
 from quickscale_core.manifest.option_validation import validate_module_options
 from quickscale_core.schema.config_schema import ConfigValidationError
 
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 
 
 def _build_quickscale_env() -> dict[str, str]:

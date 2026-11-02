@@ -14,7 +14,7 @@ from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import QuickScaleState
 
 import quickscale_cli.commands.plan_selection as _plan_selection
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_core.utils.theme_validation as _theme_validation

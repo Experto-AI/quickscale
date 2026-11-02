@@ -13,7 +13,7 @@ from quickscale_core.schema.state_schema import QuickScaleState
 
 import quickscale_core.utils.theme_validation as _theme_validation
 import quickscale_core.schema.state_schema as _state_schema
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_core.schema.config_schema as _config_schema

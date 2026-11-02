@@ -18,7 +18,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
-from quickscale_cli.commands._interaction import (
+from quickscale_cli.commands.interaction import (
     EXIT_ABORTED,
     EXIT_SUCCESS,
     EXIT_USAGE,
@@ -289,7 +289,7 @@ def test_automated_command_modules_route_prompts_through_the_shared_helper() -> 
                 offenders.append(f"{module_name}:{node.lineno}")
 
     assert not offenders, (
-        "route these prompts through quickscale_cli.commands._interaction so "
+        "route these prompts through quickscale_cli.commands.interaction so "
         f"--yes can skip them: {offenders}"
     )
 

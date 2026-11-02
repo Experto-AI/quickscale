@@ -157,7 +157,7 @@ from quickscale_cli.commands._types import ApplyContext as ApplyContext
 from quickscale_cli.commands._types import EmbedModulesResult as EmbedModulesResult
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands.contract_vintage as _contract_vintage
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._context as _context

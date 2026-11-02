@@ -16,7 +16,7 @@ import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.contracts.module_options as _module_options
 import quickscale_core.schema.config_schema as _config_schema
 import click
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.module_config as _module_config
 
 

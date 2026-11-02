@@ -28,7 +28,7 @@ from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAM
 
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema

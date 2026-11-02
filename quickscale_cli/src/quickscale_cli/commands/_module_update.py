@@ -38,7 +38,7 @@ import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.utils.git_errors as _git_errors
 import quickscale_cli.commands._module_shared as _module_shared
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_core.config as _config
 import quickscale_core.advisory_lock as _advisory_lock

@@ -31,7 +31,7 @@ import quickscale_core.apply.steps as _steps
 import quickscale_cli.utils.docker_utils as _docker_utils
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._git_ops as _git_ops
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.contracts.resolvers as _resolvers
 import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.manifest.loader_errors as _loader_errors

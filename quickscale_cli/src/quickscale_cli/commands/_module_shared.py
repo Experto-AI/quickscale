@@ -13,7 +13,7 @@ import click
 
 
 import quickscale_cli.utils.auth_migration as _auth_migration
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_core.manifest.loader as _loader

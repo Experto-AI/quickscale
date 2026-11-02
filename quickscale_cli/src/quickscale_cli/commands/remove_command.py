@@ -39,7 +39,7 @@ from quickscale_cli.commands.remove_output import (
     _show_removal_warning,
     _show_success_message,
 )
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.utils.theme_validation import (
     ThemeValidationError,

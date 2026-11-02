@@ -9,7 +9,7 @@ import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_cli.commands._module_update_journal as _module_update_journal
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.project_state_manager as _project_state_manager
 from unittest.mock import Mock, patch
 

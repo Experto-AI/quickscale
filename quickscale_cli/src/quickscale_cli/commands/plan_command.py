@@ -56,7 +56,7 @@ from quickscale_core.utils.theme_validation import (
     validate_theme_preflight as validate_theme_preflight,
 )
 import quickscale_cli.commands.plan_selection as _plan_selection
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_cli.commands._plan_reconfigure as _plan_reconfigure

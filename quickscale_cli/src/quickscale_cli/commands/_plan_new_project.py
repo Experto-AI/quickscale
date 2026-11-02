@@ -12,7 +12,7 @@ from typing import Any
 from quickscale_core.schema.config_schema import QuickScaleConfig
 
 import quickscale_core.utils.file_utils as _file_utils
-import quickscale_cli.commands._interaction as _interaction
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_core.schema.config_schema as _config_schema
 import click
