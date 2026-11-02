@@ -9,7 +9,9 @@ import pytest
 from django.contrib import admin
 from django.http import HttpResponse
 from django.test import RequestFactory
+from django.urls import reverse
 
+from quickscale_core.runtime import ReadOnlyAdminMixin
 from quickscale_modules_billing.admin import (
     CreditBalanceAdmin,
     CreditTransactionAdmin,
@@ -30,6 +32,7 @@ from quickscale_modules_billing.models import (
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.middleware import SessionMiddleware
 
+from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
 from quickscale_modules_orgs.current_org import org_scope
 from quickscale_modules_orgs.models import Organization
 
@@ -62,6 +65,21 @@ def _webhook_event_admin() -> WebhookEventAdmin:
 
 def _purchase_checkout_admin() -> PurchaseCheckoutAdmin:
     return cast(PurchaseCheckoutAdmin, admin.site._registry[PurchaseCheckout])
+
+
+def _fieldset_field_names(admin_object, request, obj) -> list[str]:
+    """Return every field name a read-only admin exposes in its fieldsets."""
+    names: list[str] = []
+    for _name, options in admin_object.get_fieldsets(request, obj):
+        names.extend(options.get("fields", ()))
+    return names
+
+
+def _change_url(obj) -> str:
+    return reverse(
+        f"admin:{obj._meta.app_label}_{obj._meta.model_name}_change",
+        args=[obj.pk],
+    )
 
 
 @pytest.mark.django_db
@@ -323,3 +341,75 @@ class TestTenantAdminOrganizationFilter:
     ) -> None:
         assert "organization" in admin_class.list_display
         assert "organization" in admin_class.list_filter
+
+
+@pytest.mark.django_db
+class TestReadOnlyAdminChangeViewConformance:
+    """Every ReadOnlyAdminMixin subscriber renders a read-only change view."""
+
+    def test_every_subscriber_change_view_returns_200(
+        self,
+        admin_client,
+        organization,
+        superuser,
+        user,
+    ) -> None:
+        plan = Plan.objects.create(
+            name="Admin Conformance Plan",
+            slug="admin-conformance-plan",
+            stripe_price_id="price_admin_conformance",
+            credits_per_period=100,
+            price_cents=1000,
+        )
+        with org_scope(organization):
+            balance = CreditBalance.all_objects.create(
+                organization=organization,
+                user=user,
+                balance=10,
+            )
+            transaction = CreditTransaction.all_objects.create(
+                organization=organization,
+                user=user,
+                amount=10,
+                transaction_type=CreditTransaction.TransactionType.ADJUSTMENT,
+                balance_after=10,
+            )
+            subscription = Subscription.all_objects.create(
+                organization=organization,
+                user=user,
+                plan=plan,
+                status=Subscription.Status.ACTIVE,
+            )
+            checkout = PurchaseCheckout.all_objects.create(
+                organization=organization,
+                user=user,
+                plan=plan,
+                status=PurchaseCheckout.Status.OPEN,
+            )
+        webhook_event = WebhookEvent.objects.create(
+            stripe_event_id="evt-admin-conformance",
+            event_type="charge.succeeded",
+        )
+
+        session = admin_client.session
+        session[ACTIVE_ORG_SESSION_KEY] = str(organization.pk)
+        session.save()
+
+        request = RequestFactory().get("/admin/")
+        request.user = superuser
+        cases = [balance, transaction, subscription, checkout, webhook_event]
+        subscribers = {
+            admin_object.model
+            for admin_object in admin.site._registry.values()
+            if isinstance(admin_object, ReadOnlyAdminMixin)
+        }
+        assert subscribers == {type(obj) for obj in cases}
+
+        for obj in cases:
+            admin_object = admin.site._registry[type(obj)]
+            readonly = admin_object.get_readonly_fields(request, obj)
+            fieldset_fields = _fieldset_field_names(admin_object, request, obj)
+            assert set(fieldset_fields) <= set(readonly), type(obj).__name__
+
+            response = admin_client.get(_change_url(obj))
+            assert response.status_code == 200, type(obj).__name__
