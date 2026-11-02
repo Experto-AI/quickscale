@@ -35,9 +35,9 @@ QuickScale is a Python 3.14 / Django 6.0 project generator and first-party-modul
 
 **Shared namespaces swept.** Settings and environment names (`QUICKSCALE_<MODULE>_*`, vendor defaults, `*_ENV_VAR`); app labels (`quickscale_<module>`); URL namespaces and mount prefixes; template/static folders; email-template keys (`quickscale_<module>.<purpose>`); cache/session keys; analytics events; removal-obligation names; DRF throttle scopes; constraint/index names; reverse accessors; management command names; host route `home`; webhook event ids; generated-template module branches; `project_blocks` marker regions; `ci_env` environments; `frontend_resources` path/type names.
 
-**Declared rules and enforcement.** `docs/technical/module_conventions.md` rules 1–50 (parsed by `scripts/module_conventions/registry.py`; covered/open/delegated partition); `module_architecture.md` §Module Wiring Authority; `module-extension.md` §Standard Documentation Contract; `organizations.md` §Admin Panel Contract; `decisions.md` §Fail-Hard Principle, §Multi-tenant SaaS Architecture, §Notifications Contract, §Backup Artifact Format, §Generated Production Deployment Contract; `validation_policy.md` §Testing Standards; `migration_upgrade_path.md` §Count to watch. Checks were **inspected, not run**: an inspected test is not a passed test, and every check state below is `observed-in-source` or `proposed`. “Source-confirmed” below means the cited source and its guard were re-read in this pass; no test, harness, build, or gate was executed.
+**Declared rules and enforcement.** `docs/technical/module_conventions.md` rules 1–50 (parsed by `scripts/module_conventions/registry.py`; covered/open/delegated partition); `module_architecture.md` §Module Wiring Authority; `module-extension.md` §Standard Documentation Contract; `organizations.md` §Admin Panel Contract; `decisions.md` §Fail-Hard Principle, §Multi-tenant SaaS Architecture, §Notifications Contract, §Backup Artifact Format, §Generated Production Deployment Contract; `validation_policy.md` §Testing Standards; `migration_upgrade_path.md` §Count to watch. Checks were **inspected, not run in the audit pass**: an inspected test is not a passed test; the 2026-11-02 resolution record below adds the enforced change-view conformance tests. “Source-confirmed” below means the cited source and its guard were re-read; no test, harness, build, or gate was executed by the audit.
 
-**Reference members.** Blog and listings for public-read context; billing and notifications for webhooks and vendor settings; CRM and forms for tenant isolation; backups and orgs for commands. For the new shared-admin item, notifications’ `NotificationSettingsAdmin` is the correct `_extra_readonly_fields` reference and billing’s read-only admins are the no-computed-field reference. Completeness or recency is not law.
+**Reference members.** Blog and listings for public-read context; billing and notifications for webhooks and vendor settings; CRM and forms for tenant isolation; backups and orgs for commands. For the shared-admin item, notifications’ `NotificationSettingsAdmin` is the correct `_extra_readonly_fields` reference and billing’s read-only admins are the no-computed-field reference. Completeness or recency is not law.
 
 **Delta and prior state.** `82ff3e7d..HEAD` contains 192 commits (153 non-merge). The source delta after the prior report’s last content revision `cd22d5de` is largely the 0.90.0 version bump plus the website-migration rename, the orgs manifest version, generated CI/test templates, `project_contract.yml` steps, and `development_commands.py`; no module model/view/service semantics changed after `cd22d5de`. The prior report’s 12-item index, its 25-ID 2026-10-13 reconciliation, and the 15 additional IDs recovered from the 2026-10-16 census are reconciled in §12. The 2026-10-16 census claims 41 IDs; 40 are recoverable from the retained history and one is not itemized there.
 
@@ -68,7 +68,7 @@ QuickScale is a Python 3.14 / Django 6.0 project generator and first-party-modul
 | modules | U build/release/artifact trust | active | partial: versions/pyprojects read; build not run |
 | modules | V data lifecycle/sensitive copies | active | partial: declarations/obligations read; restore not exercised |
 | readonly-admin-classes | E admin read-only contract | active | complete |
-| readonly-admin-classes | M admin test coverage | active | partial: source inventory; change-view tests not run |
+| readonly-admin-classes | M admin test coverage | active | complete: change-view conformance tests added |
 | inbound-webhooks | H signature/replay/response | active | complete for source paths |
 | inbound-webhooks | S delivery/retry semantics | active | complete for source paths; live provider policy unknown |
 | tenant-admin-classes | E operator authority | active | complete |
@@ -128,7 +128,7 @@ coverage:
   - {population: modules, aspect: U, activation: active, coverage: partial}
   - {population: modules, aspect: V, activation: active, coverage: partial}
   - {population: readonly-admin-classes, aspect: E, activation: active, coverage: complete}
-  - {population: readonly-admin-classes, aspect: M, activation: active, coverage: partial}
+  - {population: readonly-admin-classes, aspect: M, activation: active, coverage: complete}
   - {population: inbound-webhooks, aspect: H, activation: active, coverage: complete}
   - {population: inbound-webhooks, aspect: S, activation: active, coverage: complete}
   - {population: tenant-admin-classes, aspect: E, activation: active, coverage: complete}
@@ -293,14 +293,14 @@ items:
     last_verified: "2026-11-02"
   - id: readonly-admin-computed-fields
     kind: rule-violation
-    status: open
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: E
     cost: [defect, tax]
     population: readonly-admin-classes
     members_affected: [notification-message-admin]
-    rule_ref: "ReadOnlyAdminMixin contract (runtime/admin.py:20-54); Django admin readonly_fields convention"
-    check: {kind: conformance, state: proposed, model: contract-based}
+    rule_ref: "module_conventions rule 13 (admin registration); runtime/admin.py:47-66; Django admin readonly_fields convention"
+    check: {kind: conformance, state: enforced, model: contract-based}
     handoff: [tech]
     first_seen: "2026-11-02"
     last_verified: "2026-11-02"
@@ -341,7 +341,7 @@ gaps:
   - {id: 26, rule: 30, state: closed, last_verified: "2026-10-26"}
   - {id: 28, rule: 11, state: closed, last_verified: "2026-10-29"}
   - {id: 29, rule: 23, state: closed, last_verified: "2026-10-29"}
-  - {id: 30, rule: readonly-admin-computed-fields, state: open, evidence: observed-in-source, last_verified: "2026-11-02"}
+  - {id: 30, rule: readonly-admin-computed-fields, state: closed, evidence: source-confirmed, last_verified: "2026-11-02"}
   - {id: 31, rule: webhook-unmatched-event-policy, state: open, evidence: observed-in-source, last_verified: "2026-11-02"}
 ```
 
@@ -349,12 +349,12 @@ gaps:
 
 ## 3. Summary table
 
-Current confirmed open items: **2** (`readonly-admin-computed-fields`, `webhook-unmatched-event-policy`). Prior accepted: **1** (`core-cli-module-knowledge`). Prior items source-confirmed resolved: **11**. Additional 2026-10-16 census IDs: **15** (4 source-confirmed; 11 retain last-known `resolved` with `verification: unknown`). Pending candidates/questions: **8 candidates and 3 questions** (listed in §5.4 and §11); none is counted as an item. Open enforcement gaps: **2** (gaps 30–31); prior gaps 21, 22, 23, 25, 26, 28, and 29 remain closed. Cost-class totals for the 2 open items (overlapping): defect 2, ambiguity 1, tax 1, collision 0; unique confirmed open-item total: **2**.
+Current confirmed open items: **1** (`webhook-unmatched-event-policy`). Prior accepted: **1** (`core-cli-module-knowledge`). Prior items source-confirmed resolved: **12**. Additional 2026-10-16 census IDs: **15** (4 source-confirmed; 11 retain last-known `resolved` with `verification: unknown`). Pending candidates/questions: **8 candidates and 2 questions** (listed in §5.4 and §11); none is counted as an item. Open enforcement gaps: **1** (gap 31); prior gaps 21, 22, 23, 25, 26, 28, 29, and 30 remain closed. Cost-class totals for the open item: defect 1, ambiguity 1, tax 0, collision 0; unique confirmed open-item total: **1**.
 
 | ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification / confidence |
 |---|---|---|---|---|---|---|
 | `webhook-unmatched-event-policy` | drift | H / `inbound-webhooks` | defect, ambiguity | notifications / 2 | open | confirmed · high (source); exposure medium |
-| `readonly-admin-computed-fields` | rule-violation | E / `readonly-admin-classes` | defect, tax | notifications / 8 | open | confirmed · high |
+| `readonly-admin-computed-fields` | rule-violation | E / `readonly-admin-classes` | defect, tax | notifications / 8 | resolved | source-confirmed · high |
 | `generated-module-branches` | rule-violation | L / `generator-templates` | tax, ambiguity | 4 template groups / all generated projects | resolved | source-confirmed · high |
 | `notifications-anymail-wiring-split` | rule-violation | B / `modules` | tax | 1/12 modules | resolved | source-confirmed · high |
 | `billing-feature-gate` | rule-violation | H / `modules` | ambiguity | 1/12 modules | resolved | source-confirmed · medium-high |
@@ -441,7 +441,7 @@ Current confirmed open items: **2** (`readonly-admin-computed-fields`, `webhook-
 | Public JSON error shape | billing/CRM/forms/blog/listings/orgs | one handler; module errors carry status/code where API-facing | `module_conventions.md:217-252` | present |
 | Published gate decorator error shape | billing `require_org_feature`; orgs `require_org_role` is HTML-only | one declared-error shape (`401` anonymous, `402` `feature_not_available`); the HTML gate’s blank `403` is the recorded exception | `billing/_settings.py:217-270`; `orgs/permissions.py:76-98`; rule 9 harness | present |
 | Inbound webhook throttle | billing, notifications | empty throttle classes; signature is authentication | `billing/views.py:543-560`; `notifications/views.py:14-31`; rule 26 | present |
-| Read-only admin computed fields | billing (no computed fields), notifications `NotificationSettingsAdmin` (`_extra`), notifications `NotificationMessageAdmin` (class `readonly_fields`) | one of three shapes uses the mixin’s extension point; `recipient_count` is ignored by `get_readonly_fields` | §E/H.2; `runtime/admin.py:47-54`; `notifications/admin.py:161-236` | **open** |
+| Read-only admin computed fields | billing (no computed fields), notifications `NotificationSettingsAdmin` (`_extra`), notifications `NotificationMessageAdmin` (class `readonly_fields`) | the mixin returns the union of model fields, declared `readonly_fields`, and `_extra_readonly_fields`; all 8 subscribers’ change views render | §E/H.2; `runtime/admin.py:47-66`; `notifications/tests/test_admin.py`; `billing/tests/test_admin.py` | resolved |
 | Inbound webhook unmatched-event policy | billing ignores unknown event types; notifications raises 400 for unmatched/non-email events | two policies for the same “verified but not locally actionable” state | §H.2; `billing/_webhooks.py:80-126`; `notifications/_webhooks.py:176-223`; `notifications/services.py:287-312` | **open** |
 
 **Table E/H.2 — read-only admin classes (8) and computed fields.**
@@ -454,10 +454,10 @@ Current confirmed open items: **2** (`readonly-admin-computed-fields`, `webhook-
 | `PurchaseCheckoutAdmin` | `ReadOnlyAdminMixin, TenantModelAdmin` | none | none | n/a |
 | `WebhookEventAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | none | none | n/a |
 | `NotificationSettingsAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | `authoritative_source_notice`, `secret_storage_notice`, `webhook_notice` | `_extra_readonly_fields` | yes |
-| `NotificationMessageAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | `recipient_count` | class `readonly_fields` | **no** |
+| `NotificationMessageAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | `recipient_count` | class `readonly_fields` | yes |
 | `NotificationDeliveryAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | none | class `readonly_fields` (all model fields) | yes by model fields |
 
-The mixin returns `[*model_fields, *_extra_readonly_fields]` and ignores the class’s `readonly_fields` (`quickscale_core/src/quickscale_core/runtime/admin.py:47-54`). For `NotificationMessageAdmin`, `recipient_count` is in `fieldsets` (`notifications/admin.py:206`) and in the declared class `readonly_fields` (`:179-197`), but not in the returned set; Django builds an editable form field for it and the change view raises `FieldError: Unknown field(s) (recipient_count)`. The independent technical audit records the same defect as `notifications-admin-recipient-count`; this audit keeps the shared-contract rule because the mixin is the population’s one extension point.
+The mixin merges the model fields, the superclass/declared `readonly_fields`, and `_extra_readonly_fields`, deduplicated (`quickscale_core/src/quickscale_core/runtime/admin.py:47-66`). For `NotificationMessageAdmin`, `recipient_count` is in `fieldsets` (`notifications/admin.py:206`) and in the declared class `readonly_fields` (`:179-197`), so the change view renders it read-only. The change-view conformance tests open all eight subscribers in the notifications and billing suites; the independent technical audit records the same fix as `notifications-admin-recipient-count`, now resolved.
 
 **Table H.2 — inbound webhook policy (2).**
 
@@ -477,15 +477,15 @@ The mixin returns `[*model_fields, *_extra_readonly_fields]` and ignores the cla
 | `inbound-webhooks` | provider delivers a correctly signed event with no local record | billing ignores an unknown type and answers 200; notifications raises 400 (`email_id`/delivery mismatch) | item 1; rule 26 extension; live subscription set unknown |
 | `inbound-webhooks` | provider redelivers a duplicate event | both answer 200 with `duplicate: true` from a unique replay key | rule 26; present |
 | `inbound-webhooks` | signature or JSON is invalid | both answer 400 `webhook_signature_invalid`/`webhook_payload_invalid`; no write | rule 26; present |
-| `readonly-admin-classes` | staff opens a change view with a computed field in `fieldsets` | `NotificationSettingsAdmin` returns 200; `NotificationMessageAdmin` raises `FieldError` for `recipient_count` | item 2; no run, source + Django behavior |
+| `readonly-admin-classes` | staff opens a change view with a computed field in `fieldsets` | every subscriber returns 200; `recipient_count` renders read-only | item 2; resolved by the conformance tests |
 | `tenant-admin-classes` | fresh superuser with no selected organization | all 20 return an empty changelist (fail-closed) | technical `tenant-admin-default-org`; not a sibling item |
 | `settings-snapshots` | a new module needs one immutable settings view | four modules use a `from_settings()` classmethod; backups uses a private builder over the core-owned `BackupPolicySnapshot` | §8; no concrete tax, trigger recorded |
 | `generator-templates` | a new module adds an admin shortcut or CI target | module declares `project_blocks`/its own template; core renders a generic region and names no module | `generated-module-branches` resolved; rule 37 harness |
-| `modules` | add a new layer-3 module using the docs/templates | open decisions reduce to the webhook unmatched policy and the read-only admin extension point | §10 add-one-more probe |
+| `modules` | add a new layer-3 module using the docs/templates | the open decision reduces to the webhook unmatched policy; the read-only admin extension point is settled by rule 13 | §10 add-one-more probe |
 
 **Already consistent (keep):** every module page/API declares a guard; `is_staff` appears only in analytics’ traffic filter and orgs’ operator paths; org-role checks go through `user_has_org_role`/`HasOrgRole`; webhooks are signature-verified and share the accepted/duplicate body. The webhook empty throttle is consistent by design (rule 26). The billing/notifications signature and replay contracts otherwise match.
 
-**Items:** `readonly-admin-computed-fields` (open), `webhook-unmatched-event-policy` (open); `public-read-marker-mixins` and `billing-feature-gate` resolved.
+**Items:** `readonly-admin-computed-fields` (resolved), `webhook-unmatched-event-policy` (open); `public-read-marker-mixins` and `billing-feature-gate` resolved.
 
 ### G — Data model basics and tenant contract
 
@@ -562,7 +562,7 @@ The mixin returns `[*model_fields, *_extra_readonly_fields]` and ignores the cla
 
 **Items:** `forms-tenant-isolation-evidence`, `tenant-suite-default-role`, `stale-isolation-narratives` all resolved.
 
-**Unknowns:** test bodies were not run; the coverage claim is a source inventory, not a pass. The new admin item has no change-view test; the new webhook item has no signed unmatched-event test. Both are recorded as gaps 30–31.
+**Unknowns:** test bodies were not run in the audit pass; the admin item's change-view conformance tests are now recorded in the suites, and the webhook item still has no signed unmatched-event test (gap 31).
 
 ### O — Documentation and convention governance
 
@@ -653,22 +653,18 @@ The mixin returns `[*model_fields, *_extra_readonly_fields]` and ignores the cla
 - **Migration / acceptance:** notifications only; no schema change if ignored events are not recorded; if an ignored-event row is added, it is additive. Rollback by restoring the prior branch. Acceptance: a signed `contact.created` and a signed `email.*` with an unknown id both answer `2xx`; a bad signature stays `400`. Responsibility: notifications owner; no new role.
 - **Confidence / hand-off:** high on code and the sibling difference; medium on live exposure because the Resend subscription set is a deployment value. Hand-off: tech (`notifications-webhook-unmatched-event`).
 
-### 2. `readonly-admin-computed-fields` — one read-only admin uses the extension point the shared mixin ignores
+### 2. `readonly-admin-computed-fields` — one read-only admin used an extension point the shared mixin ignored
 
-- **ID / kind / status:** `readonly-admin-computed-fields` · `rule-violation` · `open`.
-- **Aspect / population / context:** E (secondary M) · `readonly-admin-classes` · 8/8 inspected; 1 affected. Context: any staff operator opening the notifications message change view.
+- **ID / kind / status:** `readonly-admin-computed-fields` · `rule-violation` · **resolved 2026-11-02**.
+- **Aspect / population / context:** E (secondary M) · `readonly-admin-classes` · 8/8 inspected; 1 was affected. Context: any staff operator opening the notifications message change view.
 - **Table / evidence:** §E/H.2.
-  - The shared mixin’s contract says “every model field is shown read-only (plus the subclass’s `_extra_readonly_fields`)” and its `get_readonly_fields` returns `[*model_fields, *self._extra_readonly_fields]` (`quickscale_core/src/quickscale_core/runtime/admin.py:20-54`).
-  - `NotificationSettingsAdmin` follows it: the three notice callables are in `_extra_readonly_fields` (`notifications/admin.py:62-70`).
-  - `NotificationMessageAdmin` declares `recipient_count` in class `readonly_fields` (`:179-197`) and `fieldsets` (`:206`), but has no `_extra_readonly_fields`. The mixin returns only model fields; Django builds an editable form field for `recipient_count` and raises `FieldError: Unknown field(s) (recipient_count)` on the change view. The technical audit independently records this as `notifications-admin-recipient-count`.
-  - `NotificationDeliveryAdmin`’s class `readonly_fields` contains only model fields, so it is accidentally equivalent.
-- **Difference and cost:** **defect / tax.** The notifications message change view is broken for every staff operator; the failure is masked by the list view (which calls `recipient_count` directly) and by the core mixin test, which only exercises `_extra_readonly_fields`. A new `ReadOnlyAdminMixin` author must know that class `readonly_fields` is ignored, even though Django’s admin convention says otherwise.
-- **Declared rule:** the shared `ReadOnlyAdminMixin` contract and implementation; Django’s `readonly_fields` convention. No module-conventions rule currently names the mixin.
-- **Options:** (a) add `recipient_count` to `NotificationMessageAdmin._extra_readonly_fields` (smallest; preserves the current mixin contract); (b) make `ReadOnlyAdminMixin.get_readonly_fields` merge `super().get_readonly_fields(request, obj)` with `_extra_readonly_fields` (honors Django’s declared `readonly_fields`; audit every subscriber); (c) validate every fieldset field at admin startup and fail a non-model field not in the read-only set (strongest; larger).
-- **Recommended rule:** *coherence proposal 17* — Every field a `ReadOnlyAdminMixin` admin exposes in `fieldsets` is a model field, a declared class `readonly_fields` entry, or an `_extra_readonly_fields` entry. The shared mixin returns the union of model fields, `_extra_readonly_fields`, and any superclass/declared read-only fields; a computed field in a fieldset is always read-only. A subscriber with no non-model fields may keep the empty extension list.
-- **Enforcement:** proposed admin conformance test that instantiates every `ReadOnlyAdminMixin` admin and calls `get_readonly_fields` for every fieldset field, plus an admin site `check`; control: a computed field in `fieldsets` not in the returned set fails, and the notifications settings admin passes. Evidence state: `proposed`; the current source is the rejecting control.
-- **Migration / acceptance:** notifications change only; no data migration; if the mixin is changed, re-run every subscriber’s admin change-view test. Rollback by restoring the class attribute. Acceptance: the notifications message change view returns `200` and renders `recipient_count` read-only; every other subscriber’s change view is unchanged. Responsibility: notifications owner for (a), core runtime owner for (b)/(c); no new role.
-- **Confidence / hand-off:** high (source + Django admin internals + independent technical finding) · tech (`notifications-admin-recipient-count`).
+  - The shared mixin originally returned `[*model_fields, *_extra_readonly_fields]` and ignored a concrete admin’s declared class `readonly_fields`.
+  - `NotificationSettingsAdmin` uses `_extra_readonly_fields` for its three notices; `NotificationMessageAdmin` declares `recipient_count` in class `readonly_fields` and `fieldsets`, so the old mixin omitted it and the change view raised `FieldError: Unknown field(s) (recipient_count)`. The technical audit records the same defect as `notifications-admin-recipient-count`.
+- **Resolution:** the mixin returns the deduplicated union of the model fields, `super().get_readonly_fields(request, obj)` (the declared class `readonly_fields`), and `_extra_readonly_fields` (`quickscale_core/src/quickscale_core/runtime/admin.py:47-66`). The message change view returns 200 and renders `recipient_count` read-only; the conformance tests in `notifications/tests/test_admin.py` and `billing/tests/test_admin.py` cover all eight subscribers.
+- **Declared rule:** *module_conventions rule 13* (admin registration; recorded 2026-11-02) — every field a `ReadOnlyAdminMixin` admin exposes in `fieldsets` is a model field, a declared class `readonly_fields` entry, or an `_extra_readonly_fields` entry; the mixin returns the deduplicated union, so a computed field in a fieldset is always read-only.
+- **Enforcement:** the core mixin test covers the declared-`readonly_fields` merge; the notifications and billing admin tests instantiate every subscriber, assert every fieldset field is returned read-only, and open each change view. Evidence state: `enforced`; the former rejecting control now passes.
+- **Migration / acceptance:** no schema change; acceptance met — the notifications message change view is 200 with `recipient_count` read-only, and every subscriber's change view returns 200. Responsibility: core runtime owner; no new role.
+- **Confidence / hand-off:** high (source + change-view tests + the independent technical finding `notifications-admin-recipient-count`, now resolved).
 
 ### 3. Prior resolved items — source recheck
 
@@ -704,21 +700,21 @@ The prior 12-item index is retained. Each was re-read at the cited anchors; none
 
 ## 6. Proposed rules
 
-These are paste-ready proposals. Proposals 1–15 from the prior report are settled in `decisions.md`/`module_conventions.md` and are not re-proposed; the two below are new and unsettled.
+These are paste-ready proposals. Proposals 1–15 from the prior report are settled in `decisions.md`/`module_conventions.md` and are not re-proposed; proposal 16 remains unsettled, and proposal 17 is recorded in module_conventions rule 13's admin bullet (2026-11-02).
 
 **Coherence proposal 16 — Verified but untracked webhook events are acknowledged, not retried.** After signature verification, an inbound webhook must answer a well-formed event it does not locally track — including a non-email event type — with a `2xx` and a stable accepted/ignored body; it must not answer `400` merely because no local record matches. `400` remains for a bad signature, malformed payload, or a required field missing from an event the module claims to track. A module may record the ignored event but must not create a delivery or other local state for it. This is a proposal, not a recorded decision.
 
-**Coherence proposal 17 — A read-only admin’s fieldsets are consistent with its read-only extension point.** Every field a `ReadOnlyAdminMixin` admin exposes in `fieldsets` is a model field, a declared class `readonly_fields` entry, or an `_extra_readonly_fields` entry. The shared mixin returns the union of model fields, `_extra_readonly_fields`, and any superclass/declared read-only fields, so a computed field in a fieldset is always read-only. A subscriber with no non-model fields may keep the empty extension list. This is a proposal, not a recorded decision.
+**Coherence proposal 17 — A read-only admin’s fieldsets are consistent with its read-only extension point.** Every field a `ReadOnlyAdminMixin` admin exposes in `fieldsets` is a model field, a declared class `readonly_fields` entry, or an `_extra_readonly_fields` entry. The shared mixin returns the union of model fields, `_extra_readonly_fields`, and any superclass/declared read-only fields, so a computed field in a fieldset is always read-only. A subscriber with no non-model fields may keep the empty extension list. **Recorded in module_conventions rule 13 (admin registration) on 2026-11-02.**
 
 **Settled rules retained (not re-litigated):** rule 9’s shaped gate and 401 anonymous outcome; rule 11’s complete tenant evidence and restricted test role; rule 13’s NOT NULL tenant relation and admin organization filter; rule 19’s two public-read shapes; rule 23’s explicit organization; rule 26’s signature-first webhook and empty throttle; rule 30’s module-owned settings; rule 37’s template/CLI exceptions; the notifications post-commit best-effort policy; and `core-cli-module-knowledge`’s 2026-10-13 acceptance.
 
 ## 7. Enforcement gaps
 
-**Gap 30 (open, observed-in-source) — no admin change-view test for computed fields.** The core runtime test exercises `_extra_readonly_fields` but not a class `readonly_fields` computed method or a real admin change view (`quickscale_core/tests/test_runtime_admin.py:43-84`); the notifications admin test calls `recipient_count` directly and never opens the change view (`notifications/tests/test_admin.py:94-105`). Proposed control: instantiate every `ReadOnlyAdminMixin` admin, assert every fieldset field is returned by `get_readonly_fields`, and open each registered change view. Linked item 2; evidence state `observed-in-source`/`proposed`.
+**Gap 30 (closed 2026-11-02) — no admin change-view test for computed fields.** The core runtime test now exercises declared `readonly_fields` alongside `_extra_readonly_fields`, and the notifications and billing admin suites instantiate every `ReadOnlyAdminMixin` subscriber, assert every fieldset field is returned by `get_readonly_fields`, and open each registered change view. Linked item 2; evidence state `enforced`.
 
 **Gap 31 (open, observed-in-source) — rule 26 does not name the unmatched-event case and no test covers it.** The rule lists accepted/duplicate and `webhook_payload_invalid` responses but not a verified event with no local record; the notifications tests cover accepted, duplicate, signature, and malformed cases, not a signed `contact.created` or an unknown `email_id`. Proposed control from item 1. Linked item 1; evidence state `observed-in-source`/`proposed`.
 
-**Prior gaps closed:** gap 21 (rule 17 computed dispatch) closed 2026-10-25; gap 22 (rule 37 template scan) closed 2026-10-26; gap 23 (rule 19 mixin shape) closed 2026-10-29; gap 25 (rule 9 published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-10-26; gap 28 (rule 11 evidence depth) closed 2026-10-29; gap 29 (rule 23 organization default) closed 2026-10-29. No new bypass of a closed gap was found.
+**Prior gaps closed:** gap 21 (rule 17 computed dispatch) closed 2026-10-25; gap 22 (rule 37 template scan) closed 2026-10-26; gap 23 (rule 19 mixin shape) closed 2026-10-29; gap 25 (rule 9 published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-10-26; gap 28 (rule 11 evidence depth) closed 2026-10-29; gap 29 (rule 23 organization default) closed 2026-10-29; gap 30 (read-only admin computed fields) closed 2026-11-02. No new bypass of a closed gap was found.
 
 ## 8. Consistent by design
 
@@ -735,7 +731,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 **To the technical audit (live defects or live-defect risk).**
 
-- `readonly-admin-computed-fields` — linked to `notifications-admin-recipient-count`; the notifications message change view 500s. Source links in item 2. **Linked coherence item.**
+- `readonly-admin-computed-fields` — resolved 2026-11-02 with the mixin union and the change-view conformance tests; linked to `notifications-admin-recipient-count`, also resolved. Source links in item 2.
 - `webhook-unmatched-event-policy` — linked to `notifications-webhook-unmatched-event`; a verified unmatched/non-email Resend event is retried and can disable the endpoint. Source links in item 1. **Linked coherence item.**
 - `notifications-pre-signature-db-read` — standalone watchlist lead; the pre-signature settings read remains a technical concern, not a confirmed coherence item.
 - `generated-email-fallback-domain` — standalone lead; generated error-mail addresses can use an undelegated `<project>.com` when `ADMIN_EMAIL`/`DEFAULT_FROM_EMAIL`/`SERVER_EMAIL` are unset; technical audit owns the live defect.
@@ -746,7 +742,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 - `generated-module-branches` — linked to `generated-file-ownership-unmodeled`; resolved by module-declared `project_blocks` and the generic admin tag. Retained as the hand-off record.
 - `notifications-anymail-wiring-split` — linked to the module-wiring-authority root; resolved. Retained.
 - `core-cli-module-knowledge` — prior accepted; already on the watchlist `core-holds-module-vocabulary`.
-- `readonly-admin-computed-fields` — the shared admin mixin is a runtime-facade contract; if the fix changes the facade’s `get_readonly_fields` semantics, the arch audit should note the versioned-runtime change. Watchlist only.
+- `readonly-admin-computed-fields` — resolved; the runtime facade’s `get_readonly_fields` now honors declared `readonly_fields`. Watchlist only.
 
 **Companion lead dispositions.**
 
@@ -759,7 +755,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 **Catalogue:** no new aspect letter. The pass used A–V; the new items fit E/M (admin read-only contract) and H/S (webhook response policy). No new aspect is warranted without a population the current catalogue cannot express.
 
-**Add-one-more probe (paper).** Add a layer-3 module with one routed JSON list, one publish API, one webhook, one transactional email, one vendor secret, one scheduled command, and one tenant model. The normal path requires a manifest (`config`, `required_modules`, `dependencies`, `derivation`, `throttle_scopes`, and, where used, `project_blocks`/`frontend_resources`/`ci_env`), an adapter, a package layout, a README with the five Extending subsections, `MODULE_CATALOG`/`AUTHORITATIVE_MODULE_COUNT`, a mypy section, a `.env.example` catalog entry, and any seam/admin/CI rows. Settled by SA320 (c): the admin/CI/compose hook is module-declared; nested vendor settings live in the module adapter. Settled by SA324: public-read mixin shape, explicit organization, complete RLS evidence, restricted test role. Settled by SA315/§Notifications Contract: the post-commit sender policy. Open choices the current contract does not settle: (a) an inbound webhook’s policy for a verified event with no local record (item 1); (b) a read-only admin’s computed field extension point (item 2). Each is a forced decision, not a copy-source choice.
+**Add-one-more probe (paper).** Add a layer-3 module with one routed JSON list, one publish API, one webhook, one transactional email, one vendor secret, one scheduled command, and one tenant model. The normal path requires a manifest (`config`, `required_modules`, `dependencies`, `derivation`, `throttle_scopes`, and, where used, `project_blocks`/`frontend_resources`/`ci_env`), an adapter, a package layout, a README with the five Extending subsections, `MODULE_CATALOG`/`AUTHORITATIVE_MODULE_COUNT`, a mypy section, a `.env.example` catalog entry, and any seam/admin/CI rows. Settled by SA320 (c): the admin/CI/compose hook is module-declared; nested vendor settings live in the module adapter. Settled by SA324: public-read mixin shape, explicit organization, complete RLS evidence, restricted test role. Settled by SA315/§Notifications Contract: the post-commit sender policy. The open choice the current contract does not settle is (a) an inbound webhook’s policy for a verified event with no local record (item 1). The read-only admin’s computed field extension point (item 2) is settled by rule 13's admin clause.
 
 **Residual work and limits.**
 
@@ -771,9 +767,10 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 ## 11. Questions that would change a rule
 
-1. **Should the shared `ReadOnlyAdminMixin` honor declared `readonly_fields`, or should every subscriber use `_extra_readonly_fields`?** This decides whether item 2 is a one-class fix or a shared-runtime semantic change; it affects every future read-only admin.
-2. **Does the Resend account in production subscribe to account-wide or non-email events?** Yes keeps item 1 at high exposure; no narrows it to a future-proofing rule. The technical audit records yes on `bap-web`; this audit treats the live subscription set as a deployment unknown.
-3. **Should a verified, untracked webhook event be recorded as an ignored event row, or only acknowledged?** This decides whether item 1’s fix is stateless or adds a small audit surface; both satisfy the “no retry-refusal” rule.
+**Resolved question (2026-11-02).** The shared `ReadOnlyAdminMixin` honors declared `readonly_fields` as well as `_extra_readonly_fields`; recorded in module_conventions rule 13 (admin registration). Every subscriber uses the union.
+
+1. **Does the Resend account in production subscribe to account-wide or non-email events?** Yes keeps item 1 at high exposure; no narrows it to a future-proofing rule. The technical audit records yes on `bap-web`; this audit treats the live subscription set as a deployment unknown.
+2. **Should a verified, untracked webhook event be recorded as an ignored event row, or only acknowledged?** This decides whether item 1’s fix is stateless or adds a small audit surface; both satisfy the “no retry-refusal” rule.
 
 ## 12. Reconciliation log
 
@@ -847,3 +844,5 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 | `contract-vintage-identity` | resolved (4/4 ids) |
 
 **New IDs first seen 2026-11-02:** `webhook-unmatched-event-policy`, `readonly-admin-computed-fields`.
+
+**Resolved in this delta (2026-11-02):** `readonly-admin-computed-fields` — the mixin returns the declared union and the change-view conformance tests cover all 8 subscribers (`runtime/admin.py:47-66`; `notifications/tests/test_admin.py`; `billing/tests/test_admin.py`).

@@ -488,3 +488,9 @@ steps:
     title: "Adopt the request-only React shell routes"
     adoption_steps:
       - "Update the QuickScale dependency to this release: the managed URLconf in `quickscale_core.runtime.urls` renders the profile/settings and org-scoped shell routes with non-capturing groups, so a project-owned `react_shell_view` declared as `def react_shell_view(request)` serves `/settings/` and `/profile/` instead of raising `TypeError`. No project-side file edit is needed for the managed URLconf; a project that copied the old capturing patterns into its own URLconf replaces them with the non-capturing forms."
+
+  - id: sa334b-read-only-admin-union
+    minimum: "0.89.0"
+    title: "Adopt the read-only admin union"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the shared `ReadOnlyAdminMixin.get_readonly_fields` returns the union of the model fields, the concrete admin's declared `readonly_fields`, and `_extra_readonly_fields`, so a read-only admin's computed field renders read-only instead of raising `FieldError` on the change view. No project-side file edit is needed; a project that copied the old mixin into its own admin replaces the copy with the runtime mixin."

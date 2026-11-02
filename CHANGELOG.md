@@ -31,6 +31,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **React shell routes take only the request.** The managed `profile`/`settings` and org-scoped
     shell routes pass no captured path segment, so a project-owned request-only
     `react_shell_view` serves those pages instead of raising `TypeError`.
+  - **Read-only admin change views render.** The shared read-only admin mixin honors a subscriber's
+    declared `readonly_fields` as well as `_extra_readonly_fields`, so a computed field such as a
+    notification message's recipient count renders read-only instead of raising `FieldError`.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

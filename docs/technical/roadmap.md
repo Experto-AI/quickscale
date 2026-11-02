@@ -88,7 +88,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA334.5 | yes | yes | yes |
-| 2 | SA334.2 | yes | yes | yes |
+| 2 | SA334.3 | yes | yes | yes |
 | 3 | SA335 (beside it: SA337.a, SA277 (b)) | yes | yes | yes |
 
 ### Ownership and merge coordination
@@ -129,14 +129,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
   **Slices:**
   - [x] (1) React shell route (Tier 1, Track 2).
-  - [ ] (2) Notifications admin and shared read-only contract (Tier 2-full, Track 2). Audits
-    `notifications-admin-recipient-count` and coherence `readonly-admin-computed-fields`. Make
-    `ReadOnlyAdminMixin.get_readonly_fields` return the union of model fields, declared/super
-    `readonly_fields`, and `_extra_readonly_fields` (coherence proposal 17); audit all 8
-    subscribers and add a change-view conformance test. Acceptance: the message change view is
-    200 and shows `recipient_count` read-only; every subscriber's change view still passes; the
-    rule is recorded in `module_conventions.md`. Context:
-    [notifications](#sa334-context--notifications).
+  - [x] (2) Notifications admin and shared read-only contract (Tier 2-full, Track 2).
   - [ ] (3) Notifications unmatched webhook and rule 26 (Tier 2-fast, Track 2). Audits
     `notifications-webhook-unmatched-event` and coherence `webhook-unmatched-event-policy`. After
     signature verification, acknowledge an unmatched or non-`email.*` event with
@@ -309,10 +302,11 @@ HTTP 200). Workaround: choose **System** in the changelist's "organization" filt
 Found on production `bap-web`; hot-patched in `bap-web`'s copy of the notifications module
 (`b3d45589`), which the next module update overwrites. Three defects:
 
-1. **Admin 500.** `/admin/quickscale_notifications/notificationmessage/<id>/change/` raises
+1. **Admin 500.** `/admin/quickscale_notifications/notificationmessage/<id>/change/` raised
    `FieldError: Unknown field(s) (recipient_count)`. `ReadOnlyAdminMixin.get_readonly_fields`
-   (`quickscale_core/runtime/admin.py`) returns model fields plus `_extra_readonly_fields` and
-   ignores `readonly_fields`, so the computed field is treated as an editable form field.
+   (`quickscale_core/runtime/admin.py`) returned model fields plus `_extra_readonly_fields` and
+   ignored `readonly_fields`, so the computed field was treated as an editable form field. Resolved
+   by slice (2): the mixin returns the union and the change view renders read-only.
 2. **Webhook rejects mail it did not send.** Resend posts events for every email on the
    account and any subscribed `contact.*` events. `_resolve_webhook_delivery` raises
    `NotificationWebhookError` (400 `webhook_payload_invalid`) when no `NotificationDelivery`

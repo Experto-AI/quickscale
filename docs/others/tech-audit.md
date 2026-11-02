@@ -166,11 +166,15 @@ items:
      anchors: [quickscale_core/src/quickscale_core/runtime/urls.py],
      fix_files: [quickscale_core/tests/test_runtime_urls.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
-  - {id: notifications-admin-recipient-count, status: open, severity: S3, category: VI,
+  - {id: notifications-admin-recipient-count, status: resolved, severity: S3, category: VI,
      title: "The notification message change view raises FieldError for its computed recipient_count",
      effort: Trivial, confidence: High, reality: generated-project,
      anchors: [quickscale_core/src/quickscale_core/runtime/admin.py,
                quickscale_modules/notifications/src/quickscale_modules_notifications/admin.py],
+     fix_files: [quickscale_core/src/quickscale_core/runtime/admin.py,
+                 quickscale_core/tests/test_runtime_admin.py,
+                 quickscale_modules/notifications/tests/test_admin.py,
+                 quickscale_modules/billing/tests/test_admin.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
   - {id: notifications-webhook-unmatched-event, status: open, severity: S3, category: VI,
      title: "A correctly signed unmatched or non-email Resend event returns 400 and is retried",
@@ -224,7 +228,6 @@ items:
 
 | ID | Sev | Cat | Title | Effort | Conf | Since |
 |---|---|---|---|---|---|---|
-| `notifications-admin-recipient-count` | S3 | VI | Notification message change view raises FieldError for computed `recipient_count` | Trivial | High | new (quick win) |
 | `notifications-webhook-unmatched-event` | S3 | VI | Signed unmatched/non-email Resend events return 400 and are retried | Small | High | new |
 | `generated-email-fallback-domain` | S3 | VI | Generated projects invent an undelegated `<project>.com` error-mail address | Small | High | new |
 | `tenant-admin-default-org` | S3 | VI | Fresh superuser tenant admin shows a silent empty changelist | Small | High | new |
@@ -234,16 +237,6 @@ items:
 
 ### S3
 
-- `notifications-admin-recipient-count` · **S3 (Moderate × Common)** ·
-  `quickscale_core/src/quickscale_core/runtime/admin.py:47-54`;
-  `quickscale_modules/notifications/src/quickscale_modules_notifications/admin.py:161-235` ·
-  `NotificationMessageAdmin` lists `recipient_count` in its `readonly_fields` and fieldsets, but
-  `ReadOnlyAdminMixin.get_readonly_fields` ignores declared `readonly_fields` and returns model
-  fields plus `_extra_readonly_fields` (empty here). Django builds a form field for
-  `recipient_count`, raises `FieldError: Unknown field(s) (recipient_count)`, and the change view
-  500s for every staff operator. Fix: add `recipient_count` to `_extra_readonly_fields`, or make the
-  mixin include declared `readonly_fields`, and test every admin change view. Effort Trivial.
-  Confidence High. `depends_on: none`.
 - `notifications-webhook-unmatched-event` · **S3 (Moderate × Common)** ·
   `quickscale_modules/notifications/src/quickscale_modules_notifications/_webhooks.py:206-223`;
   `services.py:287-315`; `views.py:28-36` · A correctly signed Resend event that does not match a
@@ -294,7 +287,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Module content APIs (CRM/blog/listings/forms/orgs) | session + allauth | org role + RLS + object filters | DRF serializers, throttles | transactions on writes | prior fixes re-verified |
 | Public endpoints (forms submit, blog/listing public, social) | anonymous by design | System-org scope / published filter | forms 5/hour, blog/listing 5/hour | atomic submission | prior fixes re-verified |
 | Webhooks (Stripe, Resend/Svix) | signature over raw body | event-type allowlist/permission | no throttle by declared rule 26 | event-id dedup + advisory/parent lock | `notifications-webhook-unmatched-event`; pre-signature read watchlist |
-| Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins | `notifications-admin-recipient-count`; `tenant-admin-default-org` |
+| Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins; change views verified | `tenant-admin-default-org` |
 | Management commands | operator | `--confirm`/env gate, scheduled-off | dry-run on prune/restore | command-owned transactions | prior fixes re-verified |
 | CLI | local operator | confirmation + advisory lock | module-name/path validation | apply backup/rollback; update journal | prior fixes re-verified |
 | Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage | prior fixes re-verified |
@@ -306,10 +299,9 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 
 ## Fix order and batching
 
-**Batch A — quick wins, independent:** `notifications-admin-recipient-count` (one readonly
-field + test), `generated-email-fallback-domain` (production template + test),
-`tenant-admin-default-org` (admin default/notice + tests). These touch disjoint files and can run
-in parallel.
+**Batch A — quick wins, independent:** `generated-email-fallback-domain` (production template +
+test), `tenant-admin-default-org` (admin default/notice + tests). These touch disjoint files and
+can run in parallel.
 
 **Batch B — notifications contract:** `notifications-webhook-unmatched-event` (service/view
 behavior + tests). Same module as the admin fix but a different file; coordinate the release note if
@@ -327,9 +319,9 @@ findings touch the same file.
 - **Generated runtime/URLconf:** no open finding; the shell route is non-capturing and a
   request-only project view serves every shell path. The other shell
   routes, orgs API exclusion, social pages, and manifest `spa_routes` use non-capturing patterns.
-- **Notifications:** `notifications-admin-recipient-count` and
-  `notifications-webhook-unmatched-event`; signature-over-raw-body, event-id dedup, forward-only
-  delivery status, parent-message locking, and the settings admin page verified.
+- **Notifications:** `notifications-webhook-unmatched-event`; the read-only admin change views are
+  verified, and signature-over-raw-body, event-id dedup, forward-only delivery status, and
+  parent-message locking remain verified.
 - **Generator/settings/email:** `generated-email-fallback-domain`; production SECRET_KEY/DB/host/
   cookie/proxy/Redis/media guards verified; `predeploy.sh`/`start.sh` contract re-read.
 - **Orgs/admin:** `tenant-admin-default-org`; RLS predicate, purge atomicity, last-owner guards,
@@ -356,7 +348,7 @@ findings touch the same file.
   project-owned function view is supported.
 - **Notifications:** signature is verified over the raw body before parsing; the event id is the
   replay key; the status rank is forward-only; sibling webhooks lock the parent message; the
-  settings admin page works. The message change view is the only admin gap.
+  settings, message, and delivery admin change views all render read-only.
 - **Webhook errors:** signature and malformed-payload errors correctly return 400; only the
   unmatched/non-email branch is wrong.
 - **Email fallback:** the notifications adapter overrides the fallbacks when the module is
@@ -400,8 +392,9 @@ findings touch the same file.
 - **No test resolved `/settings` and `/profile` against a request-only function view.** Added:
   `test_runtime_urls.py` resolves every shell path, org-scoped routes included, against a
   request-only view and asserts no composed shell pattern has a capturing group.
-- **No admin change-view test for computed fields.** Add a loop over every `ReadOnlyAdminMixin`
-  admin that opens its change view; it would catch `recipient_count` and any future computed field.
+- **No admin change-view test for computed fields.** Added: the core mixin test covers declared
+  `readonly_fields`, and the notifications and billing suites open every `ReadOnlyAdminMixin`
+  admin's change view and assert every fieldset field is returned read-only.
 - **No signed unmatched/non-email webhook test.** Add a signed `contact.created` event and a signed
   `email.*` event with an unknown `email_id`; assert 200 `ignored`, while bad signature and
   malformed payload stay 400.
@@ -543,3 +536,8 @@ entry blocks release.
   the org-scoped `blog`/`listings`/`members`/`settings` sub-route alternation are non-capturing;
   `test_runtime_urls.py` resolves every shell path against a request-only view and asserts no
   composed shell pattern has a capturing group. Current open count **5** (S2 0 · S3 5).)
+- 2026-11-02 — `notifications-admin-recipient-count`: **resolved** (the shared
+  `ReadOnlyAdminMixin.get_readonly_fields` returns the union of model fields, declared
+  `readonly_fields`, and `_extra_readonly_fields`; the notifications message change view returns
+  200 with `recipient_count` read-only, and the change-view conformance tests cover all 8
+  subscribers. Current open count **4** (S2 0 · S3 4).)

@@ -9,8 +9,8 @@ model basics, signals, and management commands, and how it authorizes, sends ema
 effects, names analytics events, declares its service surface, names constraints, receives
 webhooks, deletes related rows, and names its files and tests, and how its wiring shares settings,
 how the theme sees it, how it throttles, stems shared names, refers to other modules, receives
-secrets, is type-checked, is listed outside itself, documents its options, and declares its
-dependencies. A conformance test enforces each rule.
+secrets, is type-checked, is listed outside itself, documents its options, declares its
+dependencies, and defines its read-only admin surface. A conformance test enforces each rule.
 
 **Why:** without module ↔ module rules each module invented its own naming, settings reader and coupling (an `auth ↔ orgs` cycle, cross-module settings reads, undeclared settings, duplicated defaults).
 
@@ -407,7 +407,7 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   is a one-per-organization model (billing's `CreditBalance`), which redeclares `organization` as a
   `PROTECT` `OneToOneField` and keeps everything else.
 - ✅ Tenant models are registered on `TenantModelAdmin`, other models on `admin.ModelAdmin`, both
-  with `@admin.register`. A tenant-model admin exposes the `organization` column in `list_display` and an organization filter in `list_filter` (the plain field or a module's organization-selector class), even when read-only.
+  with `@admin.register`. A tenant-model admin exposes the `organization` column in `list_display` and an organization filter in `list_filter` (the plain field or a module's organization-selector class), even when read-only; a `ReadOnlyAdminMixin` admin returns model fields, declared `readonly_fields`, and `_extra_readonly_fields` as read-only.
 - ❌ `tenant_org_fk(...)` or `TenantManager()` in a model outside `TenantModel`; a retyped
   `base_manager_name`; the manager-only ("dual-manager") tenant form.
 

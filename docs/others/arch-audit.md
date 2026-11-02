@@ -608,9 +608,9 @@ works; this is the ownership model the contract finding should extend to emitted
   guard/io/journal/seal helpers and tests; the prior `module-upgrade-no-reconciler` is resolved.
 - **`tenant-admin-default-org`** — ticket: the roadmap's deferred item; the admin fails closed and the
   fix is a default/notice.
-- **`notifications-webhook-unmatched`, `notifications-admin-readonly`, `react-shell-capturing-group`,
-  `email-fallback-domain`** — tickets: the roadmap SA334/tech-audit deferred items; each is a
-  bounded defect, not a boundary change.
+- **`notifications-webhook-unmatched`, `email-fallback-domain`** — tickets: the remaining roadmap
+  SA334/tech-audit deferred items; each is a bounded defect, not a boundary change. The React
+  shell and read-only admin siblings are resolved.
 - **`media-local-production`** — accepted commitment, not a finding: the team recorded the ephemeral
   local-media exception and its revocation trigger.
 - **`contract-step-gate-overbroad` / `tenant-isolation-lane-skip`** — manifestations of
@@ -652,9 +652,9 @@ expiry. The generated theme's Dependabot advisories are cleared.
   content-route session authority; the coherence audit may want to check whether all tenant-model
   admins consistently use the selector or should share the content-route permission contract. This is
   the watchlist item `admin-tenant-authority`, not a §0 finding here.
-- `ReadOnlyAdminMixin.get_readonly_fields` ignores `readonly_fields` and relies on
-  `_extra_readonly_fields` (roadmap deferred notifications admin item); the shared admin base is used
-  across module admins, so the coherence audit may want to check every admin with a computed field.
+- `ReadOnlyAdminMixin.get_readonly_fields` now returns the union of model fields, declared
+  `readonly_fields`, and `_extra_readonly_fields`; the notifications message change view and all
+  eight subscribers are covered by change-view conformance tests (coherence item 2 resolved).
 
 ## Reconciliation log
 
@@ -752,3 +752,6 @@ expiry. The generated theme's Dependabot advisories are cleared.
 - 2026-11-02 — reconciliation counts: prior open findings **0** (all previously resolved); resolved
   this pass **0** (re-verified); regressed **0**; new findings **2**; promoted **1**; open **3**; prior
   watchlist carried **14** (13 carried, 1 promoted); new watchlist **2**; accepted **1**.
+- 2026-11-02 — `ReadOnlyAdminMixin` declared-`readonly_fields` gap: **resolved** (the shared
+  mixin returns the union, core covers the merge, and the notifications and billing suites open
+  every subscriber's change view).

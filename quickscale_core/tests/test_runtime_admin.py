@@ -24,10 +24,17 @@ class _Model:
 
 
 class _RecordingBase:
-    """Stand-in for ``admin.ModelAdmin`` recording the delegated change view."""
+    """Stand-in for ``admin.ModelAdmin`` recording the delegated calls."""
+
+    readonly_fields: list[str] = []
 
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
+        self.readonly_calls: list[tuple[Any, Any]] = []
+
+    def get_readonly_fields(self, request: Any, obj: Any | None = None) -> list[str]:
+        self.readonly_calls.append((request, obj))
+        return list(self.readonly_fields)
 
     def change_view(
         self,
@@ -43,6 +50,10 @@ class _RecordingBase:
 class _Admin(ReadOnlyAdminMixin, _RecordingBase):
     model = _Model
     _extra_readonly_fields = ["notice"]
+
+
+class _AdminWithDeclaredReadonly(_Admin):
+    readonly_fields = ["recipient_count", "name"]  # includes a duplicate model field
 
 
 def test_facade_resolves_the_mixin_lazily() -> None:
@@ -64,6 +75,20 @@ def test_readonly_fields_list_model_fields_and_extras() -> None:
         "created_at",
         "notice",
     ]
+
+
+def test_declared_readonly_fields_are_unioned_without_duplicates() -> None:
+    admin = _AdminWithDeclaredReadonly()
+    request = object()
+    obj = object()
+
+    assert admin.get_readonly_fields(request, obj) == [
+        "name",
+        "created_at",
+        "recipient_count",
+        "notice",
+    ]
+    assert admin.readonly_calls == [(request, obj)]
 
 
 def test_change_view_merges_context_and_delegates() -> None:
