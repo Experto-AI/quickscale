@@ -27,7 +27,7 @@ _RELEASE_VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
 
 #: Every QuickScale release whose generated projects the website migration path
 #: supports, oldest first.  The last entry must equal the running release.
-SUPPORTED_SOURCE_VERSIONS: tuple[str, ...] = ("0.87.0", "0.88.0", "0.89.0")
+SUPPORTED_SOURCE_VERSIONS: tuple[str, ...] = ("0.88.0", "0.89.0", "0.90.0")
 
 
 def parse_release_version(value: str) -> tuple[int, int, int]:
