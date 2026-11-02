@@ -22,6 +22,7 @@ SPLIT_SIBLINGS = {
     "_vintage_git": "check_project_contract_vintage",
     "_vintage_manifest": "check_project_contract_vintage",
     "_vintage_staged": "check_project_contract_vintage",
+    "_vintage_classes": "check_project_contract_vintage",
 }
 
 

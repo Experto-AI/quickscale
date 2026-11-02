@@ -1521,3 +1521,522 @@ def test_repository_head_range_is_clean() -> None:
     )
 
     assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# SA336a: step classes and the manual content/hash check
+# ---------------------------------------------------------------------------
+
+LOCK_TEMPLATE = (
+    "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/pnpm-lock.yaml"
+)
+COMPOSE_TEMPLATE = "quickscale_core/src/quickscale_core/generator/templates/docker-compose.yml.j2"
+#: The shipped Compose template carries a real marker region; the control uses
+#: it so the outside-region line and the region body stay authoritative.
+_COMPOSE_TEMPLATE_TEXT = (REPO_ROOT / COMPOSE_TEMPLATE).read_text(encoding="utf-8")
+_COMPOSE_OUTSIDE_BEFORE = "--config.fetch-retries=5"
+_COMPOSE_OUTSIDE_AFTER = "--config.fetch-retries=6"
+_COMPOSE_INSIDE_BEFORE = '{{ module_compose_environment | default("") | indent(6, true) }}'
+_COMPOSE_INSIDE_AFTER = '{{ module_compose_environment | default("cache") | indent(6, true) }}'
+
+_CLASSIFIED_DECLARATION = "step_classes_since: '0.90.0'\nsteps: []\n"
+_CLASSIFIED_GENERATOR = {
+    "quickscale_core/src/quickscale_core/__init__.py": "",
+    "quickscale_core/src/quickscale_core/generator/__init__.py": (
+        "from quickscale_core.generator.generator import get_generator_emission_mapping\n"
+    ),
+    "quickscale_core/src/quickscale_core/generator/generator.py": (
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def get_generator_emission_mapping(template_root: Path) -> dict[str, str]:\n"
+        "    mapping = {}\n"
+        "    for path in sorted(template_root.rglob('*.j2')):\n"
+        "        rel = str(path.relative_to(template_root))\n"
+        "        mapping[rel[:-3]] = rel\n"
+        "    mapping['frontend/pnpm-lock.yaml'] = 'themes/showcase_react/pnpm-lock.yaml'\n"
+        "    return mapping\n"
+    ),
+}
+
+
+def _classed_step(
+    *,
+    step_id: str,
+    step_class: str,
+    content_check: str = "",
+) -> str:
+    return (
+        f"  - id: {step_id}\n"
+        f"    class: {step_class}\n"
+        "    minimum: '0.90.0'\n"
+        "    title: Adopt the classified change\n"
+        "    adoption_steps:\n"
+        "      - Follow the adoption step.\n"
+        f"{content_check}"
+    )
+
+
+def _check_block(*, contains: str = "REST_FRAMEWORK") -> str:
+    return (
+        "    content_check:\n"
+        '      path: "<package>/settings/base.py"\n'
+        f'      contains: "{contains}"\n'
+    )
+
+
+@pytest.fixture
+def classed_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration activates the step-class rule (SA336a)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            **_CLASSIFIED_GENERATOR,
+            SETTINGS_TEMPLATE: "settings v1\n",
+            LOCK_TEMPLATE: "lock v1\n",
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT,
+            DECLARATION: _CLASSIFIED_DECLARATION,
+        },
+    )
+    return repo, base
+
+
+def test_classed_change_without_a_step_still_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The class rule narrows nothing: a missing step still fails."""
+    repo, base = classed_repository
+    commit = _commit(repo, "settings change without a step", {SETTINGS_TEMPLATE: "settings v2\n"})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_new_manual_step_without_a_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A manual step cannot pass without a verifiable content/hash check."""
+    repo, base = classed_repository
+    commit = _commit(
+        repo,
+        "declare an unchecked manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-new-manual", step_class="manual"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert "sa336-new-manual" in result.stderr
+    assert "declares no content/hash check" in result.stderr
+
+
+def test_new_manual_step_with_a_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A declared content check satisfies the manual-step rule."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a checked manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_lock_only_step_is_informational(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A change to only a lockfile derives the informational class."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "refresh the lockfile",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-lock-only", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_informational_class_cannot_carry_a_user_owned_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A settings change is user-owned, so it cannot be declared informational."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "misclassify a settings change",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-wrong-class", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_new_step_without_a_class_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """Every new step must declare one of the four classes."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a classless step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + "  - id: sa336-no-class\n"
+            + "    minimum: '0.90.0'\n"
+            + "    title: t\n"
+            + "    adoption_steps: [s]\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "sa336-no-class" in result.stderr
+    assert "declares no valid class" in result.stderr
+
+
+def test_step_class_rule_is_not_retroactive(
+    repository: tuple[Path, str],
+) -> None:
+    """A declaration without ``step_classes_since`` keeps the id-only rule."""
+    repo, base = repository
+    _commit(
+        repo,
+        "declare a classless step before the boundary",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_manual_step_without_a_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pre-commit path applies the class rule too."""
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-new-manual", step_class="manual"),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "declares no content/hash check" in result.stderr
+
+
+def test_staged_manual_step_with_a_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_lock_only_step_is_informational(
+    classed_repository: tuple[Path, str],
+) -> None:
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-lock-only", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_step_class_destination_copies_match_quickscale_core() -> None:
+    """The gate's literal destination classes stay pinned to their owners."""
+    import _vintage_classes as vintage_classes
+
+    from quickscale_core.generator.project_blocks import managed_region_paths
+    from quickscale_core.manifest.schema import CONTRACT_STEP_CLASSES
+    from quickscale_core.project_state_hashes import (
+        DEFAULT_MANAGED_PROJECT_PATHS,
+        DEFAULT_MANAGED_WIRING_PATHS,
+        MANAGED_OUTPUT_DIRECTORY,
+    )
+
+    managed = {f"{{package}}/{path}" for path in DEFAULT_MANAGED_WIRING_PATHS} | set(
+        DEFAULT_MANAGED_PROJECT_PATHS
+    )
+    assert vintage_classes.STEP_CLASSES == CONTRACT_STEP_CLASSES
+    assert vintage_classes.MANAGED_DESTINATIONS == managed
+    assert vintage_classes.MANAGED_OUTPUT_PREFIX == f"{{package}}/{MANAGED_OUTPUT_DIRECTORY}/"
+    assert vintage_classes.REGION_DESTINATIONS == set(managed_region_paths())
+
+
+@pytest.mark.parametrize(
+    ("destination", "expected"),
+    [
+        ("{package}/settings/modules.py", "managed"),
+        ("{package}/quickscale_managed/forms.py", "managed"),
+        ("Makefile", "region"),
+        (".github/workflows/ci.yml", "region"),
+        ("frontend/pnpm-lock.yaml", "informational"),
+        ("frontend/src/test/App.test.tsx", "informational"),
+        ("tests/test_example.py", "informational"),
+        ("README.md", "informational"),
+        ("{package}/settings/base.py", "manual"),
+        ("frontend/src/pages/Dashboard.tsx", "manual"),
+    ],
+)
+def test_destination_step_class(destination: str, expected: str) -> None:
+    import _vintage_classes as vintage_classes
+
+    assert vintage_classes.destination_step_class(destination) == expected
+
+
+def test_region_class_requires_a_marker_confined_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A user-owned Compose line cannot claim the marker-region class."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change the Compose frontend command outside the region",
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_user_owned_region_file_change_with_a_manual_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """An outside-region Compose edit is manual and verifies its target."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change the Compose frontend command with a check",
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + "  - id: sa336-compose\n"
+            + "    class: manual\n"
+            + "    minimum: '0.90.0'\n"
+            + "    title: Adopt the Compose frontend command\n"
+            + "    adoption_steps:\n"
+            + "      - Update the Compose frontend command.\n"
+            + "    content_check:\n"
+            + '      path: "docker-compose.yml"\n'
+            + f'      contains: "{_COMPOSE_OUTSIDE_AFTER}"\n',
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_marker_confined_change_may_declare_region(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A change inside the marker pair is applied by the region sync."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change only the Compose region body",
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_INSIDE_BEFORE, _COMPOSE_INSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose-region", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_lock_only_step_cannot_declare_managed(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A lock-only change is informational, never a managed write."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "misclassify the lockfile change",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-lock-only", step_class="managed"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require informational" in result.stderr
+
+
+def test_informational_step_with_a_malformed_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A supplied check must be well shaped even when the class needs none."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an informational step with a broken check",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + "  - id: sa336-lock-only\n"
+            + "    class: informational\n"
+            + "    minimum: '0.90.0'\n"
+            + "    title: Refresh the lockfile\n"
+            + "    adoption_steps: [s]\n"
+            + "    content_check: text\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "malformed content/hash check" in result.stderr
+
+
+def test_staged_outside_region_change_with_region_class_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pre-commit path also distinguishes marker regions from user lines."""
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_renamed_region_markers_require_manual_ownership(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A renamed marker pair is no longer a region the sync can apply."""
+    repo, base = classed_repository
+    renamed = _COMPOSE_TEMPLATE_TEXT.replace(
+        "# QuickScale module environment (managed)",
+        "# QuickScale module env (managed)",
+    ).replace(
+        "# End QuickScale module environment",
+        "# End QuickScale module env",
+    )
+    _commit(
+        repo,
+        "rename the Compose region markers",
+        {
+            COMPOSE_TEMPLATE: renamed,
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose-markers", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr

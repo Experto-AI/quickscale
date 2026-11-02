@@ -50,6 +50,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
     test, migrate, and healthcheck commands before building or publishing, and the local make
     target remains.
+  - **Contract adoption steps declare their ownership.** Each step in the generated-project
+    contract declaration carries `managed`, `region`, `manual`, or `informational` ownership,
+    and the vintage gate refuses a new manual step that names no content or hash check.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

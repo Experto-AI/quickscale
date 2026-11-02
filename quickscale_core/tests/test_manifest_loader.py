@@ -3716,6 +3716,15 @@ class TestLoadProjectContractVintage:
         assert all(step.minimum == "0.89.0" for step in declaration.steps)
         assert all(step.title for step in declaration.steps)
         assert all(step.manual_adoption_steps for step in declaration.steps)
+        assert all(
+            step.step_class in {"managed", "region", "manual", "informational"}
+            for step in declaration.steps
+        )
+        by_id = {step.id: step.step_class for step in declaration.steps}
+        assert by_id["sa192-shared-design"] == "manual"
+        assert by_id["sa276-managed-seam-types"] == "managed"
+        assert by_id["release-2026-10-29-action-pins"] == "informational"
+        assert by_id["sa334b-read-only-admin-union"] == "informational"
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
         """A missing declaration file fails hard."""
@@ -3748,9 +3757,9 @@ class TestLoadProjectContractVintage:
                 "dotted-numeric",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
-                "  - id: sa1\n    minimum: '0.89.0'\n"
+                "  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "duplicates",
             ),
@@ -3758,6 +3767,46 @@ class TestLoadProjectContractVintage:
                 "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [1]\n",
                 "must be a non-empty string",
+            ),
+            (
+                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "class",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: bogus\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "class",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check: text\n",
+                "content_check",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      contains: x\n",
+                "content_check.path",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n      sha256: z\n",
+                "exactly one",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n",
+                "exactly one",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      sha256: not-a-digest\n",
+                "64-character",
             ),
         ],
     )
@@ -3769,3 +3818,28 @@ class TestLoadProjectContractVintage:
 
         with pytest.raises(ManifestError, match=match):
             load_project_contract_vintage(declaration_path)
+
+    def test_manual_step_content_check_parses(self, tmp_path: Path) -> None:
+        """A manual step's content/hash check round-trips from the declaration."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sa1\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      path: '<package>/settings/base.py'\n"
+            "      contains: REST_FRAMEWORK\n",
+            encoding="utf-8",
+        )
+
+        declaration = load_project_contract_vintage(declaration_path)
+
+        step = declaration.steps[0]
+        assert step.step_class == "manual"
+        assert step.content_check is not None
+        assert step.content_check.path == "<package>/settings/base.py"
+        assert step.content_check.contains == "REST_FRAMEWORK"
+        assert step.content_check.sha256 is None

@@ -19,14 +19,18 @@ from quickscale_core.contracts.module_options import (
 )
 from quickscale_core.manifest.loader_errors import ManifestError
 from quickscale_core.manifest.schema import (
+    CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
     ConfigOption,
+    ContractContentCheck,
     ContractVintage,
     ManagedFileDeclaration,
     ModuleOperations,
     ProjectContractStep,
     ProjectContractVintage,
 )
+
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def _validate_managed_file_path(
@@ -592,8 +596,59 @@ def _parse_project_contract_step_body(
         id=step_id,
         minimum=minimum,
         title=title,
+        step_class=_parse_contract_step_class(raw_step.get("class"), label),
         manual_adoption_steps=adoption_steps,
+        content_check=_parse_contract_content_check(
+            raw_step.get("content_check"), label
+        ),
     )
+
+
+def _parse_contract_step_class(raw_class: Any, label: str) -> str:
+    """Parse a step's ownership class, refusing a missing or unknown value."""
+    if not isinstance(raw_class, str) or raw_class not in CONTRACT_STEP_CLASSES:
+        allowed = ", ".join(sorted(CONTRACT_STEP_CLASSES))
+        raise ManifestError(
+            f"'{label}.class' must be one of {allowed} (got {raw_class!r})"
+        )
+    return raw_class
+
+
+def _parse_contract_content_check(
+    raw_check: Any, label: str
+) -> ContractContentCheck | None:
+    """Parse a step's optional content/hash check.
+
+    Exactly one of ``contains`` and ``sha256`` is required, so a check has
+    one meaning.  A malformed check fails closed instead of being dropped.
+    """
+    if raw_check is None:
+        return None
+    if not isinstance(raw_check, dict):
+        raise ManifestError(f"'{label}.content_check' must be a mapping")
+
+    path = raw_check.get("path")
+    if not isinstance(path, str) or not path:
+        raise ManifestError(f"'{label}.content_check.path' must be a non-empty string")
+
+    contains = raw_check.get("contains")
+    sha256 = raw_check.get("sha256")
+    if (contains is None) == (sha256 is None):
+        raise ManifestError(
+            f"'{label}.content_check' must declare exactly one of "
+            "'contains' or 'sha256'"
+        )
+    if contains is not None and (not isinstance(contains, str) or not contains):
+        raise ManifestError(
+            f"'{label}.content_check.contains' must be a non-empty string"
+        )
+    if sha256 is not None and (
+        not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
+    ):
+        raise ManifestError(
+            f"'{label}.content_check.sha256' must be a 64-character hex digest"
+        )
+    return ContractContentCheck(path=path, contains=contains, sha256=sha256)
 
 
 def _parse_required_adoption_steps(adoption_raw: Any, label: str) -> list[str]:

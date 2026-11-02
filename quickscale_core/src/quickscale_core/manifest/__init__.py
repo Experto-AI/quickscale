@@ -89,8 +89,10 @@ from quickscale_core.manifest.social_manifest import (  # noqa: F401
     social_provider_supports_embeds,
 )
 from quickscale_core.manifest.schema import (
+    CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
     ConfigOption,
+    ContractContentCheck,
     ContractVintage,
     ManagedFileDeclaration,
     ModuleManifest,
@@ -101,7 +103,9 @@ from quickscale_core.manifest.schema import (
 )
 
 __all__ = [
+    "CONTRACT_STEP_CLASSES",
     "ConfigOption",
+    "ContractContentCheck",
     "ContractVintage",
     "DEFAULT_SOCIAL_EMBED_PROVIDER_ALLOWLIST",
     "DEFAULT_SOCIAL_PROVIDER_ALLOWLIST",

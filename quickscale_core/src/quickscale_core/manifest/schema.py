@@ -14,6 +14,14 @@ from typing import Any, Literal
 #: boundary enforced by the loader and assembler.
 MANAGED_FILE_ROOT_PREFIX = "quickscale_managed/"
 
+#: The ownership classes a generated-project contract step may declare
+#: (SA336a).  ``managed`` is written by ``quickscale apply``/``update``,
+#: ``region`` is refreshed inside a marker-paired region, ``manual`` is a
+#: user-owned file the operator edits and verifies, and ``informational``
+#: records a change with no generated-project runtime behavior (tests, docs,
+#: CI pins, lockfiles, or a dependency-only update).
+CONTRACT_STEP_CLASSES = frozenset({"managed", "region", "manual", "informational"})
+
 
 @dataclass(frozen=True)
 class ManagedFileDeclaration:
@@ -121,6 +129,27 @@ class ContractVintage:
     id: str | None = None
 
 
+@dataclass(frozen=True)
+class ContractContentCheck:
+    """A verifiable content or hash check for a manual adoption step (SA336a).
+
+    A ``manual`` step names a user-owned generated file the operator edits;
+    the check says how a later verifier can prove the target carries the
+    change.  Exactly one of ``contains`` and ``sha256`` is declared, so the
+    check has one meaning and never passes on an ambiguous comparison.
+
+    Attributes:
+        path: Project-relative target, with ``{package}`` standing in for
+            the generated project's Python package where needed.
+        contains: Text the target must contain.
+        sha256: Hex SHA-256 digest the target must match.
+    """
+
+    path: str
+    contains: str | None = None
+    sha256: str | None = None
+
+
 @dataclass
 class ProjectContractStep:
     """One generated-project contract change and its adoption steps.
@@ -128,19 +157,31 @@ class ProjectContractStep:
     SA207 declares every template contract change once, at the project
     level, instead of copying adoption prose into each module manifest.
 
+    SA336a adds the ownership class and, for a ``manual`` step, its
+    content/hash check.  The class says how an existing project adopts the
+    change: a ``managed`` file is rewritten by ``quickscale apply``/``update``,
+    a ``region`` file is refreshed in its marker pair, a ``manual`` file is
+    edited by the operator, and an ``informational`` step changes no
+    generated-project runtime behavior.  The vintage gate refuses a new
+    ``manual`` step that declares no check.
+
     Attributes:
         id: Stable identifier for the change (e.g. ``"sa201-throttling"``).
         minimum: Minimum ``project_contract`` version that satisfies the
             step.  A project below it is behind this step.
         title: One-line summary shown before the adoption steps.
+        step_class: One of :data:`CONTRACT_STEP_CLASSES`.
         manual_adoption_steps: Human-readable steps an existing project
             follows to catch up.
+        content_check: The verifiable check a ``manual`` step declares.
     """
 
     id: str
     minimum: str
     title: str
+    step_class: str
     manual_adoption_steps: list[str] = field(default_factory=list)
+    content_check: ContractContentCheck | None = None
 
 
 @dataclass

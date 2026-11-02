@@ -76,7 +76,7 @@ within it. Later batches wait only for the named predecessor.
 SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
 about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
 ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337 and SA277 (b)
-have landed; SA336 (a) is the next Track 3 slice. SA338.a waits for SA336 so the media
+have landed; SA336 (b) and (c) are the next Track 3 slices. SA338.a waits for SA336 so the media
 migration ships as a deterministic adoption step, not another self-asserted one.
 
 ### Track states
@@ -85,7 +85,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 |---|---|---|---|---|
 | 1 | — (portal deferred) | no | — | yes |
 | 2 | SA334.4 | yes | yes | yes |
-| 3 | SA336 (a) | yes | yes | yes |
+| 3 | SA336 (b), (c) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -180,12 +180,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
   steps).
 
   **Slices:**
-  - [ ] (a) Classify steps and extend the gate (Tier 2-full, Track 3). Add a step
-    class to `project_contract.yml` — managed (apply/update writes), region (marker-paired sync),
-    manual (user-owned with a content/hash check) — derived from the emission mapping in
-    `check_project_contract_vintage.py`; test/docs/CI-pin-only steps become informational; the
-    gate fails a new manual step with no content/hash check. Acceptance: a missing step still
-    fails; a manual step with no check fails; a lock-only step is informational.
+  - [x] (a) Classify steps and extend the gate (Tier 2-full, Track 3).
   - [ ] (b) Deterministic apply/update and region drift (Tier 2-full, Track 3; after (a)).
     `apply`/`update` write the managed and region classes; `sync_project_block_regions` applies
     existing marker pairs and reports missing markers; add region drift to `quickscale status`

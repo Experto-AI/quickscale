@@ -42,6 +42,14 @@ namespace in applied state, so a colliding id would let a project that adopted
 the other step pass the new text.  Merge resolutions are compared against
 every parent.
 
+SA336a also classifies each new step.  A changed emitted template is mapped to
+the generated destination it produces, and the destination decides the
+acceptable class (managed, region, manual, or informational); a change that
+maps to a user-owned destination requires ``manual``, and a new manual step
+must declare its content/hash check.  Test, docs, CI-pin, and lockfile-only
+changes are ``informational``.  The rule applies from ``step_classes_since``
+onward, so historical commits reviewed under the id-only rule stay exempt.
+
 The rule applies from the commit that introduces the declaration onward: the
 introduction is a monotonic baseline, so a commit that predates it is exempt
 (historical template changes do not block a release pull request) and deleting
@@ -105,6 +113,12 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from _vintage_classes import (
+    _step_class_violations as _step_class_violations,
+)
+from _vintage_classes import (
+    region_changes_confined as region_changes_confined,
+)
 from _vintage_emission import (
     _EMIT_SOURCES_SNIPPET as _EMIT_SOURCES_SNIPPET,
 )
@@ -274,6 +288,9 @@ from _vintage_manifest import (
     _declaration_ids_at as _declaration_ids_at,
 )
 from _vintage_manifest import (
+    _declared_step_bodies_at as _declared_step_bodies_at,
+)
+from _vintage_manifest import (
     _declared_step_ids as _declared_step_ids,
 )
 from _vintage_manifest import (
@@ -337,6 +354,9 @@ from _vintage_manifest import (
     _merge_manifest_violation as _merge_manifest_violation,
 )
 from _vintage_manifest import (
+    _merge_new_declaration_step_ids as _merge_new_declaration_step_ids,
+)
+from _vintage_manifest import (
     _merged_tree_declared_ids as _merged_tree_declared_ids,
 )
 from _vintage_manifest import (
@@ -349,6 +369,9 @@ from _vintage_manifest import (
     _module_vintage as _module_vintage,
 )
 from _vintage_manifest import (
+    _new_declaration_step_ids as _new_declaration_step_ids,
+)
+from _vintage_manifest import (
     _report as _report,
 )
 from _vintage_manifest import (
@@ -356,6 +379,9 @@ from _vintage_manifest import (
 )
 from _vintage_manifest import (
     _source_reference_path as _source_reference_path,
+)
+from _vintage_manifest import (
+    _step_class_introduction as _step_class_introduction,
 )
 from _vintage_manifest import (
     _tree_declared_module_ids_at as _tree_declared_module_ids_at,
@@ -399,6 +425,7 @@ def _merge_commit_violations(
     parents: tuple[str, ...],
     pre_baseline: bool,
     runtime_watched: bool,
+    step_classes_checked: bool,
 ) -> list[Violation]:
     """Violations for one merge commit, against every parent."""
     violations: list[Violation] = []
@@ -458,6 +485,27 @@ def _merge_commit_violations(
                 violation = _merge_manifest_violation(commit, path, parents)
                 if violation is not None:
                     violations.append(violation)
+    if step_classes_checked and DECLARATION_PATH in resolution_paths:
+        violations.extend(
+            _step_class_violations(
+                commit=commit,
+                subject=_git("show", "-s", "--format=%s", commit).strip(),
+                steps=_declared_step_bodies_at(commit),
+                new_ids=_merge_new_declaration_step_ids(commit, parents),
+                template_paths=template_paths,
+                runtime_paths=runtime_paths,
+                mapping_changed=mapping_changed,
+                revisions=(*parents, commit),
+                region_confined=region_changes_confined(
+                    template_paths,
+                    revisions=(*parents, commit),
+                    before_text=lambda path: tuple(
+                        _file_at_commit(parent, path) for parent in parents
+                    ),
+                    after_text=lambda path: _file_at_commit(commit, path),
+                ),
+            )
+        )
     return violations
 
 
@@ -527,6 +575,7 @@ def _ordinary_commit_violations(
     parent: str | None,
     pre_baseline: bool,
     runtime_watched: bool,
+    step_classes_checked: bool,
 ) -> list[Violation]:
     """Violations for one non-merge commit, against its first parent."""
     violations: list[Violation] = []
@@ -564,6 +613,27 @@ def _ordinary_commit_violations(
     if collision_violation is not None:
         violations.append(collision_violation)
     violations.extend(_manifest_path_violations(commit, paths, pre_baseline))
+    if step_classes_checked and DECLARATION_PATH in paths:
+        violations.extend(
+            _step_class_violations(
+                commit=commit,
+                subject=_git("show", "-s", "--format=%s", commit).strip(),
+                steps=_declared_step_bodies_at(commit),
+                new_ids=_new_declaration_step_ids(commit),
+                template_paths=template_paths,
+                runtime_paths=runtime_paths,
+                mapping_changed=mapping_changed,
+                revisions=(parent, commit),
+                region_confined=region_changes_confined(
+                    template_paths,
+                    revisions=(parent, commit),
+                    before_text=(
+                        lambda path: (_file_at_commit(parent, path),) if parent is not None else ()
+                    ),
+                    after_text=lambda path: _file_at_commit(commit, path),
+                ),
+            )
+        )
     return violations
 
 
@@ -573,21 +643,33 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
     )
     baseline = _introduction_commit(head)
     runtime_baseline = _runtime_watch_introduction(head)
+    class_baseline = _step_class_introduction(head)
     violations: list[Violation] = []
     for commit in commits:
         pre_baseline = baseline is None or _is_ancestor(commit, baseline)
         runtime_watched = runtime_baseline is not None and not _is_ancestor(
             commit, runtime_baseline
         )
+        step_classes_checked = class_baseline is not None and not _is_ancestor(
+            commit, class_baseline
+        )
         parents = _parents(commit)
         if len(parents) > 1:
             violations.extend(
-                _merge_commit_violations(commit, parents, pre_baseline, runtime_watched)
+                _merge_commit_violations(
+                    commit, parents, pre_baseline, runtime_watched, step_classes_checked
+                )
             )
         else:
             parent = _first_parent(commit)
             violations.extend(
-                _ordinary_commit_violations(commit, parent, pre_baseline, runtime_watched)
+                _ordinary_commit_violations(
+                    commit,
+                    parent,
+                    pre_baseline,
+                    runtime_watched,
+                    step_classes_checked,
+                )
             )
     return tuple(violations)
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import subprocess
 
+from _vintage_classes import _step_class_violations, region_changes_confined
 from _vintage_emission import (
     TEMPLATE_ROOT,
     _emitted_in_revisions,
@@ -20,7 +21,13 @@ from _vintage_emission import (
     _template_contract_paths,
     _watched_template_paths,
 )
-from _vintage_git import _file_in_index, _git, _path_exists_in_index, _staged_paths
+from _vintage_git import (
+    _file_at_commit,
+    _file_in_index,
+    _git,
+    _path_exists_in_index,
+    _staged_paths,
+)
 from _vintage_manifest import (
     DECLARATION_PATH,
     Violation,
@@ -28,7 +35,9 @@ from _vintage_manifest import (
     _historical_manifest_ids,
     _historical_step_ids,
     _index_declared_module_ids,
+    _index_declared_step_bodies,
     _index_declared_step_ids,
+    _index_new_declaration_step_ids,
     _introduction_commit,
     _is_module_manifest_path,
     _manifest_identity_violation,
@@ -36,6 +45,7 @@ from _vintage_manifest import (
     _manifest_vintage_at,
     _module_vintage,
     _runtime_watch_introduction,
+    _step_class_introduction,
 )
 
 
@@ -74,6 +84,7 @@ def _staged_merge_violations(
     merge_head_sha: str,
     revisions: tuple[str, ...],
     runtime_watched: bool,
+    step_classes_checked: bool,
 ) -> list[Violation]:
     """Violations for a staged merge resolution, against both parents."""
     violations: list[Violation] = []
@@ -139,6 +150,27 @@ def _staged_merge_violations(
             )
             if violation is not None:
                 violations.append(violation)
+    if step_classes_checked and DECLARATION_PATH in resolution_paths:
+        violations.extend(
+            _step_class_violations(
+                commit="index",
+                subject="staged changes",
+                steps=_index_declared_step_bodies(),
+                new_ids=_index_new_declaration_step_ids(revisions),
+                template_paths=template_paths,
+                runtime_paths=runtime_paths,
+                mapping_changed=False,
+                revisions=revisions,
+                region_confined=region_changes_confined(
+                    template_paths,
+                    revisions=revisions,
+                    before_text=lambda path: tuple(
+                        _file_at_commit(revision, path) for revision in revisions
+                    ),
+                    after_text=_file_in_index,
+                ),
+            )
+        )
     return violations
 
 
@@ -146,6 +178,7 @@ def _staged_ordinary_violations(
     paths: tuple[str, ...],
     revisions: tuple[str, ...],
     runtime_watched: bool,
+    step_classes_checked: bool,
 ) -> list[Violation]:
     """Violations for a staged index change against the working parents."""
     violations: list[Violation] = []
@@ -207,6 +240,27 @@ def _staged_ordinary_violations(
             )
             if violation is not None:
                 violations.append(violation)
+    if step_classes_checked and DECLARATION_PATH in paths:
+        violations.extend(
+            _step_class_violations(
+                commit="index",
+                subject="staged changes",
+                steps=_index_declared_step_bodies(),
+                new_ids=_index_new_declaration_step_ids(revisions),
+                template_paths=template_paths,
+                runtime_paths=runtime_paths,
+                mapping_changed=False,
+                revisions=revisions,
+                region_confined=region_changes_confined(
+                    template_paths,
+                    revisions=revisions,
+                    before_text=lambda path: tuple(
+                        _file_at_commit(revision, path) for revision in revisions
+                    ),
+                    after_text=_file_in_index,
+                ),
+            )
+        )
     return violations
 
 
@@ -227,7 +281,23 @@ def _staged_violation() -> tuple[Violation, ...]:
     paths = _staged_paths()
     revisions = ("HEAD", merge_head_sha) if merge_head_sha is not None else ("HEAD",)
     runtime_watched = _runtime_watch_introduction("HEAD") is not None
+    step_classes_checked = _step_class_introduction("HEAD") is not None
 
     if merge_head_sha is not None:
-        return tuple(_staged_merge_violations(paths, merge_head_sha, revisions, runtime_watched))
-    return tuple(_staged_ordinary_violations(paths, revisions, runtime_watched))
+        return tuple(
+            _staged_merge_violations(
+                paths,
+                merge_head_sha,
+                revisions,
+                runtime_watched,
+                step_classes_checked,
+            )
+        )
+    return tuple(
+        _staged_ordinary_violations(
+            paths,
+            revisions,
+            runtime_watched,
+            step_classes_checked,
+        )
+    )
