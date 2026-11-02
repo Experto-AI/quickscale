@@ -242,7 +242,7 @@ Every listed gate runs in each of its declared contexts.
 | `check-security-static-analysis` | `make check-security-static-analysis` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `security-static-analysis-gate` |
 | `check-website-migration-smoke` | `make check-website-migration-smoke` | local-serial, local-parallel, hosted, publish | 7 | `website-migration-smoke-gate` |
 | `check-generated-deploy-posture` | `make check-generated-deploy-posture` | local-serial, local-parallel, hosted, publish | 7 | `generated-deploy-posture-gate` |
-| `check-generated-project-automation` | `make check-generated-project-automation` | local-serial, local-parallel, hosted | 7 | `generated-project-automation-gate` |
+| `check-generated-project-automation` | `make check-generated-project-automation` | local-serial, local-parallel, hosted, publish | 7 | `generated-project-automation-gate` |
 | `check-workflow-security` | `make check-workflow-security` | local-serial, local-parallel, hosted, publish | 7 | `workflow-security-gate` |
 | `check-secret-scanning` | `make check-secret-scanning` | local-serial, local-parallel, hosted, publish | 7 | `secret-scanning-gate` |
 | `check-module-conventions` | `make check-module-conventions` | local-serial, local-parallel, hosted, publish | 7 | `module-conventions-gate` |

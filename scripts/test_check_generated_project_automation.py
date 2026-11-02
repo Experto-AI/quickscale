@@ -37,6 +37,33 @@ def test_make_recipe_runs_hosted_and_keeps_lifecycle_isolation() -> None:
     assert '[ "$${GITHUB_ACTIONS:-}" = "true" ]' in gates_mk
 
 
+def test_publish_preflight_runs_the_gate_after_provisioning() -> None:
+    """The release workflow provisions PostgreSQL before executing the gate."""
+    repository_root = Path(__file__).resolve().parents[1]
+    registry = json.loads(
+        (repository_root / "scripts" / "gate_registry.json").read_text(encoding="utf-8")
+    )
+    gate = next(
+        entry for entry in registry["gates"] if entry["id"] == "check-generated-project-automation"
+    )
+    assert "publish" in gate["required_contexts"]
+    assert gate["publish"]["step_name"] == "Run generated-project automation gate"
+
+    workflow = (repository_root / ".github" / "workflows" / "publish.yml").read_text(
+        encoding="utf-8"
+    )
+    provisioning = workflow.index(
+        "      - name: Provision hosted PostgreSQL restricted profile\n"
+        "        run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted"
+    )
+    gate_step = workflow.index(
+        "      - name: Run generated-project automation gate\n"
+        "        run: |\n"
+        "          make check-generated-project-automation"
+    )
+    assert provisioning < gate_step
+
+
 def test_poetry_run_command_maps_rendered_programs() -> None:
     """``poetry run`` maps onto this interpreter for python and pytest commands."""
     assert station._poetry_run_command("poetry run pytest --cov=probe") == [

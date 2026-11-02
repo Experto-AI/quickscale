@@ -123,6 +123,9 @@ jobs:
         run: |
           poetry install --with dev
 
+      - name: Provision hosted PostgreSQL restricted profile
+        run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
+
       # BEGIN GENERATED: publish-gate-steps
       - name: Run core compatibility gate
         run: |
@@ -131,6 +134,10 @@ jobs:
       - name: Run module core imports gate
         run: |
           make check-module-core-imports
+
+      - name: Run generated-project automation gate
+        run: |
+          make check-generated-project-automation
 
       - name: Run org context primitives gate
         run: |
@@ -216,9 +223,6 @@ jobs:
       - name: Run type checking (mypy)
         run: |
           make typecheck -- --core --cli --modules --devtools
-
-      - name: Provision hosted PostgreSQL restricted profile
-        run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
 
       - name: Run unit tests (core + CLI, DB-free)
         run: |

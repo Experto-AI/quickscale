@@ -572,7 +572,8 @@
             "required_contexts": [
                 "local-serial",
                 "local-parallel",
-                "hosted"
+                "hosted",
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-generated-project-automation",
@@ -584,6 +585,10 @@
                 "display_name": "Generated-Project Automation Gate (SA337)",
                 "check_step_name": "Execute the generated project's CI test, migrate, and healthcheck",
                 "postgres_profile": "restricted"
+            },
+            "publish": {
+                "order": 3,
+                "step_name": "Run generated-project automation gate"
             },
             "local": {
                 "order": 12,

@@ -38,8 +38,7 @@ Configuration axes: per-module `enabled`, org mode `solo`/`saas`, `RUNTIME_DATAB
 (`local`/`s3`/`r2`), backups target/automation, worker count, and the generated theme.
 Tooling baseline: ruff, mypy, module-conventions harness, migration-freeze/coverage/secret-scanning
 gates, actionlint/zizmor/Trivy scripts, and the gate registry; the generated-project automation
-gate runs in hosted CI but not yet in the release preflight (finding
-`generated-project-automation-local-only`). Scope: full repository;
+gate runs in hosted CI and the publish preflight (finding resolved). Scope: full repository;
 depth on the delta (runtime URLconf, notifications webhook/admin, generated production settings,
 orgs admin, project-block generation, DR media/restore, update journal, release workflows) and on
 the prior high-risk paths. The generated-project surface has the largest blast radius because users
@@ -202,10 +201,12 @@ items:
                  quickscale_modules/social/src/quickscale_modules_social/admin.py,
                  quickscale_modules/social/tests/test_admin.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
-  - {id: generated-project-automation-local-only, status: open, severity: S3, category: VII,
+  - {id: generated-project-automation-local-only, status: resolved, severity: S3, category: VII,
      title: "The generated-project automation gate is not in the release preflight and did not run before the 0.89.0 tag",
      effort: Small, confidence: High, reality: maintainer-toolchain,
-     anchors: [scripts/gate_registry.json],
+     anchors: [scripts/gate_registry.json, .github/workflows/publish.yml],
+     fix_files: [scripts/gate_registry.json, .github/workflows/publish.yml,
+                 scripts/test_check_generated_project_automation.py],
      depends_on: [], chain: [], first_seen: 2026-10-24, last_verified: 2026-11-02}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist}
   - {id: backups-upload-restore-by-model-permission, status: watchlist}
@@ -246,17 +247,7 @@ Rows record audit-time severity; current status is in the machine-readable index
 
 ## Findings
 
-### S3
-
-- `generated-project-automation-local-only` · **S3 (Moderate × Common)** ·
-  `scripts/gate_registry.json` (`generated-project-automation-gate`; required contexts
-  `local-serial`, `local-parallel`, `hosted`); `.github/workflows/ci.yml`;
-  `docs/technical/roadmap.md` · The gate that executes a freshly generated project's rendered CI
-  test/migrate/healthcheck now runs in hosted CI, but it is not yet in the release preflight. The
-  0.89.0 tag's E2E/publish run failed on generated artifacts (tenant-isolation suite broke
-  `manage.py test`, stale action-pin assertions) that the local gate did not exercise before the
-  tag. Fix: add the hosted gate to the release preflight, keeping the local make target. Effort
-  Small. Confidence High. `depends_on: none` (promoted from watchlist because its trigger fired).
+None open.
 
 ## Safeguard matrix
 
@@ -277,7 +268,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage | prior fixes re-verified |
 | Tenant ORM/RLS | n/a | `TenantManager` + FORCE RLS | n/a | GUC per scope | prior fixes re-verified |
 | Caches / throttles | n/a | per-user/anon scopes | DRF rates | shared cache required | Redis client declared; prior fix verified |
-| Release pipeline | GitHub OIDC / tokens | least privilege, SHA pins | n/a | artifact promotion | `generated-project-automation-local-only` |
+| Release pipeline | GitHub OIDC / tokens | least privilege, SHA pins | n/a | artifact promotion | verified; generated-project automation runs in the publish preflight |
 | Dependencies | n/a | lockfiles/pins | n/a | n/a | postcss advisory retired; fresh audit clean |
 | Backups | n/a | operator/admin gate | checksum/format/migration identity/media capture | dump+sidecar; restore lease | prior fixes re-verified |
 
@@ -290,13 +281,10 @@ tenant-admin default/notice are fixed; no Batch A item remains.
 verified unmatched or non-`email.*` event with `200 {"status": "ignored"}` and records no delivery
 state, with signed tests.
 
-**Batch C — release gate:** `generated-project-automation-local-only` (release preflight; the
-hosted CI binding has landed). This is the only pipeline change and can land independently; adding
-it to the release preflight lengthens the release run, so land it before the next tag, not during a
-release.
+**Batch C — release gate:** fixed 2026-11-02; the generated-project automation gate runs in the
+publish preflight after the hosted PostgreSQL profile is provisioned.
 
-No ordering constraint beyond "land the automation gate before the next release tag." It is the
-only open finding.
+No ordering constraint remains; no open findings.
 
 ## Per-subsystem verdicts
 
@@ -314,8 +302,9 @@ only open finding.
   non-personal organization; non-operators fail-closed); RLS predicate, purge atomicity, last-owner
   guards, role-rank checks, reserved slugs, and the admin authority policy verified; the authority
   watchlist remains.
-- **Release pipeline:** `generated-project-automation-local-only`; action SHA pins,
-  least-privilege permissions, secret scanning, and the gate registry otherwise verified.
+- **Release pipeline:** no open finding; the generated-project automation gate runs in the publish
+  preflight, and action SHA pins, least-privilege permissions, secret scanning, and the gate
+  registry are verified.
 - **Billing:** no new open finding; the metadata-key, webhook-ordering, invoice-failure,
   credit-scope, debit-idempotency, checkout-reuse, zero-credit, and currency-gate fixes are present.
 - **Backups/DR:** no new open finding; restore artifact/snapshot relink, single-transaction restore,
@@ -392,9 +381,9 @@ only open finding.
   submissions changelists as a fresh superuser, asserts the System rows and the "organization not
   selected" notice, covers the sole-non-personal and no-default cases, and keeps the non-operator
   fail-closed case.
-- **The generated-project automation gate is in hosted CI but not in the release path**
-  (`check-generated-project-automation`, `ci_job: generated-project-automation-gate`); add it to
-  the release preflight before the next tag.
+- **Closed 2026-11-02: the generated-project automation gate runs in the release path.** The
+  publish workflow provisions the restricted PostgreSQL profile and executes the gate before
+  building or publishing, and the local make target remains.
 - **No dependency audit this pass.** The Python lockfile was refreshed in the review-tracked SA327
   work, but `pip-audit`/`pnpm audit` was not run. The postcss advisory is now retired by the React
   theme lock refresh (`pnpm audit` and `pnpm audit --prod` are clean on a fresh generated project).
@@ -546,3 +535,9 @@ entry blocks release.
   sees an "organization not selected" notice; non-operators stay fail-closed. The orgs suite covers
   the fresh-superuser forms and submission changelists, the sole-non-personal and no-default cases,
   and the non-operator path. Current open count **1** (S2 0 · S3 1).)
+- 2026-11-02 — `generated-project-automation-local-only`: **resolved** (the publish workflow
+  provisions the restricted PostgreSQL profile and runs `check-generated-project-automation`
+  before building or publishing; the local make target remains, and the registry declares the gate
+  in the publish context). Current open count **1** (S2 0 · S3 1).
+- 2026-11-02 — both fixes merged: `tenant-admin-default-org` and
+  `generated-project-automation-local-only` are fixed. Current open count **0** (S2 0 · S3 0).
