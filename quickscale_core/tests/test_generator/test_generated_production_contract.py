@@ -9,6 +9,7 @@ development flag permits it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 import os
 import subprocess
@@ -126,6 +127,76 @@ def test_production_settings_exempt_both_probes() -> None:
     assert 'config("QUICKSCALE_ALLOW_LOCAL_MEDIA", default=False, cast=bool)' in (
         production
     )
+
+
+def _execute_email_block(
+    production: str,
+    *,
+    module_settings: dict[str, str] | None = None,
+    environ: dict[str, str] | None = None,
+) -> dict[str, object]:
+    """Execute the rendered email block as the generated settings module would."""
+    block = production.split("# Email configuration", 1)[1].split("# Static files", 1)[
+        0
+    ]
+    block += production.split("# ADMINS - receive error emails", 1)[1]
+    namespace: dict[str, object] = dict(module_settings or {})
+
+    def config(
+        key: str,
+        default: object = "",
+        cast: Callable[[object], object] | None = None,
+    ) -> object:
+        value = (environ or {}).get(key, default)
+        return cast(value) if cast is not None else value
+
+    namespace["config"] = config
+    exec(block, namespace)
+    return namespace
+
+
+def test_production_settings_never_invent_a_project_email_domain() -> None:
+    """Error-mail fallbacks never use an undelegated <project>.com address."""
+    for selected_modules in (None, [], ["notifications"]):
+        production = _render(
+            "project_name/settings/production.py.j2",
+            selected_modules=selected_modules,
+        )
+
+        assert "@testproject.com" not in production
+        assert "testproject.com" not in production
+
+
+def test_production_settings_follow_a_module_supplied_sender() -> None:
+    """A sender projected by an installed module feeds every error-mail fallback.
+
+    The sender arrives through the composed module settings, so a module added
+    after generation updates the fallbacks without regenerating the project.
+    """
+    production = _render("project_name/settings/production.py.j2")
+    namespace = _execute_email_block(
+        production,
+        module_settings={"DEFAULT_FROM_EMAIL": "ops@bap-web.example"},
+    )
+
+    assert namespace["DEFAULT_FROM_EMAIL"] == "ops@bap-web.example"
+    assert namespace["ADMINS"] == [("Admin", "ops@bap-web.example")]
+
+
+def test_production_settings_require_admin_email_without_a_sender() -> None:
+    """Without a configured sender, error mail needs an explicit ADMIN_EMAIL."""
+    production = _render("project_name/settings/production.py.j2")
+
+    empty = _execute_email_block(production)
+    assert empty["DEFAULT_FROM_EMAIL"] == "webmaster@localhost"
+    assert empty["SERVER_EMAIL"] == "root@localhost"
+    assert empty["ADMINS"] == []
+
+    configured = _execute_email_block(
+        production,
+        environ={"ADMIN_EMAIL": "owner@example.com"},
+    )
+    assert configured["ADMINS"] == [("Admin", "owner@example.com")]
 
 
 def test_readiness_checks_the_database_and_pending_migrations() -> None:

@@ -41,7 +41,7 @@ Sessions measure state instead of trusting this text.
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
-Track 1: SA334.5 (email fallback) ─► SA337.b (release preflight, after SA337.a)
+Track 1: SA334.5 (email fallback) done ─► SA337.b (release preflight, after SA337.a)
 Track 2: SA334.1–4 ─► SA338 (after SA336)
 Track 3: SA335 ∥ SA337.a ∥ SA277 (b) ─► SA336 (after SA335, SA334.1) ─► SA339 (after SA338)
      portal (deferred): SA153 ─► SA154
@@ -87,15 +87,14 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA334.5 | yes | yes | yes |
+| 1 | SA337.b (after SA337.a) | no | yes | yes |
 | 2 | SA334.1 | yes | yes | yes |
 | 3 | SA335 (beside it: SA337.a, SA277 (b)) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
 - Track 1: generated-project templates, the theme and managed hooks, release workflows, and
-  the deferred portal. Audit handoffs: the generated email fallback (SA334.5) and the release
-  preflight (SA337.b).
+  the deferred portal. Audit handoffs: the release preflight (SA337.b).
 - Track 2: dependency manifests, locks and advisory disposition; module runtime code and tests in
   billing, CRM, orgs, auth, storage, forms, listings and notifications; media ownership keys and
   purge (SA338).
@@ -125,7 +124,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 - [ ] **SA334 — Land the post-cutover QuickScale fixes and their shared admin/webhook contracts.**
 
-  The slices are independent and file-disjoint; the email-fallback slice is a Track 1 handoff.
+  The slices are independent and file-disjoint; the email-fallback slice was a Track 1 handoff.
 
   **Slices:**
   - [ ] (1) React shell route (Tier 1, Track 2). Audit `react-shell-route-capturing-group` (S2).
@@ -158,12 +157,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
     Acceptance: a fresh superuser session lists System forms and submissions under the restricted
     runtime role; tests cover both. Context:
     [tenant admin](#sa334-context--tenant-admin-default-organization).
-  - [ ] (5) Generated email fallback (Tier 1, Track 1). Audit `generated-email-fallback-domain`.
-    Derive the fallbacks from the notifications sender when the module is present; otherwise
-    require `ADMIN_EMAIL` or leave `ADMINS` empty instead of inventing `<project>.com`; add a
-    rendered-settings test that forbids the invented domain. Acceptance: a generated project
-    contains no `{{ project_name }}.com` address. Context:
-    [notifications](#sa334-context--notifications).
+  - [x] (5) Generated email fallback (Tier 1, Track 1). Audit `generated-email-fallback-domain`.
 
   `bap-web` then drops its local notifications hot-patch (`b3d45589`) by updating QuickScale.
 
@@ -324,9 +318,9 @@ Found on production `bap-web`; hot-patched in `bap-web`'s copy of the notificati
    matches, and non-email events fail field extraction, so Resend retries and can eventually disable
    the endpoint.
 3. **Invented email domains in generated projects.**
-   `generator/templates/project_name/settings/production.py.j2` falls back to
+   `generator/templates/project_name/settings/production.py.j2` fell back to
    `noreply@`/`server@`/`admin@{{ project_name }}.com`. On `bap-web` `ADMINS` went to
-   `admin@bap-web.com` (no DNS), so production error mail bounced unseen.
+   `admin@bap-web.com` (no DNS), so production error mail bounced unseen. Fixed in slice 5.
 
 <a id="sa334-context--react-shell-route"></a>
 

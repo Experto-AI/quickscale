@@ -179,7 +179,7 @@ items:
                quickscale_modules/notifications/src/quickscale_modules_notifications/services.py,
                quickscale_modules/notifications/src/quickscale_modules_notifications/views.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
-  - {id: generated-email-fallback-domain, status: open, severity: S3, category: VI,
+  - {id: generated-email-fallback-domain, status: fixed, severity: S3, category: VI,
      title: "Generated projects invent an undelegated <project>.com address for error mail",
      effort: Small, confidence: High, reality: generated-project,
      anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2],
@@ -222,6 +222,8 @@ items:
 
 ## Summary table
 
+Rows record audit-time severity; current status is in the machine-readable index above.
+
 | ID | Sev | Cat | Title | Effort | Conf | Since |
 |---|---|---|---|---|---|---|
 | `react-shell-route-capturing-group` | S2 | I | Profile/settings shell route passes a captured segment to a request-only view | Trivial | High | new (quick win) |
@@ -232,6 +234,9 @@ items:
 | `generated-project-automation-local-only` | S3 | VII | Generated-project automation gate is local-only; the 0.89.0 tag failed on generated artifacts | Small | High | promoted |
 
 ## Findings
+
+Findings marked `status: fixed` in the machine-readable index keep the audit-time evidence below;
+their `Fix:` text records what the fix required, not outstanding work.
 
 ### S2
 
@@ -359,8 +364,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 ## Fix order and batching
 
 **Batch A — quick wins, independent:** `react-shell-route-capturing-group` (one regex + test),
-`notifications-admin-recipient-count` (one readonly field + test),
-`generated-email-fallback-domain` (production template + test), `tenant-admin-default-org`
+`notifications-admin-recipient-count` (one readonly field + test), `tenant-admin-default-org`
 (admin default/notice + tests). These touch disjoint files and can run in parallel.
 
 **Batch B — notifications contract:** `notifications-webhook-unmatched-event` (service/view
@@ -381,8 +385,9 @@ findings touch the same file.
 - **Notifications:** `notifications-admin-recipient-count` and
   `notifications-webhook-unmatched-event`; signature-over-raw-body, event-id dedup, forward-only
   delivery status, parent-message locking, and the settings admin page verified.
-- **Generator/settings/email:** `generated-email-fallback-domain`; production SECRET_KEY/DB/host/
-  cookie/proxy/Redis/media guards verified; `predeploy.sh`/`start.sh` contract re-read.
+- **Generator/settings/email:** no open finding (the generated email fallback is fixed); production
+  SECRET_KEY/DB/host/cookie/proxy/Redis/media guards verified; `predeploy.sh`/`start.sh` contract
+  re-read.
 - **Orgs/admin:** `tenant-admin-default-org`; RLS predicate, purge atomicity, last-owner guards,
   role-rank checks, reserved slugs, and the admin authority policy verified; the authority
   watchlist remains.
@@ -454,8 +459,9 @@ findings touch the same file.
 - **No signed unmatched/non-email webhook test.** Add a signed `contact.created` event and a signed
   `email.*` event with an unknown `email_id`; assert 200 `ignored`, while bad signature and
   malformed payload stay 400.
-- **No generated-settings test forbids invented domains.** Render a project without `ADMIN_EMAIL`
-  and assert no `@<project>.com` address (or assert the documented required variable).
+- **Closed 2026-11-02: a generated-settings test forbids invented domains.** The production
+  settings contract test renders the email-fallback block, asserts no `@<project>.com` address, and
+  checks that a module-supplied sender or `ADMIN_EMAIL` drives `ADMINS`.
 - **No fresh-database test for the fresh-superuser tenant admin.** Add the default/notice case and
   keep the non-operator fail-closed case.
 - **The generated-project automation gate is not in the hosted release path**
@@ -508,8 +514,9 @@ entry blocks release.
 
 - **Does a generated project use a request-only `react_shell_view` function?** Yes for `bap-web`;
   the finding stays S2. If every supported project used the generated `TemplateView`, it would be S4.
-- **Is `ADMIN_EMAIL` set in production for every generated project?** A yes demotes
-  `generated-email-fallback-domain` to a documentation note; a no keeps S3.
+- **Is `ADMIN_EMAIL` set in production for every generated project?** This no longer changes the
+  fixed `generated-email-fallback-domain` finding: generated settings use a module-supplied sender
+  or `ADMIN_EMAIL` and never invent a domain.
 - **Is Resend subscribed to account-wide and non-email events in production?** Yes on `bap-web`; the
   unmatched-webhook finding stays S3. If the account subscribes only to module-sent `email.*`
   events, the reachability drops.
@@ -588,3 +595,9 @@ entry blocks release.
 - 2026-11-02 — reconciliation counts: prior still-open **0**; prior resolved **43**; prior withdrawn
   **1**; carried watchlist **23**; accepted **0**; regressed **0**; superseded **0**; new open **5**;
   promoted **1**; new watchlist **0**. Total open **6** (S2 1 · S3 5).
+- 2026-11-02 — `generated-email-fallback-domain`: **fixed** (generated production settings no longer
+  default `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, or `ADMINS` to `noreply@`/`server@`/`admin@<project>.com`.
+  The email block remembers the sender a module projects onto `DEFAULT_FROM_EMAIL` before installing
+  Django's localhost fallbacks, so `ADMINS` follows a configured sender or an explicit `ADMIN_EMAIL`
+  and stays empty when neither exists. A rendered-settings test forbids the invented domain, and the
+  template change carries the `sa334-5-generated-email-fallback` adoption step).
