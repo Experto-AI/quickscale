@@ -26,7 +26,7 @@ class TestPlanCommandBasic:
         with runner.isolated_filesystem():
             result = runner.invoke(plan, ["123invalid"])
 
-            assert result.exit_code != 0
+            assert result.exit_code == 2
             assert "not a valid project slug" in result.output
 
     def test_plan_without_project_slug_aborts_with_usage(self):
@@ -35,7 +35,7 @@ class TestPlanCommandBasic:
         with runner.isolated_filesystem():
             result = runner.invoke(plan, [])
 
-            assert result.exit_code != 0
+            assert result.exit_code == 2
             assert "PROJECT_SLUG is required" in result.output
             assert "Usage examples" in result.output
 
@@ -54,7 +54,7 @@ class TestPlanCommandBasic:
         with runner.isolated_filesystem():
             result = runner.invoke(plan, ["myapp", "--package", package])
 
-            assert result.exit_code != 0
+            assert result.exit_code == 2
             assert message in result.output
 
     def test_plan_help(self):
@@ -460,7 +460,7 @@ class TestFacadePatchTargets:
 
         monkeypatch.setattr(_plan_new_project, "_validate_package_name", reject)
 
-        with pytest.raises(click.Abort):
+        with pytest.raises(click.BadParameter):
             _plan_new_project._resolve_project_package("myapp", "valid_package")
 
         assert rejected == ["valid_package"]

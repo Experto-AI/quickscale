@@ -43,6 +43,7 @@ def _execute_apply_steps(
     split_ref_overrides: Mapping[str, str] | None = None,
     *,
     split_refs_from_branches: bool = False,
+    non_interactive: bool = False,
 ) -> None:
     """Execute the apply steps after confirmation."""
     click.echo("\n" + "=" * 50)
@@ -124,6 +125,7 @@ def _execute_apply_steps(
             ctx.delta,
             ctx.existing_state,
             has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
+            non_interactive=non_interactive,
         )
 
         _execute_apply_steps_locked(
@@ -135,6 +137,7 @@ def _execute_apply_steps(
             project_generated=project_generated,
             has_pending_post_embed_recovery=has_pending_post_embed_recovery,
             split_ref_overrides=split_ref_overrides,
+            non_interactive=non_interactive,
         )
 
         # Record the confirmed adoption after apply's own final state write,
@@ -460,6 +463,7 @@ def _run_docker_startup_step(
     verbose_docker: bool,
     should_run: Callable[[int], bool],
     checkpoint_step: Callable[..., None],
+    non_interactive: bool = False,
 ) -> bool | None:
     """Run step 12: optional Docker startup; return whether Docker started."""
     docker_started: bool | None = None
@@ -467,7 +471,10 @@ def _run_docker_startup_step(
         if should_auto_start_docker:
             if _runtime._should_check_stale_volumes(
                 ctx
-            ) and not _runtime._preflight_stale_docker_volumes(ctx.output_path):
+            ) and not _runtime._preflight_stale_docker_volumes(
+                ctx.output_path,
+                non_interactive=non_interactive,
+            ):
                 _finalize._abort_after_post_embed_failure(
                     ctx,
                     checkpoint_tree_id=checkpoint_tree_id,
@@ -573,6 +580,7 @@ def _execute_apply_steps_locked(
     project_generated: bool = False,
     has_pending_post_embed_recovery: bool = False,
     split_ref_overrides: Mapping[str, str] | None = None,
+    non_interactive: bool = False,
 ) -> None:
     """Execute the apply steps while holding the advisory lock.
 
@@ -716,6 +724,7 @@ def _execute_apply_steps_locked(
     _finalize._confirm_destructive_remote_phase(
         should_auto_start_docker=should_auto_start_docker,
         should_run_local_migrations=should_run_local_migrations,
+        non_interactive=non_interactive,
     )
 
     _run_mutable_config_step(
@@ -729,6 +738,7 @@ def _execute_apply_steps_locked(
         verbose_docker=verbose_docker,
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
+        non_interactive=non_interactive,
     )
     _run_migration_step(
         ctx,

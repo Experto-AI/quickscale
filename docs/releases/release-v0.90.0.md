@@ -19,11 +19,18 @@ major-version change that touches the generated form schema.
 - **Patched React theme dependencies.** A fresh `showcase_react` project resolves zod 4.6.7,
   undici 8.12.x, postcss-selector-parser 6.1.5, and minimatch 11.0.x, with no known
   vulnerabilities in the full or production audit.
+- **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
+  `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
+  automation run without reproducing a keystroke sequence.
 - **Generated error mail has a real sender.** Production settings derive `DEFAULT_FROM_EMAIL`,
   `SERVER_EMAIL`, and `ADMINS` from the notifications module's applied sender when it is
   installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
 
 ## Breaking changes
+
+- **Update's continue prompt defaults to yes.** Pressing Enter at `quickscale update`'s
+  "Continue with update?" prompt proceeds, and a declined prompt now exits nonzero like the other
+  automated commands instead of returning success.
 
 - **zod 4.** The theme's form schema moves from zod 3 to zod 4 and uses `z.email()`/`z.url()` for
   typed fields. A project that keeps its earlier `frontend/src/components/forms/FormRenderer.tsx`
@@ -41,3 +48,5 @@ major-version change that touches the generated form schema.
    sender a module projects onto `DEFAULT_FROM_EMAIL` before installing Django's localhost
    fallbacks, and `ADMINS` uses that sender or an explicit `ADMIN_EMAIL`, staying empty when
    neither exists.
+4. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
+   `update`, and `remove`; unattended removal continues to use `--force`.

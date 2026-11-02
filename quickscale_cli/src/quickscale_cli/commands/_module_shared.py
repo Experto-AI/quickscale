@@ -13,6 +13,7 @@ import click
 
 
 import quickscale_cli.utils.auth_migration as _auth_migration
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_core.manifest.loader as _loader
@@ -223,7 +224,9 @@ def _check_auth_module_migrations(
     click.echo(
         "\n❓ Continue anyway? (only if you intentionally accept data-loss remediation)"
     )
-    if not click.confirm("Continue?", default=False):
+    if not _interaction.confirm(
+        "Continue?", default=False, non_interactive=non_interactive
+    ):
         click.echo("\n❌ Embedding cancelled")
         return False
 

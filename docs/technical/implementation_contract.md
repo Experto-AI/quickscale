@@ -53,7 +53,7 @@ Legacy release-era labels in older text are historical only. Documentation descr
 - Apply acquires an advisory lock around `state.yml` read/modify/write so concurrent `apply` operations fail closed instead of racing.
 - Apply is declarative, incremental and idempotent.
 - **Recovery semantics:** `.quickscale/state.yml` is the sole applied-state owner. After each non-destructive step completes, a checkpoint is written to the recovery ledger (`.quickscale/apply-recovery.yml`) via `ApplyExecutor.checkpoint_step()`; the ledger carries the resume checkpoint, diagnostic progress, and the git-index checkpoint only. The update transaction is separate: `.quickscale/update-journal.yml` records the pre-pull commit and every module's verified target before the first pull; the update applies the whole set to one in-memory state, writes `state.yml` once, commits the set once, and clears the journal. A pending journal makes `quickscale apply` and `quickscale deploy railway` refuse; the next `quickscale update` restores the transaction's tracking files, keeps every module already at its recorded target, pulls the rest, and finalizes the set. The state-mutating checkpoints (the post-embed snapshot and managed-file hash capture) also write the live snapshot to `state.yml` before the ledger checkpoint, so an interrupted apply leaves the authoritative file current. On rerun, `ApplyExecutor.find_first_unsatisfied_step()` reads `RecoveryLedger.resume_checkpoint` and returns the first incomplete step; applied state is read from `state.yml`, never from the ledger. A ledger without `resume_checkpoint` triggers a full rerun. A ledger written before this contract is read once as a compatibility input: its embedded snapshot is materialized into `state.yml` under the apply lock (modules whose directories no longer exist are not resurrected), after which the ledger is a pointer.
-- **Late destructive confirmation gate:** Steps 11–16 (mutable config, Docker startup, database migrations, Railway deploy, state finalization, next-steps display) are grouped into a separately-confirmable phase after step 10 completes. The operator is prompted with an explicit list of pending destructive/remote operations and must confirm before the phase executes. A test-only bypass flag (`_AF5_DESTRUCTIVE_CONFIRM_BYPASS`) exists for automated test scenarios. This design keeps the non-destructive steps 1–10 (embed, wiring, env-sync, dependency setup) always safe to re-run.
+- **Late destructive confirmation gate:** Steps 11–16 (mutable config, Docker startup, database migrations, Railway deploy, state finalization, next-steps display) are grouped into a separately-confirmable phase after step 10 completes. The operator is prompted with an explicit list of pending destructive/remote operations and must confirm before the phase executes; `--yes`/`--non-interactive` takes the prompt's declared (confirming) default. A test-only bypass flag (`_AF5_DESTRUCTIVE_CONFIRM_BYPASS`) exists for automated test scenarios. This design keeps the non-destructive steps 1–10 (embed, wiring, env-sync, dependency setup) always safe to re-run.
 - **Fault-injection harness:** A deterministic test harness kills apply execution after step N, verifies the recovery ledger captures the correct checkpoint, then reruns and asserts convergence to a fully satisfied state across all 16 steps. A CLI-level regression kills after step 4 and asserts the resumed state still carries `managed_files` and adopted contract steps, and that an edited managed file remains drift.
 
 <a id="module-configuration-strategy"></a>
@@ -146,9 +146,21 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 - `quickscale logs [service]` accepts the services declared in the project's `docker-compose.yml`
   (`backend`, `frontend`, and `db` in generated projects); `--tail` accepts a line count or `all`.
 
+**Non-interactive mode and exit codes:**
+- `quickscale plan`, `apply`, `update` and `remove` accept `--yes` (alias
+  `--non-interactive`). It suppresses prompting: every prompt answers with its
+  declared default, so an unattended run is deterministic. `remove`'s deletion
+  confirmation declares "no"; unattended removal still uses `--force`.
+- The CLI exits `0` on success, `1` when the operator cancels a prompt or the
+  command fails, and `2` on a usage error. A cancellation is not reported as
+  success.
+
 **Primary Workflow:**
-- `quickscale plan <project>` - Create configuration interactively.
-- `quickscale apply [config.yml]` - Execute configuration to generate or update the project.
+- `quickscale plan <project>` - Create configuration interactively, or take the
+  wizard defaults with `--yes`.
+- `quickscale apply [config.yml]` - Execute configuration to generate or update
+  the project; `--yes` accepts the apply and destructive/remote prompts'
+  declared defaults.
 
 **Development Commands:**
 - `quickscale up` - Start Docker services.
@@ -171,7 +183,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 **Module Management Commands:**
 - `quickscale status` - Show project and module status.
 - `quickscale update` - Update installed modules; refuse local edits under `modules/<name>/` and unverifiable recorded trees unless `--allow-local-changes` is passed. It verifies each module's sealed release tag and split-branch tree before the first pull, journals the set, writes `.quickscale/state.yml` once, commits the set once, and refreshes `poetry.lock` after the set's dependency entries change; the next run resumes an interrupted set without re-pulling an already merged target.
-- `quickscale remove <module>` - Remove an embedded module.
+- `quickscale remove <module>` - Remove an embedded module; `--force` skips the confirmation and `--yes` takes its declared (declining) default.
 - `quickscale push --module <name>` - Contribute module improvements.
 
 **Not currently shipped:**

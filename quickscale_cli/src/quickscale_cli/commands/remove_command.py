@@ -39,6 +39,7 @@ from quickscale_cli.commands.remove_output import (
     _show_removal_warning,
     _show_success_message,
 )
+import quickscale_cli.commands.interaction as _interaction
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.utils.theme_validation import (
     ThemeValidationError,
@@ -575,7 +576,13 @@ def _perform_removal_steps(
     is_flag=True,
     help="Keep database tables (don't run reverse migrations)",
 )
-def remove(module_name: str, force: bool, keep_data: bool) -> None:
+@_interaction.non_interactive_option
+def remove(
+    module_name: str,
+    force: bool,
+    keep_data: bool,
+    non_interactive: bool,
+) -> None:
     """
     Remove an embedded module from the project.
 
@@ -636,9 +643,11 @@ def remove(module_name: str, force: bool, keep_data: bool) -> None:
     _show_removal_warning(module_name, keep_data)
 
     if not force:
-        if not click.confirm(f"\n❓ Remove module '{module_name}'?", default=False):
-            click.echo("❌ Cancelled")
-            raise click.Abort()
+        _interaction.confirm_or_cancel(
+            f"\n❓ Remove module '{module_name}'?",
+            default=False,
+            non_interactive=non_interactive,
+        )
 
     # Acquire advisory lock after confirmation but before mutation.
     lock = AdvisoryLock(project_path, operation="remove")

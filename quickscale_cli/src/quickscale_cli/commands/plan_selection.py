@@ -8,6 +8,8 @@ from quickscale_core.contracts.module_catalog import (
     get_module_readiness_reason,
 )
 
+import quickscale_cli.commands.interaction as _interaction
+
 # Available themes for selection
 AVAILABLE_THEMES = [
     ("showcase_react", "React + TypeScript + shadcn/ui (default, production-ready)"),
@@ -51,16 +53,17 @@ def _get_theme_by_name(name: str) -> str | None:
     return None
 
 
-def _select_theme() -> str:
+def _select_theme(*, non_interactive: bool = False) -> str:
     """Interactive theme selection."""
     click.echo("\n🎨 Select a theme for your project:")
     for i, (tid, description) in enumerate(AVAILABLE_THEMES, start=1):
         click.echo(f"  {i}. {tid} - {description}")
 
     while True:
-        choice = click.prompt(
+        choice = _interaction.prompt_value(
             "\nEnter theme number or name",
             default="1",
+            non_interactive=non_interactive,
             show_default=True,
         )
 
@@ -139,7 +142,11 @@ def _parse_module_selection(
     return selected
 
 
-def _select_modules(*, include_experimental: bool = False) -> list[str]:
+def _select_modules(
+    *,
+    include_experimental: bool = False,
+    non_interactive: bool = False,
+) -> list[str]:
     """Interactive module selection."""
     available_modules = _get_module_choices(include_experimental=include_experimental)
     click.echo("\n📦 Select modules to embed (optional):")
@@ -156,9 +163,10 @@ def _select_modules(*, include_experimental: bool = False) -> list[str]:
     )
 
     while True:
-        choice = click.prompt(
+        choice = _interaction.prompt_value(
             "Select modules",
             default="",
+            non_interactive=non_interactive,
             show_default=False,
         )
 

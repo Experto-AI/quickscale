@@ -31,6 +31,7 @@ import quickscale_core.apply.steps as _steps
 import quickscale_cli.utils.docker_utils as _docker_utils
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._git_ops as _git_ops
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.contracts.resolvers as _resolvers
 import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.manifest.loader_errors as _loader_errors
@@ -126,7 +127,11 @@ def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
     return not ctx.had_existing_state
 
 
-def _preflight_stale_docker_volumes(project_path: Path) -> bool:
+def _preflight_stale_docker_volumes(
+    project_path: Path,
+    *,
+    non_interactive: bool = False,
+) -> bool:
     """Handle leftover Compose volumes before a new project starts Docker.
 
     Compose names volumes after the project directory, so a freshly generated
@@ -134,7 +139,8 @@ def _preflight_stale_docker_volumes(project_path: Path) -> bool:
     name.  The stale database still carries that project's migration history,
     and Django then aborts with ``InconsistentMigrationHistory`` — an error
     that says nothing about the real cause.  Detect it first and let the
-    operator remove the leftovers (destructive, so never automatic).
+    operator remove the leftovers; non-interactive mode takes the prompt's
+    declared default, which removes them.
 
     Returns:
         True when it is safe to continue, False when the operator declined
@@ -163,8 +169,10 @@ def _preflight_stale_docker_volumes(project_path: Path) -> bool:
         return True
 
     click.echo("")
-    if not click.confirm(
-        "Remove these volumes and start from a clean database?", default=True
+    if not _interaction.confirm(
+        "Remove these volumes and start from a clean database?",
+        default=True,
+        non_interactive=non_interactive,
     ):
         click.secho(
             "\n❌ Keeping the existing volumes. Docker startup would fail on "

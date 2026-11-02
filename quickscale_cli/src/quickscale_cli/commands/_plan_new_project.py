@@ -12,6 +12,7 @@ from typing import Any
 from quickscale_core.schema.config_schema import QuickScaleConfig
 
 import quickscale_core.utils.file_utils as _file_utils
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_core.schema.config_schema as _config_schema
 import click
@@ -21,15 +22,28 @@ import quickscale_core.utils.theme_validation as _theme_validation
 import re
 
 
-def _configure_docker() -> tuple[bool, bool, bool]:
+def _configure_docker(*, non_interactive: bool = False) -> tuple[bool, bool, bool]:
     """Interactive Docker configuration"""
     click.echo("\n🐳 Docker Configuration:")
-    start = click.confirm("  Start Docker services after apply?", default=True)
-    build = click.confirm("  Build Docker images?", default=True) if start else False
+    start = _interaction.confirm(
+        "  Start Docker services after apply?",
+        default=True,
+        non_interactive=non_interactive,
+    )
+    build = (
+        _interaction.confirm(
+            "  Build Docker images?",
+            default=True,
+            non_interactive=non_interactive,
+        )
+        if start
+        else False
+    )
     create_superuser = (
-        click.confirm(
+        _interaction.confirm(
             "  Create Django superuser on first startup?",
             default=False,
+            non_interactive=non_interactive,
         )
         if start
         else False
@@ -44,7 +58,7 @@ def _validate_new_project_slug(slug: str | None) -> str:
         Validated project slug
 
     Raises:
-        _plan_command.click.Abort: If name is invalid
+        click.UsageError: If the slug is missing or invalid
     """
     if not slug:
         click.secho(
@@ -62,7 +76,7 @@ def _validate_new_project_slug(slug: str | None) -> str:
         click.echo(
             "   quickscale plan --reconfigure      # Reconfigure existing", err=True
         )
-        raise click.Abort()
+        raise click.UsageError("PROJECT_SLUG is required for new projects")
 
     is_valid, error_message = _file_utils.validate_project_name(slug)
     if not is_valid:
@@ -72,7 +86,7 @@ def _validate_new_project_slug(slug: str | None) -> str:
             err=True,
         )
         click.echo(f"   {error_message}", err=True)
-        raise click.Abort()
+        raise click.UsageError(f"invalid project slug: {slug!r}")
 
     return slug
 
@@ -92,20 +106,31 @@ def _validate_package_name(package_name: str) -> None:
         )
 
 
-def _resolve_project_package(slug: str, explicit_package: str | None) -> str:
+def _resolve_project_package(
+    slug: str,
+    explicit_package: str | None,
+    *,
+    non_interactive: bool = False,
+) -> str:
     """Resolve package from option or prompt."""
     default_package = slug.replace("-", "_")
     package_name = explicit_package
     if package_name is None:
-        package_name = click.prompt(
+        package_name = _interaction.prompt_value(
             "\nPython package name",
             default=default_package,
+            non_interactive=non_interactive,
             show_default=True,
         )
 
     try:
         _validate_package_name(package_name)
     except ValueError as e:
+        # An explicit --package is an invocation argument, so an invalid value
+        # is a usage error.  A value typed at the prompt is a command input;
+        # it keeps the ordinary failure path.
+        if explicit_package is not None:
+            raise click.BadParameter(str(e), param_hint="--package") from e
         click.secho(f"\n❌ Error: {e}", fg="red", err=True)
         raise click.Abort() from e
     return package_name
@@ -118,7 +143,11 @@ def _determine_output_path_for_plan(slug: str, output: str | None) -> Path:
     return _pathlib.Path.cwd() / slug / "quickscale.yml"
 
 
-def _check_output_path_exists(output_path: Path) -> None:
+def _check_output_path_exists(
+    output_path: Path,
+    *,
+    non_interactive: bool = False,
+) -> None:
     """Check if output path exists and confirm overwrite."""
     if not output_path.exists():
         return
@@ -127,9 +156,11 @@ def _check_output_path_exists(output_path: Path) -> None:
         f"\n⚠️  Configuration file already exists: {output_path}",
         fg="yellow",
     )
-    if not click.confirm("Overwrite?", default=False):
-        click.echo("❌ Cancelled")
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "Overwrite?",
+        default=False,
+        non_interactive=non_interactive,
+    )
 
 
 def _save_config_with_validation(yaml_content: str, output_path: Path) -> None:
@@ -156,6 +187,7 @@ def _build_new_project_config(
     docker_create_superuser: bool,
     *,
     configure_modules: bool,
+    non_interactive: bool = False,
 ) -> QuickScaleConfig:
     """Assemble a new-project configuration after interactive selection."""
     module_options: dict[str, dict[str, Any]] = {
@@ -167,6 +199,7 @@ def _build_new_project_config(
                 selected_modules,
                 module_options,
                 new_modules=set(selected_modules),
+                non_interactive=non_interactive,
             )
         )
 
@@ -185,6 +218,7 @@ def _build_new_project_config(
                 required_modules,
                 module_options,
                 new_modules=set(required_modules),
+                non_interactive=non_interactive,
             )
         )
 
@@ -208,6 +242,8 @@ def _preview_and_save_new_config(
     output_path: Path,
     validated_slug: str,
     yaml_content: str,
+    *,
+    non_interactive: bool = False,
 ) -> None:
     """Preview, preflight, and save a new-project configuration."""
     click.echo("\n" + "=" * 50)
@@ -216,9 +252,11 @@ def _preview_and_save_new_config(
     click.echo(yaml_content)
     click.echo("=" * 50)
 
-    if not click.confirm("\n💾 Save configuration?", default=True):
-        click.echo("❌ Cancelled")
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "\n💾 Save configuration?",
+        default=True,
+        non_interactive=non_interactive,
+    )
 
     # Run read-only theme preflight before saving (checks state/recovery
     # files only — the config file is about to be written/overwritten so

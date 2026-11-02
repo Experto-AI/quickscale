@@ -28,6 +28,7 @@ from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAM
 
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema
@@ -172,6 +173,7 @@ def _handle_delta_and_existing_state(
     *,
     has_pending_post_embed_recovery: bool = False,
     has_pending_provenance_repair: bool = False,
+    non_interactive: bool = False,
 ) -> None:
     """Handle delta display and abort conditions for existing state."""
     if existing_state is None:
@@ -196,7 +198,7 @@ def _handle_delta_and_existing_state(
         click.secho(
             "\n✅ Nothing to do. Configuration matches applied state.", fg="green"
         )
-        raise click.Abort()
+        raise _interaction.NoChangesRequired()
 
     _config._abort_for_config_driven_module_removals(delta)
 
@@ -212,8 +214,11 @@ def _handle_delta_and_existing_state(
         click.echo(
             "   Theme changes require regenerating the entire project from scratch.",
         )
-        if not click.confirm("Continue anyway?", default=False):
-            raise click.Abort()
+        _interaction.confirm_or_cancel(
+            "Continue anyway?",
+            default=False,
+            non_interactive=non_interactive,
+        )
 
 
 def _prepare_apply_context(config_path: Path) -> ApplyContext:

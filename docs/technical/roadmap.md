@@ -31,8 +31,7 @@ Sessions measure state instead of trusting this text.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA334 | Land the post-cutover QuickScale fixes and their shared admin/webhook contracts | 2 | — | Required |
-| SA335 | Make CLI automation non-interactive with one cancellation/exit-code contract | 3 | — | Required |
-| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | SA335, SA334 | Required |
+| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | SA334 | Required |
 | SA337 | Bind the generated-project automation gate to hosted CI and the release preflight | 3 | — | Required |
 | SA338 | Give uploaded media an owner and a purge deletion path | 2 | SA336 | Optional |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
@@ -43,7 +42,7 @@ Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-t
 ```text
 Track 1: SA334.5 (email fallback) done ─► SA337.b (release preflight, after SA337.a)
 Track 2: SA334.1–4 ─► SA338 (after SA336)
-Track 3: SA335 ∥ SA337.a ∥ SA277 (b) ─► SA336 (after SA335, SA334.1) ─► SA339 (after SA338)
+Track 3: SA335 done ─► SA337.a ∥ SA277 (b) ─► SA336 (after SA334.1) ─► SA339 (after SA338)
      portal (deferred): SA153 ─► SA154
 ```
 
@@ -79,8 +78,8 @@ within it. Later batches wait only for the named predecessor.
 
 SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
 about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
-ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337.a and SA335 are
-the two Track 3 starters; SA277 (b) can run beside them. SA338.a waits for SA336 so the media
+ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337.a and SA277 (b)
+are the two remaining Track 3 starters. SA338.a waits for SA336 so the media
 migration ships as a deterministic adoption step, not another self-asserted one.
 
 ### Track states
@@ -89,7 +88,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 |---|---|---|---|---|
 | 1 | SA337.b (after SA337.a) | no | yes | yes |
 | 2 | SA334.3 | yes | yes | yes |
-| 3 | SA335 (beside it: SA337.a, SA277 (b)) | yes | yes | yes |
+| 3 | SA337.a (beside it: SA277 (b)) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -189,17 +188,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
     records 58/61. Record the trend; if SA336 has landed, re-count under the new classes; validate
     links and smoke instructions (Tier 1, Track 3).
 
-- [ ] **SA335 — Make CLI automation non-interactive with one cancellation/exit-code contract.**
-
-  Architecture audit rank 2, `cli-headless-gap` (S, now). `apply`, `update`, `remove` and the
-  `plan` wizard prompt per command; `.github/workflows/e2e.yml` pipes a hand-synced keystroke
-  sequence; cancellation and exit codes differ. Add one shared `--yes`/`--non-interactive` Click
-  option and one confirmation helper; prompts use declared defaults; adopt one cancellation/error
-  taxonomy with stable exit codes; replace the E2E `printf` sequences with the flag.
-
-  **Acceptance:** the E2E runs `quickscale apply --yes` with no keystrokes; a CLI test runs
-  `apply --yes` and `update --yes` with stdin closed and asserts no prompt plus a stable exit code;
-  a new prompt cannot change automation. **Tier 2-fast, Track 3.**
+- [x] **SA335 — Make CLI automation non-interactive with one cancellation/exit-code contract.**
 
 - [ ] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
@@ -211,7 +200,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
   steps).
 
   **Slices:**
-  - [ ] (a) Classify steps and extend the gate (Tier 2-full, Track 3; after SA335). Add a step
+  - [ ] (a) Classify steps and extend the gate (Tier 2-full, Track 3). Add a step
     class to `project_contract.yml` — managed (apply/update writes), region (marker-paired sync),
     manual (user-owned with a content/hash check) — derived from the emission mapping in
     `check_project_contract_vintage.py`; test/docs/CI-pin-only steps become informational; the
