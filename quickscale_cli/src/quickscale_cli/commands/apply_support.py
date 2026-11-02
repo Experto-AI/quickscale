@@ -21,6 +21,8 @@ from quickscale_core.contracts.resolvers import load_module_manifest_with_fallba
 from quickscale_core.manifest.option_validation import validate_module_options
 from quickscale_core.schema.config_schema import ConfigValidationError
 
+import quickscale_cli.commands._interaction as _interaction
+
 
 def _build_quickscale_env() -> dict[str, str]:
     """Build the environment used by nested QuickScale CLI subprocesses.
@@ -180,7 +182,13 @@ def echo_module_option_abort_hint(
     )
 
 
-def _confirm_apply(ctx: Any, *, no_docker: bool, verbose_docker: bool) -> bool:
+def _confirm_apply(
+    ctx: Any,
+    *,
+    no_docker: bool,
+    verbose_docker: bool,
+    non_interactive: bool = False,
+) -> bool:
     """Collect confirmation choices without mutating the project."""
     show_docker_output = verbose_docker
     if (
@@ -189,12 +197,15 @@ def _confirm_apply(ctx: Any, *, no_docker: bool, verbose_docker: bool) -> bool:
         and ctx.qs_config.docker.build
         and not verbose_docker
     ):
-        show_docker_output = click.confirm(
+        show_docker_output = _interaction.confirm(
             "\n🐳 Show Docker build output? (useful for debugging build issues)",
             default=False,
+            non_interactive=non_interactive,
         )
 
-    if not click.confirm("\n❓ Proceed with apply?", default=True):
-        click.echo("❌ Cancelled")
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "\n❓ Proceed with apply?",
+        default=True,
+        non_interactive=non_interactive,
+    )
     return show_docker_output

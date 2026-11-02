@@ -16,6 +16,7 @@ import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.contracts.module_options as _module_options
 import quickscale_core.schema.config_schema as _config_schema
 import click
+import quickscale_cli.commands._interaction as _interaction
 import quickscale_cli.commands.module_config as _module_config
 
 
@@ -115,6 +116,7 @@ def _configure_selected_modules(
     *,
     new_modules: set[str] | None = None,
     allow_reconfigure_existing: bool = False,
+    non_interactive: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Interactively configure selected modules that expose configurators."""
     configured: dict[str, dict[str, Any]] = {}
@@ -125,7 +127,8 @@ def _configure_selected_modules(
     if not module_names:
         return configured
 
-    click.echo("\n⚙️  Interactive module configuration enabled")
+    if not non_interactive:
+        click.echo("\n⚙️  Interactive module configuration enabled")
 
     for module_name in module_names:
         current_options = _copy_module_options(
@@ -142,16 +145,18 @@ def _configure_selected_modules(
 
         should_configure = module_name in target_new_modules
         if not should_configure and allow_reconfigure_existing:
-            should_configure = click.confirm(
+            should_configure = _interaction.confirm(
                 f"Reconfigure {module_name} module options?",
                 default=False,
+                non_interactive=non_interactive,
             )
 
         if not should_configure:
             continue
 
         configured[module_name] = configurator_entry.configure(
-            existing_config=current_options
+            existing_config=current_options,
+            non_interactive=non_interactive,
         )
 
     return configured

@@ -13,6 +13,7 @@ from quickscale_core.schema.state_schema import QuickScaleState
 
 import quickscale_core.utils.theme_validation as _theme_validation
 import quickscale_core.schema.state_schema as _state_schema
+import quickscale_cli.commands._interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_core.schema.config_schema as _config_schema
@@ -62,6 +63,7 @@ def _handle_reconfigure(
     *,
     include_experimental: bool = False,
     configure_modules: bool = False,
+    non_interactive: bool = False,
 ) -> None:
     """Handle --reconfigure flag: reconfigure existing project
 
@@ -119,10 +121,15 @@ def _handle_reconfigure(
     _display_reconfig_modules_status(all_existing, applied_modules)
 
     # Ask if user wants to add more modules
-    if click.confirm("\n   Add more modules?", default=False):
+    if _interaction.confirm(
+        "\n   Add more modules?",
+        default=False,
+        non_interactive=non_interactive,
+    ):
         new_modules = _plan_add._select_modules_to_add(
             all_existing,
             include_experimental=include_experimental,
+            non_interactive=non_interactive,
         )
         all_modules = _plan_shared._merge_module_names(all_existing, new_modules)
     else:
@@ -139,6 +146,7 @@ def _handle_reconfigure(
                 module_options,
                 new_modules=set(new_modules),
                 allow_reconfigure_existing=True,
+                non_interactive=non_interactive,
             )
         )
 
@@ -157,12 +165,13 @@ def _handle_reconfigure(
                 required_modules,
                 module_options,
                 new_modules=set(required_modules),
+                non_interactive=non_interactive,
             )
         )
 
     # Configure Docker
     docker_start, docker_build, docker_create_superuser = (
-        _plan_new_project._configure_docker()
+        _plan_new_project._configure_docker(non_interactive=non_interactive)
     )
 
     # Build configuration
@@ -194,9 +203,11 @@ def _handle_reconfigure(
     click.echo("=" * 50)
 
     # Confirm save
-    if not click.confirm("\n💾 Save configuration?", default=True):
-        click.echo("❌ Cancelled")
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "\n💾 Save configuration?",
+        default=True,
+        non_interactive=non_interactive,
+    )
 
     # Save configuration
     config_path = project_path / "quickscale.yml"
@@ -216,6 +227,7 @@ def _handle_existing_project_mode(
     *,
     include_experimental: bool = False,
     configure_modules: bool = False,
+    non_interactive: bool = False,
 ) -> bool:
     """Handle --add and --reconfigure flags for existing projects.
 
@@ -256,6 +268,7 @@ def _handle_existing_project_mode(
             existing_config,
             include_experimental=include_experimental,
             configure_modules=configure_modules,
+            non_interactive=non_interactive,
         )
     else:
         _handle_reconfigure(
@@ -263,6 +276,7 @@ def _handle_existing_project_mode(
             existing_config,
             include_experimental=include_experimental,
             configure_modules=configure_modules,
+            non_interactive=non_interactive,
         )
 
     return True

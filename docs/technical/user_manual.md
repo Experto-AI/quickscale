@@ -328,6 +328,9 @@ and renders nothing.
 # Create configuration interactively
 quickscale plan myapp
 
+# Take the wizard defaults without prompting
+quickscale plan myapp --yes
+
 # Save to custom location
 quickscale plan myapp --output ./configs/myapp.yml
 
@@ -513,7 +516,17 @@ quickscale apply --force
 
 # Continue an existing project after manually adopting every named contract step
 quickscale apply --acknowledge-contract-vintage
+
+# Run without prompts, accepting each prompt's declared default
+quickscale apply --yes
 ```
+
+`plan`, `apply`, `update`, and `remove` accept `--yes` (alias
+`--non-interactive`). A prompt's declared default is used, so a new prompt with
+a default cannot change an unattended run. `remove`'s deletion confirmation
+declares "no", so unattended removal still requires `--force`. The CLI exits `0`
+on success, `1` when a prompt is cancelled or the command fails, and `2` on a
+usage error.
 
 **Apply execution order**:
 1. Validate configuration file
@@ -634,8 +647,8 @@ The `Dockerfile` uses multi-stage builds (builder + runtime) for production effi
 
 **CLI Commands (Current)**:
 - CLI help: `quickscale --help` (the full command tree, with every option and argument)
-- Create config: `quickscale plan <project-slug>`
-- Apply config: `quickscale apply [config.yml]`
+- Create config: `quickscale plan <project-slug>`; use `--yes` to take the wizard defaults without prompting
+- Apply config: `quickscale apply [config.yml]`; use `--yes` for unattended runs
 
 **CLI Commands (Development)**:
 - Start services: `quickscale up`
@@ -647,9 +660,9 @@ The `Dockerfile` uses multi-stage builds (builder + runtime) for production effi
 - Logs: `quickscale logs [service]`, where `service` is declared in `docker-compose.yml`
 
 **CLI Commands (Modules)**:
-- Update installed modules: `quickscale update`
+- Update installed modules: `quickscale update`; `--yes` accepts the continue prompt's declared default
 - Push module changes: `quickscale push --module <name>`
-- Remove module: `quickscale remove <module>`
+- Remove module: `quickscale remove <module>`; `--force` skips the removal confirmation
 - Project status: `quickscale status`
 
 **CLI Commands (Disaster Recovery & Promotion)**:

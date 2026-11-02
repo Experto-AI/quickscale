@@ -14,6 +14,7 @@ from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import QuickScaleState
 
 import quickscale_cli.commands.plan_selection as _plan_selection
+import quickscale_cli.commands._interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_core.utils.theme_validation as _theme_validation
@@ -126,6 +127,7 @@ def _select_modules_to_add(
     existing_modules: list[str],
     *,
     include_experimental: bool = False,
+    non_interactive: bool = False,
 ) -> list[str]:
     """Interactive module selection for adding to existing project
 
@@ -157,9 +159,10 @@ def _select_modules_to_add(
     )
 
     while True:
-        choice = click.prompt(
+        choice = _interaction.prompt_value(
             "Select modules to add",
             default="",
+            non_interactive=non_interactive,
             show_default=False,
         )
 
@@ -176,6 +179,7 @@ def _prepare_added_module_data(
     existing_config: QuickScaleConfig | None,
     *,
     configure_modules: bool,
+    non_interactive: bool = False,
 ) -> tuple[list[str], dict[str, dict[str, Any]], list[str]]:
     """Prepare module options and required modules for add mode."""
     existing_options = _plan_shared._get_existing_module_options(
@@ -189,6 +193,7 @@ def _prepare_added_module_data(
                 new_modules,
                 existing_options,
                 new_modules=set(new_modules),
+                non_interactive=non_interactive,
             )
         )
     else:
@@ -212,6 +217,7 @@ def _prepare_added_module_data(
                     required_modules,
                     existing_options,
                     new_modules=set(required_modules),
+                    non_interactive=non_interactive,
                 )
             )
 
@@ -251,6 +257,8 @@ def _preview_and_save_added_config(
     project_path: Path,
     yaml_content: str,
     new_modules: list[str],
+    *,
+    non_interactive: bool = False,
 ) -> None:
     """Preview and save the updated configuration for add mode."""
     click.echo("\n" + "=" * 50)
@@ -263,9 +271,11 @@ def _preview_and_save_added_config(
     for module in new_modules:
         click.secho(f"   + {module}", fg="green")
 
-    if not click.confirm("\n💾 Save updated configuration?", default=True):
-        click.echo("❌ Cancelled")
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "\n💾 Save updated configuration?",
+        default=True,
+        non_interactive=non_interactive,
+    )
 
     config_path = project_path / "quickscale.yml"
     with open(config_path, "w") as f:
@@ -283,6 +293,7 @@ def _handle_add_modules(
     *,
     include_experimental: bool = False,
     configure_modules: bool = False,
+    non_interactive: bool = False,
 ) -> None:
     """Handle --add flag: add modules to existing project
 
@@ -319,6 +330,7 @@ def _handle_add_modules(
     new_modules = _select_modules_to_add(
         all_existing,
         include_experimental=include_experimental,
+        non_interactive=non_interactive,
     )
 
     if not new_modules:
@@ -341,6 +353,7 @@ def _handle_add_modules(
         new_modules,
         existing_config,
         configure_modules=configure_modules,
+        non_interactive=non_interactive,
     )
     config = _build_add_config(
         existing_config,
@@ -350,4 +363,9 @@ def _handle_add_modules(
     )
 
     yaml_content = _plan_validation._validate_existing_project_config_or_abort(config)
-    _preview_and_save_added_config(project_path, yaml_content, new_modules)
+    _preview_and_save_added_config(
+        project_path,
+        yaml_content,
+        new_modules,
+        non_interactive=non_interactive,
+    )

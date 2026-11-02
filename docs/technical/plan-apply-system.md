@@ -19,7 +19,7 @@ QuickScale implements a Terraform-style plan/apply workflow for project configur
 | `quickscale status` | Show current vs desired state |
 | `quickscale remove <module>` | Remove embedded module |
 
-Full CLI surface: [implementation_contract.md § CLI Commands](implementation_contract.md#cli-command-matrix). Interactive mode is the default; there is no `--no-interactive` flag.
+Full CLI surface: [implementation_contract.md § CLI Commands](implementation_contract.md#cli-command-matrix). Interactive mode is the default; `--yes`/`--non-interactive` accepts each prompt's declared default for unattended runs.
 
 ---
 

@@ -16,8 +16,15 @@ major-version change that touches the generated form schema.
 - **Patched React theme dependencies.** A fresh `showcase_react` project resolves zod 4.6.7,
   undici 8.12.x, postcss-selector-parser 6.1.5, and minimatch 11.0.x, with no known
   vulnerabilities in the full or production audit.
+- **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
+  `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
+  automation run without reproducing a keystroke sequence.
 
 ## Breaking changes
+
+- **Update's continue prompt defaults to yes.** Pressing Enter at `quickscale update`'s
+  "Continue with update?" prompt proceeds, and a declined prompt now exits nonzero like the other
+  automated commands instead of returning success.
 
 - **zod 4.** The theme's form schema moves from zod 3 to zod 4 and uses `z.email()`/`z.url()` for
   typed fields. A project that keeps its earlier `frontend/src/components/forms/FormRenderer.tsx`
@@ -31,3 +38,5 @@ major-version change that touches the generated form schema.
    workspace override resolves `minimatch` 11; the lock resolves the patched `zod`, `undici`, and
    `postcss-selector-parser` versions; and the form schema uses the zod 4 API.
 2. Run `pnpm install --frozen-lockfile` and rebuild the frontend with `pnpm build`.
+3. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
+   `update`, and `remove`; unattended removal continues to use `--force`.

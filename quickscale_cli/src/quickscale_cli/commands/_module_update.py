@@ -38,6 +38,7 @@ import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.utils.git_errors as _git_errors
 import quickscale_cli.commands._module_shared as _module_shared
+import quickscale_cli.commands._interaction as _interaction
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_core.config as _config
 import quickscale_core.advisory_lock as _advisory_lock
@@ -1374,12 +1375,14 @@ def _report_update_outcome(outcome: _UpdateOutcome) -> None:
         "and proceed."
     ),
 )
+@_interaction.non_interactive_option
 @_module_update_guard.allow_local_changes_option
 def update(
     no_preview: bool,
     acknowledge_contract_vintage: bool,
     confirm_contract_adoption: bool,
     allow_local_changes: bool,
+    non_interactive: bool,
 ) -> None:
     r"""
     Update all installed QuickScale modules to their latest versions.
@@ -1393,6 +1396,8 @@ def update(
         before the first pull
       - Updates ONLY modules you've explicitly installed
       - Shows a diff preview before updating (unless --no-preview)
+      - Asks for confirmation before starting; --yes/--non-interactive
+        accepts the prompt's declared default
       - Journals the set before the first pull, writes state.yml once, and
         commits the updated module set once
       - Refreshes poetry.lock after the module set's dependencies change
@@ -1412,9 +1417,12 @@ def update(
                 fg="yellow",
                 bold=True,
             )
-            if not click.confirm("\n❓ Continue with update?"):
-                click.echo("❌ Update cancelled")
-                return
+            _interaction.confirm_or_cancel(
+                "\n❓ Continue with update?",
+                default=True,
+                non_interactive=non_interactive,
+                cancelled_message="❌ Update cancelled",
+            )
         else:
             state = _load_update_state(project_path)
             if state is None:
@@ -1435,9 +1443,12 @@ def update(
                 click.echo("\n🔍 Preview mode: Changes will be shown before updating")
 
             # Confirm update
-            if not click.confirm("\n❓ Continue with update?"):
-                click.echo("❌ Update cancelled")
-                return
+            _interaction.confirm_or_cancel(
+                "\n❓ Continue with update?",
+                default=True,
+                non_interactive=non_interactive,
+                cancelled_message="❌ Update cancelled",
+            )
 
         outcome = _run_update_under_lock(
             state,

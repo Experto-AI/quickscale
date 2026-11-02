@@ -39,6 +39,7 @@ import quickscale_cli.commands._state as _state
 import quickscale_cli.commands._context as _context
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._config as _config
+import quickscale_cli.commands._interaction as _interaction
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -493,6 +494,7 @@ def _confirm_destructive_remote_phase(
     *,
     should_auto_start_docker: bool,
     should_run_local_migrations: bool,
+    non_interactive: bool = False,
 ) -> None:
     """Display the destructive/remote banner and confirm before steps 11-16.
 
@@ -519,9 +521,12 @@ def _confirm_destructive_remote_phase(
     click.echo("  • Trigger Railway deployment (if Railway-linked)")
     click.echo("  • Finalize authoritative apply state")
     click.echo("  • Display next steps\n")
-    if not click.confirm("Proceed with destructive/remote operations?", default=True):
-        click.secho(
-            "\n❌ Destructive/remote phase cancelled. Steps 1-10 completed successfully.",
-            fg="yellow",
-        )
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "Proceed with destructive/remote operations?",
+        default=True,
+        non_interactive=non_interactive,
+        cancelled_message=(
+            "\n❌ Destructive/remote phase cancelled. "
+            "Steps 1-10 completed successfully."
+        ),
+    )

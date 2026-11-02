@@ -157,6 +157,7 @@ from quickscale_cli.commands._types import ApplyContext as ApplyContext
 from quickscale_cli.commands._types import EmbedModulesResult as EmbedModulesResult
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands.contract_vintage as _contract_vintage
+import quickscale_cli.commands._interaction as _interaction
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._context as _context
@@ -219,6 +220,7 @@ import quickscale_cli.commands._steps as _steps
         "and proceed."
     ),
 )
+@_interaction.non_interactive_option
 def apply(
     config: str,
     force: bool,
@@ -229,6 +231,7 @@ def apply(
     verbose_docker: bool,
     acknowledge_contract_vintage: bool,
     confirm_contract_adoption: bool,
+    non_interactive: bool,
 ) -> None:
     """
     Execute project configuration from quickscale.yml.
@@ -240,7 +243,8 @@ def apply(
     recovery checkpoint exists (.quickscale/apply-recovery.yml).
     Steps 11-16 are gated behind a destructive/remote confirmation
     prompt: the operator must explicitly confirm before Docker startup,
-    database migrations, Railway deploy, or state finalization proceed.
+    database migrations, Railway deploy, or state finalization proceed;
+    --yes accepts that prompt's declared default for unattended runs.
 
     \b
     Execution Order:
@@ -337,12 +341,16 @@ def apply(
         return
 
     # Handle delta and existing state
-    _context._handle_delta_and_existing_state(
-        ctx.delta,
-        ctx.existing_state,
-        has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
-        has_pending_provenance_repair=has_pending_provenance_repair,
-    )
+    try:
+        _context._handle_delta_and_existing_state(
+            ctx.delta,
+            ctx.existing_state,
+            has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
+            has_pending_provenance_repair=has_pending_provenance_repair,
+            non_interactive=non_interactive,
+        )
+    except _interaction.NoChangesRequired:
+        _interaction.exit_success()
 
     # Check output directory
     _generation._check_output_directory(ctx.output_path, ctx.existing_state, force)
@@ -351,15 +359,20 @@ def apply(
         ctx,
         no_docker=no_docker,
         verbose_docker=verbose_docker,
+        non_interactive=non_interactive,
     )
 
     # Execute apply steps
-    _steps._execute_apply_steps(
-        ctx,
-        force,
-        no_docker,
-        no_modules,
-        show_docker_output,
-        split_ref_overrides,
-        split_refs_from_branches=split_refs_from_branches,
-    )
+    try:
+        _steps._execute_apply_steps(
+            ctx,
+            force,
+            no_docker,
+            no_modules,
+            show_docker_output,
+            split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
+            non_interactive=non_interactive,
+        )
+    except _interaction.NoChangesRequired:
+        _interaction.exit_success()

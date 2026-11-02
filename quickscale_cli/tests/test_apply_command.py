@@ -1014,14 +1014,14 @@ docker:
             # Second apply with identical config: no pending recovery
             # (AF5-CR-001 removed the leftover step-16 checkpoint) and
             # no changes.  The no-op gate emits "Nothing to do" and
-            # aborts cleanly — correct idempotent behavior.
+            # exits successfully — correct idempotent behavior.
             result2 = runner.invoke(
                 apply,
                 ["testapp/quickscale.yml", "--no-modules", "--no-docker"],
                 input="y\ny\n",
             )
 
-            assert result2.exit_code != 0
+            assert result2.exit_code == 0
             assert "Nothing to do" in result2.output
 
     def test_apply_shows_delta_for_existing_project(self):
