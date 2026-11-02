@@ -705,12 +705,55 @@ jobs:
     - name: Verify the module migration hash manifest is current
       run: |
         make check-migration-hashes
+
+  generated-project-automation-gate:
+    name: Generated-Project Automation Gate (SA337)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Provision hosted PostgreSQL restricted profile
+      run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
+
+    - name: Execute the generated project's CI test, migrate, and healthcheck
+      run: |
+        make check-generated-project-automation
   # END GENERATED: hosted-gate-jobs
 
   test:
     name: Run Tests (Unit + Integration)
     # BEGIN GENERATED: needs-test
-    needs: [backups-validation, module-manifest-contract, module-core-compat, module-core-import-linter, module-app-declaration-gate, org-context-primitives-gate, csrf-exempt-gate, commit-testimony-gate, project-contract-vintage-gate, check-gate-suites, dependency-vulnerabilities-gate, security-static-analysis-gate, website-migration-smoke-gate, generated-deploy-posture-gate, workflow-security-gate, secret-scanning-gate, module-conventions-gate, split-facade-gate, migration-freeze-gate, security-negative-probes-gate, generated-workflow-lint-gate, migration-hashes-gate]
+    needs: [backups-validation, module-manifest-contract, module-core-compat, module-core-import-linter, module-app-declaration-gate, org-context-primitives-gate, csrf-exempt-gate, commit-testimony-gate, project-contract-vintage-gate, check-gate-suites, dependency-vulnerabilities-gate, security-static-analysis-gate, website-migration-smoke-gate, generated-deploy-posture-gate, workflow-security-gate, secret-scanning-gate, module-conventions-gate, split-facade-gate, migration-freeze-gate, security-negative-probes-gate, generated-workflow-lint-gate, migration-hashes-gate, generated-project-automation-gate]
     # END GENERATED: needs-test
     runs-on: ubuntu-latest
     services:

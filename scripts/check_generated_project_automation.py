@@ -20,29 +20,30 @@ workflow that loses the variable fails here instead of being masked.
 This is the execution half of ``generated-ci-fails-out-of-box`` and
 ``docker-healthcheck-always-unhealthy``: text assertions cannot see a missing
 ``DATABASE_URL``, a settings module that cannot load, or a probe that always
-fails.  The ``make`` recipe runs this station inside
+fails.  Locally, the ``make`` recipe runs this station inside
 ``scripts/provision_ci_postgres.sh run --profile restricted``, so the commands
 execute against a private ephemeral PostgreSQL 18 database owned by the
-NOBYPASSRLS test role, exactly the class of database the generated CI provisions
-with its ``postgres`` service.  Each rendered command keeps its workflow's
-environment and program; only ``poetry run`` is mapped onto the repository
-interpreter, because the generated project is exercised in place, uninstalled
-(the repository venv already carries every generated runtime dependency).
+NOBYPASSRLS test role.  Hosted, the registered gate job declares the same
+``restricted`` profile: it supplies a PostgreSQL 18 service and a
+``hosted-setup`` step whose exported markers this station consumes.  Each
+rendered command keeps its workflow's environment and program; only
+``poetry run`` is mapped onto the repository interpreter, because the generated
+project is exercised in place, uninstalled (the repository venv already carries
+every generated runtime dependency).
 
 The template renders the tenant-isolation step only for the orgs-bearing
 selection; executing that command needs an applied project with the orgs module
 embedded, which is E2E territory.  This station executes the test, migrate, and
 healthcheck commands the ticket names.
 
-Only a local context is registered: the hosted gate jobs have no PostgreSQL
-provisioning step, and the provisioning helper refuses its private local
-lifecycle on GitHub Actions.  The Make recipe keeps the lifecycle isolation
-intact in both enclosing cases: under an outer lifecycle whose lease is still
-exported it reuses that validated lease, and inside the static fan-out -- where
-``check_ci_locally.sh`` hides the lease but leaves its scope exported -- it
-clears ``QS_PROVISION_SCOPE`` so the helper provisions its own scoped
-container instead of joining, and then cleaning up, the enclosing lifecycle's
-resources.
+Both a local and a hosted context are registered.  The hosted job's
+``hosted-setup`` runs against its PostgreSQL service, while the local Make
+recipe keeps the lifecycle isolation intact in both enclosing cases: under an
+outer lifecycle whose lease is still exported it reuses that validated lease,
+and inside the static fan-out -- where ``check_ci_locally.sh`` hides the lease
+but leaves its scope exported -- it clears ``QS_PROVISION_SCOPE`` so the helper
+provisions its own scoped container instead of joining, and then cleaning up,
+the enclosing lifecycle's resources.
 
 Exit codes:
     0 - every rendered command executed cleanly
@@ -130,9 +131,10 @@ def _database_url(description: Mapping[str, object] | None = None) -> str:
     if description is None:
         _require(
             bool(os.environ.get("QUICKSCALE_POSTGRES_LEASE_VALIDATED", "").strip()),
-            "the PostgreSQL lifecycle is not provisioned; "
-            "run this station through its make recipe "
-            "(scripts/provision_ci_postgres.sh run --profile restricted)",
+            "the PostgreSQL lifecycle is not provisioned; run this station through "
+            "its make recipe (locally scripts/provision_ci_postgres.sh run --profile "
+            "restricted, hosted scripts/provision_ci_postgres.sh hosted-setup "
+            "--profile restricted)",
         )
         description = _provisioned_description()
     databases = description.get("databases")

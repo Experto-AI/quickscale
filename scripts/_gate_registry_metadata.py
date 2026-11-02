@@ -14,13 +14,16 @@ controls.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 _REGEN_CHARS = ('"', "\\", "$", "`")
 
+_POSTGRES_PROFILE_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+
 _HOSTED_METADATA_KEYS: frozenset[str] = frozenset(
-    {"order", "display_name", "check_step_name", "full_history"}
+    {"order", "display_name", "check_step_name", "full_history", "postgres_profile"}
 )
 
 _PUBLISH_METADATA_KEYS: frozenset[str] = frozenset({"order", "step_name", "command_prefix"})
@@ -130,9 +133,11 @@ def _validate_hosted_metadata(
     A hosted-context gate must carry the display name, check-step label, and
     execution order the generator projects into ``ci.yml``; metadata without
     the declared context, and a ``ci_job`` binding no hosted projection would
-    consume, fail closed too.  Every field is optional only by absence: a
-    present ``hosted``/``full_history`` value must be valid, so JSON null
-    cannot silently stand in for omission.
+    consume, fail closed too.  An optional ``postgres_profile`` names the
+    provisioning helper profile whose service and ``hosted-setup`` step the
+    generator emits for a gate that executes database work.  Every field is
+    optional only by absence: a present ``hosted``/``full_history`` value must
+    be valid, so JSON null cannot silently stand in for omission.
     """
     hosted_declared = "hosted" in rc
     ci_job = gate["bindings"].get("ci_job")
@@ -171,6 +176,14 @@ def _validate_hosted_metadata(
     _require_single_line_text(
         metadata["check_step_name"], i, gid, "hosted.check_step_name", "hosted.check_step_name"
     )
+    if "postgres_profile" in metadata:
+        profile = metadata["postgres_profile"]
+        if not isinstance(profile, str) or _POSTGRES_PROFILE_RE.fullmatch(profile) is None:
+            raise SchemaValidationError(
+                "registry",
+                f"gates[{i}].hosted.postgres_profile",
+                f"gate[{i}] ({gid}).hosted.postgres_profile must be a lowercase profile name",
+            )
     if "full_history" in metadata and not isinstance(metadata["full_history"], bool):
         raise SchemaValidationError(
             "registry",

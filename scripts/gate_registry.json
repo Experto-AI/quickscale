@@ -571,12 +571,19 @@
             "description": "Execute a freshly generated project's rendered CI test and migrate commands and image healthcheck inside the provisioned PostgreSQL profile",
             "required_contexts": [
                 "local-serial",
-                "local-parallel"
+                "local-parallel",
+                "hosted"
             ],
             "bindings": {
                 "make_target": "check-generated-project-automation",
-                "ci_job": null,
+                "ci_job": "generated-project-automation-gate",
                 "local_ci_stage": 7
+            },
+            "hosted": {
+                "order": 22,
+                "display_name": "Generated-Project Automation Gate (SA337)",
+                "check_step_name": "Execute the generated project's CI test, migrate, and healthcheck",
+                "postgres_profile": "restricted"
             },
             "local": {
                 "order": 12,
@@ -585,7 +592,7 @@
                 "failure_label": "Generated-Project Automation Gate"
             },
             "make_recipe": [
-                "@if [ -n \"$${QUICKSCALE_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
+                "@if [ \"$${GITHUB_ACTIONS:-}\" = \"true\" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n \"$${QUICKSCALE_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
             ],
             "depends_on": [],
             "trigger_inputs": []

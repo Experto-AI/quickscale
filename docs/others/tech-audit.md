@@ -38,7 +38,8 @@ Configuration axes: per-module `enabled`, org mode `solo`/`saas`, `RUNTIME_DATAB
 (`local`/`s3`/`r2`), backups target/automation, worker count, and the generated theme.
 Tooling baseline: ruff, mypy, module-conventions harness, migration-freeze/coverage/secret-scanning
 gates, actionlint/zizmor/Trivy scripts, and the gate registry; the generated-project automation
-gate is local-only (finding `generated-project-automation-local-only`). Scope: full repository;
+gate runs in hosted CI but not yet in the release preflight (finding
+`generated-project-automation-local-only`). Scope: full repository;
 depth on the delta (runtime URLconf, notifications webhook/admin, generated production settings,
 orgs admin, project-block generation, DR media/restore, update journal, release workflows) and on
 the prior high-risk paths. The generated-project surface has the largest blast radius because users
@@ -194,7 +195,7 @@ items:
      anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
   - {id: generated-project-automation-local-only, status: open, severity: S3, category: VII,
-     title: "The generated-project automation gate is local-only and did not run before the 0.89.0 tag",
+     title: "The generated-project automation gate is not in the release preflight and did not run before the 0.89.0 tag",
      effort: Small, confidence: High, reality: maintainer-toolchain,
      anchors: [scripts/gate_registry.json],
      depends_on: [], chain: [], first_seen: 2026-10-24, last_verified: 2026-11-02}
@@ -234,7 +235,7 @@ Rows record audit-time severity; current status is in the machine-readable index
 | `notifications-webhook-unmatched-event` | S3 | VI | Signed unmatched/non-email Resend events return 400 and are retried | Small | High | new |
 | `generated-email-fallback-domain` | S3 | VI | Generated projects invent an undelegated `<project>.com` error-mail address | Small | High | new |
 | `tenant-admin-default-org` | S3 | VI | Fresh superuser tenant admin shows a silent empty changelist | Small | High | new |
-| `generated-project-automation-local-only` | S3 | VII | Generated-project automation gate is local-only; the 0.89.0 tag failed on generated artifacts | Small | High | promoted |
+| `generated-project-automation-local-only` | S3 | VII | Generated-project automation gate is not in the release path; the 0.89.0 tag failed on generated artifacts | Small | High | promoted |
 
 ## Findings
 
@@ -259,14 +260,14 @@ Rows record audit-time severity; current status is in the machine-readable index
   selected" notice; keep non-operators fail-closed; tests cover both. Effort Small. Confidence High.
   `depends_on: none`.
 - `generated-project-automation-local-only` · **S3 (Moderate × Common)** ·
-  `scripts/gate_registry.json:570-596` (`"ci_job": null`; required contexts `local-serial`,
-  `local-parallel`); `.github/workflows/*.yml`; `docs/technical/roadmap.md:157-160` · The gate that
-  executes a freshly generated project's rendered CI test/migrate/healthcheck is not bound to a
-  hosted CI or release job. The 0.89.0 tag's E2E/publish run failed on generated artifacts
-  (tenant-isolation suite broke `manage.py test`, stale action-pin assertions) that the local gate
-  did not exercise before the tag. Fix: bind the gate to a hosted CI job and the release preflight,
-  keeping the local make target. Effort Small. Confidence High. `depends_on: none` (promoted from
-  watchlist because its trigger fired).
+  `scripts/gate_registry.json` (`generated-project-automation-gate`; required contexts
+  `local-serial`, `local-parallel`, `hosted`); `.github/workflows/ci.yml`;
+  `docs/technical/roadmap.md` · The gate that executes a freshly generated project's rendered CI
+  test/migrate/healthcheck now runs in hosted CI, but it is not yet in the release preflight. The
+  0.89.0 tag's E2E/publish run failed on generated artifacts (tenant-isolation suite broke
+  `manage.py test`, stale action-pin assertions) that the local gate did not exercise before the
+  tag. Fix: add the hosted gate to the release preflight, keeping the local make target. Effort
+  Small. Confidence High. `depends_on: none` (promoted from watchlist because its trigger fired).
 
 ## Safeguard matrix
 
@@ -300,9 +301,10 @@ The admin and email quick wins are fixed; this is the last independent Batch A i
 behavior + tests). Same module as the admin fix but a different file; coordinate the release note if
 both land together.
 
-**Batch C — release gate:** `generated-project-automation-local-only` (gate registry + hosted CI
-binding). This is the only pipeline change and can land independently; adding it to the release
-preflight lengthens the release run, so land it before the next tag, not during a release.
+**Batch C — release gate:** `generated-project-automation-local-only` (release preflight; the
+hosted CI binding has landed). This is the only pipeline change and can land independently; adding
+it to the release preflight lengthens the release run, so land it before the next tag, not during a
+release.
 
 No ordering constraint beyond "land the automation gate before the next release tag." No two open
 findings touch the same file.
@@ -397,8 +399,9 @@ findings touch the same file.
   checks that a module-supplied sender or `ADMIN_EMAIL` drives `ADMINS`.
 - **No fresh-database test for the fresh-superuser tenant admin.** Add the default/notice case and
   keep the non-operator fail-closed case.
-- **The generated-project automation gate is not in the hosted release path**
-  (`check-generated-project-automation`, `ci_job: null`); bind it before the next tag.
+- **The generated-project automation gate is in hosted CI but not in the release path**
+  (`check-generated-project-automation`, `ci_job: generated-project-automation-gate`); add it to
+  the release preflight before the next tag.
 - **No dependency audit this pass.** The Python lockfile was refreshed in the review-tracked SA327
   work, but `pip-audit`/`pnpm audit` was not run. The postcss advisory is now retired by the React
   theme lock refresh (`pnpm audit` and `pnpm audit --prod` are clean on a fresh generated project).
@@ -456,10 +459,6 @@ entry blocks release.
 - **Does the team accept the fresh-superuser empty tenant changelist as intended fail-closed
   behavior?** A recorded acceptance would move `tenant-admin-default-org` to the accepted list; the
   roadmap currently records it as a fix.
-- **Is the generated-project automation gate intentionally local because hosted runs need a
-  provisioned PostgreSQL profile?** The E2E workflow already provisions one; a deliberate decision
-  would narrow the finding to a release-preflight gap.
-
 ## Coherence hand-offs
 
 - `tenant-admin-org-selector` — `TenantModelAdmin` resolves the org from a request value while

@@ -455,6 +455,11 @@ append_github_env() {
     fi
     printf '%s=%s\n' "$key" "$value" >> "$env_file"
   done < <(description_json | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(f"{k}={v}" for k,v in d["environment"].items()))')
+  # A hosted consumer needs the same explicit markers the local ``run`` path
+  # exports for its child: the profile whose hosted names were provisioned, the
+  # verified lease token, and the hosted-name switch ``describe`` must reuse.
+  printf 'QS_PROVISION_HOSTED=1\nQUICKSCALE_POSTGRES_PROFILE=%s\nQUICKSCALE_POSTGRES_LEASE_VALIDATED=%s\n' \
+    "$PROFILE" "$LEASE_TOKEN" >> "$env_file"
   printf 'QUICKSCALE_POSTGRES_LEASE=%s\nQUICKSCALE_POSTGRES_LEASE_TOKEN=%s\n' "$LEASE_FILE" "$LEASE_TOKEN" >> "$env_file"
 }
 
