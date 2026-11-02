@@ -579,7 +579,7 @@ works; this is the ownership model the contract finding should extend to emitted
 | `release-gate-version-blind` | `version_tool.sh check` omits the two `_version.py`; TestPyPI is `continue-on-error` | the next release where `_version.py` and `VERSION` diverge, or a TestPyPI-only failure | not fired: `version_tool.sh check` still does not read `_version.py` (`:316`); `publish.yml:353` still `continue-on-error`; both are `0.90.0`. |
 | `node-pin-duplication` | Node/pnpm literals in six generated files | the next bump edits fewer than all six | not fired: all six agree on Node 24.22.1 / pnpm 11.18.0. |
 | `tenant-removal-coverage` | Purge/removal does not cover every store | first erasure/export request or a compliance commitment | not fired: four apps declare; notifications anonymizes without an org obligation; billing now covers webhook payloads (`billing/apps.py:124`); no erasure request. **Media portion promoted to `media-ownership-unmodeled`; the remainder (notifications, backup artifacts, analytics) stays here.** |
-| `admin-tenant-authority` | `TenantModelAdmin` takes a request-supplied org selector; staff can edit memberships | any non-superuser staff account | not fired: docs still require superusers; no such account. The roadmap's tenant-admin default-org item is deferred. |
+| `admin-tenant-authority` | `TenantModelAdmin` takes a request-supplied org selector; staff can edit memberships | any non-superuser staff account | not fired: docs still require superusers; no such account. The tenant-admin default-org fix landed; the authority premise is unchanged. |
 | `seam-unversioned` | `window.__QUICKSCALE__` has no version; the validator is user-owned | first frontend/core skew failure | not fired: no version key; no skew incident recorded. |
 
 **New, below the cut.**
@@ -606,8 +606,10 @@ works; this is the ownership model the contract finding should extend to emitted
   region is the finding's evidence, and a separate watchlist item would double-count the root.
 - **`module-update-transaction-god`** — killed: a coherent journaled transaction with private
   guard/io/journal/seal helpers and tests; the prior `module-upgrade-no-reconciler` is resolved.
-- **`tenant-admin-default-org`** — ticket: the roadmap's deferred item; the admin fails closed and the
-  fix is a default/notice.
+- **`tenant-admin-default-org`** — fixed 2026-11-02: a platform operator with no resolved
+  organization defaults to the System organization (or the sole non-personal organization) and sees
+  an "organization not selected" notice; non-operators stay fail-closed. The `admin-tenant-authority`
+  watchlist remains.
 - **`notifications-webhook-unmatched`, `email-fallback-domain`** — resolved: bounded defects, not
   boundary changes. The React shell and read-only admin siblings are resolved too.
 - **`media-local-production`** — accepted commitment, not a finding: the team recorded the ephemeral
@@ -730,7 +732,7 @@ expiry. The generated theme's Dependabot advisories are cleared.
   on the watchlist, while billing now covers webhook payloads; no erasure/export request or compliance
   commitment is recorded.
 - 2026-11-02 — `admin-tenant-authority`: carried (no non-superuser staff account; docs superuser-only;
-  the tenant-admin default-org item is deferred).
+  the tenant-admin default-org fix landed).
 - 2026-11-02 — `seam-unversioned`: carried (no version key; user-owned validator; no skew incident).
 - 2026-11-02 — `cli-headless-gap`: **promoted** (trigger fired: `.github/workflows/e2e.yml:171,173`
   pipes keystroke sequences into `quickscale plan`/`apply`; `apply_support.py:197` and
@@ -754,3 +756,6 @@ expiry. The generated theme's Dependabot advisories are cleared.
 - 2026-11-02 — `ReadOnlyAdminMixin` declared-`readonly_fields` gap: **resolved** (the shared
   mixin returns the union, core covers the merge, and the notifications and billing suites open
   every subscriber's change view).
+- 2026-11-02 — `tenant-admin-default-org`: **fixed** (the superuser-only tenant admin defaults to
+  System or the sole non-personal organization with an "organization not selected" notice;
+  non-operators stay fail-closed; `admin-tenant-authority` remains carried).

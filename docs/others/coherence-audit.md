@@ -349,7 +349,7 @@ gaps:
 
 ## 3. Summary table
 
-Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-knowledge`). Prior items source-confirmed resolved: **13**. Additional 2026-10-16 census IDs: **15** (4 source-confirmed; 11 retain last-known `resolved` with `verification: unknown`). Pending candidates: **8** (listed in §5.4); none is counted as an item. Open enforcement gaps: **0** (gap 31 is closed); prior gaps 21, 22, 23, 25, 26, 28, 29, and 30 remain closed. Cost-class totals for the open items: none; unique confirmed open-item total: **0**.
+Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-knowledge`). Prior items source-confirmed resolved: **13**. Additional 2026-10-16 census IDs: **15** (4 source-confirmed; 11 retain last-known `resolved` with `verification: unknown`). Pending candidates: **7** (listed in §5.4); none is counted as an item. Open enforcement gaps: **0** (gap 31 is closed); prior gaps 21, 22, 23, 25, 26, 28, 29, and 30 remain closed. Cost-class totals for the open items: none; unique confirmed open-item total: **0**.
 
 | ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification / confidence |
 |---|---|---|---|---|---|---|
@@ -478,7 +478,7 @@ The mixin merges the model fields, the superclass/declared `readonly_fields`, an
 | `inbound-webhooks` | provider redelivers a duplicate event | both answer 200 with `duplicate: true` from a unique replay key | rule 26; present |
 | `inbound-webhooks` | signature or JSON is invalid | both answer 400 `webhook_signature_invalid`/`webhook_payload_invalid`; no write | rule 26; present |
 | `readonly-admin-classes` | staff opens a change view with a computed field in `fieldsets` | every subscriber returns 200; `recipient_count` renders read-only | item 2; resolved by the conformance tests |
-| `tenant-admin-classes` | fresh superuser with no selected organization | all 20 return an empty changelist (fail-closed) | technical `tenant-admin-default-org`; not a sibling item |
+| `tenant-admin-classes` | fresh superuser with no selected organization | all 20 default to System (or the sole non-personal organization) with a notice; non-operators stay fail-closed | technical `tenant-admin-default-org` fixed; not a sibling item |
 | `settings-snapshots` | a new module needs one immutable settings view | four modules use a `from_settings()` classmethod; backups uses a private builder over the core-owned `BackupPolicySnapshot` | §8; no concrete tax, trigger recorded |
 | `generator-templates` | a new module adds an admin shortcut or CI target | module declares `project_blocks`/its own template; core renders a generic region and names no module | `generated-module-branches` resolved; rule 37 harness |
 | `modules` | add a new layer-3 module using the docs/templates | the inbound webhook policy is settled by rule 26's ignored-event clause; the read-only admin extension point is settled by rule 13 | §10 add-one-more probe |
@@ -694,7 +694,6 @@ The prior 12-item index is retained. Each was re-read at the cited anchors; none
 | `seam-app-label-name` | `SeamModule.app_label` holds the package path `quickscale_modules_<name>`, not the Django app label; used internally to test installed apps | Rename to `package`/`module_package` when the seam type is next revised; no current cost |
 | `tenant-admin-org-reassignment` | listings/social are leaf tenant models; the shared immutable-org behavior is used by parents (billing read-only, blog/CRM mixin, forms override) | If a project-owned child model is attached to a leaf, use the shared mixin or make the parent org immutable |
 | `notifications-pre-signature-db-read` | `ingest_webhook_event` calls `load_settings_snapshot()` (an `exists()` plus possible sync) before signature verification; the tech audit keeps it watchlisted, not a finding | Revisit if the endpoint is exposed without the provider throttle assumption, or if the read becomes more than one cheap query |
-| `tenant-admin-default-org` | all 20 tenant admins share the fail-closed empty changelist; it is a uniform UX defect, not sibling drift | Tech fix; acceptance question in the tech audit |
 
 ## 6. Proposed rules
 
@@ -716,7 +715,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 ## 8. Consistent by design
 
-- **`tenant-admin-authority` (technical/arch hand-off).** All 20 tenant-model admins use `TenantModelAdmin`; the explicit request selector is the documented per-org runtime-role admin contract (`organizations.md:204,631-637`). The content-route session authority and the admin request/session selector are two documented operator/page contexts, not two implementations of one check. Trigger: a non-superuser staff account; then the operator-only premise fails and the arch watchlist item reopens.
+- **`tenant-admin-authority` (technical/arch hand-off).** All 20 tenant-model admins use `TenantModelAdmin`; the explicit request selector is the documented per-org runtime-role admin contract (`organizations.md:204,631-637`). A platform operator with no resolved org now defaults to System (or the sole non-personal organization) and sees an "organization not selected" notice; non-operators stay fail-closed. The content-route session authority and the admin request/session selector are two documented operator/page contexts, not two implementations of one check. Trigger: a non-superuser staff account; then the operator-only premise fails and the arch watchlist item reopens.
 - **`notifications-webhook-throttle` (technical hand-off).** Billing and notifications webhooks declare empty throttle classes; rule 26 says the provider retry burst must not be refused, and the signature is the authentication. The public forms/blog/listings endpoints have throttles because they are user-facing write surfaces. This is a declared difference, not drift; the unmatched-event policy is now rule 26's ignored-event clause.
 - **Auth’s `templates/quickscale_auth/account/*` pages.** The 12 top-level `templates/account/*.html` files are one-line allauth override shims; the real pages live under the module folder and the rule 2/8 `account/` exception covers the vendor path.
 - **Tenant admin organization immutability.** Billing is read-only; blog/CRM use `OrgAwareAdminMixin`; forms carries an equivalent local read-only override; listings/social are leaf models with no child rows, so operator reassignment is a supported correction. Trigger: a project-owned child model under a leaf base; then use the shared mixin or make the parent org immutable.
@@ -733,7 +732,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 - `webhook-unmatched-event-policy` — resolved 2026-11-02 with rule 26's ignored-event clause and the signed unmatched/non-email view tests; linked to `notifications-webhook-unmatched-event`, now fixed.
 - `notifications-pre-signature-db-read` — standalone watchlist lead; the pre-signature settings read remains a technical concern, not a confirmed coherence item.
 - `generated-email-fallback-domain` — fixed 2026-11-02 in generated production settings: a module-supplied sender or an explicit `ADMIN_EMAIL` drives `ADMINS`, and no `<project>.com` address is invented; no sibling-module rule is needed.
-- `tenant-admin-default-org` — standalone lead; a fresh superuser tenant changelist is silently empty. Uniform across the 20 admins, so not a sibling item.
+- `tenant-admin-default-org` — fixed 2026-11-02: a platform operator with no resolved organization defaults to System (or the sole non-personal organization) with an "organization not selected" notice, while non-operators stay fail-closed. Uniform across the 20 admins, so not a sibling item.
 
 **To the architectural audit (structural roots).**
 
@@ -760,7 +759,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 - Theme TSX pages/hooks were not read line by line; the seam producer and surface tables were. A frontend-specific pass would be needed to close P.
 - No repository test, harness, generator, build, linter, migration, or service was run. Every “present” in a test table is a source-inventory state, not a pass.
 - The 2026-10-16 41-item census is recoverable in part from git history; 40 IDs are reconciled in §12 and one is not itemized in the retained index. The 25-ID 2026-10-13 table is retained below.
-- Pending leads: `notifications-validation-status`; `backups-settings-snapshot-shape`; `cli-inert-mypy-override`; `SeamModule.app_label`; auth account-template nesting; leaf tenant admin org reassignment; `notifications-pre-signature-db-read`; tenant-admin default org. None passes §0 as a confirmed item on current evidence.
+- Pending leads: `notifications-validation-status`; `backups-settings-snapshot-shape`; `cli-inert-mypy-override`; `SeamModule.app_label`; auth account-template nesting; leaf tenant admin org reassignment; `notifications-pre-signature-db-read`. None passes §0 as a confirmed item on current evidence.
 - Deployment unknowns: whether any live project subscribes the Resend account to non-email/account-wide events; whether a non-superuser staff account exists; whether direct tenant-suite runs use `postgres`; whether `ADMIN_EMAIL` is set in every generated production project.
 
 ## 11. Questions that would change a rule
@@ -840,4 +839,4 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 **New IDs first seen 2026-11-02:** `webhook-unmatched-event-policy`, `readonly-admin-computed-fields`.
 
-**Resolved in this delta (2026-11-02):** `readonly-admin-computed-fields` — the mixin returns the declared union and the change-view conformance tests cover all 8 subscribers (`runtime/admin.py:47-66`; `notifications/tests/test_admin.py`; `billing/tests/test_admin.py`). `webhook-unmatched-event-policy` — rule 26 records the ignored-event clause, and the signed `contact.created` and unknown-`email_id` view tests prove the `200 {"status": "ignored"}` answer with no delivery side effect.
+**Resolved in this delta (2026-11-02):** `readonly-admin-computed-fields` — the mixin returns the declared union and the change-view conformance tests cover all 8 subscribers (`runtime/admin.py:47-66`; `notifications/tests/test_admin.py`; `billing/tests/test_admin.py`). `webhook-unmatched-event-policy` — rule 26 records the ignored-event clause, and the signed `contact.created` and unknown-`email_id` view tests prove the `200 {"status": "ignored"}` answer with no delivery side effect. The technical finding `tenant-admin-default-org` is fixed: `TenantModelAdmin` defaults a platform operator with no resolved organization to System (or the sole non-personal organization) with an "organization not selected" notice, while non-operators stay fail-closed; the orgs admin suite covers the fresh-superuser forms and submission changelists, the sole-non-personal and no-default cases, and the non-operator path.

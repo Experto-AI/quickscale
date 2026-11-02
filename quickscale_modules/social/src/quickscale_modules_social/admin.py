@@ -14,7 +14,10 @@ Organization resolution follows a three-priority source order:
   3. **Session persistence** — ``ACTIVE_ORG_SESSION_KEY`` from a prior
      explicit selection.
 
-When no valid org is available the admin fails closed (empty result set).
+When those sources resolve no org, a platform operator falls back to the
+System organization, or to the sole non-personal organization, and sees an
+"organization not selected" notice.  A non-operator with no valid org keeps
+the fail-closed behavior (empty result set).
 
 ``_org_db_context`` (shared from ``quickscale_modules_orgs.admin``) wraps
 every admin view in ``org_scope()`` which internally handles both the

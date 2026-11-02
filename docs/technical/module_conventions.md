@@ -407,7 +407,7 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   is a one-per-organization model (billing's `CreditBalance`), which redeclares `organization` as a
   `PROTECT` `OneToOneField` and keeps everything else.
 - ✅ Tenant models are registered on `TenantModelAdmin`, other models on `admin.ModelAdmin`, both
-  with `@admin.register`. A tenant-model admin exposes the `organization` column in `list_display` and an organization filter in `list_filter` (the plain field or a module's organization-selector class), even when read-only; a `ReadOnlyAdminMixin` admin returns model fields, declared `readonly_fields`, and `_extra_readonly_fields` as read-only.
+  with `@admin.register`. A tenant-model admin exposes the `organization` column in `list_display` and an organization filter in `list_filter` (the plain field or a module's organization-selector class), even when read-only; a `ReadOnlyAdminMixin` admin returns model fields, declared `readonly_fields`, and `_extra_readonly_fields` as read-only. A platform operator with no resolved organization defaults to the System organization, or the only non-personal organization, and sees an "organization not selected" notice; a non-operator stays fail-closed.
 - ❌ `tenant_org_fk(...)` or `TenantManager()` in a model outside `TenantModel`; a retyped
   `base_manager_name`; the manager-only ("dual-manager") tenant form.
 

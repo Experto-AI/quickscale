@@ -192,10 +192,14 @@ items:
      effort: Small, confidence: High, reality: generated-project,
      anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
-  - {id: tenant-admin-default-org, status: open, severity: S3, category: VI,
+  - {id: tenant-admin-default-org, status: fixed, severity: S3, category: VI,
      title: "A fresh superuser tenant admin shows a silent empty changelist when no org is selected",
      effort: Small, confidence: High, reality: generated-project,
      anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py],
+     fix_files: [quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py,
+                 quickscale_modules/orgs/tests/test_admin.py,
+                 quickscale_modules/social/src/quickscale_modules_social/admin.py,
+                 quickscale_modules/social/tests/test_admin.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
   - {id: generated-project-automation-local-only, status: resolved, severity: S3, category: VII,
      title: "The generated-project automation gate is not in the release preflight and did not run before the 0.89.0 tag",
@@ -243,17 +247,8 @@ Rows record audit-time severity; current status is in the machine-readable index
 
 ## Findings
 
-### S3
+None open.
 
-- `tenant-admin-default-org` · **S3 (Moderate × Common)** ·
-  `quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py:210-259,313-329,370-374` · A fresh
-  superuser admin session with no VIEW-AS, no `organization__id__exact` filter, and no session org
-  resolves `None`; `TenantModelAdmin.get_queryset` returns `.none()` and the changelist renders
-  empty with HTTP 200 and no notice. Production Forms/Submissions appeared empty although the
-  submission existed. Fix: when a platform operator has no resolved org and exactly one non-personal
-  organization (or the System organization) exists, default to it and show an "organization not
-  selected" notice; keep non-operators fail-closed; tests cover both. Effort Small. Confidence High.
-  `depends_on: none`.
 ## Safeguard matrix
 
 Compact; each cell names the layer that supplies the safeguard, the finding ID for a gap, or
@@ -267,7 +262,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Module content APIs (CRM/blog/listings/forms/orgs) | session + allauth | org role + RLS + object filters | DRF serializers, throttles | transactions on writes | prior fixes re-verified |
 | Public endpoints (forms submit, blog/listing public, social) | anonymous by design | System-org scope / published filter | forms 5/hour, blog/listing 5/hour | atomic submission | prior fixes re-verified |
 | Webhooks (Stripe, Resend/Svix) | signature over raw body | event-type allowlist/permission | no throttle by declared rule 26 | event-id dedup + advisory/parent lock | unmatched events acknowledged; pre-signature read watchlist |
-| Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins; change views verified | `tenant-admin-default-org` |
+| Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins; change views verified | operator default + notice; non-operators fail-closed |
 | Management commands | operator | `--confirm`/env gate, scheduled-off | dry-run on prune/restore | command-owned transactions | prior fixes re-verified |
 | CLI | local operator | confirmation + advisory lock | module-name/path validation | apply backup/rollback; update journal | prior fixes re-verified |
 | Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage | prior fixes re-verified |
@@ -279,18 +274,17 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 
 ## Fix order and batching
 
-**Batch A — quick wins, independent:** `tenant-admin-default-org` (admin default/notice + tests).
-The admin and email quick wins are fixed; this is the last independent Batch A item.
+**Batch A — quick wins, independent:** closed 2026-11-02. The admin and email quick wins and the
+tenant-admin default/notice are fixed; no Batch A item remains.
 
 **Batch B — notifications contract:** fixed 2026-11-02; the notifications webhook acknowledges a
 verified unmatched or non-`email.*` event with `200 {"status": "ignored"}` and records no delivery
 state, with signed tests.
 
 **Batch C — release gate:** fixed 2026-11-02; the generated-project automation gate runs in the
-publish preflight after the hosted PostgreSQL profile is provisioned. The only remaining open
-finding is the tenant-admin default.
+publish preflight after the hosted PostgreSQL profile is provisioned.
 
-No ordering constraint remains; no two open findings touch the same file.
+No ordering constraint remains; no open findings.
 
 ## Per-subsystem verdicts
 
@@ -304,8 +298,9 @@ No ordering constraint remains; no two open findings touch the same file.
 - **Generator/settings/email:** no open finding (the generated email fallback is fixed); production
   SECRET_KEY/DB/host/cookie/proxy/Redis/media guards verified; `predeploy.sh`/`start.sh` contract
   re-read.
-- **Orgs/admin:** `tenant-admin-default-org`; RLS predicate, purge atomicity, last-owner guards,
-  role-rank checks, reserved slugs, and the admin authority policy verified; the authority
+- **Orgs/admin:** no open finding; the operator default/notice is verified (System, else the sole
+  non-personal organization; non-operators fail-closed); RLS predicate, purge atomicity, last-owner
+  guards, role-rank checks, reserved slugs, and the admin authority policy verified; the authority
   watchlist remains.
 - **Release pipeline:** no open finding; the generated-project automation gate runs in the publish
   preflight, and action SHA pins, least-privilege permissions, secret scanning, and the gate
@@ -335,9 +330,10 @@ No ordering constraint remains; no two open findings touch the same file.
   unmatched or non-email event is acknowledged with 200 `ignored`.
 - **Email fallback:** the notifications adapter overrides the fallbacks when the module is
   configured; the defect is the no-ADMIN_EMAIL generated default, confirmed by the 0.89.0 cutover.
-- **Tenant admin:** fail-closed authorization is deliberate and correct; the defect is the silent
-  empty list, not the fail-closed scope. The `tenant-admin-org-selector` authority watchlist did
-  not fire.
+- **Tenant admin:** fail-closed authorization is deliberate and correct; a platform operator with
+  no resolved organization now defaults to System (or the sole non-personal organization) with an
+  "organization not selected" notice, while non-operators stay fail-closed. The
+  `tenant-admin-org-selector` authority watchlist did not fire.
 - **Prior fixes:** SA310–SA323 closures were re-read at their anchors (billing metadata key 33
   chars; provider-read ordering; CRM owner membership; UniqueKeyS3Storage; role-rank guard; forms
   `None` normalization; backup artifact relink/prune/single-transaction/lock; allauth email flow;
@@ -365,9 +361,6 @@ No ordering constraint remains; no two open findings touch the same file.
 - **The generator's Jinja environment disables autoescape for every template, including HTML**
   (arch `generator-autoescape-off`): safe only while every rendered value is validated; no live
   injection sink found.
-- **`TenantModelAdmin` has one documented operator authority but its empty-selection state is
-  silent**; the default/notice fix is a ticket, while the authority divergence is consistent by
-  design under the superuser-only policy.
 
 ## Tooling gaps
 
@@ -384,8 +377,10 @@ No ordering constraint remains; no two open findings touch the same file.
 - **Closed 2026-11-02: a generated-settings test forbids invented domains.** The production
   settings contract test renders the email-fallback block, asserts no `@<project>.com` address, and
   checks that a module-supplied sender or `ADMIN_EMAIL` drives `ADMINS`.
-- **No fresh-database test for the fresh-superuser tenant admin.** Add the default/notice case and
-  keep the non-operator fail-closed case.
+- **Closed 2026-11-02: fresh-superuser tenant admin tests.** The orgs admin suite opens the forms and
+  submissions changelists as a fresh superuser, asserts the System rows and the "organization not
+  selected" notice, covers the sole-non-personal and no-default cases, and keeps the non-operator
+  fail-closed case.
 - **Closed 2026-11-02: the generated-project automation gate runs in the release path.** The
   publish workflow provisions the restricted PostgreSQL profile and executes the gate before
   building or publishing, and the local make target remains.
@@ -444,15 +439,12 @@ entry blocks release.
   changes the fixed `notifications-webhook-unmatched-event` finding: a verified event with no local
   record is acknowledged with `200 {"status": "ignored"}` whether or not the account subscribes to
   it.
-- **Does the team accept the fresh-superuser empty tenant changelist as intended fail-closed
-  behavior?** A recorded acceptance would move `tenant-admin-default-org` to the accepted list; the
-  roadmap currently records it as a fix.
 ## Coherence hand-offs
 
 - `tenant-admin-org-selector` — `TenantModelAdmin` resolves the org from a request value while
   content routes resolve it from the session; the coherence audit records this as consistent by
-  design under the superuser-only operator policy. No new divergence; the default-org finding is a
-  distinct UX defect.
+  design under the superuser-only operator policy. No new divergence; the distinct default-org UX
+  defect is fixed.
 - `notifications-pre-signature-db-read` — the public Svix/Resend webhook has no throttle while the
   public forms/blog/listings endpoints do; the coherence audit records the throttle difference as
   declared (rule 26). The pre-signature read remains a technical watchlist item, not a finding.
@@ -538,7 +530,14 @@ entry blocks release.
   400. The signed `contact.created` and unknown-`email_id` view tests assert the ignored answer and
   no side effect, and rule 26 records the ignored-event clause (coherence proposal 16). Current
   open count **2** (S2 0 · S3 2).)
+- 2026-11-02 — `tenant-admin-default-org`: **fixed** (a platform operator with no resolved
+  organization defaults to the System organization, else the sole non-personal organization, and
+  sees an "organization not selected" notice; non-operators stay fail-closed. The orgs suite covers
+  the fresh-superuser forms and submission changelists, the sole-non-personal and no-default cases,
+  and the non-operator path. Current open count **1** (S2 0 · S3 1).)
 - 2026-11-02 — `generated-project-automation-local-only`: **resolved** (the publish workflow
   provisions the restricted PostgreSQL profile and runs `check-generated-project-automation`
   before building or publishing; the local make target remains, and the registry declares the gate
   in the publish context). Current open count **1** (S2 0 · S3 1).
+- 2026-11-02 — both fixes merged: `tenant-admin-default-org` and
+  `generated-project-automation-local-only` are fixed. Current open count **0** (S2 0 · S3 0).
