@@ -29,7 +29,7 @@ handled includes personal data (emails, IP/user agent), tenant business data, St
 private backup artifacts; `decisions.md` claims a "GDPR-capable" organization purge. One maintainer
 authored essentially all changes; 3,912 non-merge commits landed in the last twelve months (the
 history includes synthetic subtree-split replays, so per-file churn is inflated). Growth direction
-(roadmap): SA333 clears the generated theme's Dependabot advisories, SA334 lands the post-cutover
+(roadmap): SA334 lands the post-cutover
 fixes (tenant admin, notifications, React shell route), SA277 (b) confirms the two-stage upgrade path;
 the property portal is deferred. Stated-vs-actual gaps are the subject of the findings: the contract
 ledger's target is zero while it is 68 and rising; the generated tenant-isolation lane can be recorded
@@ -63,7 +63,7 @@ templates):**
 
 | # | Stimulus · conditions | Affected boundary | Required response | Measure / source | Competing quality |
 |---|---|---|---|---|---|
-| Q1 | SA333/SA334 changes an emitted template or public runtime module while a project is live | generator → existing project | the project reaches the new contract without a hand-edit, or a content-verified manual step | steps per release (target zero; 68 today) and the tenant-lane check; source: `migration_upgrade_path.md` § Count to watch | template freedom vs upgradability |
+| Q1 | SA334 changes an emitted template or public runtime module while a project is live | generator → existing project | the project reaches the new contract without a hand-edit, or a content-verified manual step | steps per release (target zero; 68 today) and the tenant-lane check; source: `migration_upgrade_path.md` § Count to watch | template freedom vs upgradability |
 | Q2 | `quickscale update` runs while a split branch has moved and the process dies between pulls | split branch → project git/state | project remains buildable and state matches content | recovery time and drift after crash; no declared target; source: update-journal design | update freshness vs reproducibility |
 | Q3 | A project-owned tenant view or endpoint ships | generated CI → tenant data | the generated suite catches a missing org filter under the runtime role | isolation regressions caught by the two-organization lane; source: `decisions.md` § Multi-tenant SaaS Architecture | starter simplicity vs isolation proof |
 | Q4 | An organization is purged, or a media-bearing tenant is restored from backup | media store → PostgreSQL, S3/local, backup | the purge removes the tenant's media; a restore does not resurrect it | orphan count and restore re-application; no SLO; source: `decisions.md` § Backup artifact and the media finding | deletion completeness vs retention |
@@ -229,9 +229,9 @@ items:
 
 - **ID:** `generated-contract-adoption-unverified`
 - **Rank rationale:** High × High, steep. It crosses the generator ↔ project upgrade boundary and the
-  generated tenant-isolation evidence path; the next release (SA333/SA334) changes emitted files and
+  generated tenant-isolation evidence path; the next release (SA334) changes emitted files and
   will mint more steps; the project step count went 58 → 61 → 68 and the declared target is zero.
-- **Horizon & trigger:** `now` — SA333/SA334 add a step, or the first existing project adopts 0.90.0
+- **Horizon & trigger:** `now` — SA334 adds a step, or the first existing project adopts 0.90.0
   without adding the project-block markers. A second long-lived project revokes the one-project
   containment.
 - **Confidence:** High — the declaration, gate, enforcement, adoption recorder, and region sync were
@@ -503,10 +503,10 @@ project's adoption, `bap-web`'s update, docs, and tests. The change is a one-lin
 plus an audit; the contract gate forces a new step and the project must adopt it. Verdict: **finding
 evidence for `generated-contract-adoption-unverified`.**
 
-**Probe B — SA333 clears the generated theme's Dependabot advisories.** Stations: the theme
+**Probe B — the generated theme lock refresh that cleared the Dependabot advisories.** Stations: the theme
 `package.json`/`pnpm-lock.yaml`, `project_contract.yml` (new step), `bap-web`'s lock refresh,
-generated-project tests, docs. The zod 4 port may reach the managed hooks. Verdict: **finding
-evidence** — the next required release change mints another step.
+generated-project tests, docs. Verdict: **finding
+evidence** — a lock-only release change mints another step.
 
 **Probe C — add a module-declared environment variable (control).** Stations: `module.yml` only; apply
 regenerates the managed `.env.example` include and the CI environment from the manifest. One station;
@@ -632,7 +632,7 @@ works; this is the ownership model the contract finding should extend to emitted
 - **Will a second long-lived generated project be supported before 1.0?** Yes → the contract ledger's
   operator cost doubles and the one-fresh-project containment is gone; both the contract and media
   findings rise. No → the ledger remains a maintainer tax.
-- **Will SA277 (b) ship the deterministic upgrade path, and will SA333/SA334 add steps?** If the path
+- **Will SA277 (b) ship the deterministic upgrade path, and will SA334 add steps?** If the path
   lands and the count falls, the contract finding drops to a watchlist; if the next release adds steps
   without the path, it stays rank 1.
 - **Will real uploads start in `bap-web` or another project before the media fix?** Yes → the media
@@ -644,8 +644,7 @@ works; this is the ownership model the contract finding should extend to emitted
 None found in this pass. No committed live credential, unauthenticated admin surface, obvious injection
 path, or imminent data-loss path was identified beyond the structural findings above. The old Railway
 variables and database are retired; the secret scan's 14 suppressions are reviewed placeholders with
-expiry. The generated theme's open Dependabot advisories are the scheduled SA333 ticket, not an
-architectural red flag.
+expiry. The generated theme's Dependabot advisories are cleared.
 
 ## Coherence hand-offs
 
