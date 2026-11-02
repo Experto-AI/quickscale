@@ -129,6 +129,11 @@ from _sync_ci_gate_make import (
     _render_make_include,
     sync_make_include,
 )
+from _sync_ci_gate_postgres import (
+    _render_postgres_service,
+    _validate_postgres_service,
+    _validate_provision_step,
+)
 from _sync_ci_gate_publish import expected_publish_workflow_text, sync_publish_workflow
 from _sync_ci_gate_regions import _validate_marked_regions
 
@@ -303,16 +308,17 @@ def _validate_job_check_step(
     check_step_name: str,
     make_target: str,
     *,
+    index: int,
     strict: bool,
 ) -> None:
-    if steps[4].get("name") != check_step_name or "run" not in steps[4]:
+    if steps[index].get("name") != check_step_name or "run" not in steps[index]:
         raise GeneratorError(f"ci.yml: jobs.{job_id} check step metadata drifted")
     if strict:
         # Owned field: post-generation it must equal the registry binding
         # exactly; pre-edit it may be stale so --write can project it.
-        if steps[4].get("run") != f"make {make_target}\n":
+        if steps[index].get("run") != f"make {make_target}\n":
             raise GeneratorError(f"ci.yml: jobs.{job_id} check command drifted")
-    elif not isinstance(steps[4].get("run"), str):
+    elif not isinstance(steps[index].get("run"), str):
         raise GeneratorError(f"ci.yml: jobs.{job_id} check command is not a string")
 
 
@@ -336,14 +342,38 @@ def _validate_hosted_jobs(
             raise GeneratorError(f"ci.yml: jobs.{job_id} must be a mapping")
         spec = gate_by_id[gate_id]["hosted"]
         make_target = bindings[gate_id][1]
+        profile = spec.get("postgres_profile")
+        if profile is not None and not isinstance(profile, str):
+            raise GeneratorError(f"ci.yml: gate {gate_id!r} has an invalid postgres_profile")
         if job.get("name") != spec["display_name"] or job.get("runs-on") != "ubuntu-24.04":
             raise GeneratorError(f"ci.yml: jobs.{job_id} static display metadata drifted")
         steps = _job_steps(job, job_id)
-        if len(steps) != 5:
-            raise GeneratorError(f"ci.yml: jobs.{job_id} must retain exactly five steps")
+        if strict:
+            expected_steps = 6 if profile else 5
+            if len(steps) != expected_steps:
+                raise GeneratorError(
+                    f"ci.yml: jobs.{job_id} must retain exactly {expected_steps} steps"
+                )
+            check_index = expected_steps - 1
+            if profile is not None:
+                _validate_provision_step(steps[4], job_id, profile)
+            _validate_postgres_service(job, job_id, profile)
+        else:
+            # Pre-edit, a profile addition or removal is projected by --write,
+            # so the owned provision step and service may still be stale.
+            if len(steps) not in {5, 6}:
+                raise GeneratorError(f"ci.yml: jobs.{job_id} must retain five or six steps")
+            check_index = len(steps) - 1
         _validate_job_step_uses(steps, job_id, strict=strict)
         _validate_job_step_values(steps, job_id, spec, strict=strict)
-        _validate_job_check_step(steps, job_id, spec["check_step_name"], make_target, strict=strict)
+        _validate_job_check_step(
+            steps,
+            job_id,
+            spec["check_step_name"],
+            make_target,
+            index=check_index,
+            strict=strict,
+        )
 
 
 def _validate_consumer_needs(
@@ -414,13 +444,24 @@ def _validate_workflow_projection(
 
 def _render_job(gate: dict[str, Any], job_id: str, make_target: str) -> str:
     spec = gate["hosted"]
+    profile = spec.get("postgres_profile")
     checkout = f"    - name: Checkout code\n      uses: {CHECKOUT_REF} {CHECKOUT_COMMENT}\n" + (
         "      with:\n        fetch-depth: 0\n" if spec.get("full_history") else ""
+    )
+    services = _render_postgres_service() if profile else ""
+    provision = (
+        f"    - name: Provision hosted PostgreSQL {profile} profile\n"
+        "      run: scripts/provision_ci_postgres.sh hosted-setup --profile "
+        f"{profile}\n"
+        "\n"
+        if profile
+        else ""
     )
     return (
         f"  {job_id}:\n"
         f"    name: {spec['display_name']}\n"
         "    runs-on: ubuntu-24.04\n"
+        f"{services}"
         "\n"
         "    steps:\n"
         f"{checkout}"
@@ -441,6 +482,7 @@ def _render_job(gate: dict[str, Any], job_id: str, make_target: str) -> str:
         "      run: |\n"
         "        poetry install --with dev\n"
         "\n"
+        f"{provision}"
         f"    - name: {spec['check_step_name']}\n"
         "      run: |\n"
         f"        make {make_target}\n"

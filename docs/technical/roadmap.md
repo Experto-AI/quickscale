@@ -42,7 +42,7 @@ Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-t
 ```text
 Track 1: SA334.5 (email fallback) done ─► SA337.b (release preflight, after SA337.a)
 Track 2: SA334.1–4 ─► SA338 (after SA336)
-Track 3: SA335 done ─► SA337.a ∥ SA277 (b) ─► SA336 (after SA334.1) ─► SA339 (after SA338)
+Track 3: SA335 done ─► SA337.a done ∥ SA277 (b) ─► SA336 (after SA334.1) ─► SA339 (after SA338)
      portal (deferred): SA153 ─► SA154
 ```
 
@@ -78,17 +78,17 @@ within it. Later batches wait only for the named predecessor.
 
 SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
 about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
-ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337.a and SA277 (b)
-are the two remaining Track 3 starters. SA338.a waits for SA336 so the media
+ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337.a has landed;
+SA277 (b) is the remaining Track 3 starter. SA338.a waits for SA336 so the media
 migration ships as a deterministic adoption step, not another self-asserted one.
 
 ### Track states
 
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA337.b (after SA337.a) | no | yes | yes |
+| 1 | SA337.b | yes | yes | yes |
 | 2 | SA334.4 | yes | yes | yes |
-| 3 | SA337.a (beside it: SA277 (b)) | yes | yes | yes |
+| 3 | SA277 (b) (then SA336) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -217,12 +217,12 @@ suite, and merge only the reviewed delivery through the serialized queue.
 - [ ] **SA337 — Bind the generated-project automation gate to hosted CI and the release preflight.**
 
   Technical audit `generated-project-automation-local-only` (S3, promoted). The gate that runs a
-  freshly generated project's rendered CI test, migrate and healthcheck has `ci_job: null`; the
-  0.89.0 tag failed on generated artifacts the local gate did not exercise. Bind it to a hosted CI
-  job and the release preflight, keeping the local make target.
+  freshly generated project's rendered CI test, migrate and healthcheck had `ci_job: null`; the
+  0.89.0 tag failed on generated artifacts the local gate did not exercise. Slice (a) binds it to
+  hosted CI; the release preflight remains. Keep the local make target.
 
   **Slices:**
-  - [ ] (a) Hosted CI binding (Tier 2-fast, Track 3). Set `ci_job` in `scripts/gate_registry.json`
+  - [x] (a) Hosted CI binding (Tier 2-fast, Track 3). Set `ci_job` in `scripts/gate_registry.json`
     and add the job to hosted CI using the provisioned PostgreSQL profile; keep `local-serial` and
     `local-parallel`. Acceptance: a hosted run executes the gate on a generated project
     (test/migrate/healthcheck).

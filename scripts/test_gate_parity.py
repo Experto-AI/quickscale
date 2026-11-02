@@ -122,6 +122,7 @@ EXPECTED_HOSTED_PROFILE_BY_STATION: dict[tuple[str, str], str] = {
     (".github/workflows/ci.yml", "backups-validation"): "backups",
     (".github/workflows/ci.yml", "test"): "restricted",
     (".github/workflows/ci.yml", "isolation-conformance"): "isolation",
+    (".github/workflows/ci.yml", "generated-project-automation-gate"): "restricted",
     (".github/workflows/publish.yml", "test"): "restricted",
     (".github/workflows/e2e.yml", "e2e-tests"): "client-only",
     (".github/workflows/nightly-bypassrls.yml", "bypassrls"): "bypassrls",
@@ -1078,6 +1079,20 @@ class TestRegistryMetadataFields:
         null_object["hosted"] = None
         with pytest.raises(SchemaValidationError, match="must be a dict"):
             _validate_registry(self._registry_with([null_object]))
+
+    def test_hosted_postgres_profile_is_validated(self) -> None:
+        """A profile name is safe lowercase text; anything else fails closed."""
+        gate = self._hosted_gate()
+        gate["hosted"]["postgres_profile"] = "restricted"
+        assert _validate_registry(self._registry_with([gate]))
+
+        for profile in ("", "Restricted", "restricted profile", "restricted\nprofile", 3):
+            invalid = self._hosted_gate()
+            invalid["hosted"]["postgres_profile"] = profile
+            with pytest.raises(
+                SchemaValidationError, match="postgres_profile must be a lowercase profile name"
+            ):
+                _validate_registry(self._registry_with([invalid]))
 
     def test_duplicate_hosted_order_is_rejected(self) -> None:
         """Two hosted gates cannot claim the same execution order."""
@@ -2826,6 +2841,7 @@ class TestOneStationFixtureProjection:
         assert f"make {target}\n" in workflow
         parsed = _parse_workflow(workflow, "fixture ci.yml")
         assert "fixture-gate" in parsed["jobs"]["test"]["needs"]
+        assert "services" not in parsed["jobs"]["fixture-gate"]
 
         e2e = expected_e2e_workflow_text(DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), gates)
         assert "      - 'scripts/check_fixture_gate.py'\n" in e2e
@@ -2853,6 +2869,34 @@ class TestOneStationFixtureProjection:
             DEFAULT_MAKEFILE.read_text(encoding="utf-8"), gates
         )
         assert f"  make {target} - Fixture gate help line" in help_text
+
+    def test_fixture_gate_with_a_profile_renders_a_service_and_setup_step(self) -> None:
+        """A hosted postgres_profile projects a service and a hosted-setup step."""
+        gates, fixture = self._fixture_gates()
+        fixture["hosted"]["postgres_profile"] = "restricted"
+        workflow = expected_workflow_text(DEFAULT_WORKFLOW.read_text(encoding="utf-8"), gates)
+        parsed = _parse_workflow(workflow, "fixture ci.yml")
+        job = parsed["jobs"]["fixture-gate"]
+        assert job["services"] == {
+            "postgres": {
+                "image": "postgres:18.6",
+                "env": {"POSTGRES_HOST_AUTH_METHOD": "trust"},
+                "options": (
+                    "--health-cmd pg_isready --health-interval 10s "
+                    "--health-timeout 5s --health-retries 5"
+                ),
+                "ports": ["5432:5432"],
+            }
+        }
+        assert len(job["steps"]) == 6
+        assert job["steps"][4] == {
+            "name": "Provision hosted PostgreSQL restricted profile",
+            "run": "scripts/provision_ci_postgres.sh hosted-setup --profile restricted",
+        }
+        assert job["steps"][5] == {
+            "name": "Run fixture gate",
+            "run": f"make {fixture['bindings']['make_target']}\n",
+        }
 
     def test_fixture_registry_passes_schema_validation(self) -> None:
         """The fixture row is self-sufficient: no station needs a companion edit."""

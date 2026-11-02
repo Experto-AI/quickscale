@@ -45,6 +45,7 @@ SPLIT_SIBLINGS = {
     "_sync_ci_gate_e2e": "sync_ci_gate_jobs",
     "_sync_ci_gate_help": "sync_ci_gate_jobs",
     "_sync_ci_gate_make": "sync_ci_gate_jobs",
+    "_sync_ci_gate_postgres": "sync_ci_gate_jobs",
     "_sync_ci_gate_publish": "sync_ci_gate_jobs",
     "_sync_ci_gate_regions": "sync_ci_gate_jobs",
 }

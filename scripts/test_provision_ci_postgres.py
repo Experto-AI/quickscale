@@ -783,6 +783,14 @@ def test_hosted_setup_is_github_only_and_client_only_writes_lease(tmp_path: Path
     lines = github_env.read_text().splitlines()
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE=") for line in lines)
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE_TOKEN=") for line in lines)
+    assert "QS_PROVISION_HOSTED=1" in lines
+    assert "QUICKSCALE_POSTGRES_PROFILE=client-only" in lines
+    token = next(
+        line.split("=", 1)[1]
+        for line in lines
+        if line.startswith("QUICKSCALE_POSTGRES_LEASE_TOKEN=")
+    )
+    assert f"QUICKSCALE_POSTGRES_LEASE_VALIDATED={token}" in lines
     lease_dirs = [
         path for path in tmp_path.iterdir() if path.name.startswith("quickscale-postgres.")
     ]
@@ -814,6 +822,14 @@ def test_hosted_bypassrls_setup_keeps_authorization_step_scoped(tmp_path: Path) 
     assert not any(line.startswith("QUICKSCALE_ALLOW_BYPASSRLS=") for line in lines)
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE=") for line in lines)
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE_TOKEN=") for line in lines)
+    assert "QS_PROVISION_HOSTED=1" in lines
+    assert "QUICKSCALE_POSTGRES_PROFILE=bypassrls" in lines
+    token = next(
+        line.split("=", 1)[1]
+        for line in lines
+        if line.startswith("QUICKSCALE_POSTGRES_LEASE_TOKEN=")
+    )
+    assert f"QUICKSCALE_POSTGRES_LEASE_VALIDATED={token}" in lines
 
 
 @pytest.mark.parametrize("kind", ["forged", "stale", "mismatched"])

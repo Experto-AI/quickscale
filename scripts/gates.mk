@@ -90,7 +90,7 @@ check-generated-deploy-posture:
 
 # Execute a freshly generated project's rendered CI test and migrate commands and image healthcheck inside the provisioned PostgreSQL profile
 check-generated-project-automation:
-	@if [ -n "$${QUICKSCALE_POSTGRES_LEASE:-}" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi
+	@if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n "$${QUICKSCALE_POSTGRES_LEASE:-}" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi
 
 # Fail on any zizmor finding at medium severity and confidence or above: an
 # unpinned third-party `uses:` ref, or a workflow with no top-level
