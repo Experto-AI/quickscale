@@ -30,7 +30,6 @@ Tier 3 slices with plan review: their risk is the irreversible operation itself.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA332 | Retire the old production database and exposed credentials | 2 | — | Required |
 | SA333 | Clear the open Dependabot advisories in the generated React theme lock | 2 | — | Required |
 | SA334 | Land the post-cutover QuickScale fixes (tenant admin, notifications, React shell route) | 2 | SA333 | Required |
 | SA277 | Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt | 3 | — | Optional |
@@ -39,7 +38,7 @@ Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-t
 
 ```text
 Track 1: — (portal deferred)
-Track 2: SA331 (publish) done ─► SA332 (retire) ─► SA333 (advisories) ─► SA334 (post-cutover fixes)
+Track 2: SA331 (publish) done ─► SA332 (retire) done ─► SA333 (advisories) ─► SA334 (post-cutover fixes)
 Track 3: SA277 (a) done ─► SA277 (b)
      portal (deferred): publication ─► SA153 ─► SA154
 ```
@@ -56,7 +55,7 @@ the project-owned extension as `0002+` migrations.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | — (portal deferred) | no: nothing queued | no: nothing queued | yes |
-| 2 | SA332, then SA333 | yes: 0.89.0 published | SA332: operator gates; SA333: yes | yes |
+| 2 | SA333 | yes: SA332 closed | yes | yes |
 | 3 | SA277 (b) | yes: SA330 accepted | yes: cutover evidence available | yes |
 
 ### Ownership and merge coordination
@@ -96,8 +95,8 @@ ran **in place**: per environment, a new PostgreSQL 18 service restored from
 (kept as `legacy-main`, `legacy-develop`, `v-legacy`); the old PostgreSQL 17 service stays as the
 rollback until SA332 retirement, and DNS is never touched. `develop` runs `86ba951b` with public
 listings off (rehearsed 2026-10-23; re-proved 2026-10-31). The procedure is
-`bap-web/CUTOVER.md`; the switch record is `bap-web/docs/sa330-cutover.md`. Secrets
-live in `~/bap-cutover/` (mode 600), never printed or committed. After Railway's 2026-10-21
+`bap-web/CUTOVER.md`; the switch record is `bap-web/docs/sa330-cutover.md`. `~/bap-cutover/` was
+deleted on 2026-11-02 (SA332); secrets live in Railway and are never printed or committed. After Railway's 2026-10-21
 incident every old variable is exposed: none is carried, and the old PostgreSQL 17 credentials
 are retired after the cutover. A QuickScale defect follows the release re-entry loop; a project
 defect is fixed in `bap-web`. `bap-web` keeps SA153 (h) (public property head, crawler summary,
@@ -163,7 +162,7 @@ note in `bap-web/docs/` and an update to its ticket here.
   `quickscale`, `quickscale-core` and `quickscale-cli` 0.89.0 are on PyPI, the GitHub release is
   published, and a clean `pip install quickscale==0.89.0` reports 0.89.0.
 
-- [ ] **SA332 — Retire the old production database and exposed credentials.**
+- [x] **SA332 — Retire the old production database and exposed credentials.**
 
   After SA330 acceptance and a separate operator gate, execute § S4 step 6:
   delete the develop Resend webhook and old PostgreSQL 17 service, retire exposed credentials,
@@ -174,8 +173,16 @@ note in `bap-web/docs/` and an update to its ticket here.
   (`39a653de`) and its volume `postgres-volume` (`734689eb`) are deleted, after confirming
   `bap-web` only points at `postgres-wzz.railway.internal` and that
   `~/bap-cutover/old-2026-10-31.dump` is readable (23 tables of data). `/ready/` stayed 200.
-  Still to do: the develop Resend webhook, retiring the exposed credentials, any old
-  database on `develop`, and the 48-hour rename.
+
+  Progress (2026-11-02): `develop` has no old database, and no saved old sensitive value is live
+  on the `bap-web` service. The operator reports revoking the old Resend SMTP key last week, and
+  decided to keep the develop Resend webhook and not rename the new services or volumes. At the
+  operator's request `~/bap-cutover/` is deleted, so no old-database dump remains and rollback to
+  the old data is no longer possible. Record: `bap-web/docs/sa332-retirement.md`. `~/code/bap-web-old` is deleted.
+
+  Done (2026-11-02): production auto-deploy from `main` is back on, proved when push `2735f0ac`
+  deployed to production by itself; `/ready/` returned 200 on production and `develop`. The
+  operator owns resetting the `administrador` password on both environments (not verified here).
 
 ### Track 2 — next release
 
