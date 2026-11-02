@@ -7,6 +7,9 @@
 The generated `showcase_react` starter now resolves patched versions of `zod`, `undici`,
 `postcss-selector-parser`, and `minimatch`, and its form schema uses the zod 4 API. A freshly
 generated project's full and production dependency audits report no known vulnerabilities.
+Generated production settings also stop inventing `<project>.com` error-mail addresses: the
+notifications sender supplies the fallbacks when that module is installed, and `ADMINS` stays
+empty otherwise unless `ADMIN_EMAIL` is set.
 
 Existing projects adopt the current frontend dependency files together; the zod upgrade is a
 major-version change that touches the generated form schema.
@@ -19,6 +22,9 @@ major-version change that touches the generated form schema.
 - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
   `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
   automation run without reproducing a keystroke sequence.
+- **Generated error mail has a real sender.** Production settings derive `DEFAULT_FROM_EMAIL`,
+  `SERVER_EMAIL`, and `ADMINS` from the notifications module's applied sender when it is
+  installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
 
 ## Breaking changes
 
@@ -38,5 +44,9 @@ major-version change that touches the generated form schema.
    workspace override resolves `minimatch` 11; the lock resolves the patched `zod`, `undici`, and
    `postcss-selector-parser` versions; and the form schema uses the zod 4 API.
 2. Run `pnpm install --frozen-lockfile` and rebuild the frontend with `pnpm build`.
-3. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
+3. Compare and adopt the current `settings/production.py` email block. The block remembers the
+   sender a module projects onto `DEFAULT_FROM_EMAIL` before installing Django's localhost
+   fallbacks, and `ADMINS` uses that sender or an explicit `ADMIN_EMAIL`, staying empty when
+   neither exists.
+4. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
    `update`, and `remove`; unattended removal continues to use `--force`.

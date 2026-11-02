@@ -699,7 +699,6 @@ The prior 12-item index is retained. Each was re-read at the cited anchors; none
 | `seam-app-label-name` | `SeamModule.app_label` holds the package path `quickscale_modules_<name>`, not the Django app label; used internally to test installed apps | Rename to `package`/`module_package` when the seam type is next revised; no current cost |
 | `tenant-admin-org-reassignment` | listings/social are leaf tenant models; the shared immutable-org behavior is used by parents (billing read-only, blog/CRM mixin, forms override) | If a project-owned child model is attached to a leaf, use the shared mixin or make the parent org immutable |
 | `notifications-pre-signature-db-read` | `ingest_webhook_event` calls `load_settings_snapshot()` (an `exists()` plus possible sync) before signature verification; the tech audit keeps it watchlisted, not a finding | Revisit if the endpoint is exposed without the provider throttle assumption, or if the read becomes more than one cheap query |
-| `generated-email-fallback-domain` | generated production settings invent `noreply@/server@/admin@<project>.com` when the corresponding env vars are unset; the tech audit owns the live defect | Tech fix; no sibling-module rule is needed |
 | `tenant-admin-default-org` | all 20 tenant admins share the fail-closed empty changelist; it is a uniform UX defect, not sibling drift | Tech fix; acceptance question in the tech audit |
 
 ## 6. Proposed rules
@@ -738,7 +737,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 - `readonly-admin-computed-fields` — linked to `notifications-admin-recipient-count`; the notifications message change view 500s. Source links in item 2. **Linked coherence item.**
 - `webhook-unmatched-event-policy` — linked to `notifications-webhook-unmatched-event`; a verified unmatched/non-email Resend event is retried and can disable the endpoint. Source links in item 1. **Linked coherence item.**
 - `notifications-pre-signature-db-read` — standalone watchlist lead; the pre-signature settings read remains a technical concern, not a confirmed coherence item.
-- `generated-email-fallback-domain` — standalone lead; generated error-mail addresses can use an undelegated `<project>.com` when `ADMIN_EMAIL`/`DEFAULT_FROM_EMAIL`/`SERVER_EMAIL` are unset; technical audit owns the live defect.
+- `generated-email-fallback-domain` — fixed 2026-11-02 in generated production settings: a module-supplied sender or an explicit `ADMIN_EMAIL` drives `ADMINS`, and no `<project>.com` address is invented; no sibling-module rule is needed.
 - `tenant-admin-default-org` — standalone lead; a fresh superuser tenant changelist is silently empty. Uniform across the 20 admins, so not a sibling item.
 
 **To the architectural audit (structural roots).**
@@ -766,7 +765,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 - Theme TSX pages/hooks were not read line by line; the seam producer and surface tables were. A frontend-specific pass would be needed to close P.
 - No repository test, harness, generator, build, linter, migration, or service was run. Every “present” in a test table is a source-inventory state, not a pass.
 - The 2026-10-16 41-item census is recoverable in part from git history; 40 IDs are reconciled in §12 and one is not itemized in the retained index. The 25-ID 2026-10-13 table is retained below.
-- Pending leads: `notifications-validation-status`; `backups-settings-snapshot-shape`; `cli-inert-mypy-override`; `SeamModule.app_label`; auth account-template nesting; leaf tenant admin org reassignment; `notifications-pre-signature-db-read`; generated-email fallback; tenant-admin default org. None passes §0 as a confirmed item on current evidence.
+- Pending leads: `notifications-validation-status`; `backups-settings-snapshot-shape`; `cli-inert-mypy-override`; `SeamModule.app_label`; auth account-template nesting; leaf tenant admin org reassignment; `notifications-pre-signature-db-read`; tenant-admin default org. None passes §0 as a confirmed item on current evidence.
 - Deployment unknowns: whether any live project subscribes the Resend account to non-email/account-wide events; whether a non-superuser staff account exists; whether direct tenant-suite runs use `postgres`; whether `ADMIN_EMAIL` is set in every generated production project.
 
 ## 11. Questions that would change a rule
