@@ -4,10 +4,12 @@ T1.15 — social admin uses a per-org contract (fail-closed) via
 ``ACTIVE_ORG_SESSION_KEY`` with both ContextVar and DB-level
 ``app.current_org_id`` propagation.
 
-Org selection follows a three-priority source order (via ``TenantModelAdmin``):
+Org selection follows a four-priority source order (via ``TenantModelAdmin``):
   1. VIEW-AS debug session.
   2. Explicit request selection (GET list-filter / POST form field).
   3. Session persistence.
+  4. Platform-operator default (System, else the sole non-personal org), with
+     an "organization not selected" notice; non-operators stay fail-closed.
 
 On PostgreSQL the ``_org_db_context`` context manager wraps every admin
 view in a ``transaction.atomic()`` block that also runs
@@ -762,26 +764,32 @@ class TestSocialAdminEndToEnd:
         assert "Org A Embed" in content
         assert "Org B Embed" not in content
 
-    def test_changelist_shows_empty_when_no_session_org(
-        self, admin_client: Client, org
+    def test_changelist_shows_empty_when_no_default_org(
+        self, admin_client: Client, org_a, org_b
     ) -> None:
-        """The changelist should be empty (fail-closed) when no session org
-        is set."""
-        set_current_org_id(org.id)
-        try:
-            SocialLink.objects.create(
-                title="Some Link",
-                url="https://www.linkedin.com/company/test/",
-                organization=org,
-            )
-        finally:
-            set_current_org_id(None)
+        """Two non-personal orgs without System leave no operator default,
+        so the changelist stays empty and shows the selection notice."""
+        for organization, title in (
+            (org_a, "Org A Link"),
+            (org_b, "Org B Link"),
+        ):
+            set_current_org_id(organization.id)
+            try:
+                SocialLink.objects.create(
+                    title=title,
+                    url=f"https://www.linkedin.com/company/{organization.slug}/",
+                    organization=organization,
+                )
+            finally:
+                set_current_org_id(None)
         _clear_session_org(admin_client)
         response = admin_client.get(
             reverse("admin:quickscale_social_sociallink_changelist")
         )
         content = response.content.decode("utf-8")
-        assert "Some Link" not in content
+        assert "Org A Link" not in content
+        assert "Org B Link" not in content
+        assert "Organization not selected" in content
 
     # ------------------------------------------------------------------
     # Change / delete / history views
