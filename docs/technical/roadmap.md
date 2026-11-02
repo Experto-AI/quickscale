@@ -182,7 +182,7 @@ note in `bap-web/docs/` and an update to its ticket here.
 
   Done (2026-11-02): production auto-deploy from `main` is back on, proved when push `2735f0ac`
   deployed to production by itself; `/ready/` returned 200 on production and `develop`. The
-  operator owns resetting the `administrador` password on both environments (not verified here).
+  operator reports resetting the `administrador` password on both environments.
 
 ### Track 2 — next release
 
