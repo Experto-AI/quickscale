@@ -35,7 +35,7 @@ QuickScale is a Python 3.14 / Django 6.0 project generator and first-party-modul
 
 **Shared namespaces swept.** Settings and environment names (`QUICKSCALE_<MODULE>_*`, vendor defaults, `*_ENV_VAR`); app labels (`quickscale_<module>`); URL namespaces and mount prefixes; template/static folders; email-template keys (`quickscale_<module>.<purpose>`); cache/session keys; analytics events; removal-obligation names; DRF throttle scopes; constraint/index names; reverse accessors; management command names; host route `home`; webhook event ids; generated-template module branches; `project_blocks` marker regions; `ci_env` environments; `frontend_resources` path/type names.
 
-**Declared rules and enforcement.** `docs/technical/module_conventions.md` rules 1–50 (parsed by `scripts/module_conventions/registry.py`; covered/open/delegated partition); `module_architecture.md` §Module Wiring Authority; `module-extension.md` §Standard Documentation Contract; `organizations.md` §Admin Panel Contract; `decisions.md` §Fail-Hard Principle, §Multi-tenant SaaS Architecture, §Notifications Contract, §Backup Artifact Format, §Generated Production Deployment Contract; `validation_policy.md` §Testing Standards; `migration_upgrade_path.md` §Count to watch. Checks were **inspected, not run in the audit pass**: an inspected test is not a passed test; the 2026-11-02 resolution record below adds the enforced change-view conformance tests. “Source-confirmed” below means the cited source and its guard were re-read; no test, harness, build, or gate was executed by the audit.
+**Declared rules and enforcement.** `docs/technical/module_conventions.md` rules 1–50 (parsed by `scripts/module_conventions/registry.py`; covered/open/delegated partition); `module_architecture.md` §Module Wiring Authority; `module-extension.md` §Standard Documentation Contract; `organizations.md` §Admin Panel Contract; `decisions.md` §Fail-Hard Principle, §Multi-tenant SaaS Architecture, §Notifications Contract, §Backup Artifact Format, §Generated Production Deployment Contract; `validation_policy.md` §Testing Standards; `migration_upgrade_path.md` §Count to watch. Checks were **inspected, not run in the audit pass**: an inspected test is not a passed test; the 2026-11-02 resolution records below add the enforced change-view conformance tests and the webhook ignored-event contract. “Source-confirmed” below means the cited source and its guard were re-read; no test, harness, build, or gate was executed by the audit.
 
 **Reference members.** Blog and listings for public-read context; billing and notifications for webhooks and vendor settings; CRM and forms for tenant isolation; backups and orgs for commands. For the shared-admin item, notifications’ `NotificationSettingsAdmin` is the correct `_extra_readonly_fields` reference and billing’s read-only admins are the no-computed-field reference. Completeness or recency is not law.
 
@@ -306,14 +306,14 @@ items:
     last_verified: "2026-11-02"
   - id: webhook-unmatched-event-policy
     kind: drift
-    status: open
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: H
     cost: [defect, ambiguity]
     population: inbound-webhooks
     members_affected: [notifications-resend-webhook]
-    rule_ref: "module_conventions rule 26; proposed ignored-event clause"
-    check: {kind: conformance, state: proposed, model: contract-based}
+    rule_ref: "module_conventions rule 26 (ignored-event clause, recorded 2026-11-02)"
+    check: {kind: conformance, state: enforced, model: contract-based}
     handoff: [tech]
     first_seen: "2026-11-02"
     last_verified: "2026-11-02"
@@ -342,18 +342,18 @@ gaps:
   - {id: 28, rule: 11, state: closed, last_verified: "2026-10-29"}
   - {id: 29, rule: 23, state: closed, last_verified: "2026-10-29"}
   - {id: 30, rule: readonly-admin-computed-fields, state: closed, evidence: source-confirmed, last_verified: "2026-11-02"}
-  - {id: 31, rule: webhook-unmatched-event-policy, state: open, evidence: observed-in-source, last_verified: "2026-11-02"}
+  - {id: 31, rule: webhook-unmatched-event-policy, state: closed, evidence: source-confirmed, last_verified: "2026-11-02"}
 ```
 
 `prior_census` is an additive v2 list for the 15 recovered 2026-10-16 IDs; it is separate from the 14 current `items`, and its `verification: unknown` entries are excluded from the current confirmed counts.
 
 ## 3. Summary table
 
-Current confirmed open items: **1** (`webhook-unmatched-event-policy`). Prior accepted: **1** (`core-cli-module-knowledge`). Prior items source-confirmed resolved: **12**. Additional 2026-10-16 census IDs: **15** (4 source-confirmed; 11 retain last-known `resolved` with `verification: unknown`). Pending candidates/questions: **8 candidates and 2 questions** (listed in §5.4 and §11); none is counted as an item. Open enforcement gaps: **1** (gap 31); prior gaps 21, 22, 23, 25, 26, 28, 29, and 30 remain closed. Cost-class totals for the open item: defect 1, ambiguity 1, tax 0, collision 0; unique confirmed open-item total: **1**.
+Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-knowledge`). Prior items source-confirmed resolved: **13**. Additional 2026-10-16 census IDs: **15** (4 source-confirmed; 11 retain last-known `resolved` with `verification: unknown`). Pending candidates: **8** (listed in §5.4); none is counted as an item. Open enforcement gaps: **0** (gap 31 is closed); prior gaps 21, 22, 23, 25, 26, 28, 29, and 30 remain closed. Cost-class totals for the open items: none; unique confirmed open-item total: **0**.
 
 | ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification / confidence |
 |---|---|---|---|---|---|---|
-| `webhook-unmatched-event-policy` | drift | H / `inbound-webhooks` | defect, ambiguity | notifications / 2 | open | confirmed · high (source); exposure medium |
+| `webhook-unmatched-event-policy` | drift | H / `inbound-webhooks` | defect, ambiguity | notifications / 2 | resolved | source-confirmed · high |
 | `readonly-admin-computed-fields` | rule-violation | E / `readonly-admin-classes` | defect, tax | notifications / 8 | resolved | source-confirmed · high |
 | `generated-module-branches` | rule-violation | L / `generator-templates` | tax, ambiguity | 4 template groups / all generated projects | resolved | source-confirmed · high |
 | `notifications-anymail-wiring-split` | rule-violation | B / `modules` | tax | 1/12 modules | resolved | source-confirmed · high |
@@ -368,9 +368,9 @@ Current confirmed open items: **1** (`webhook-unmatched-event-policy`). Prior ac
 | `orgs-invitation-notification-failure` | drift | F / `modules` | defect, ambiguity | 1/2 senders | resolved | source-confirmed · high |
 | `core-cli-module-knowledge` | drift | C / `modules` | tax | 6/12 modules | accepted | source-confirmed · high |
 
-**Leading item.** `webhook-unmatched-event-policy` leads because a correctly signed but locally unmatched provider event can be retried until the provider disables the endpoint, which would stop all delivery-status tracking; the admin defect is equally real but affects one operator page.
+**Leading item.** No open item remains: the 2026-11-02 resolutions closed both shared-contract items, and the remaining divergence surface is the deployment subscription set (§11).
 
-**Count boundary.** The 25-ID 2026-10-13 table in §12 is historical: its statuses are last-known and are not counted among the 11 source-confirmed current items. One of the 2026-10-16 census’s nominal 41 IDs is not itemized in the retained index and remains unverified; the 40 recovered IDs are reconciled in §12.
+**Count boundary.** The 25-ID 2026-10-13 table in §12 is historical: its statuses are last-known and are not counted among the 13 source-confirmed current items. One of the 2026-10-16 census’s nominal 41 IDs is not itemized in the retained index and remains unverified; the 40 recovered IDs are reconciled in §12.
 
 ## 4. Aspect sections
 
@@ -442,7 +442,7 @@ Current confirmed open items: **1** (`webhook-unmatched-event-policy`). Prior ac
 | Published gate decorator error shape | billing `require_org_feature`; orgs `require_org_role` is HTML-only | one declared-error shape (`401` anonymous, `402` `feature_not_available`); the HTML gate’s blank `403` is the recorded exception | `billing/_settings.py:217-270`; `orgs/permissions.py:76-98`; rule 9 harness | present |
 | Inbound webhook throttle | billing, notifications | empty throttle classes; signature is authentication | `billing/views.py:543-560`; `notifications/views.py:14-31`; rule 26 | present |
 | Read-only admin computed fields | billing (no computed fields), notifications `NotificationSettingsAdmin` (`_extra`), notifications `NotificationMessageAdmin` (class `readonly_fields`) | the mixin returns the union of model fields, declared `readonly_fields`, and `_extra_readonly_fields`; all 8 subscribers’ change views render | §E/H.2; `runtime/admin.py:47-66`; `notifications/tests/test_admin.py`; `billing/tests/test_admin.py` | resolved |
-| Inbound webhook unmatched-event policy | billing ignores unknown event types; notifications raises 400 for unmatched/non-email events | two policies for the same “verified but not locally actionable” state | §H.2; `billing/_webhooks.py:80-126`; `notifications/_webhooks.py:176-223`; `notifications/services.py:287-312` | **open** |
+| Inbound webhook unmatched-event policy | billing ignores unknown event types; notifications acknowledges unmatched/non-email events with `200 {"status":"ignored"}` | both acknowledge a verified but untracked event with `2xx`; notifications writes no delivery/event state, billing persists its ignored `WebhookEvent` | §H.2; `billing/_webhooks.py:80-126`; `notifications/_webhooks.py`; `notifications/services.py`; `notifications/tests/test_views.py` | resolved |
 
 **Table E/H.2 — read-only admin classes (8) and computed fields.**
 
@@ -467,25 +467,25 @@ The mixin merges the model fields, the superclass/declared `readonly_fields`, an
 | Replay key | `WebhookEvent.stripe_event_id` | event idempotency key from Svix id + event fields |
 | Accepted/duplicate response | `200 {"status":"accepted","duplicate":bool}` | same |
 | Malformed payload | `400` `webhook_payload_invalid` | `400` `webhook_payload_invalid` |
-| Correctly signed event with no local match | unknown event type → `processing_status = "ignored"`, persisted `processed=True`, `200` returned | missing `email_id`/recipient or no matching `NotificationDelivery` → `NotificationWebhookError` → `400` |
-| Consequence | provider sees success and stops retrying | provider retries; repeated non-2xx can disable the endpoint |
+| Correctly signed event with no local match | unknown event type → `processing_status = "ignored"`, persisted `processed=True`, `200` returned | non-`email.*` type or unknown `email_id` → `200 {"status":"ignored"}`, no delivery or event state |
+| Consequence | provider sees success and stops retrying | provider sees success and stops retrying |
 
 **Change and failure probes (source walkthroughs).**
 
 | Population | Scenario / context | Peer outcomes | Rule / item / unknown |
 |---|---|---|---|
-| `inbound-webhooks` | provider delivers a correctly signed event with no local record | billing ignores an unknown type and answers 200; notifications raises 400 (`email_id`/delivery mismatch) | item 1; rule 26 extension; live subscription set unknown |
+| `inbound-webhooks` | provider delivers a correctly signed event with no local record | both acknowledge it with 2xx; notifications writes no state and billing records the ignored event | item 1; rule 26 ignored-event clause; live subscription set unknown |
 | `inbound-webhooks` | provider redelivers a duplicate event | both answer 200 with `duplicate: true` from a unique replay key | rule 26; present |
 | `inbound-webhooks` | signature or JSON is invalid | both answer 400 `webhook_signature_invalid`/`webhook_payload_invalid`; no write | rule 26; present |
 | `readonly-admin-classes` | staff opens a change view with a computed field in `fieldsets` | every subscriber returns 200; `recipient_count` renders read-only | item 2; resolved by the conformance tests |
 | `tenant-admin-classes` | fresh superuser with no selected organization | all 20 return an empty changelist (fail-closed) | technical `tenant-admin-default-org`; not a sibling item |
 | `settings-snapshots` | a new module needs one immutable settings view | four modules use a `from_settings()` classmethod; backups uses a private builder over the core-owned `BackupPolicySnapshot` | §8; no concrete tax, trigger recorded |
 | `generator-templates` | a new module adds an admin shortcut or CI target | module declares `project_blocks`/its own template; core renders a generic region and names no module | `generated-module-branches` resolved; rule 37 harness |
-| `modules` | add a new layer-3 module using the docs/templates | the open decision reduces to the webhook unmatched policy; the read-only admin extension point is settled by rule 13 | §10 add-one-more probe |
+| `modules` | add a new layer-3 module using the docs/templates | the inbound webhook policy is settled by rule 26's ignored-event clause; the read-only admin extension point is settled by rule 13 | §10 add-one-more probe |
 
-**Already consistent (keep):** every module page/API declares a guard; `is_staff` appears only in analytics’ traffic filter and orgs’ operator paths; org-role checks go through `user_has_org_role`/`HasOrgRole`; webhooks are signature-verified and share the accepted/duplicate body. The webhook empty throttle is consistent by design (rule 26). The billing/notifications signature and replay contracts otherwise match.
+**Already consistent (keep):** every module page/API declares a guard; `is_staff` appears only in analytics’ traffic filter and orgs’ operator paths; org-role checks go through `user_has_org_role`/`HasOrgRole`; webhooks are signature-verified and share the accepted/duplicate body for tracked events, and notifications records no state for a verified untracked event. The webhook empty throttle is consistent by design (rule 26). The billing/notifications signature and replay contracts otherwise match.
 
-**Items:** `readonly-admin-computed-fields` (resolved), `webhook-unmatched-event-policy` (open); `public-read-marker-mixins` and `billing-feature-gate` resolved.
+**Items:** `readonly-admin-computed-fields` and `webhook-unmatched-event-policy` (resolved); `public-read-marker-mixins` and `billing-feature-gate` resolved.
 
 ### G — Data model basics and tenant contract
 
@@ -562,7 +562,7 @@ The mixin merges the model fields, the superclass/declared `readonly_fields`, an
 
 **Items:** `forms-tenant-isolation-evidence`, `tenant-suite-default-role`, `stale-isolation-narratives` all resolved.
 
-**Unknowns:** test bodies were not run in the audit pass; the admin item's change-view conformance tests are now recorded in the suites, and the webhook item still has no signed unmatched-event test (gap 31).
+**Unknowns:** test bodies were not run in the audit pass; the admin item's change-view conformance tests and the webhook item's signed unmatched/non-email tests are now recorded in the suites.
 
 ### O — Documentation and convention governance
 
@@ -620,7 +620,7 @@ The mixin merges the model fields, the superclass/declared `readonly_fields`, an
 | K observability | package-derived logger names; split files use the facade channel | 12/12; 5 split-file examples | `billing/services.py:89`; `_subscription_mutations.py:52`; `forms/_email.py:27`; `blog/_anonymization.py:26`; `notifications/_delivery.py:33` | present, sampled |
 | N tooling | module pyprojects share template; root mypy sections; CLI inert override | 12/12 pyprojects; 12/12 mypy sections; 1 inert CLI override | `*/pyproject.toml`; `mypy.ini`; `quickscale_cli/pyproject.toml` | partial: harness not run; inert override is a pending lead |
 | R compatibility | contract-vintage ids; migration freeze; project steps | 4/4 vintages; 10/10 model-bearing module `0001_initial`; `project_contract.yml` | `*/module.yml`; `scripts/migration_hashes.json`; `data/project_contract.yml` | present; no mixed-version exercise |
-| S asynchronous/delivery | webhook dedupe; on-commit effects | billing + notifications webhooks; 2 senders; social cache | §E/H.2, §F/S.1 | partial: unmatched-event policy is item 2; live delivery unassessed |
+| S asynchronous/delivery | webhook dedupe; on-commit effects | billing + notifications webhooks; 2 senders; social cache | §E/H.2, §F/S.1 | partial: ignored-event policy resolved; live delivery unassessed |
 | T runtime lifetime | no shared pool/worker policy in module code | 12/12 | module source scan | unknown: deployment capacity not inspected |
 | U build/release | versions/pyprojects aligned; no build run | 12/12 + 3 packages | `VERSION`; `*/pyproject.toml` | partial |
 | V data lifecycle | personal-data declarations and removal obligations | auth, orgs, billing, blog, crm, forms, notifications, backups | `*/apps.py`; `orgs/_personal_data.py` | partial: restore/retention not exercised |
@@ -630,28 +630,27 @@ The mixin merges the model fields, the superclass/declared `readonly_fields`, an
 - **K observability:** module loggers are package-derived; split files log on their facade channel (billing `services`, forms `views`, blog `apps`, notifications `services`, orgs `debug_views`). No equal-name/different-unit telemetry collision found. Sampled only.
 - **N tooling:** module pyprojects share the template; root mypy sections exist for all 12; `quickscale_cli/pyproject.toml` still carries an inert `[[tool.mypy.overrides]]` (root `mypy.ini` wins) — a low-cost candidate, not counted as a confirmed item because no runtime/contract cost was demonstrated.
 - **R compatibility:** 4/4 contract vintages have ids; migration-freeze manifest matches shipped migrations; the project contract carries the SA320/SA321/SA327/SA318 steps. Not exercised.
-- **S asynchronous/delivery:** billing/notifications webhook dedupe paths are unique-key based; forms/orgs `on_commit` effects were traced; the unmatched-event policy is item 2. No broker/queue surface found.
+- **S asynchronous/delivery:** billing/notifications webhook dedupe paths are unique-key based; forms/orgs `on_commit` effects were traced; the ignored-event policy is recorded in rule 26. No broker/queue surface found.
 - **T runtime lifetime:** no shared pool/worker policy in module code; not exercised. Unknown deployment capacity.
 - **U build/release:** versions and package metadata are aligned; no build, wheel, publish, or provenance check was run. The prior release-gate/version watchlists remain outside this audit.
 - **V data lifecycle:** personal-data declarations and removal obligations were read for auth, orgs, billing, blog, crm, forms, notifications, backups; no new missing declaration found. Backup/restore and live retention behavior were not exercised; the structural concern is on the arch watchlist (`tenant-removal-coverage`).
 
 ## 5. Coherence items
 
-### 1. `webhook-unmatched-event-policy` — two verified webhooks disagree on locally unmatched events
+### 1. `webhook-unmatched-event-policy` — two verified webhooks disagreed on locally unmatched events
 
-- **ID / kind / status:** `webhook-unmatched-event-policy` · `drift` · `open`.
-- **Aspect / population / context:** H (secondary S) · `inbound-webhooks` · 2/2 inspected; supported context is a provider account that sends events the module does not own (account-wide email events, non-email events, or an event for a deleted delivery).
+- **ID / kind / status:** `webhook-unmatched-event-policy` · `drift` · **resolved 2026-11-02**.
+- **Aspect / population / context:** H (secondary S) · `inbound-webhooks` · 2/2 inspected; 1 was affected. Supported context is a provider account that sends events the module does not own (account-wide email events, non-email events, or an event for a deleted delivery).
 - **Table / evidence:** §H.2.
   - Billing’s `_process_verified_stripe_event` initializes `processing_status = "ignored"`, routes an unknown `event_type` to the `else` branch (`billing/_webhooks.py:80,125-126`), persists `processed=True`, and returns `StripeWebhookResult`; the view answers `200 {"status": "accepted", "duplicate": false}` (`billing/views.py:543-560`).
-  - Notifications’ `_extract_webhook_event_fields` raises `NotificationWebhookError` when `data.email_id` or a recipient is absent (`notifications/_webhooks.py:176-203`); `_resolve_webhook_delivery` raises the same error when no `NotificationDelivery` matches (`:206-223`); `ingest_webhook_event` does not catch it (`services.py:311-312`); the view lets the one handler render `400 webhook_payload_invalid` (`views.py:28-36`).
-  - Rule 26 declares the accepted/duplicate and `webhook_payload_invalid` responses but does not say which side of that line a correctly signed, well-formed event with no local record belongs on (`module_conventions.md:590-602`).
-- **Difference and cost:** **defect / ambiguity.** A Resend account-wide or non-email event is acknowledged by billing’s pattern but refused by notifications; Resend retries the refusal and can eventually disable the endpoint, losing all delivery-status tracking. A project author copying one webhook as the reference learns the opposite policy from the other.
-- **Declared rule:** rule 26’s signature/replay/response contract; no declared unmatched-event clause. The technical audit’s `notifications-webhook-unmatched-event` records the live defect; this item records the sibling divergence and the missing rule.
-- **Options:** (a) Notifications acknowledges a verified, well-formed event with no local record as `200 {"status":"ignored"}` and records no delivery event (billing’s outcome, different body); (b) use the shared `{"status":"accepted","duplicate":false}` body and record an ignored provider event; (c) keep `400` and document that the Resend account must subscribe only to module-sent `email.*` events (rejected: provider retries and account-wide mail are supported).
-- **Recommended rule:** *coherence proposal 16* — After signature verification, an inbound webhook acknowledges a well-formed event it does not locally track with `2xx` and a stable ignored/accepted body; it must not retry-refuse it. `400` remains for a bad signature, malformed payload, or a missing required field of an event the module claims to track. A module may record the ignored event, but must not invent a delivery or other local state for it.
-- **Enforcement:** proposed conformance test for every `inbound-webhooks` member: a signed unmatched event and a signed non-email event answer `2xx` with no delivery side effect; a bad signature and a malformed tracked event stay `400`. Existing accepted/duplicate tests are the positive controls; the current notifications behavior is the rejecting control. Evidence state: `proposed`.
-- **Migration / acceptance:** notifications only; no schema change if ignored events are not recorded; if an ignored-event row is added, it is additive. Rollback by restoring the prior branch. Acceptance: a signed `contact.created` and a signed `email.*` with an unknown id both answer `2xx`; a bad signature stays `400`. Responsibility: notifications owner; no new role.
-- **Confidence / hand-off:** high on code and the sibling difference; medium on live exposure because the Resend subscription set is a deployment value. Hand-off: tech (`notifications-webhook-unmatched-event`).
+  - Notifications’ `_extract_webhook_event_fields` used to raise `NotificationWebhookError` when `data.email_id` or a recipient was absent; `_resolve_webhook_delivery` raised the same error when no `NotificationDelivery` matched; `ingest_webhook_event` let it reach the one handler as `400 webhook_payload_invalid`.
+  - Rule 26 declared the accepted/duplicate and `webhook_payload_invalid` responses but did not say which side of that line a correctly signed, well-formed event with no local record belonged on (`module_conventions.md` audit-time text).
+- **Difference and cost:** **defect / ambiguity.** A Resend account-wide or non-email event was acknowledged by billing’s pattern but refused by notifications; Resend retried the refusal and could eventually disable the endpoint, losing all delivery-status tracking. A project author copying one webhook as the reference learned the opposite policy from the other.
+- **Resolution:** rule 26 records the ignored-event clause (coherence proposal 16). After signature verification, a non-`email.*` event or an `email.*` event with no matching `NotificationDelivery` answers `200 {"status": "ignored"}` and writes no delivery or event state; a bad signature, malformed payload, or missing field on a tracked event stays `400`. The signed `contact.created` and unknown-`email_id` view tests in `notifications/tests/test_views.py` assert the ignored answer and the absence of side effects.
+- **Declared rule:** *module_conventions rule 26* (ignored-event clause, recorded 2026-11-02) — after signature verification, an inbound webhook acknowledges a well-formed event it does not locally track with `2xx` and a stable ignored body; `400` remains for a bad signature, malformed payload, or a required field missing from an event the module claims to track. A module may record the ignored event but must not create a delivery or other local state for it. The technical audit’s `notifications-webhook-unmatched-event` is fixed.
+- **Enforcement:** the notifications view tests are the enforcing control: a signed non-email event and a signed unknown-`email_id` event answer `200 ignored` with no delivery or event row, while the bad-signature and malformed-payload tests stay `400`. Evidence state: `enforced`; the former rejecting control now passes.
+- **Migration / acceptance:** no schema change; ignored events are not recorded. Acceptance met — both signed cases answer `200 {"status":"ignored"}` with no delivery side effect, and a bad signature and malformed payload stay `400`. Responsibility: notifications owner; no new role.
+- **Confidence / hand-off:** high (source + the two signed tests + rule 26). Hand-off: tech (`notifications-webhook-unmatched-event`, now fixed).
 
 ### 2. `readonly-admin-computed-fields` — one read-only admin used an extension point the shared mixin ignored
 
@@ -699,9 +698,9 @@ The prior 12-item index is retained. Each was re-read at the cited anchors; none
 
 ## 6. Proposed rules
 
-These are paste-ready proposals. Proposals 1–15 from the prior report are settled in `decisions.md`/`module_conventions.md` and are not re-proposed; proposal 16 remains unsettled, and proposal 17 is recorded in module_conventions rule 13's admin bullet (2026-11-02).
+These are paste-ready proposals. Proposals 1–15 from the prior report are settled in `decisions.md`/`module_conventions.md` and are not re-proposed; proposal 16 is recorded in module_conventions rule 26 (inbound webhooks) and proposal 17 in rule 13 (admin registration) on 2026-11-02.
 
-**Coherence proposal 16 — Verified but untracked webhook events are acknowledged, not retried.** After signature verification, an inbound webhook must answer a well-formed event it does not locally track — including a non-email event type — with a `2xx` and a stable accepted/ignored body; it must not answer `400` merely because no local record matches. `400` remains for a bad signature, malformed payload, or a required field missing from an event the module claims to track. A module may record the ignored event but must not create a delivery or other local state for it. This is a proposal, not a recorded decision.
+**Coherence proposal 16 — Verified but untracked webhook events are acknowledged, not retried.** After signature verification, an inbound webhook must answer a well-formed event it does not locally track — including a non-email event type — with a `2xx` and a stable accepted/ignored body; it must not answer `400` merely because no local record matches. `400` remains for a bad signature, malformed payload, or a required field missing from an event the module claims to track. A module may record the ignored event but must not create a delivery or other local state for it. **Recorded in module_conventions rule 26 (inbound webhooks) on 2026-11-02.**
 
 **Coherence proposal 17 — A read-only admin’s fieldsets are consistent with its read-only extension point.** Every field a `ReadOnlyAdminMixin` admin exposes in `fieldsets` is a model field, a declared class `readonly_fields` entry, or an `_extra_readonly_fields` entry. The shared mixin returns the union of model fields, `_extra_readonly_fields`, and any superclass/declared read-only fields, so a computed field in a fieldset is always read-only. A subscriber with no non-model fields may keep the empty extension list. **Recorded in module_conventions rule 13 (admin registration) on 2026-11-02.**
 
@@ -711,14 +710,14 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 **Gap 30 (closed 2026-11-02) — no admin change-view test for computed fields.** The core runtime test now exercises declared `readonly_fields` alongside `_extra_readonly_fields`, and the notifications and billing admin suites instantiate every `ReadOnlyAdminMixin` subscriber, assert every fieldset field is returned by `get_readonly_fields`, and open each registered change view. Linked item 2; evidence state `enforced`.
 
-**Gap 31 (open, observed-in-source) — rule 26 does not name the unmatched-event case and no test covers it.** The rule lists accepted/duplicate and `webhook_payload_invalid` responses but not a verified event with no local record; the notifications tests cover accepted, duplicate, signature, and malformed cases, not a signed `contact.created` or an unknown `email_id`. Proposed control from item 1. Linked item 1; evidence state `observed-in-source`/`proposed`.
+**Gap 31 (closed 2026-11-02) — rule 26 did not name the unmatched-event case and no test covered it.** The rule now records the ignored-event clause, and the notifications view suite signs a `contact.created` event and an `email.*` event with an unknown `email_id`, asserting `200 {"status": "ignored"}` with no delivery side effect while bad signature and malformed payload stay `400`. Linked item 1; evidence state `enforced`.
 
 **Prior gaps closed:** gap 21 (rule 17 computed dispatch) closed 2026-10-25; gap 22 (rule 37 template scan) closed 2026-10-26; gap 23 (rule 19 mixin shape) closed 2026-10-29; gap 25 (rule 9 published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-10-26; gap 28 (rule 11 evidence depth) closed 2026-10-29; gap 29 (rule 23 organization default) closed 2026-10-29; gap 30 (read-only admin computed fields) closed 2026-11-02. No new bypass of a closed gap was found.
 
 ## 8. Consistent by design
 
 - **`tenant-admin-authority` (technical/arch hand-off).** All 20 tenant-model admins use `TenantModelAdmin`; the explicit request selector is the documented per-org runtime-role admin contract (`organizations.md:204,631-637`). The content-route session authority and the admin request/session selector are two documented operator/page contexts, not two implementations of one check. Trigger: a non-superuser staff account; then the operator-only premise fails and the arch watchlist item reopens.
-- **`notifications-webhook-throttle` (technical hand-off).** Billing and notifications webhooks declare empty throttle classes; rule 26 says the provider retry burst must not be refused, and the signature is the authentication. The public forms/blog/listings endpoints have throttles because they are user-facing write surfaces. This is a declared difference, not drift. The unmatched-event policy is the distinct item 1.
+- **`notifications-webhook-throttle` (technical hand-off).** Billing and notifications webhooks declare empty throttle classes; rule 26 says the provider retry burst must not be refused, and the signature is the authentication. The public forms/blog/listings endpoints have throttles because they are user-facing write surfaces. This is a declared difference, not drift; the unmatched-event policy is now rule 26's ignored-event clause.
 - **Auth’s `templates/quickscale_auth/account/*` pages.** The 12 top-level `templates/account/*.html` files are one-line allauth override shims; the real pages live under the module folder and the rule 2/8 `account/` exception covers the vendor path.
 - **Tenant admin organization immutability.** Billing is read-only; blog/CRM use `OrgAwareAdminMixin`; forms carries an equivalent local read-only override; listings/social are leaf models with no child rows, so operator reassignment is a supported correction. Trigger: a project-owned child model under a leaf base; then use the shared mixin or make the parent org immutable.
 - **Composite-FK helper duplication in frozen migrations.** CRM/forms migrations carry a private `_add_composite_fk` with a `NOT VALID`/`VALIDATE` sequence while blog uses the shared `add_composite_child_fk`; the applied files are frozen from 0.89.0. New migrations must use the shared helper; a source check for a new private helper is a pending lead, not an active item.
@@ -731,7 +730,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 **To the technical audit (live defects or live-defect risk).**
 
 - `readonly-admin-computed-fields` — resolved 2026-11-02 with the mixin union and the change-view conformance tests; linked to `notifications-admin-recipient-count`, also resolved. Source links in item 2.
-- `webhook-unmatched-event-policy` — linked to `notifications-webhook-unmatched-event`; a verified unmatched/non-email Resend event is retried and can disable the endpoint. Source links in item 1. **Linked coherence item.**
+- `webhook-unmatched-event-policy` — resolved 2026-11-02 with rule 26's ignored-event clause and the signed unmatched/non-email view tests; linked to `notifications-webhook-unmatched-event`, now fixed.
 - `notifications-pre-signature-db-read` — standalone watchlist lead; the pre-signature settings read remains a technical concern, not a confirmed coherence item.
 - `generated-email-fallback-domain` — fixed 2026-11-02 in generated production settings: a module-supplied sender or an explicit `ADMIN_EMAIL` drives `ADMINS`, and no `<project>.com` address is invented; no sibling-module rule is needed.
 - `tenant-admin-default-org` — standalone lead; a fresh superuser tenant changelist is silently empty. Uniform across the 20 admins, so not a sibling item.
@@ -748,13 +747,13 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 - `tenant-admin-org-selector` (tech) — consistent by design under the documented operator-only premise; trigger recorded above.
 - `notifications-pre-signature-db-read` (tech) — throttle difference is consistent by design (rule 26); the pre-signature read itself is retained as a technical watchlist lead.
 - `admin-tenant-authority` (arch watchlist) — carried as the trigger on `tenant-admin-authority`; no new finding.
-- `notifications-admin-recipient-count` and `notifications-webhook-unmatched-event` (tech) — promoted to linked coherence items 2 and 1; the tech IDs remain the defect record.
+- `notifications-admin-recipient-count` and `notifications-webhook-unmatched-event` (tech) — both fixed; linked coherence items 2 and 1 are resolved.
 
 ## 10. Catalogue additions and residual work
 
 **Catalogue:** no new aspect letter. The pass used A–V; the new items fit E/M (admin read-only contract) and H/S (webhook response policy). No new aspect is warranted without a population the current catalogue cannot express.
 
-**Add-one-more probe (paper).** Add a layer-3 module with one routed JSON list, one publish API, one webhook, one transactional email, one vendor secret, one scheduled command, and one tenant model. The normal path requires a manifest (`config`, `required_modules`, `dependencies`, `derivation`, `throttle_scopes`, and, where used, `project_blocks`/`frontend_resources`/`ci_env`), an adapter, a package layout, a README with the five Extending subsections, `MODULE_CATALOG`/`AUTHORITATIVE_MODULE_COUNT`, a mypy section, a `.env.example` catalog entry, and any seam/admin/CI rows. Settled by SA320 (c): the admin/CI/compose hook is module-declared; nested vendor settings live in the module adapter. Settled by SA324: public-read mixin shape, explicit organization, complete RLS evidence, restricted test role. Settled by SA315/§Notifications Contract: the post-commit sender policy. The open choice the current contract does not settle is (a) an inbound webhook’s policy for a verified event with no local record (item 1). The read-only admin’s computed field extension point (item 2) is settled by rule 13's admin clause.
+**Add-one-more probe (paper).** Add a layer-3 module with one routed JSON list, one publish API, one webhook, one transactional email, one vendor secret, one scheduled command, and one tenant model. The normal path requires a manifest (`config`, `required_modules`, `dependencies`, `derivation`, `throttle_scopes`, and, where used, `project_blocks`/`frontend_resources`/`ci_env`), an adapter, a package layout, a README with the five Extending subsections, `MODULE_CATALOG`/`AUTHORITATIVE_MODULE_COUNT`, a mypy section, a `.env.example` catalog entry, and any seam/admin/CI rows. Settled by SA320 (c): the admin/CI/compose hook is module-declared; nested vendor settings live in the module adapter. Settled by SA324: public-read mixin shape, explicit organization, complete RLS evidence, restricted test role. Settled by SA315/§Notifications Contract: the post-commit sender policy. The inbound webhook policy is settled by rule 26's ignored-event clause, and the read-only admin's computed-field extension point is settled by rule 13's admin clause.
 
 **Residual work and limits.**
 
@@ -766,10 +765,7 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 ## 11. Questions that would change a rule
 
-**Resolved question (2026-11-02).** The shared `ReadOnlyAdminMixin` honors declared `readonly_fields` as well as `_extra_readonly_fields`; recorded in module_conventions rule 13 (admin registration). Every subscriber uses the union.
-
-1. **Does the Resend account in production subscribe to account-wide or non-email events?** Yes keeps item 1 at high exposure; no narrows it to a future-proofing rule. The technical audit records yes on `bap-web`; this audit treats the live subscription set as a deployment unknown.
-2. **Should a verified, untracked webhook event be recorded as an ignored event row, or only acknowledged?** This decides whether item 1’s fix is stateless or adds a small audit surface; both satisfy the “no retry-refusal” rule.
+**Resolved questions (2026-11-02).** The shared `ReadOnlyAdminMixin` honors declared `readonly_fields` as well as `_extra_readonly_fields`; recorded in module_conventions rule 13 (admin registration). Every subscriber uses the union. A verified webhook event with no local record is acknowledged with `2xx` and no invented business state: notifications answers `200 {"status": "ignored"}` with no delivery or event row, while billing persists its ignored `WebhookEvent`. Whether the Resend account subscribes to account-wide or non-email events no longer changes the rule — both cases are acknowledged — and the live subscription set remains a deployment unknown.
 
 ## 12. Reconciliation log
 
@@ -844,4 +840,4 @@ These are paste-ready proposals. Proposals 1–15 from the prior report are sett
 
 **New IDs first seen 2026-11-02:** `webhook-unmatched-event-policy`, `readonly-admin-computed-fields`.
 
-**Resolved in this delta (2026-11-02):** `readonly-admin-computed-fields` — the mixin returns the declared union and the change-view conformance tests cover all 8 subscribers (`runtime/admin.py:47-66`; `notifications/tests/test_admin.py`; `billing/tests/test_admin.py`).
+**Resolved in this delta (2026-11-02):** `readonly-admin-computed-fields` — the mixin returns the declared union and the change-view conformance tests cover all 8 subscribers (`runtime/admin.py:47-66`; `notifications/tests/test_admin.py`; `billing/tests/test_admin.py`). `webhook-unmatched-event-policy` — rule 26 records the ignored-event clause, and the signed `contact.created` and unknown-`email_id` view tests prove the `200 {"status": "ignored"}` answer with no delivery side effect.

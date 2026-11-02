@@ -17,7 +17,8 @@ class NotificationWebhookView(APIView):
     Resend's Svix signature headers are the authentication (Module Conventions
     rule 26), so the view declares no authentication, permission, or throttle
     classes and passes the raw body and signature headers to one
-    ``services.py`` function.
+    ``services.py`` function.  A verified event the module does not track is
+    acknowledged as ``ignored`` instead of retried.
     """
 
     authentication_classes = []
@@ -33,4 +34,9 @@ class NotificationWebhookView(APIView):
             svix_timestamp=request.headers.get("svix-timestamp", ""),
             svix_signature=request.headers.get("svix-signature", ""),
         )
-        return Response({"status": "accepted", "duplicate": result.duplicate})
+        response_body = (
+            {"status": "ignored"}
+            if result.ignored
+            else {"status": "accepted", "duplicate": result.duplicate}
+        )
+        return Response(response_body)

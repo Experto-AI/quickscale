@@ -608,9 +608,8 @@ works; this is the ownership model the contract finding should extend to emitted
   guard/io/journal/seal helpers and tests; the prior `module-upgrade-no-reconciler` is resolved.
 - **`tenant-admin-default-org`** — ticket: the roadmap's deferred item; the admin fails closed and the
   fix is a default/notice.
-- **`notifications-webhook-unmatched`, `email-fallback-domain`** — tickets: the remaining roadmap
-  SA334/tech-audit deferred items; each is a bounded defect, not a boundary change. The React
-  shell and read-only admin siblings are resolved.
+- **`notifications-webhook-unmatched`, `email-fallback-domain`** — resolved: bounded defects, not
+  boundary changes. The React shell and read-only admin siblings are resolved too.
 - **`media-local-production`** — accepted commitment, not a finding: the team recorded the ephemeral
   local-media exception and its revocation trigger.
 - **`contract-step-gate-overbroad` / `tenant-isolation-lane-skip`** — manifestations of

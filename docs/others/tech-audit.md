@@ -176,12 +176,16 @@ items:
                  quickscale_modules/notifications/tests/test_admin.py,
                  quickscale_modules/billing/tests/test_admin.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
-  - {id: notifications-webhook-unmatched-event, status: open, severity: S3, category: VI,
+  - {id: notifications-webhook-unmatched-event, status: fixed, severity: S3, category: VI,
      title: "A correctly signed unmatched or non-email Resend event returns 400 and is retried",
      effort: Small, confidence: High, reality: generated-project,
      anchors: [quickscale_modules/notifications/src/quickscale_modules_notifications/_webhooks.py,
                quickscale_modules/notifications/src/quickscale_modules_notifications/services.py,
                quickscale_modules/notifications/src/quickscale_modules_notifications/views.py],
+     fix_files: [quickscale_modules/notifications/src/quickscale_modules_notifications/_webhooks.py,
+                 quickscale_modules/notifications/src/quickscale_modules_notifications/services.py,
+                 quickscale_modules/notifications/src/quickscale_modules_notifications/views.py,
+                 quickscale_modules/notifications/tests/test_views.py],
      depends_on: [], chain: [], first_seen: 2026-11-02, last_verified: 2026-11-02}
   - {id: generated-email-fallback-domain, status: fixed, severity: S3, category: VI,
      title: "Generated projects invent an undelegated <project>.com address for error mail",
@@ -231,7 +235,6 @@ Rows record audit-time severity; current status is in the machine-readable index
 | ID | Sev | Cat | Title | Effort | Conf | Since |
 |---|---|---|---|---|---|---|
 | `notifications-admin-recipient-count` | S3 | VI | Notification message change view raises FieldError for computed `recipient_count` | Trivial | High | new (quick win) |
-| `notifications-webhook-unmatched-event` | S3 | VI | Signed unmatched/non-email Resend events return 400 and are retried | Small | High | new |
 | `generated-email-fallback-domain` | S3 | VI | Generated projects invent an undelegated `<project>.com` error-mail address | Small | High | new |
 | `tenant-admin-default-org` | S3 | VI | Fresh superuser tenant admin shows a silent empty changelist | Small | High | new |
 | `generated-project-automation-local-only` | S3 | VII | Generated-project automation gate is local-only; the 0.89.0 tag failed on generated artifacts | Small | High | promoted |
@@ -240,15 +243,6 @@ Rows record audit-time severity; current status is in the machine-readable index
 
 ### S3
 
-- `notifications-webhook-unmatched-event` · **S3 (Moderate × Common)** ·
-  `quickscale_modules/notifications/src/quickscale_modules_notifications/_webhooks.py:206-223`;
-  `services.py:287-315`; `views.py:28-36` · A correctly signed Resend event that does not match a
-  `NotificationDelivery` (Resend posts events for every email on the account, including Django error
-  mail, and for non-email event types) raises `NotificationWebhookError`; the view answers 400
-  `webhook_payload_invalid`, and Resend retries and can eventually disable the endpoint, losing all
-  delivery-status tracking. Fix: after signature verification, acknowledge unmatched or non-`email.*`
-  events with 200 `{"status": "ignored"}`; keep 400 for signature and malformed-payload errors; add
-  tests. Effort Small. Confidence High. `depends_on: none`.
 - `tenant-admin-default-org` · **S3 (Moderate × Common)** ·
   `quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py:210-259,313-329,370-374` · A fresh
   superuser admin session with no VIEW-AS, no `organization__id__exact` filter, and no session org
@@ -280,7 +274,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Generated runtime URLconf | n/a | shell routes + module includes; project-owned `react_shell_view` | no capturing groups; every shell view receives only the request | n/a | verified |
 | Module content APIs (CRM/blog/listings/forms/orgs) | session + allauth | org role + RLS + object filters | DRF serializers, throttles | transactions on writes | prior fixes re-verified |
 | Public endpoints (forms submit, blog/listing public, social) | anonymous by design | System-org scope / published filter | forms 5/hour, blog/listing 5/hour | atomic submission | prior fixes re-verified |
-| Webhooks (Stripe, Resend/Svix) | signature over raw body | event-type allowlist/permission | no throttle by declared rule 26 | event-id dedup + advisory/parent lock | `notifications-webhook-unmatched-event`; pre-signature read watchlist |
+| Webhooks (Stripe, Resend/Svix) | signature over raw body | event-type allowlist/permission | no throttle by declared rule 26 | event-id dedup + advisory/parent lock | unmatched events acknowledged; pre-signature read watchlist |
 | Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins; change views verified | `tenant-admin-default-org` |
 | Management commands | operator | `--confirm`/env gate, scheduled-off | dry-run on prune/restore | command-owned transactions | prior fixes re-verified |
 | CLI | local operator | confirmation + advisory lock | module-name/path validation | apply backup/rollback; update journal | prior fixes re-verified |
@@ -296,9 +290,9 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 **Batch A — quick wins, independent:** `tenant-admin-default-org` (admin default/notice + tests).
 The admin and email quick wins are fixed; this is the last independent Batch A item.
 
-**Batch B — notifications contract:** `notifications-webhook-unmatched-event` (service/view
-behavior + tests). Same module as the admin fix but a different file; coordinate the release note if
-both land together.
+**Batch B — notifications contract:** fixed 2026-11-02; the notifications webhook acknowledges a
+verified unmatched or non-`email.*` event with `200 {"status": "ignored"}` and records no delivery
+state, with signed tests.
 
 **Batch C — release gate:** `generated-project-automation-local-only` (gate registry + hosted CI
 binding). This is the only pipeline change and can land independently; adding it to the release
@@ -312,7 +306,8 @@ findings touch the same file.
 - **Generated runtime/URLconf:** no open finding; the shell route is non-capturing and a
   request-only project view serves every shell path. The other shell
   routes, orgs API exclusion, social pages, and manifest `spa_routes` use non-capturing patterns.
-- **Notifications:** `notifications-webhook-unmatched-event`; the read-only admin change views are
+- **Notifications:** no open finding; a verified unmatched or non-`email.*` event is acknowledged
+  with `200 {"status": "ignored"}` and no delivery state, the read-only admin change views are
   verified, and signature-over-raw-body, event-id dedup, forward-only delivery status, and
   parent-message locking remain verified.
 - **Generator/settings/email:** no open finding (the generated email fallback is fixed); production
@@ -342,9 +337,10 @@ findings touch the same file.
   project-owned function view is supported.
 - **Notifications:** signature is verified over the raw body before parsing; the event id is the
   replay key; the status rank is forward-only; sibling webhooks lock the parent message; the
-  settings, message, and delivery admin change views all render read-only.
-- **Webhook errors:** signature and malformed-payload errors correctly return 400; only the
-  unmatched/non-email branch is wrong.
+  settings, message, and delivery admin change views all render read-only; a verified event with no
+  local record is acknowledged as ignored without state.
+- **Webhook errors:** signature and malformed-payload errors correctly return 400; a verified
+  unmatched or non-email event is acknowledged with 200 `ignored`.
 - **Email fallback:** the notifications adapter overrides the fallbacks when the module is
   configured; the defect is the no-ADMIN_EMAIL generated default, confirmed by the 0.89.0 cutover.
 - **Tenant admin:** fail-closed authorization is deliberate and correct; the defect is the silent
@@ -389,9 +385,10 @@ findings touch the same file.
 - **No admin change-view test for computed fields.** Added: the core mixin test covers declared
   `readonly_fields`, and the notifications and billing suites open every `ReadOnlyAdminMixin`
   admin's change view and assert every fieldset field is returned read-only.
-- **No signed unmatched/non-email webhook test.** Add a signed `contact.created` event and a signed
-  `email.*` event with an unknown `email_id`; assert 200 `ignored`, while bad signature and
-  malformed payload stay 400.
+- **Closed 2026-11-02: signed unmatched/non-email webhook tests.** The notifications suite signs a
+  `contact.created` event and an `email.*` event with an unknown `email_id`, asserts
+  `200 {"status": "ignored"}` with no delivery side effect, and keeps bad signature and malformed
+  payload at 400.
 - **Closed 2026-11-02: a generated-settings test forbids invented domains.** The production
   settings contract test renders the email-fallback block, asserts no `@<project>.com` address, and
   checks that a module-supplied sender or `ADMIN_EMAIL` drives `ADMINS`.
@@ -450,9 +447,10 @@ entry blocks release.
 - **Is `ADMIN_EMAIL` set in production for every generated project?** This no longer changes the
   fixed `generated-email-fallback-domain` finding: generated settings use a module-supplied sender
   or `ADMIN_EMAIL` and never invent a domain.
-- **Is Resend subscribed to account-wide and non-email events in production?** Yes on `bap-web`; the
-  unmatched-webhook finding stays S3. If the account subscribes only to module-sent `email.*`
-  events, the reachability drops.
+- **Is Resend subscribed to account-wide and non-email events in production?** This no longer
+  changes the fixed `notifications-webhook-unmatched-event` finding: a verified event with no local
+  record is acknowledged with `200 {"status": "ignored"}` whether or not the account subscribes to
+  it.
 - **Does the team accept the fresh-superuser empty tenant changelist as intended fail-closed
   behavior?** A recorded acceptance would move `tenant-admin-default-org` to the accepted list; the
   roadmap currently records it as a fix.
@@ -544,3 +542,10 @@ entry blocks release.
   `readonly_fields`, and `_extra_readonly_fields`; the notifications message change view returns
   200 with `recipient_count` read-only, and the change-view conformance tests cover all 8
   subscribers. Current open count **3** (S2 0 · S3 3).)
+- 2026-11-02 — `notifications-webhook-unmatched-event`: **fixed** (after Svix signature
+  verification, a non-`email.*` event or an `email.*` event with no matching
+  `NotificationDelivery` is acknowledged with 200 `{"status": "ignored"}` and creates no delivery
+  or event state; bad signatures, malformed payloads, and missing fields on tracked events stay
+  400. The signed `contact.created` and unknown-`email_id` view tests assert the ignored answer and
+  no side effect, and rule 26 records the ignored-event clause (coherence proposal 16). Current
+  open count **2** (S2 0 · S3 2).)

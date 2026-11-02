@@ -65,11 +65,27 @@ _STATUS_RANK: dict[str, int] = {
 
 @dataclass(frozen=True)
 class WebhookIngestionResult:
-    """Result returned by webhook ingestion."""
+    """Result returned by webhook ingestion.
+
+    ``ignored`` marks a verified event the module does not track locally: no
+    delivery is resolved and no event row is written, so ``delivery_id`` is
+    ``None`` and ``status`` is empty.
+    """
 
     duplicate: bool
-    delivery_id: int
+    delivery_id: int | None
     status: str
+    ignored: bool = False
+
+
+def _ignored_webhook_result() -> WebhookIngestionResult:
+    """Return the result for a verified event the module does not track."""
+    return WebhookIngestionResult(
+        duplicate=False,
+        delivery_id=None,
+        status="",
+        ignored=True,
+    )
 
 
 @dataclass(frozen=True)
@@ -163,6 +179,28 @@ def _first_payload_string(payload: Mapping[str, Any], keys: Sequence[str]) -> st
     return ""
 
 
+def _webhook_event_type(payload: Mapping[str, Any]) -> str:
+    """Return the verified payload's event type, refusing a malformed one.
+
+    A body without a non-empty string ``type`` is malformed rather than
+    untracked, so the rule 9 handler answers it as ``webhook_payload_invalid``.
+    """
+    raw_type = payload.get("type")
+    if raw_type is None:
+        raise NotificationWebhookError("Webhook payload is missing type.")
+    if not isinstance(raw_type, str):
+        raise NotificationWebhookError("Webhook payload type must be a string.")
+    event_type = raw_type.strip()
+    if not event_type:
+        raise NotificationWebhookError("Webhook payload is missing type.")
+    return event_type
+
+
+def _is_tracked_event_type(event_type: str) -> bool:
+    """Return True when the event type reports an email delivery event."""
+    return event_type.strip().lower().startswith("email.")
+
+
 def _first_recipient_email(data: Mapping[str, Any]) -> str:
     """Return Resend's first ``data.to`` recipient address, lowercased."""
     recipients = data.get("to")
@@ -177,18 +215,17 @@ def _extract_webhook_event_fields(
     payload: Mapping[str, Any],
     *,
     provider_event_id: str,
+    event_type: str,
 ) -> _WebhookEventFields:
-    """Extract and validate the Resend fields one signed payload must carry."""
+    """Extract and validate the Resend fields one signed delivery event must carry."""
     data_value = payload.get("data")
     data: Mapping[str, Any] = data_value if isinstance(data_value, Mapping) else {}
     fields = _WebhookEventFields(
-        event_type=_first_payload_string(payload, ("type",)),
+        event_type=event_type,
         provider_event_id=provider_event_id.strip(),
         provider_message_id=_first_payload_string(data, ("email_id",)),
         recipient_email=_first_recipient_email(data),
     )
-    if not fields.event_type:
-        raise NotificationWebhookError("Webhook payload is missing type.")
     if not fields.provider_message_id:
         raise NotificationWebhookError(
             "Webhook payload is missing provider_message_id."
@@ -205,9 +242,9 @@ def _extract_webhook_event_fields(
 
 def _resolve_webhook_delivery(
     fields: _WebhookEventFields,
-) -> NotificationDelivery:
-    """Return the delivery a verified event refers to, failing loudly when unmatched."""
-    delivery = (
+) -> NotificationDelivery | None:
+    """Return the delivery a verified event refers to, or None when unmatched."""
+    return (
         NotificationDelivery.objects.select_related("message")
         .filter(
             provider_message_id=fields.provider_message_id,
@@ -216,11 +253,6 @@ def _resolve_webhook_delivery(
         .order_by("-pk")
         .first()
     )
-    if delivery is None:
-        raise NotificationWebhookError(
-            "Webhook payload does not match a known notification delivery."
-        )
-    return delivery
 
 
 def _record_delivery_event(

@@ -37,6 +37,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Read-only admin change views render.** The shared read-only admin mixin honors a subscriber's
     declared `readonly_fields` as well as `_extra_readonly_fields`, so a computed field such as a
     notification message's recipient count renders read-only instead of raising `FieldError`.
+  - **Untracked webhook events are acknowledged.** The notifications webhook answers a verified
+    Resend event it does not track — a non-`email.*` type or an unknown message id — with
+    `200 {"status": "ignored"}` and records no delivery state, so the provider stops retrying it.
   - **Generated error mail never invents a domain.** Production settings derive
     `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.

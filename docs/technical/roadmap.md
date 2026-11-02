@@ -87,7 +87,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA337.b (after SA337.a) | no | yes | yes |
-| 2 | SA334.3 | yes | yes | yes |
+| 2 | SA334.4 | yes | yes | yes |
 | 3 | SA337.a (beside it: SA277 (b)) | yes | yes | yes |
 
 ### Ownership and merge coordination
@@ -128,14 +128,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
   **Slices:**
   - [x] (1) React shell route (Tier 1, Track 2).
   - [x] (2) Notifications admin and shared read-only contract (Tier 2-full, Track 2).
-  - [ ] (3) Notifications unmatched webhook and rule 26 (Tier 2-fast, Track 2). Audits
-    `notifications-webhook-unmatched-event` and coherence `webhook-unmatched-event-policy`. After
-    signature verification, acknowledge an unmatched or non-`email.*` event with
-    200 `{"status":"ignored"}`; keep 400 for bad signatures and malformed payloads; add signed
-    `contact.created` and unknown-`email_id` tests; record the ignored-event clause as rule 26's
-    extension (coherence proposal 16). The pre-signature read stays on the audit watchlist.
-    Acceptance: both signed cases return 200 ignored with no delivery side effect; a bad signature
-    and a malformed payload stay 400. Context: [notifications](#sa334-context--notifications).
+  - [x] (3) Notifications unmatched webhook and rule 26 (Tier 2-fast, Track 2).
   - [ ] (4) Tenant admin default organization (Tier 2-fast, Track 2). Audit
     `tenant-admin-default-org`. When a platform operator has no resolved organization and exactly
     one non-personal organization exists, or the System organization exists, default to it and
@@ -291,10 +284,11 @@ Found on production `bap-web`; hot-patched in `bap-web`'s copy of the notificati
    ignored `readonly_fields`, so the computed field was treated as an editable form field. Resolved
    by slice (2): the mixin returns the union and the change view renders read-only.
 2. **Webhook rejects mail it did not send.** Resend posts events for every email on the
-   account and any subscribed `contact.*` events. `_resolve_webhook_delivery` raises
+   account and any subscribed `contact.*` events. `_resolve_webhook_delivery` raised
    `NotificationWebhookError` (400 `webhook_payload_invalid`) when no `NotificationDelivery`
-   matches, and non-email events fail field extraction, so Resend retries and can eventually disable
-   the endpoint.
+   matched, and non-email events failed field extraction, so Resend retried and could eventually
+   disable the endpoint. Resolved by slice (3): a verified untracked or non-`email.*` event is
+   acknowledged with 200 `{"status":"ignored"}` and no local state.
 3. **Invented email domains in generated projects.**
    `generator/templates/project_name/settings/production.py.j2` fell back to
    `noreply@`/`server@`/`admin@{{ project_name }}.com`. On `bap-web` `ADMINS` went to

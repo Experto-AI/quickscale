@@ -58,7 +58,8 @@ Retired option keys (`resend_api_key`, `webhook_secret`) are refused by name; us
   snapshot.
 - `build_webhook_signature_headers()` signs Svix-style requests for tests, and
   `ingest_webhook_event()` verifies Resend's Svix signature and ingests delivery events
-  replay-safely.
+  replay-safely; a verified event it does not track is acknowledged as ignored without local
+  state.
 - `sanitize_provider_tags()` and `sanitize_provider_metadata()` restrict what reaches the
   provider.
 

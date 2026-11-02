@@ -588,18 +588,18 @@ public surface is `services.py` (rule 4).
 - ❌ `unique_together`, `index_together`, an unnamed `Index`, or a name without the prefix.
 
 **26. Inbound webhooks.**
-- ✅ A webhook is a DRF `APIView` with empty `authentication_classes`, `permission_classes`, and
-  `throttle_classes` (the generated settings set default throttles; a provider's retry burst must
-  not be refused), mounted at `<mount>webhooks/<vendor>/` (rule 7), that passes `request.body` and the signature
-  headers to one `services.py` function. The signature is its authentication; this narrows the
-  §[JSON API Endpoint Base Contract](decisions.md#json-api-endpoint-base-contract) exemption to that.
-- ✅ The service verifies the signature before parsing (the vendor SDK, else `hmac.compare_digest`
-  with a timestamp window) and records each provider event under a unique database key, so a
-  replay is a no-op.
-- ✅ Responses: `200` `{"status": "accepted", "duplicate": <bool>}`; `400` with rule 9's error shape
-  (`webhook_signature_invalid`, `webhook_payload_invalid`); `404` when the module is off (rule 1).
-  A missing webhook secret fails startup in `checks.py` (rule 10). Write effects follow rule 21.
-- ❌ Error bodies built from `str(exc)`, `403` for a bad signature, logic in the view.
+- ✅ A webhook is a DRF `APIView` with empty `authentication_classes`, `permission_classes`, and `throttle_classes`
+  (default throttles must not refuse a provider's retry burst), mounted at `<mount>webhooks/<vendor>/` (rule 7),
+  passing `request.body` and signature headers to one `services.py` function; the signature is its authentication, narrowing the §[JSON API Endpoint Base Contract](decisions.md#json-api-endpoint-base-contract) exemption to it.
+- ✅ The service verifies the signature before parsing (the vendor SDK, else `hmac.compare_digest` with a timestamp window) and records each tracked provider event under a unique database key, so a replay is a no-op; write effects follow rule 21.
+- ✅ Responses: `200` `{"status": "accepted", "duplicate": <bool>}` for a tracked event; `400` with rule 9's
+  error shape (`webhook_signature_invalid`, `webhook_payload_invalid`) for a bad signature, malformed payload, or required field missing from a tracked event; `404` when off (rule 1); a missing secret fails startup in `checks.py` (rule 10).
+- ✅ A verified event the module does not track — an unmatched delivery or a non-`email.*` type — is acknowledged
+  with `2xx` and a stable ignored/accepted body; it must not answer `400` merely because no local record matches,
+  and must not invent a delivery or other business state (it may record the ignored receipt; coherence proposal 16,
+  2026-11-02). Notifications answers `200 {"status": "ignored"}` with no event row; billing keeps its
+  accepted/duplicate body and persists its ignored `WebhookEvent`.
+- ❌ Error bodies built from `str(exc)`, `403` for a bad signature, logic in the view, or a `400` merely because a verified event has no local record.
 
 **27. `on_delete` on `User`.**
 - ✅ A relation to `User`, in a module or a project's own app, is `SET_NULL`
