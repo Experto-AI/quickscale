@@ -3,7 +3,7 @@
 # See docs/technical/module_architecture.md §Module Manifest Architecture for schema specification
 
 name: crm
-version: "0.89.0"
+version: "0.90.0"
 description: "Lightweight CRM module with contacts, companies, deals, and pipeline management"
 
 config:
