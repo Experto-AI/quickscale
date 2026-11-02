@@ -295,7 +295,10 @@ def ingest_webhook_event(
 
     The Svix signature is verified before the body is parsed (Module
     Conventions rule 26), so an unsigned or mis-signed request never reaches
-    JSON parsing; ``svix-id`` is the replay key.
+    JSON parsing; ``svix-id`` is the replay key.  A verified event the module
+    does not track — a non-``email.*`` type or an ``email.*`` event whose
+    delivery is unknown — is acknowledged as ignored with no local state
+    (rule 26's ignored-event clause).
     """
     settings_snapshot = load_settings_snapshot()
     _settings._ensure_notifications_enabled(settings_snapshot)
@@ -308,8 +311,17 @@ def ingest_webhook_event(
         ttl_seconds=settings_snapshot.webhook_ttl_seconds,
     )
     payload = _webhooks._parse_webhook_payload(body)
-    fields = _webhooks._extract_webhook_event_fields(payload, provider_event_id=svix_id)
+    event_type = _webhooks._webhook_event_type(payload)
+    if not _webhooks._is_tracked_event_type(event_type):
+        return _webhooks._ignored_webhook_result()
+    fields = _webhooks._extract_webhook_event_fields(
+        payload,
+        provider_event_id=svix_id,
+        event_type=event_type,
+    )
     delivery = _webhooks._resolve_webhook_delivery(fields)
+    if delivery is None:
+        return _webhooks._ignored_webhook_result()
 
     occurred_at = _webhooks._parse_event_datetime(
         payload.get("created_at")
