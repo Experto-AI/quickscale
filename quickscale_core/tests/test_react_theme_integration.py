@@ -510,7 +510,7 @@ class TestReactThemeGeneration:
         )
         # T1.20: CRM is flat-only — not in org-scoped shell routes.
         assert (
-            'r"^orgs/(?!api(?:/|$))[^/]+/(blog|listings|members|settings)/?$"'
+            'r"^orgs/(?!api(?:/|$))[^/]+/(?:blog|listings|members|settings)/?$"'
             in runtime_urls
         )
         assert (
@@ -520,8 +520,8 @@ class TestReactThemeGeneration:
         # rendered from the managed wiring after the module's own includes.
         assert 're_path(r"^crm/?$"' not in runtime_urls
         assert 'name="crm-shell"' not in runtime_urls
-        assert 'r"^(profile|settings)/?$"' in runtime_urls
-        assert 'r"^(profile|blog|listings|settings)/?$"' not in runtime_urls
+        assert 'r"^(?:profile|settings)/?$"' in runtime_urls
+        assert 'r"^(?:profile|blog|listings|settings)/?$"' not in runtime_urls
         # Forms keeps its shallow host reservation: its module entrypoint
         # renders only a mount-point div (rule 41 exception).
         assert 'r"^forms/[^/]+/?$"' in runtime_urls

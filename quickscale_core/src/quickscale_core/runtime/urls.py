@@ -71,6 +71,9 @@ def _shell_urlpatterns(
     the module's entrypoint hydrates, and the profile/settings pages are the
     theme's own routes.  The orgs regexes exclude ``/orgs/api/`` so the
     module's JSON API reaches Django instead of the shell.
+
+    Every pattern here is non-capturing: the project owns the shell views and
+    may declare them request-only, so no route passes a positional argument.
     """
     return [
         path("", react_shell_view, name="home"),
@@ -79,10 +82,10 @@ def _shell_urlpatterns(
         # The module's JSON API lives under /orgs/api/ and must reach Django.
         re_path(r"^orgs/(?!api(?:/|$))[^/]+/?$", orgs_shell_view),
         re_path(
-            r"^orgs/(?!api(?:/|$))[^/]+/(blog|listings|members|settings)/?$",
+            r"^orgs/(?!api(?:/|$))[^/]+/(?:blog|listings|members|settings)/?$",
             orgs_shell_view,
         ),
-        re_path(r"^(profile|settings)/?$", react_shell_view),
+        re_path(r"^(?:profile|settings)/?$", react_shell_view),
         # Forms' module entrypoint template renders only a mount-point div
         # with no bundle or seam, so the host shell keeps its shallow paths
         # working until the module page hydrates (rule 41 exception).

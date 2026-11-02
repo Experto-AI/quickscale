@@ -28,6 +28,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     undici 8.12.3, postcss-selector-parser 6.1.5 and minimatch 11.0.3, and the form schema uses
     the zod 4 API; a fresh `showcase_react` project reports no known vulnerabilities from
     `pnpm audit`.
+  - **React shell routes take only the request.** The managed `profile`/`settings` and org-scoped
+    shell routes pass no captured path segment, so a project-owned request-only
+    `react_shell_view` serves those pages instead of raising `TypeError`.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
