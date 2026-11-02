@@ -1,10 +1,10 @@
 # Coherence Audit — Cross-Module Conformance
 
-Audited: `82ff3e7d141cf943ab900eaae5f214c0edfc9e07` (v89) · 2026-10-24 · working tree dirty · visibility public · prompt: deep-coherence-audit v3 · passes: 3 · stopping reason: the counterevidence and gap pass added no new supported item or aspect; theme execution and live deployment remain unassessed.
+Audited: `1edc52934fa89f4b43e7b85325f4417cab7fc951` (v90) · 2026-11-02 · working tree dirty (the audit-generated deliverable `docs/others/coherence-audit.md` plus the companion deliverables `docs/others/arch-audit.md`, sha256 `686168f2271c7cb126daa10fb547dbd0a9f7b90d6b7aeb9af18626c95782cb14`, and `docs/others/tech-audit.md`, sha256 `5b7075568e4b74f95496b1af4b1bf68ce9608f9b22d65eba9dfb960d8d49f2c1`; all excluded from the source basis) · visibility public · prompt: deep-coherence-audit v3 · passes: 3 · stopping reason: the counterevidence and gap pass added no new supported item or aspect beyond the two shared-contract items; theme execution, live deployment, and test/gate execution remain unassessed.
 
-Source snapshot: HEAD `82ff3e7d` plus two unstaged companion deliverables, `docs/others/arch-audit.md` (digest `aba552c607c4e16f37b2cd9cb8103df09c9bff8be233db1c553fdefb2c69d413`) and `docs/others/tech-audit.md` (digest `fcabcc7f23737e676c1c5abd57db0b1bef913d3860d6884c8a25a6b3248ab72f`), both excluded from the source basis. No staged or untracked source. Generated artifacts (`.coverage`, `coverage.json`, `htmlcov/`, caches, per-module `.venv/`) are excluded. The prior coherence report at `39d455ef` was read only after the independent sweep, for reconciliation. Cite items by slug, proposals as “coherence proposal N”, and enforcement gaps as “coherence gap N”.
+Source snapshot: source HEAD `1edc5293` (v90) with the source tree clean; the only working-tree changes are this audit-generated deliverable and the two companion deliverables above, excluded from the source basis. No staged or untracked source. Generated artifacts (`.coverage`, `coverage.json`, `htmlcov/`, caches, per-module `.venv/`) are excluded. The prior coherence report at `82ff3e7d` was read for reconciliation; its last content revision is `cd22d5de` (2026-10-29), so its header SHA is stale relative to its own resolutions. The delta `82ff3e7d..HEAD` is 192 commits (153 non-merge); `cd22d5de..HEAD` is 132 commits. Cite items by slug, proposals as “coherence proposal N”, and enforcement gaps as “coherence gap N”.
 
-## Orientation and coverage
+## 1. Orientation and coverage
 
 QuickScale is a Python 3.14 / Django 6.0 project generator and first-party-module platform. The comparable population is **12 modules** under `quickscale_modules/`, which share one declared extension, wiring, model, command, test, packaging, and documentation contract. Host code that names or renders them — `quickscale_core`, `quickscale_cli`, `scripts/`, generator templates, and the theme — is outside the module population but is in scope where it carries a member contract. Deployment realities: generated Django projects on PostgreSQL 18 with FORCE RLS under a `NOSUPERUSER`/`NOBYPASSRLS` runtime role; the maintainer monorepo and its gates; module standalone test runs; and `showcase_react`.
 
@@ -16,25 +16,30 @@ QuickScale is a Python 3.14 / Django 6.0 project generator and first-party-modul
 | `manifests` | 12/12 | same directories; bundled copies under `quickscale_core/src/quickscale_core/data/manifests/` diffed byte-for-byte |
 | `adapters` | 12/12 | `src/quickscale_modules_<name>/adapter.py` |
 | `service-surfaces` | 12/12 | `services.py` `__all__`, `is_enabled`, signatures |
+| `service-exceptions` | 10/10 with an error surface | `exceptions.py`; analytics and forms carry none; backups re-exports the core `BackupError` |
 | `module-readmes` | 12/12 | `quickscale_modules/*/README.md` |
 | `commands` | 16/16 public + 2 private support | `*/management/commands/quickscale_*.py`; backups 9, billing 1, forms 2, orgs 4 |
-| `tenant-models` | 22 declared, 20 registered admins | six tenant modules |
+| `tenant-models` | 22 declared, 20 registered admins | six tenant modules; `orgs/tests/_tenant_table_registry.py` |
+| `tenant-admin-classes` | 20/20 | tenant-model admins; `*/admin.py` |
 | `tenant-isolation-suites` | 6/6 | billing, blog, crm, forms, listings, social `tests/test_isolation.py` + `tests/test_rls_boundary.py` |
 | `test-settings` | 12/12 | `tests/settings.py`; `BASE_TEST_SETTINGS_KEYS` |
 | `contract-vintages` | 4/4 | backups, billing, orgs, social manifests |
-| `generator-templates` | active, partial | core templates that emit project files |
+| `readonly-admin-classes` | 8/8 | billing 5 + notifications 3 classes using `quickscale_core.runtime.ReadOnlyAdminMixin` |
+| `inbound-webhooks` | 2/2 | billing `StripeWebhookView` and notifications `NotificationWebhookView` |
+| `settings-snapshots` | 5/5 | analytics, backups, billing, notifications, social private `_settings.py` |
+| `generator-templates` | active, partial | core templates that emit project files; `project_blocks`, `frontend_resources`, `ci_env` rendered |
 | `frontend-theme` | active, partial | seam producer and module-surface tables read; TSX not executed |
 | `scripts-gates` | active, sampled | module-conventions, isolation, integration, coverage, migration-freeze, publish helpers |
 
-**Contexts and compatibility promises.** Supported runtime is Python 3.14 / Django 6.0 / PostgreSQL 18. Modules promise coordinated 0.89.0 versions (`VERSION`, all 12 `module.yml`, all 12 package `__version__`, all 12 `pyproject.toml`). Module migration history is frozen from 0.89.0; applied migration files are append-only. Generated projects are user-owned after generation with a managed-file subset; the theme is user-owned. No rolling-deploy, downgrade, or permanent-backcompat promise is made beyond the declared contract vintages.
+**Contexts and compatibility promises.** Supported runtime is Python 3.14 / Django 6.0.8 / PostgreSQL 18. Modules promise coordinated 0.90.0 versions (`VERSION`, all 12 `module.yml`, all 12 package `__version__`, all 12 `pyproject.toml`, all three package `pyproject.toml`s). Module migration history is frozen from 0.89.0; applied migration files are append-only. Generated projects are user-owned after generation with a managed-file subset; the theme is user-owned. No rolling-deploy, downgrade, or permanent-backcompat promise is made beyond the declared contract vintages and `project_contract.yml` steps.
 
-**Shared namespaces swept.** Settings and environment names (`QUICKSCALE_<MODULE>_*`, vendor defaults, `*_ENV_VAR`); app labels (`quickscale_<module>`); URL namespaces and mount prefixes; template/static folders; email-template keys (`quickscale_<module>.<purpose>`); cache/session keys; analytics events; removal-obligation names; DRF throttle scopes; constraint/index names; reverse accessors; management command names; host route `home`; and generated-template module branches.
+**Shared namespaces swept.** Settings and environment names (`QUICKSCALE_<MODULE>_*`, vendor defaults, `*_ENV_VAR`); app labels (`quickscale_<module>`); URL namespaces and mount prefixes; template/static folders; email-template keys (`quickscale_<module>.<purpose>`); cache/session keys; analytics events; removal-obligation names; DRF throttle scopes; constraint/index names; reverse accessors; management command names; host route `home`; webhook event ids; generated-template module branches; `project_blocks` marker regions; `ci_env` environments; `frontend_resources` path/type names.
 
-**Declared rules and enforcement.** `docs/technical/module_conventions.md` rules 1–50 (parsed by `scripts/module_conventions/registry.py`; covered/open/delegated partition); `module_architecture.md` §Module Wiring Authority; `module-extension.md` §Standard Documentation Contract; `organizations.md` §Admin Panel Contract; `decisions.md` §Fail-Hard Principle and §Multi-tenant SaaS Architecture; `validation_policy.md` §Testing Standards. Checks were **inspected, not run**: an inspected test is not a passed test, and every check state below is `observed-in-source` or `proposed`.
+**Declared rules and enforcement.** `docs/technical/module_conventions.md` rules 1–50 (parsed by `scripts/module_conventions/registry.py`; covered/open/delegated partition); `module_architecture.md` §Module Wiring Authority; `module-extension.md` §Standard Documentation Contract; `organizations.md` §Admin Panel Contract; `decisions.md` §Fail-Hard Principle, §Multi-tenant SaaS Architecture, §Notifications Contract, §Backup Artifact Format, §Generated Production Deployment Contract; `validation_policy.md` §Testing Standards; `migration_upgrade_path.md` §Count to watch. Checks were **inspected, not run**: an inspected test is not a passed test, and every check state below is `observed-in-source` or `proposed`. “Source-confirmed” below means the cited source and its guard were re-read in this pass; no test, harness, build, or gate was executed.
 
-**Reference members.** Blog and listings for public-read context; billing and notifications for webhooks and vendor settings; CRM and forms for tenant isolation; backups and orgs for commands. Completeness or recency is not law: CRM is the reference for the RLS view-path proof but is also the carrier of stale isolation prose (item 13).
+**Reference members.** Blog and listings for public-read context; billing and notifications for webhooks and vendor settings; CRM and forms for tenant isolation; backups and orgs for commands. For the new shared-admin item, notifications’ `NotificationSettingsAdmin` is the correct `_extra_readonly_fields` reference and billing’s read-only admins are the no-computed-field reference. Completeness or recency is not law.
 
-**Delta and prior state.** The prior coherence report at `39d455ef` was a bounded re-run: it assessed aspect J and one core anchor, and left most aspects unassessed. This pass is a fresh full sweep. `39d455ef..82ff3e7d` contains 94 commits (67 non-merge), including 3 non-merge commits under `quickscale_modules/` and 5 under the generator/harness; the two companion audits were read for hand-offs. The prior report’s 2026-10-16 census of 41 IDs is not itemized in that file; its last-known `resolved` status is retained but excluded from this pass’s confirmed counts. The 25 IDs recoverable from the 2026-10-13 index are reconciled in §13.
+**Delta and prior state.** `82ff3e7d..HEAD` contains 192 commits (153 non-merge). The source delta after the prior report’s last content revision `cd22d5de` is largely the 0.90.0 version bump plus the website-migration rename, the orgs manifest version, generated CI/test templates, `project_contract.yml` steps, and `development_commands.py`; no module model/view/service semantics changed after `cd22d5de`. The prior report’s 12-item index, its 25-ID 2026-10-13 reconciliation, and the 15 additional IDs recovered from the 2026-10-16 census are reconciled in §12. The 2026-10-16 census claims 41 IDs; 40 are recoverable from the retained history and one is not itemized there.
 
 **Aspect activation and coverage.**
 
@@ -57,33 +62,47 @@ QuickScale is a Python 3.14 / Django 6.0 project generator and first-party-modul
 | modules | O documentation/governance | active | complete for READMEs/rule docs |
 | modules | P frontend/client | active | partial: seam and surface tables; TSX not executed |
 | modules | Q locale/presentation | inert | English-only policy; no module gettext |
-| modules | R compatibility/rollout | active | partial: contract vintages read; migration freeze checked |
+| modules | R compatibility/rollout | active | partial: contract vintages and project steps read; migration freeze checked |
 | modules | S asynchronous/delivery | active | partial: webhook and on-commit paths read |
 | modules | T runtime lifetime/capacity | active | partial: no shared pool policy found |
 | modules | U build/release/artifact trust | active | partial: versions/pyprojects read; build not run |
 | modules | V data lifecycle/sensitive copies | active | partial: declarations/obligations read; restore not exercised |
+| readonly-admin-classes | E admin read-only contract | active | complete |
+| readonly-admin-classes | M admin test coverage | active | partial: source inventory; change-view tests not run |
+| inbound-webhooks | H signature/replay/response | active | complete for source paths |
+| inbound-webhooks | S delivery/retry semantics | active | complete for source paths; live provider policy unknown |
+| tenant-admin-classes | E operator authority | active | complete |
+| settings-snapshots | B snapshot shape | active | complete |
+| generator-templates | L/O generated output | active | partial: templates and manifest declarations read; output not regenerated |
+| frontend-theme | P | active | partial: seam and hook consumers read; TSX not executed |
 
-**Excluded / unknown.** The theme TSX was not read line by line; no live generated project was inspected; no repository test, generator, build, linter, migration, or service was run. Deployment configuration (production `WEB_CONCURRENCY`, actual env values, whether a live project uses any module) is unknown. Companion-audit contents are excluded from the source basis but their hand-offs are dispositioned in §9.
+**Excluded / unknown.** The theme TSX was not read line by line; no live generated project was inspected; no repository test, generator, build, linter, migration, or service was run. Deployment configuration (production `WEB_CONCURRENCY`, actual env values, whether a live project uses any module, whether the Resend account subscribes to account-wide or non-email events) is unknown. Companion-audit contents are excluded from the source basis; their leads are dispositioned in §9.
 
-## Machine-readable index
+## 2. Machine-readable index
 
 ```yaml
 schema: coherence-audit/v2
 prompt: deep-coherence-audit/v3
-audited: "82ff3e7d141cf943ab900eaae5f214c0edfc9e07"
-snapshot_basis: "HEAD 82ff3e7d (v89) + dirty companion docs/others/arch-audit.md (aba552c6…) and docs/others/tech-audit.md (fcabcc7f…), excluded; no staged/untracked source"
+audited: "1edc52934fa89f4b43e7b85325f4417cab7fc951"
+snapshot_basis: "HEAD 1edc5293 (v90) + dirty companion docs/others/arch-audit.md (686168f2…) and docs/others/tech-audit.md (5b707556…), excluded; no staged/untracked source; generated artifacts excluded"
 visibility: public
 populations:
   - {id: modules, size: 12, inspected: 12, unknown: 0, discovery: "quickscale_modules/*/module.yml"}
   - {id: manifests, size: 12, inspected: 12, unknown: 0, discovery: "module.yml + bundled data/manifests"}
   - {id: adapters, size: 12, inspected: 12, unknown: 0, discovery: "src/quickscale_modules_*/adapter.py"}
   - {id: service-surfaces, size: 12, inspected: 12, unknown: 0, discovery: "services.py __all__"}
+  - {id: service-exceptions, size: 10, inspected: 10, unknown: 0, discovery: "exceptions.py with an error surface"}
   - {id: module-readmes, size: 12, inspected: 12, unknown: 0, discovery: "quickscale_modules/*/README.md"}
   - {id: commands, size: 16, inspected: 16, unknown: 0, discovery: "*/management/commands/quickscale_*.py"}
-  - {id: tenant-models, size: 20, inspected: 20, unknown: 0, discovery: "registered tenant-model admins; 22 models in the tenant contract"}
+  - {id: tenant-models, size: 22, inspected: 22, unknown: 0, discovery: "enrolled tenant models; 20 registered admins"}
+  - {id: tenant-admin-classes, size: 20, inspected: 20, unknown: 0, discovery: "tenant-model admins"}
   - {id: tenant-isolation-suites, size: 6, inspected: 6, unknown: 0, discovery: "tests/test_isolation.py + tests/test_rls_boundary.py"}
   - {id: test-settings, size: 12, inspected: 12, unknown: 0, discovery: "tests/settings.py"}
-  - {id: generator-templates, size: 5, inspected: 5, unknown: 0, discovery: "admin index/app_index, CI, Makefile, compose, generated base settings"}
+  - {id: contract-vintages, size: 4, inspected: 4, unknown: 0, discovery: "backups, billing, orgs, social module.yml"}
+  - {id: readonly-admin-classes, size: 8, inspected: 8, unknown: 0, discovery: "ReadOnlyAdminMixin subscribers"}
+  - {id: inbound-webhooks, size: 2, inspected: 2, unknown: 0, discovery: "signature-verified webhook views"}
+  - {id: settings-snapshots, size: 5, inspected: 5, unknown: 0, discovery: "private _settings.py snapshots"}
+  - {id: generator-templates, size: 5, inspected: 5, unknown: 0, discovery: "admin, CI, Makefile, compose, generated base settings"}
   - {id: frontend-theme, size: 1, inspected: 1, unknown: 1, discovery: "seam producer + module-surface tables; TSX not executed"}
 coverage:
   - {population: modules, aspect: A, activation: active, coverage: complete}
@@ -95,7 +114,7 @@ coverage:
   - {population: modules, aspect: G, activation: active, coverage: complete}
   - {population: modules, aspect: H, activation: active, coverage: complete}
   - {population: modules, aspect: I, activation: active, coverage: partial}
-  - {population: commands, aspect: J, activation: active, coverage: complete}
+  - {population: modules, aspect: J, activation: active, coverage: complete}
   - {population: modules, aspect: K, activation: active, coverage: partial}
   - {population: modules, aspect: L, activation: active, coverage: complete}
   - {population: modules, aspect: M, activation: active, coverage: complete}
@@ -108,11 +127,18 @@ coverage:
   - {population: modules, aspect: T, activation: active, coverage: partial}
   - {population: modules, aspect: U, activation: active, coverage: partial}
   - {population: modules, aspect: V, activation: active, coverage: partial}
+  - {population: readonly-admin-classes, aspect: E, activation: active, coverage: complete}
+  - {population: readonly-admin-classes, aspect: M, activation: active, coverage: partial}
+  - {population: inbound-webhooks, aspect: H, activation: active, coverage: complete}
+  - {population: inbound-webhooks, aspect: S, activation: active, coverage: complete}
+  - {population: tenant-admin-classes, aspect: E, activation: active, coverage: complete}
+  - {population: settings-snapshots, aspect: B, activation: active, coverage: complete}
+  - {population: generator-templates, aspect: L, activation: active, coverage: partial}
 items:
   - id: generated-module-branches
     kind: rule-violation
     status: resolved
-    verification: fixed
+    verification: source-confirmed
     aspect: L
     cost: [tax, ambiguity]
     population: generator-templates
@@ -121,11 +147,11 @@ items:
     check: {kind: structural, state: enforced, model: contract-based}
     handoff: [arch]
     first_seen: "2026-10-24"
-    last_verified: "2026-10-26"
+    last_verified: "2026-11-02"
   - id: notifications-anymail-wiring-split
     kind: rule-violation
     status: resolved
-    verification: fixed
+    verification: source-confirmed
     aspect: B
     cost: [tax]
     population: modules
@@ -134,12 +160,11 @@ items:
     check: {kind: structural, state: enforced, model: contract-based}
     handoff: [arch]
     first_seen: "2026-10-24"
-    last_verified: "2026-10-26"
+    last_verified: "2026-11-02"
   - id: billing-feature-gate
     kind: rule-violation
-    status: fixed
-    regressed: false
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: H
     cost: [ambiguity]
     population: modules
@@ -148,24 +173,24 @@ items:
     check: {kind: conformance, state: enforced, model: contract-based}
     handoff: [tech]
     first_seen: "2026-10-24"
-    last_verified: "2026-10-26"
+    last_verified: "2026-11-02"
   - id: billing-admin-org-filter
     kind: drift
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: E
     cost: [tax]
-    population: tenant-models
+    population: tenant-admin-classes
     members_affected: [billing]
     rule_ref: "organizations.md §Admin Panel Contract"
     check: {kind: structural, state: enforced, model: contract-based}
     handoff: []
     first_seen: "2026-10-24"
-    last_verified: "2026-10-26"
+    last_verified: "2026-11-02"
   - id: forms-tenant-isolation-evidence
     kind: drift
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: M
     cost: [tax]
     population: tenant-isolation-suites
@@ -174,11 +199,11 @@ items:
     check: {kind: conformance, state: enforced, model: contract-based}
     handoff: []
     first_seen: "2026-10-24"
-    last_verified: "2026-10-29"
+    last_verified: "2026-11-02"
   - id: tenant-suite-default-role
     kind: drift
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: M
     cost: [tax]
     population: test-settings
@@ -187,11 +212,11 @@ items:
     check: {kind: conformance, state: enforced, model: contract-based}
     handoff: []
     first_seen: "2026-10-24"
-    last_verified: "2026-10-29"
+    last_verified: "2026-11-02"
   - id: crm-null-org-legacy
     kind: rule-violation
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: G
     cost: [tax, ambiguity]
     population: tenant-models
@@ -200,11 +225,11 @@ items:
     check: {kind: review, state: review-only, model: contract-based}
     handoff: []
     first_seen: "2026-10-24"
-    last_verified: "2026-10-29"
+    last_verified: "2026-11-02"
   - id: public-read-marker-mixins
     kind: rule-violation
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: E
     cost: [ambiguity]
     population: modules
@@ -213,24 +238,24 @@ items:
     check: {kind: structural, state: enforced, model: contract-based}
     handoff: []
     first_seen: "2026-10-24"
-    last_verified: "2026-10-29"
+    last_verified: "2026-11-02"
   - id: listings-publish-org-fallback
     kind: drift
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: D
     cost: [ambiguity]
     population: modules
     members_affected: [listings]
     rule_ref: "decisions.md §Multi-org membership; §Fail-Hard Principle"
     check: {kind: conformance, state: enforced, model: contract-based}
-    handoff: []
+    handoff: [tech]
     first_seen: "2026-10-24"
-    last_verified: "2026-10-29"
+    last_verified: "2026-11-02"
   - id: stale-isolation-narratives
     kind: drift
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: O
     cost: [tax]
     population: tenant-isolation-suites
@@ -239,11 +264,11 @@ items:
     check: {kind: review, state: review-only, model: contract-based}
     handoff: []
     first_seen: "2026-10-24"
-    last_verified: "2026-10-29"
+    last_verified: "2026-11-02"
   - id: orgs-invitation-notification-failure
     kind: drift
-    status: fixed
-    verification: confirmed
+    status: resolved
+    verification: source-confirmed
     aspect: F
     cost: [defect, ambiguity]
     population: modules
@@ -252,11 +277,11 @@ items:
     check: {kind: conformance, state: enforced, model: contract-based}
     handoff: [tech]
     first_seen: "2026-10-24"
-    last_verified: "2026-10-27"
+    last_verified: "2026-11-02"
   - id: core-cli-module-knowledge
     kind: drift
     status: accepted
-    verification: confirmed
+    verification: source-confirmed
     aspect: C
     cost: [tax]
     population: modules
@@ -265,7 +290,49 @@ items:
     check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: [arch]
     first_seen: "2026-10-08"
-    last_verified: "2026-10-24"
+    last_verified: "2026-11-02"
+  - id: readonly-admin-computed-fields
+    kind: rule-violation
+    status: open
+    verification: confirmed
+    aspect: E
+    cost: [defect, tax]
+    population: readonly-admin-classes
+    members_affected: [notification-message-admin]
+    rule_ref: "ReadOnlyAdminMixin contract (runtime/admin.py:20-54); Django admin readonly_fields convention"
+    check: {kind: conformance, state: proposed, model: contract-based}
+    handoff: [tech]
+    first_seen: "2026-11-02"
+    last_verified: "2026-11-02"
+  - id: webhook-unmatched-event-policy
+    kind: drift
+    status: open
+    verification: confirmed
+    aspect: H
+    cost: [defect, ambiguity]
+    population: inbound-webhooks
+    members_affected: [notifications-resend-webhook]
+    rule_ref: "module_conventions rule 26; proposed ignored-event clause"
+    check: {kind: conformance, state: proposed, model: contract-based}
+    handoff: [tech]
+    first_seen: "2026-11-02"
+    last_verified: "2026-11-02"
+prior_census:
+  - {id: cli-module-name-branches, status: resolved, verification: source-confirmed, last_verified: "2026-11-02"}
+  - {id: startup-presence-guard-copies, status: resolved, verification: source-confirmed, last_verified: "2026-11-02"}
+  - {id: throttle-rate-merge-copies, status: resolved, verification: source-confirmed, last_verified: "2026-11-02"}
+  - {id: readme-flag-coverage, status: resolved, verification: source-confirmed, last_verified: "2026-11-02"}
+  - {id: api-renderer-parser-pinning, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: theme-retired-error-shapes, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: superuser-escape-spelling, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: adapter-restates-manifest-validation, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: command-off-refusal-and-atomic, status: resolved, verification: unknown, last_verified: "2026-10-17"}
+  - {id: theme-request-paths, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: test-ticket-ids-in-identifiers, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: test-harness-parity, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: pyproject-residue, status: resolved, verification: unknown, last_verified: "2026-10-16"}
+  - {id: manifest-option-residue, status: resolved, verification: unknown, last_verified: "2026-10-17"}
+  - {id: structured-log-fields, status: resolved, verification: unknown, last_verified: "2026-10-16"}
 gaps:
   - {id: 21, rule: 17, state: closed, last_verified: "2026-10-25"}
   - {id: 22, rule: 37, state: closed, last_verified: "2026-10-26"}
@@ -274,30 +341,38 @@ gaps:
   - {id: 26, rule: 30, state: closed, last_verified: "2026-10-26"}
   - {id: 28, rule: 11, state: closed, last_verified: "2026-10-29"}
   - {id: 29, rule: 23, state: closed, last_verified: "2026-10-29"}
+  - {id: 30, rule: readonly-admin-computed-fields, state: open, evidence: observed-in-source, last_verified: "2026-11-02"}
+  - {id: 31, rule: webhook-unmatched-event-policy, state: open, evidence: observed-in-source, last_verified: "2026-11-02"}
 ```
 
-## Summary table
+`prior_census` is an additive v2 list for the 15 recovered 2026-10-16 IDs; it is separate from the 14 current `items`, and its `verification: unknown` entries are excluded from the current confirmed counts.
 
-Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-knowledge`). Prior items left unverified: **41** (the 2026-10-16 census IDs are not itemized in the retained report; last-known `resolved`, excluded from current counts). Pending candidates: **1** (`notifications-validation-status`), plus the residual leads in §10. Open enforcement gaps: **0** (prior 21 closed 2026-10-25, 22 and 26 closed 2026-10-26, 25 closed 2026-10-26, 28 and 29 closed 2026-10-29, 23 closed 2026-10-29).
+## 3. Summary table
+
+Current confirmed open items: **2** (`readonly-admin-computed-fields`, `webhook-unmatched-event-policy`). Prior accepted: **1** (`core-cli-module-knowledge`). Prior items source-confirmed resolved: **11**. Additional 2026-10-16 census IDs: **15** (4 source-confirmed; 11 retain last-known `resolved` with `verification: unknown`). Pending candidates/questions: **8 candidates and 3 questions** (listed in §5.4 and §11); none is counted as an item. Open enforcement gaps: **2** (gaps 30–31); prior gaps 21, 22, 23, 25, 26, 28, and 29 remain closed. Cost-class totals for the 2 open items (overlapping): defect 2, ambiguity 1, tax 1, collision 0; unique confirmed open-item total: **2**.
 
 | ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification / confidence |
 |---|---|---|---|---|---|---|
-| `generated-module-branches` | rule-violation | L / generator-templates | tax, ambiguity | 4 template groups / all generated projects | resolved 2026-10-26 | fixed · high |
-| `notifications-anymail-wiring-split` | rule-violation | B / modules | tax | 1/12 modules | resolved 2026-10-26 | fixed · high |
-| `billing-feature-gate` | rule-violation | H / modules | ambiguity | 1/12 modules | fixed (was regressed) | fixed · medium-high |
-| `billing-admin-org-filter` | drift | E / tenant-models | tax | 4/20 admin classes | fixed | fixed · high |
-| `forms-tenant-isolation-evidence` | drift | M / tenant-isolation-suites | tax | 1/6 suites | fixed | fixed · high |
-| `tenant-suite-default-role` | drift | M / test-settings | tax | 3/12 suites | fixed | fixed · medium-high |
-| `crm-null-org-legacy` | rule-violation | G / tenant-models | tax, ambiguity | CRM + orgs shared admin | fixed | fixed · high |
-| `public-read-marker-mixins` | rule-violation | E / modules | ambiguity | 2/4 public-read mixins | fixed | fixed · high |
-| `listings-publish-org-fallback` | drift | D / modules | ambiguity | 1/2 publish services | fixed | fixed · high |
-| `stale-isolation-narratives` | drift | O / tenant-isolation-suites | tax | 2/6 suites | fixed | fixed · high |
-| `orgs-invitation-notification-failure` | drift | F / modules | defect, ambiguity | 1/2 senders | fixed | fixed · high |
-| `core-cli-module-knowledge` | drift | C / modules | tax | 6/12 modules | accepted | confirmed · high |
+| `webhook-unmatched-event-policy` | drift | H / `inbound-webhooks` | defect, ambiguity | notifications / 2 | open | confirmed · high (source); exposure medium |
+| `readonly-admin-computed-fields` | rule-violation | E / `readonly-admin-classes` | defect, tax | notifications / 8 | open | confirmed · high |
+| `generated-module-branches` | rule-violation | L / `generator-templates` | tax, ambiguity | 4 template groups / all generated projects | resolved | source-confirmed · high |
+| `notifications-anymail-wiring-split` | rule-violation | B / `modules` | tax | 1/12 modules | resolved | source-confirmed · high |
+| `billing-feature-gate` | rule-violation | H / `modules` | ambiguity | 1/12 modules | resolved | source-confirmed · medium-high |
+| `billing-admin-org-filter` | drift | E / `tenant-admin-classes` | tax | 4/20 admin classes | resolved | source-confirmed · high |
+| `forms-tenant-isolation-evidence` | drift | M / `tenant-isolation-suites` | tax | 1/6 suites | resolved | source-confirmed · high |
+| `tenant-suite-default-role` | drift | M / `test-settings` | tax | 3/12 suites | resolved | source-confirmed · medium-high |
+| `crm-null-org-legacy` | rule-violation | G / `tenant-models` | tax, ambiguity | CRM + orgs shared admin | resolved | source-confirmed · high |
+| `public-read-marker-mixins` | rule-violation | E / `modules` | ambiguity | 2/4 public-read mixins | resolved | source-confirmed · high |
+| `listings-publish-org-fallback` | drift | D / `modules` | ambiguity | 1/2 publish services | resolved | source-confirmed · high |
+| `stale-isolation-narratives` | drift | O / `tenant-isolation-suites` | tax | 2/6 suites | resolved | source-confirmed · high |
+| `orgs-invitation-notification-failure` | drift | F / `modules` | defect, ambiguity | 1/2 senders | resolved | source-confirmed · high |
+| `core-cli-module-knowledge` | drift | C / `modules` | tax | 6/12 modules | accepted | source-confirmed · high |
 
-**Leading item.** None: the six SA324 items closed on 2026-10-29. Slice (a) closed the three evidence items when rule 11 began requiring every tenant table, a non-operator isolation path, and a restricted default role; slice (b) closed the write-service items when rule 19 began requiring a declared public-read shape and rule 23 an explicit organization. The closed items remain in the tables as the audit’s record.
+**Leading item.** `webhook-unmatched-event-policy` leads because a correctly signed but locally unmatched provider event can be retried until the provider disables the endpoint, which would stop all delivery-status tracking; the admin defect is equally real but affects one operator page.
 
-## Aspect sections
+**Count boundary.** The 25-ID 2026-10-13 table in §12 is historical: its statuses are last-known and are not counted among the 11 source-confirmed current items. One of the 2026-10-16 census’s nominal 41 IDs is not itemized in the retained index and remains unverified; the 40 recovered IDs are reconciled in §12.
+
+## 4. Aspect sections
 
 ### A/B — Identity, configuration, defaults, manifests
 
@@ -310,12 +385,14 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 | Option validation vocabulary | 12/12 | `choices`, `min`/`max`, `pattern`, `not_empty`, cross-option keys | `*/module.yml`; `module_conventions.md:318-391` | present |
 | `required_modules` / `dependencies` present | 12/12 | both keys present; Django excluded as baseline; `quickscale-core` present | `*/module.yml`; harness rule 39 | present |
 | Bundled manifests equal source manifests | 12/12 | byte-identical | `cmp` over `data/manifests/*/module.yml` | present |
+| Version 0.90.0 across `VERSION`, manifests, package `__version__`, pyproject | 12/12 + 3 packages | equal | `VERSION`; all `module.yml`; all `pyproject.toml`; all `__init__.py` | present |
+| `project_blocks` / `ci_env` / `frontend_resources` declared only where used | 6 `project_blocks`, 3 `ci_env`, 5 `frontend_resources` | vendor/CI/React surfaces declare their own contract | `*/module.yml`; `generator/project_blocks.py`; `manifest/loader_frontend.py` | present |
 
-**Already consistent (keep):** 12/12 modules have `QUICKSCALE_<MODULE>_ENABLED`, a manifest default for every mutable option, and a settings check registered from `ready()`. 12/12 adapters route through `build_generic_manifest_spec`; no adapter carries an `apps` literal. 4/4 `contract_vintage` declarations carry an `sa<NNN>-<slug>` id.
+**Already consistent (keep):** 12/12 modules have `QUICKSCALE_<MODULE>_ENABLED`, a manifest default for every mutable option, and a settings check registered from `ready()`. 12/12 adapters route through `build_generic_manifest_spec`; no adapter carries an `apps` literal. 4/4 `contract_vintage` declarations carry an `sa<NNN>-<slug>` id and a `minimum`. The bundled manifests match source byte-for-byte.
 
-**Items:** `notifications-anymail-wiring-split` (settings half).
+**Items:** `notifications-anymail-wiring-split` (resolved). No open item.
 
-**Unknowns / exceptions:** A blank `MEDIA_URL` fails closed in the storage helper instead of falling back to a code literal.
+**Unknowns / exceptions:** A blank `MEDIA_URL` fails closed in the storage helper instead of falling back to a code literal. The `settings-snapshots` shape is discussed in §8.
 
 ### C — Dependencies, layering, vocabulary ownership
 
@@ -325,13 +402,13 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 |---|---|---|---|---|
 | Layer-respecting imports | 12/12 | no module imports a higher layer; same-layer direction acyclic | `quickscale_modules/*/src/**/*.py`; layer table `module_conventions.md:153-172` | present |
 | Declared requirements cover imports | 12/12 | `required_modules` covers every imported first-party module | `*/module.yml`; import scan | present |
-| Core/CLI module-specific vocabulary | 6/12 modules named | `contracts/module_options.py`, `manifest/social_manifest.py` | `contracts/module_options.py:17-105`; `manifest/social_manifest.py` (512 lines) | accepted exception |
-| Core generator functional module branches | backups, orgs, notifications, credential modules | admin shortcut, CI/Makefile command, compose names, ANYMAIL settings | §L table; managed `project_blocks` regions; `quickscale_admin` tag; notifications adapter | resolved 2026-10-26 |
+| Core/CLI module-specific vocabulary | 6/12 modules named | `contracts/module_options.py`, `manifest/social_manifest.py`, CLI next-steps/gitignore sites | rule 37's recorded exceptions; `AUTHORITATIVE_MODULE_COUNT = 12` | accepted exception |
 | Private-name imports across modules | 0 shipped source | only public surfaces / capabilities | import scan; harness rule 4 | present |
+| CLI module-name sites recorded in rule 37 | 5 next-step names + storage/auth/backups exceptions | each carries a written reason; harness scans equality, membership, and constants | `rules_identity.py` `RULE_37_ALLOWED_BRANCHES`; `cli-module-name-branches` census entry | source-confirmed |
 
-**Already consistent (keep):** no shipped module source imports another module’s private name; layer direction is one-way; `required_modules` includes every imported module. Docstring examples in orgs name higher-layer modules (`quickscale_forms_seed_presets`, `quickscale_crm_*`) but are not runtime references and the harness excludes docstrings.
+**Already consistent (keep):** no shipped module source imports another module’s private name; layer direction is one-way; `required_modules` includes every imported module. Docstring examples in orgs name higher-layer modules but are not runtime references.
 
-**Items:** `generated-module-branches`, `notifications-anymail-wiring-split`. Prior accepted `core-cli-module-knowledge`.
+**Items:** `generated-module-branches` (resolved), `notifications-anymail-wiring-split` (resolved). Prior accepted `core-cli-module-knowledge`.
 
 **Unknowns / exceptions:** `core-cli-module-knowledge` remains accepted under the 2026-10-13 decision; trigger is a 13th module or a new module-named apply step. `AUTHORITATIVE_MODULE_COUNT` remains 12 and `social_manifest.py` remains 512 lines.
 
@@ -343,13 +420,12 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 |---|---|---|---|---|
 | `services.py` with `__all__` and `is_enabled` | 12/12 | public surface is the declared list; keyword-only functions after at most one subject | `*/services.py`; harness rules 4, 23 | present |
 | Error base | 10 modules with an error surface | `<Module>Error` base; analytics/forms no errors; backups re-exports core `BackupError` | `*/exceptions.py`; `core/runtime` | present |
-| Write service requires explicit organization | blog | `create_published_post_from_payload(*, author, organization)` | `blog/services.py:362-367` | present |
 | Write service requires explicit organization | blog, listings | blog `create_published_post_from_payload(*, author, organization)`; listings `create_published_listing_from_payload(payload, *, organization)` with no fallback | `blog/services.py:362-367`; `listings/services.py:68-82` | present |
 | Public validation error without status mapping | notifications | `NotificationValidationError` / `NotificationTemplateError` in `__all__`; no `status_code`/`default_code` (pending candidate) | `notifications/exceptions.py:45-51`; `services.py:68-69` | unknown |
 
 **Already consistent (keep):** all 12 service surfaces define `__all__`; public functions take keyword-only parameters after at most one leading subject; no inspected public service returns `None`/`False` to signal failure. Billing’s public exception subclasses and the notifications webhook/configuration classes declare `status_code`/`default_code`; blog/listings validation errors are caught by their views and mapped to 400. The notifications validation/template subclasses do not, which is the pending candidate above.
 
-**Items:** none open — `listings-publish-org-fallback` fixed 2026-10-29. Pending candidate: `notifications-validation-status`.
+**Items:** none open — `listings-publish-org-fallback` resolved 2026-10-29. Pending candidate: `notifications-validation-status`.
 
 ### E/H — Authorization, API shape, public read, admin
 
@@ -357,18 +433,59 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 
 | Variant | Members | Effective value | Evidence | State |
 |---|---|---|---|---|
-| Public-read mixin primes tenant context | blog, listings | `BlogPublicReadMixin(PublicSystemOrgReadMixin)`, `ListingsPublicReadMixin(PublicSystemOrgReadMixin)` | `blog/views.py:240`; `listings/views.py:103` | present |
-| No-DB public-read marker | billing (6 pages), forms (1 page) | `BillingPublicReadMixin(PublicReadPresentationMixin)` and `FormPagePublicReadMixin(PublicReadPresentationMixin)` declare the no-tenant-read shape | `billing/views.py:430-440`; `forms/views.py:678-685`; `orgs/public_context.py` | fixed |
+| Public-read mixin primes tenant context | blog, listings | `BlogPublicReadMixin(PublicSystemOrgReadMixin)`, `ListingsPublicReadMixin(PublicSystemOrgReadMixin)` | `blog/views.py:240`; `listings/views.py:109` | present |
+| No-DB public-read marker | billing (6 pages), forms (1 page) | `BillingPublicReadMixin(PublicReadPresentationMixin)` and `FormPagePublicReadMixin(PublicReadPresentationMixin)` declare the no-tenant-read shape | `billing/views.py:430-440`; `forms/views.py:678-685`; `orgs/public_context.py` | present |
 | Tenant admin uses `TenantModelAdmin` | 20/20 | all tenant-model admins | §G table; harness rule 13 | present |
-| Tenant admin exposes organization list filter | 20/20 | every tenant admin lists it; billing's four since SA314 (b) | `billing/admin.py:47-122`; `organizations.md:635` | present |
-| Tenant admin organization immutable on change | billing read-only; blog/crm shared mixin; forms local override; listings/social editable leaves | see §9 | `orgs/admin.py:425-560`; `forms/admin.py:71-78,170-177` | consistent by design, trigger noted |
+| Tenant admin exposes organization list filter | 20/20 | every tenant admin lists it; forms uses `OrganizationListFilter`; billing’s four since SA314 (b) | `billing/admin.py:47-122`; `forms/admin.py:26-43`; `organizations.md:635` | present |
+| Tenant admin organization immutable on change | billing read-only; blog/crm shared mixin; forms local override; listings/social editable leaves | see §8 | `orgs/admin.py:425-560`; `forms/admin.py:71-78,170-177` | consistent by design, trigger noted |
 | Public JSON error shape | billing/CRM/forms/blog/listings/orgs | one handler; module errors carry status/code where API-facing | `module_conventions.md:217-252` | present |
-| Published gate decorator error shape | billing `require_org_feature`; orgs `require_org_role` is HTML-only | one declared-error shape (`401` anonymous, `402` `feature_not_available`); the HTML gate's blank `403` is the recorded exception | `billing/_settings.py:217-270`; `orgs/permissions.py:76-98`; rule 9 harness | present |
-| Inbound webhook throttle | billing, notifications | empty throttle classes; signature is authentication | `billing/views.py:537-554`; `notifications/views.py:13-31`; rule 26 | present |
+| Published gate decorator error shape | billing `require_org_feature`; orgs `require_org_role` is HTML-only | one declared-error shape (`401` anonymous, `402` `feature_not_available`); the HTML gate’s blank `403` is the recorded exception | `billing/_settings.py:217-270`; `orgs/permissions.py:76-98`; rule 9 harness | present |
+| Inbound webhook throttle | billing, notifications | empty throttle classes; signature is authentication | `billing/views.py:543-560`; `notifications/views.py:14-31`; rule 26 | present |
+| Read-only admin computed fields | billing (no computed fields), notifications `NotificationSettingsAdmin` (`_extra`), notifications `NotificationMessageAdmin` (class `readonly_fields`) | one of three shapes uses the mixin’s extension point; `recipient_count` is ignored by `get_readonly_fields` | §E/H.2; `runtime/admin.py:47-54`; `notifications/admin.py:161-236` | **open** |
+| Inbound webhook unmatched-event policy | billing ignores unknown event types; notifications raises 400 for unmatched/non-email events | two policies for the same “verified but not locally actionable” state | §H.2; `billing/_webhooks.py:80-126`; `notifications/_webhooks.py:176-223`; `notifications/services.py:287-312` | **open** |
 
-**Already consistent (keep):** every module page/API declares a guard; `is_staff` appears only in analytics’ traffic filter and orgs’ operator paths; org-role checks go through `user_has_org_role`/`HasOrgRole`; webhooks are signature-verified and return the shared accepted/duplicate body. The webhook empty throttle is consistent by design (rule 26), not the divergence the technical hand-off suspected.
+**Table E/H.2 — read-only admin classes (8) and computed fields.**
 
-**Items:** none open — `public-read-marker-mixins` fixed 2026-10-29; `billing-feature-gate` and `billing-admin-org-filter` are fixed (§4–5).
+| Member | Base | Computed field in fieldsets | Extension point | Effective read-only set includes it? |
+|---|---|---|---|---|
+| `CreditBalanceAdmin` | `ReadOnlyAdminMixin, TenantModelAdmin` | none | none | n/a |
+| `CreditTransactionAdmin` | `ReadOnlyAdminMixin, TenantModelAdmin` | none | none | n/a |
+| `SubscriptionAdmin` | `ReadOnlyAdminMixin, TenantModelAdmin` | none | none | n/a |
+| `PurchaseCheckoutAdmin` | `ReadOnlyAdminMixin, TenantModelAdmin` | none | none | n/a |
+| `WebhookEventAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | none | none | n/a |
+| `NotificationSettingsAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | `authoritative_source_notice`, `secret_storage_notice`, `webhook_notice` | `_extra_readonly_fields` | yes |
+| `NotificationMessageAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | `recipient_count` | class `readonly_fields` | **no** |
+| `NotificationDeliveryAdmin` | `ReadOnlyAdminMixin, ModelAdmin` | none | class `readonly_fields` (all model fields) | yes by model fields |
+
+The mixin returns `[*model_fields, *_extra_readonly_fields]` and ignores the class’s `readonly_fields` (`quickscale_core/src/quickscale_core/runtime/admin.py:47-54`). For `NotificationMessageAdmin`, `recipient_count` is in `fieldsets` (`notifications/admin.py:206`) and in the declared class `readonly_fields` (`:179-197`), but not in the returned set; Django builds an editable form field for it and the change view raises `FieldError: Unknown field(s) (recipient_count)`. The independent technical audit records the same defect as `notifications-admin-recipient-count`; this audit keeps the shared-contract rule because the mixin is the population’s one extension point.
+
+**Table H.2 — inbound webhook policy (2).**
+
+| Variant | Billing (Stripe) | Notifications (Resend) |
+|---|---|---|
+| Signature | Stripe SDK `construct_event` | Svix HMAC, timestamp window |
+| Replay key | `WebhookEvent.stripe_event_id` | event idempotency key from Svix id + event fields |
+| Accepted/duplicate response | `200 {"status":"accepted","duplicate":bool}` | same |
+| Malformed payload | `400` `webhook_payload_invalid` | `400` `webhook_payload_invalid` |
+| Correctly signed event with no local match | unknown event type → `processing_status = "ignored"`, persisted `processed=True`, `200` returned | missing `email_id`/recipient or no matching `NotificationDelivery` → `NotificationWebhookError` → `400` |
+| Consequence | provider sees success and stops retrying | provider retries; repeated non-2xx can disable the endpoint |
+
+**Change and failure probes (source walkthroughs).**
+
+| Population | Scenario / context | Peer outcomes | Rule / item / unknown |
+|---|---|---|---|
+| `inbound-webhooks` | provider delivers a correctly signed event with no local record | billing ignores an unknown type and answers 200; notifications raises 400 (`email_id`/delivery mismatch) | item 1; rule 26 extension; live subscription set unknown |
+| `inbound-webhooks` | provider redelivers a duplicate event | both answer 200 with `duplicate: true` from a unique replay key | rule 26; present |
+| `inbound-webhooks` | signature or JSON is invalid | both answer 400 `webhook_signature_invalid`/`webhook_payload_invalid`; no write | rule 26; present |
+| `readonly-admin-classes` | staff opens a change view with a computed field in `fieldsets` | `NotificationSettingsAdmin` returns 200; `NotificationMessageAdmin` raises `FieldError` for `recipient_count` | item 2; no run, source + Django behavior |
+| `tenant-admin-classes` | fresh superuser with no selected organization | all 20 return an empty changelist (fail-closed) | technical `tenant-admin-default-org`; not a sibling item |
+| `settings-snapshots` | a new module needs one immutable settings view | four modules use a `from_settings()` classmethod; backups uses a private builder over the core-owned `BackupPolicySnapshot` | §8; no concrete tax, trigger recorded |
+| `generator-templates` | a new module adds an admin shortcut or CI target | module declares `project_blocks`/its own template; core renders a generic region and names no module | `generated-module-branches` resolved; rule 37 harness |
+| `modules` | add a new layer-3 module using the docs/templates | open decisions reduce to the webhook unmatched policy and the read-only admin extension point | §10 add-one-more probe |
+
+**Already consistent (keep):** every module page/API declares a guard; `is_staff` appears only in analytics’ traffic filter and orgs’ operator paths; org-role checks go through `user_has_org_role`/`HasOrgRole`; webhooks are signature-verified and share the accepted/duplicate body. The webhook empty throttle is consistent by design (rule 26). The billing/notifications signature and replay contracts otherwise match.
+
+**Items:** `readonly-admin-computed-fields` (open), `webhook-unmatched-event-policy` (open); `public-read-marker-mixins` and `billing-feature-gate` resolved.
 
 ### G — Data model basics and tenant contract
 
@@ -378,16 +495,16 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 |---|---|---|---|---|
 | `TenantModel` inheritance | 22/22 | direct or through `AbstractListing`/`BaseSocialItem`; `Meta` inherits base | `*/models.py`; harness rule 13 | present |
 | `organization` NOT NULL `PROTECT` | 22/22 | `tenant_org_fk` null=False, PROTECT | `orgs/_tenancy_types.py:121-155` | present |
-| Dead NULL-organization constraint | CRM Tag, Stage (2 constraints) | removed by the forward `0002` migration; the organization-scoped constraints remain | `crm/models.py`; `crm/migrations/0002_remove_crm_null_org_constraints.py` | fixed |
-| NULL-organization compatibility branch | CRM serializers; orgs shared admin form | removed: a related row without the same organization is refused | `crm/serializers.py:60-72`; `orgs/admin.py:432-498,572-593` | fixed |
+| Dead NULL-organization constraint | none | removed by `crm/migrations/0002_remove_crm_null_org_constraints.py`; organization-scoped constraints remain | `crm/models.py:44,152`; `crm/migrations/0002...` | resolved |
+| NULL-organization compatibility branch | none | removed: a related row without the same organization is refused | `crm/serializers.py`; `orgs/admin.py:432-498,572-593` | resolved |
 | User FK `SET_NULL` with listed CASCADE exceptions | 10 modules | 3 allowlisted CASCADE; no PROTECT | `orgs/tests/test_user_fk_conformance.py`; `decisions.md:693` | present |
 | Constraint/index names | 28 constraints / 6 indexes | stemmed names; abstract `Index` exception | harness rule 25; `*/models.py` | present |
 | `__str__` / `Meta.ordering` / choices | 12/12 | present or inherited; TextChoices used | harness rule 14 | present |
 | Primary keys / `db_table` / `app_label` | 12/12 | BigAutoField default; no `db_table`/`app_label`; orgs UUID exception | harness rules 2, 14 | present |
 
-**Already consistent (keep):** user-FK on_delete and tenant markers. The CRM NULL-owner constraints and compatibility branches are removed; tenant-scoped relations are NOT NULL with no compatibility branch.
+**Already consistent (keep):** user-FK on_delete and tenant markers. Tenant-scoped relations are NOT NULL with no compatibility branch.
 
-**Items:** none open — `crm-null-org-legacy` fixed 2026-10-29.
+**Items:** none open — `crm-null-org-legacy` resolved 2026-10-29.
 
 ### J — Commands and jobs
 
@@ -396,7 +513,7 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 | Flag duty (rule 17) | Members | Evidence | State |
 |---|---|---|---|
 | Operator-scheduled → `--trigger` default `manual` | backups create/prune; forms anonymize | command `add_arguments`; README Operations | present |
-| Deletes / anonymizes / overwrites → `--dry-run` | backups prune/restore/sync_media; billing reconcile; forms anonymize; orgs promote/purge | command flags | present |
+| Deletes / anonymizes / overwrites → `--dry-run` | backups prune/restore/sync_media/pin/dr_adapter_call; billing reconcile; forms anonymize; orgs promote/purge | command flags | present |
 | Cross-tenant delete → `--confirm` | backups restore; orgs purge | command flags | present |
 | Org selector `--organization-id <uuid>` | billing reconcile; orgs purge (slug preflight beside it) | command flags | present |
 | `--format` / `--org` / `--scheduled` spellings | 0 | flag census | present |
@@ -413,20 +530,20 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 
 | Variant | Members | Effective value | Evidence | State |
 |---|---|---|---|---|
-| Version 0.89.0 across `VERSION`, manifests, package `__version__`, pyproject | 12/12 | equal | `VERSION`; `*/module.yml`; `*/pyproject.toml`; `*/__init__.py` | present |
+| Version 0.90.0 across `VERSION`, manifests, package `__version__`, pyproject | 12/12 | equal | `VERSION`; `*/module.yml`; `*/pyproject.toml`; `*/__init__.py` | present |
 | pyproject template | 12/12 | same tables/literals; per-module slots only | `*/pyproject.toml`; `module-extension.md:480-540` | present |
 | `--cov` target | 12/12 | `quickscale_modules_<name>` package, not `src/` path | `*/pyproject.toml` addopts | present |
 | Bundled manifests | 12/12 | identical to source | `cmp` | present |
 | One `0001_initial` per model-bearing module | 10/10 | auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social | `*/migrations/` | present |
 | Module file names | 12/12 | only allowed names or private `_<name>.py` | harness rule 28 | present |
-| Module-specific functional branches in generator templates | 4 groups | admin index/app_index backups; CI/Makefile orgs; compose credential names; notifications ANYMAIL | managed `project_blocks` regions; `quickscale_admin` tag; notifications adapter | resolved 2026-10-26 |
-| Allowed generator exceptions | 404 diagnostics; theme module surfaces; seam tables; `.env.example` catalog | rule 37/41 exceptions | `404.html.j2:111-131`; `runtime/seam.py`; `apply/steps/env_sync.py` | present |
+| Module-specific functional branches in generator templates | 0 unrecorded | admin shortcut through `quickscale_admin`; CI/Makefile/compose regions; notifications ANYMAIL in adapter | `templates/admin/index.html.j2:6`; `Makefile.j2:5-6`; `docker-compose.yml.j2:105-106`; `settings/base.py.j2:232`; `notifications/adapter.py:155` | resolved |
+| Allowed generator exceptions | 404 diagnostics; theme module surfaces; seam tables; `.env.example` catalog; generated isolation test gate | rule 37/41 exceptions | `404.html.j2`; `runtime/seam.py`; `apply/steps/env_sync.py`; `rules_identity.py` | present |
 
 **Already consistent (keep):** 12/12 module layouts, versions, pyprojects, bundled manifests, and migration freeze. `quickscale_modules/*/` contains no placeholder directory without `module.yml`. The four contract vintages all carry ids.
 
-**Items:** `generated-module-branches`; `notifications-anymail-wiring-split` (settings half).
+**Items:** `generated-module-branches` (resolved), `notifications-anymail-wiring-split` (resolved).
 
-**Unknowns / exceptions:** `docker-compose.yml` is not in the retained U1/U3 ownership list; whether `apply` regenerates it is not established here. The admin index templates are U3 user-owned; the CI/Makefile are U1 user-owned. The backups admin shortcut and orgs CI/Makefile branches therefore cannot reach an existing project by update.
+**Unknowns / exceptions:** `docker-compose.yml` is U1 with a managed `project_blocks` region; the `sa320c-project-blocks` step covers existing projects. The admin index templates are U3 user-owned; the CI/Makefile are U1 user-owned. The generated regions are the only managed portion.
 
 ### M — Tests and conformance evidence
 
@@ -434,18 +551,18 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 
 | Module | Required files | Tenant tables covered by RLS boundary | View-path regular-member test | Test settings default role | State |
 |---|---|---|---|---|---|
-| billing | present | 4/4 models | yes (`test_every_tenant_model_scopes…`) | `quickscale_test_role` | present |
+| billing | present | 4/4 models | yes | `quickscale_test_role` | present |
 | blog | present | 4/4 tables (cross-org 2) | yes | `quickscale_test_role` | present |
-| crm | present | 7/7 tables | yes (`test_restricted_role_authenticated_list_view`) | `quickscale_test_role` | present |
+| crm | present | 7/7 tables | yes | `quickscale_test_role` | present |
 | forms | present | 4/4 models | yes (`test_regular_member_sees_only_own_org_forms`) | `quickscale_test_role` | present |
 | listings | present | 1/1 table | yes | `quickscale_test_role` | present |
 | social | present | 2/2 models | yes | `quickscale_test_role` | present |
 
-**Already consistent (keep):** 12/12 modules ship `test_apps.py`, `test_services.py`, and `test_migrations.py` where they have models; 6/6 tenant modules ship `test_isolation.py` and `test_rls_boundary.py`; conftest hooks come from `quickscale_core.testing.pytest_plugin`; test names carry no ticket ids. The integration gate runs module suites through `provision_ci_postgres.sh --profile restricted`; the role divergence affects direct `pytest`/IDE runs, not the gate invocation.
+**Already consistent (keep):** 12/12 modules ship `test_apps.py`, `test_services.py`, and `test_migrations.py` where they have models; 6/6 tenant modules ship `test_isolation.py` and `test_rls_boundary.py`; conftest hooks come from `quickscale_core.testing.pytest_plugin`; test names carry no ticket ids. The integration gate runs module suites through `provision_ci_postgres.sh --profile restricted`.
 
-**Items:** `forms-tenant-isolation-evidence`, `tenant-suite-default-role`, `stale-isolation-narratives`.
+**Items:** `forms-tenant-isolation-evidence`, `tenant-suite-default-role`, `stale-isolation-narratives` all resolved.
 
-**Unknowns:** test bodies were not run; the coverage claim is a source inventory, not a pass. The isolation gate only explicitly runs CRM’s view-path test; blog/listings/forms/social view-path tests run in the normal integration suite.
+**Unknowns:** test bodies were not run; the coverage claim is a source inventory, not a pass. The new admin item has no change-view test; the new webhook item has no signed unmatched-event test. Both are recorded as gaps 30–31.
 
 ### O — Documentation and convention governance
 
@@ -455,14 +572,14 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 |---|---|---|---|---|
 | Required headings in order | 12/12 | Overview, Configuration, Public surface, URLs, Management commands, Operations, Extending | `*/README.md`; harness rule 38 | present |
 | Every option key / command / flag named | 12/12 | all found | README/options/commands census | present |
-| Extending section covers the five standard items | 12/12 | each answers What QuickScale owns / What the project owns / Update-safe customizations / Structured extension points / Upgrade expectations | `module-extension.md:356-380`; all `## Extending` sections; harness rule 38 | present |
+| Extending section covers the five standard items | 12/12 | each answers What QuickScale owns / What the project owns / Update-safe customizations / Structured extension points / Upgrade expectations as `###` subsections | `module-extension.md:356-380`; all `## Extending` sections; harness rule 38 | present |
 | Release stamps in module error strings | 12/12 | none | `*/src/**/*.py`; harness rule 29 | present |
 | Isolation-test narratives describe current state | 6/6 current | CRM and social describe the enforced isolation contract; the shared assertion helper names isolation, not a gap | `*/tests/test_isolation.py`; `tests_shared/isolation.py` | present |
-| Docs links resolve | 12/12 module READMEs; docs tree | only the prior coherence report had a broken `**kwargs` link, replaced by this rewrite | relative-link scan | present |
+| Docs links resolve | 12/12 module READMEs; docs tree | no broken link found in the inspected set | relative-link scan | present |
 
-**Already consistent (keep):** README outline, option/command coverage, no versioned headings, no ticket ids in shipped source, module.yml descriptions have no release stamps, and rule documents are discoverable from `module-extension.md`/`START_HERE.md`.
+**Already consistent (keep):** README outline, option/command coverage, no versioned headings, no ticket ids in shipped source, and rule documents are discoverable from `module-extension.md`/`START_HERE.md`.
 
-**Items:** `stale-isolation-narratives`.
+**Items:** `stale-isolation-narratives` resolved.
 
 ### P — Frontend and client
 
@@ -471,9 +588,10 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 | Variant | Members | Effective value | Evidence | State |
 |---|---|---|---|---|
 | Seam-generated module flags/paths | all shipped modules except orgs | generated from `MODULE_CATALOG`/seam tables; orgs reports mode separately | `runtime/seam.py:60-270`; `frontend.md:262-284` | present |
-| Module-declared SPA routes | blog, crm, listings | `spa_routes` in manifests, rendered by `apply` | `*/module.yml`; rule 41 | present |
+| Module-declared React shell routes | blog, crm, listings | `spa_routes` in manifest `derivation`; rendered by `apply` | `*/module.yml`; rule 41 | present |
 | Host-rendered reservations | orgs `/orgs*`; forms `/forms*`; social `/social*` | stated rule 41 exceptions | `runtime/urls.py:63-111`; `frontend.md` | present |
-| Module-specific admin/CI branches in generated templates | see L | managed `project_blocks` regions; `quickscale_admin` tag; notifications adapter | generator templates | resolved 2026-10-26 |
+| `frontend_resources` declarations | billing, crm, forms, orgs, social | paths/payload types rendered into managed `quickscaleSeam.hooks.ts`; blog/listings are launcher pages without API resources | `*/module.yml`; `loader_frontend.py`; `runtime/seam.py:474-548` | present |
+| Module-specific admin/CI branches in generated templates | none unrecorded | managed `project_blocks` regions; `quickscale_admin` tag; notifications adapter | generator templates | resolved |
 
 **Already consistent (keep):** no module ships TSX; the theme owns presentation; the seam and validator keys are generated from the shipped set; the 404 hint’s auth/billing path tests are diagnostics allowed by rule 41. The theme TSX was not read line by line; this is partial coverage, not a clean sweep.
 
@@ -486,11 +604,11 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 | Sender | Effect timing | Failure handling | Result on failure | Evidence | State |
 |---|---|---|---|---|---|
 | forms submission notification | `transaction.on_commit` after the submission write | catches `NotificationsError`; logs warning; submission remains | non-fatal; submission status unchanged | `forms/_email.py:105-121` | present |
-| orgs invitation notification | `transaction.on_commit` after the invitation write | catches `NotificationsError`; reads the dispatched message status; logs and surfaces | non-fatal; the invitation remains; status/warning reports the failure | `orgs/views.py:184-281,403-409,505-512` | present |
+| orgs invitation notification | `transaction.on_commit` after the invitation write | catches `NotificationsError`; reads the dispatched message status; logs and surfaces | non-fatal; the invitation remains; status/warning reports the failure | `orgs/views.py:203,244-275,403-409,505-512` | present |
 | billing vendor checkout creation | before the local reservation write (exempt from rule 21) | provider error mapped to a billing error | local state not committed as paid | `billing/_checkout.py`; rule 21 | present |
 | social cache purge | `transaction.on_commit` after the model write | `delete_many`; no cross-module sender | cache invalidated after commit | `social/models.py:148-158` | present |
 
-**Already consistent (keep):** forms, billing, CRM’s stage seeding, social cache invalidation, and orgs’ invitation all schedule post-write effects with `transaction.on_commit`; every sender now follows one post-commit failure policy (item 15, fixed 2026-10-27).
+**Already consistent (keep):** forms, billing, CRM’s stage seeding, social cache invalidation, and orgs’ invitation all schedule post-write effects with `transaction.on_commit`; every notification sender now follows one post-commit failure policy (item 15, resolved 2026-10-27).
 
 ### I/K/N/R/S/T/U/V — remaining aspects
 
@@ -501,305 +619,206 @@ Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-kno
 | I outbound integrations | vendor clients constructed locally; provider errors translated in-module | billing Stripe, notifications Anymail, analytics PostHog, storage boto3, backups boto3 (5 clients) | `*/services.py`, `_stripe_client.py`, `_delivery.py`, `storage/_helpers.py` | partial: no shared timeout/retry budget policy is declared |
 | K observability | package-derived logger names; split files use the facade channel | 12/12; 5 split-file examples | `billing/services.py:89`; `_subscription_mutations.py:52`; `forms/_email.py:27`; `blog/_anonymization.py:26`; `notifications/_delivery.py:33` | present, sampled |
 | N tooling | module pyprojects share template; root mypy sections; CLI inert override | 12/12 pyprojects; 12/12 mypy sections; 1 inert CLI override | `*/pyproject.toml`; `mypy.ini`; `quickscale_cli/pyproject.toml` | partial: harness not run; inert override is a pending lead |
-| R compatibility | contract-vintage ids; migration freeze | 4/4 vintages; 10/10 model-bearing module `0001_initial` | `*/module.yml`; `scripts/migration_hashes.json` | present; no mixed-version exercise |
-| S asynchronous/delivery | webhook dedupe; on-commit effects | billing + notifications webhooks; 2 senders; social cache | §E/H.1, §F/S.1 | partial: senders share one policy (item 15 fixed 2026-10-27); live delivery unassessed |
+| R compatibility | contract-vintage ids; migration freeze; project steps | 4/4 vintages; 10/10 model-bearing module `0001_initial`; `project_contract.yml` | `*/module.yml`; `scripts/migration_hashes.json`; `data/project_contract.yml` | present; no mixed-version exercise |
+| S asynchronous/delivery | webhook dedupe; on-commit effects | billing + notifications webhooks; 2 senders; social cache | §E/H.2, §F/S.1 | partial: unmatched-event policy is item 2; live delivery unassessed |
 | T runtime lifetime | no shared pool/worker policy in module code | 12/12 | module source scan | unknown: deployment capacity not inspected |
-| U build/release | versions/pyprojects aligned; no build run | 12/12 | `VERSION`; `*/pyproject.toml` | partial |
+| U build/release | versions/pyprojects aligned; no build run | 12/12 + 3 packages | `VERSION`; `*/pyproject.toml` | partial |
 | V data lifecycle | personal-data declarations and removal obligations | auth, orgs, billing, blog, crm, forms, notifications, backups | `*/apps.py`; `orgs/_personal_data.py` | partial: restore/retention not exercised |
 
 **Already consistent or inert (no qualifying item):**
 
 - **K observability:** module loggers are package-derived; split files log on their facade channel (billing `services`, forms `views`, blog `apps`, notifications `services`, orgs `debug_views`). No equal-name/different-unit telemetry collision found. Sampled only.
-- **N tooling:** module pyprojects share the template; root mypy sections exist for all 12; `quickscale_cli/pyproject.toml` still carries an inert `[[tool.mypy.overrides]]` (root mypy.ini wins) — a low-cost candidate, not counted as a confirmed item because no runtime/contract cost was demonstrated.
-- **R compatibility:** 4/4 contract vintages have ids; migration-freeze manifest matches shipped migrations; no mixed-version promise is asserted beyond the declared vintages. Not exercised.
-- **S asynchronous/delivery:** billing/notifications webhook dedupe paths are unique-key based; forms/orgs `on_commit` effects were traced; the orgs invitation failure is item 15. No broker/queue surface found.
+- **N tooling:** module pyprojects share the template; root mypy sections exist for all 12; `quickscale_cli/pyproject.toml` still carries an inert `[[tool.mypy.overrides]]` (root `mypy.ini` wins) — a low-cost candidate, not counted as a confirmed item because no runtime/contract cost was demonstrated.
+- **R compatibility:** 4/4 contract vintages have ids; migration-freeze manifest matches shipped migrations; the project contract carries the SA320/SA321/SA327/SA318 steps. Not exercised.
+- **S asynchronous/delivery:** billing/notifications webhook dedupe paths are unique-key based; forms/orgs `on_commit` effects were traced; the unmatched-event policy is item 2. No broker/queue surface found.
 - **T runtime lifetime:** no shared pool/worker policy in module code; not exercised. Unknown deployment capacity.
 - **U build/release:** versions and package metadata are aligned; no build, wheel, publish, or provenance check was run. The prior release-gate/version watchlists remain outside this audit.
 - **V data lifecycle:** personal-data declarations and removal obligations were read for auth, orgs, billing, blog, crm, forms, notifications, backups; no new missing declaration found. Backup/restore and live retention behavior were not exercised; the structural concern is on the arch watchlist (`tenant-removal-coverage`).
 
-## Coherence items
+## 5. Coherence items
 
-### 1. `generated-module-branches` — module behaviour lives in core’s generated templates
+### 1. `webhook-unmatched-event-policy` — two verified webhooks disagree on locally unmatched events
 
-- **ID / kind / status:** `generated-module-branches` · `rule-violation` · `resolved` (2026-10-26, SA320 (c)).
-- **Aspect / population / context:** L (secondary C, O) · `generator-templates` · all generated projects; 4 functional template groups.
-- **Table / evidence:** §L.1 rows 7–8.
-  - backups admin shortcut in `templates/admin/index.html.j2:6-11` and `templates/admin/app_index.html.j2:5-16` (also duplicated under `templates/common/templates/admin/`): `app_label == "quickscale_backups"` and literal `/admin/quickscale_backups/backuppolicy/ops/create/`.
-  - orgs CI/Makefile branches in `github/workflows/ci.yml.j2:105,115,124` and `Makefile.j2:5,50,67,70`: `selected_modules is none or "orgs" in selected_modules`, `quickscale_orgs_check_tenant_isolation`, `QUICKSCALE_ALLOW_BYPASSRLS=1`.
-  - module credential names in `docker-compose.yml.j2:107-114`: billing, notifications, analytics, storage, and backups env names.
-  - notifications vendor settings in `settings/base.py.j2:231-254` (also item 2).
-  - Allowed, not counted: `404.html.j2:111-131` diagnostics; theme module surfaces; seam tables; `.env.example` catalog.
-- **Difference and cost:** **tax / ambiguity.** Generated `templates/admin/*.html` are U3 user-owned (`generated_file_ownership.md:244-252`); `Makefile`/CI are U1 user-owned (`:217-227`); `settings/base.py` is user-owned (`:159-164`). A module rename, URL change, or new module with an admin shortcut/CI command requires editing core, and an existing project does not receive the change through `apply`/`update`; the `contract_vintage` list has no step for these surfaces. The admin shortcut also hardcodes an admin URL instead of resolving it.
-- **Declared rule:** rule 37 (`module_conventions.md:760-798`) says code outside modules, **including generator templates**, computes the module set from discovery; `module_architecture.md:293-330` forbids per-module wiring blocks in core. The allowed exceptions do not include functional admin/CI/compose branches. The `.env.example` catalog exception covers only that catalog.
-- **Options:** (a) declare generic manifest sections (for example `admin_entrypoints`, `ci_commands`) and render them; (b) move the admin shortcut into the backups module’s own change-list template and the CI command into a managed block; (c) record each branch as an approved explicit exception with a reason and revisit trigger.
-- **Recommended rule:** *coherence proposal 1* — Generator templates outside the listed presentation/diagnostic exceptions contain no per-module branch or module-prefixed constant. Module-specific admin/CI/compose behavior is declared by the module (manifest or module-owned template) or emitted from a managed generic block; core never names the module.
-- **Enforcement (2026-10-26):** rule 37’s template scan now reads each Jinja tag for a quoted module name and each template for a module-prefixed token (`_identity_module_lists.py`); control cases reject a single-name branch or prefixed constant and accept the derived module set. Evidence state: `enforced`.
-- **Migration / acceptance:** remove or declare the four groups; regenerate managed output; add a contract-vintage step for existing projects if a managed block replaces U1/U3 content; rollback by reverting the templates. Acceptance: a new module adds an admin/CI contribution through its own declaration with no core diff. Responsibility: core/generator owner plus module owners; existing roles only.
-- **Resolution (2026-10-26, SA320 (c)):** the admin templates render a module-owned shortcut through the generic `quickscale_admin` tag, the Makefile/CI/Compose branches are marker-paired managed regions rendered from the module declarations, and rule 37 now catches a single-name template branch or module-prefixed constant with its fixture controls. Acceptance: a new module adds the contribution through its own declaration with no core diff.
-- **Confidence / hand-off:** high · arch (`generated-file-ownership-unmodeled` is the structural root; this is a narrower instance not in that finding’s theme-only evidence).
+- **ID / kind / status:** `webhook-unmatched-event-policy` · `drift` · `open`.
+- **Aspect / population / context:** H (secondary S) · `inbound-webhooks` · 2/2 inspected; supported context is a provider account that sends events the module does not own (account-wide email events, non-email events, or an event for a deleted delivery).
+- **Table / evidence:** §H.2.
+  - Billing’s `_process_verified_stripe_event` initializes `processing_status = "ignored"`, routes an unknown `event_type` to the `else` branch (`billing/_webhooks.py:80,125-126`), persists `processed=True`, and returns `StripeWebhookResult`; the view answers `200 {"status": "accepted", "duplicate": false}` (`billing/views.py:543-560`).
+  - Notifications’ `_extract_webhook_event_fields` raises `NotificationWebhookError` when `data.email_id` or a recipient is absent (`notifications/_webhooks.py:176-203`); `_resolve_webhook_delivery` raises the same error when no `NotificationDelivery` matches (`:206-223`); `ingest_webhook_event` does not catch it (`services.py:311-312`); the view lets the one handler render `400 webhook_payload_invalid` (`views.py:28-36`).
+  - Rule 26 declares the accepted/duplicate and `webhook_payload_invalid` responses but does not say which side of that line a correctly signed, well-formed event with no local record belongs on (`module_conventions.md:590-602`).
+- **Difference and cost:** **defect / ambiguity.** A Resend account-wide or non-email event is acknowledged by billing’s pattern but refused by notifications; Resend retries the refusal and can eventually disable the endpoint, losing all delivery-status tracking. A project author copying one webhook as the reference learns the opposite policy from the other.
+- **Declared rule:** rule 26’s signature/replay/response contract; no declared unmatched-event clause. The technical audit’s `notifications-webhook-unmatched-event` records the live defect; this item records the sibling divergence and the missing rule.
+- **Options:** (a) Notifications acknowledges a verified, well-formed event with no local record as `200 {"status":"ignored"}` and records no delivery event (billing’s outcome, different body); (b) use the shared `{"status":"accepted","duplicate":false}` body and record an ignored provider event; (c) keep `400` and document that the Resend account must subscribe only to module-sent `email.*` events (rejected: provider retries and account-wide mail are supported).
+- **Recommended rule:** *coherence proposal 16* — After signature verification, an inbound webhook acknowledges a well-formed event it does not locally track with `2xx` and a stable ignored/accepted body; it must not retry-refuse it. `400` remains for a bad signature, malformed payload, or a missing required field of an event the module claims to track. A module may record the ignored event, but must not invent a delivery or other local state for it.
+- **Enforcement:** proposed conformance test for every `inbound-webhooks` member: a signed unmatched event and a signed non-email event answer `2xx` with no delivery side effect; a bad signature and a malformed tracked event stay `400`. Existing accepted/duplicate tests are the positive controls; the current notifications behavior is the rejecting control. Evidence state: `proposed`.
+- **Migration / acceptance:** notifications only; no schema change if ignored events are not recorded; if an ignored-event row is added, it is additive. Rollback by restoring the prior branch. Acceptance: a signed `contact.created` and a signed `email.*` with an unknown id both answer `2xx`; a bad signature stays `400`. Responsibility: notifications owner; no new role.
+- **Confidence / hand-off:** high on code and the sibling difference; medium on live exposure because the Resend subscription set is a deployment value. Hand-off: tech (`notifications-webhook-unmatched-event`).
 
-### 2. `notifications-anymail-wiring-split` — one module’s vendor settings live in two homes
+### 2. `readonly-admin-computed-fields` — one read-only admin uses the extension point the shared mixin ignores
 
-- **ID / kind / status:** `notifications-anymail-wiring-split` · `rule-violation` · `resolved` (2026-10-26, SA320 (c)).
-- **Aspect / population / context:** B (secondary C) · `modules` · notifications; 1/12 modules.
-- **Table / evidence:** §A/B.1 and §L.1. Notifications’ adapter sets `EMAIL_BACKEND` (`notifications/adapter.py:132-135`), but the `ANYMAIL` map is composed in the generated base template from `QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR`, `..._WEBHOOK_SECRET_ENV_VAR`, and `..._RESEND_DOMAIN` (`settings/base.py.j2:231-254`). The manifest declares neither `ANYMAIL` nor a derived setting for it (`notifications/module.yml:153-163`).
-- **Difference and cost:** **tax.** A module settings contract has two homes; a rename or a provider change requires a core edit and does not reach an existing user-owned `settings/base.py`. The adapter can compute the map from resolved options; the current split hides that.
-- **Declared rule:** rule 30 (`module_conventions.md:636-648`) — a module’s wiring writes its own settings; `module_architecture.md:293-330` — no per-module wiring in core. `settings/base.py` is user-owned (`generated_file_ownership.md:159-164`).
-- **Options:** (a) notifications adapter contributes `ANYMAIL` from resolved options; (b) manifest-derived nested setting; (c) a managed settings block.
-- **Recommended rule:** *coherence proposal 2* — Every setting a module needs, including nested vendor settings, is written by that module’s adapter/manifest; core templates carry only generic composition.
-- **Enforcement (2026-10-26):** rule 30 reads every core generator template outside the theme tree and rejects a `QUICKSCALE_<MODULE>_*` token (`_settings_core_templates.py`); control case accepts the generic `MODULE_SETTINGS`/`compose_rest_framework(...)` composition. Evidence state: `enforced`.
-- **Migration / acceptance:** move the block to notifications; regenerate managed settings; existing projects adopt through a contract vintage or manual step; rollback by restoring the block. Acceptance: changing a notifications env-var option changes only module-owned output. Responsibility: notifications owner.
-- **Resolution (2026-10-26, SA320 (c)):** the notifications adapter writes `ANYMAIL` from its resolved options, the generated base settings template carries only the generic `MODULE_SETTINGS` application, and rule 30 now rejects a core template that reads `QUICKSCALE_<MODULE>_*` with its fixture controls. Acceptance: changing a notifications env-var option changes only module-owned output.
-- **Confidence / hand-off:** high · arch.
+- **ID / kind / status:** `readonly-admin-computed-fields` · `rule-violation` · `open`.
+- **Aspect / population / context:** E (secondary M) · `readonly-admin-classes` · 8/8 inspected; 1 affected. Context: any staff operator opening the notifications message change view.
+- **Table / evidence:** §E/H.2.
+  - The shared mixin’s contract says “every model field is shown read-only (plus the subclass’s `_extra_readonly_fields`)” and its `get_readonly_fields` returns `[*model_fields, *self._extra_readonly_fields]` (`quickscale_core/src/quickscale_core/runtime/admin.py:20-54`).
+  - `NotificationSettingsAdmin` follows it: the three notice callables are in `_extra_readonly_fields` (`notifications/admin.py:62-70`).
+  - `NotificationMessageAdmin` declares `recipient_count` in class `readonly_fields` (`:179-197`) and `fieldsets` (`:206`), but has no `_extra_readonly_fields`. The mixin returns only model fields; Django builds an editable form field for `recipient_count` and raises `FieldError: Unknown field(s) (recipient_count)` on the change view. The technical audit independently records this as `notifications-admin-recipient-count`.
+  - `NotificationDeliveryAdmin`’s class `readonly_fields` contains only model fields, so it is accidentally equivalent.
+- **Difference and cost:** **defect / tax.** The notifications message change view is broken for every staff operator; the failure is masked by the list view (which calls `recipient_count` directly) and by the core mixin test, which only exercises `_extra_readonly_fields`. A new `ReadOnlyAdminMixin` author must know that class `readonly_fields` is ignored, even though Django’s admin convention says otherwise.
+- **Declared rule:** the shared `ReadOnlyAdminMixin` contract and implementation; Django’s `readonly_fields` convention. No module-conventions rule currently names the mixin.
+- **Options:** (a) add `recipient_count` to `NotificationMessageAdmin._extra_readonly_fields` (smallest; preserves the current mixin contract); (b) make `ReadOnlyAdminMixin.get_readonly_fields` merge `super().get_readonly_fields(request, obj)` with `_extra_readonly_fields` (honors Django’s declared `readonly_fields`; audit every subscriber); (c) validate every fieldset field at admin startup and fail a non-model field not in the read-only set (strongest; larger).
+- **Recommended rule:** *coherence proposal 17* — Every field a `ReadOnlyAdminMixin` admin exposes in `fieldsets` is a model field, a declared class `readonly_fields` entry, or an `_extra_readonly_fields` entry. The shared mixin returns the union of model fields, `_extra_readonly_fields`, and any superclass/declared read-only fields; a computed field in a fieldset is always read-only. A subscriber with no non-model fields may keep the empty extension list.
+- **Enforcement:** proposed admin conformance test that instantiates every `ReadOnlyAdminMixin` admin and calls `get_readonly_fields` for every fieldset field, plus an admin site `check`; control: a computed field in `fieldsets` not in the returned set fails, and the notifications settings admin passes. Evidence state: `proposed`; the current source is the rejecting control.
+- **Migration / acceptance:** notifications change only; no data migration; if the mixin is changed, re-run every subscriber’s admin change-view test. Rollback by restoring the class attribute. Acceptance: the notifications message change view returns `200` and renders `recipient_count` read-only; every other subscriber’s change view is unchanged. Responsibility: notifications owner for (a), core runtime owner for (b)/(c); no new role.
+- **Confidence / hand-off:** high (source + Django admin internals + independent technical finding) · tech (`notifications-admin-recipient-count`).
 
-### 4. `billing-feature-gate` (reopened) — published gate returns an unshaped 402
+### 3. Prior resolved items — source recheck
 
-- **ID / kind / status:** `billing-feature-gate` · `rule-violation` · `fixed` · was `regressed: true` (prior `unauthenticated-status-code` cell).
-- **Aspect / population / context:** H (secondary E) · `modules` · billing’s published `require_org_feature`; 1/12 modules.
-- **Table / evidence:** §E/H.1 row 7. `billing/_settings.py:216-253` returns bare `HttpResponse(status=402)` at four paths; the tests assert 402 for anonymous and no-context (`tests/test_feature_gate.py:143-191`); README calls it the plan-feature gate (`billing/README.md:120-126`). The same shape issue exists in orgs’ `require_org_role` (`orgs/permissions.py:54-83`) if it is applied to a JSON endpoint.
-- **Difference and cost:** **ambiguity.** A client that parses the one QuickScale error shape receives an empty body; a 402 without a code cannot be distinguished from `InsufficientCreditsError` (also 402); an anonymous caller receives 402 instead of the declared 401. The decorator is published for project use, so the cost lands on project views.
-- **Declared rule:** rule 9 (`module_conventions.md:217-252`): every JSON error has the one shape; session APIs answer 401; module code builds no error body. Rule 19 for the anonymous outcome.
-- **Options:** (a) raise a billing error subclass with `status_code=402` and `default_code` (mapped by the one handler) and `NotAuthenticated` for anonymous; (b) return a DRF `Response` with the shape; (c) document the decorator as HTML-only and return 401/403 there.
-- **Recommended rule:** *coherence proposal 4* — A published gate decorator that may wrap a JSON endpoint returns the one QuickScale error shape with a stable code and the correct 401/403/402 class; an HTML-only gate is named/documented as such.
-- **Enforcement:** rule 9's harness scans published gate decorator factories and requires a raise of a declared module error; controls accept a shaped `402` and a `401` anonymous gate, reject a bare response, and record orgs' HTML-only gate as the exception. Evidence state: `enforced`.
-- **Migration / acceptance:** add the error class/response; update tests; existing project views get the shape after the module upgrade; rollback by restoring the old decorator. Acceptance: a feature-gated JSON view answers `{"error":{"code":…}}` and anonymous is 401. Responsibility: billing owner.
-- **Confidence / hand-off:** medium-high (code confirmed; JSON use is the documented intent, not a shipped module endpoint) · tech.
-- **Resolution (2026-10-26, SA314 (b)):** `require_org_feature` raises `NotAuthenticated` for an
-  anonymous caller and `OrgFeatureUnavailableError` (`402`/`feature_not_available`) when the
-  organization is unentitled; the one QuickScale handler renders both, and the gate documents that
-  it wraps an API view. Rule 9's harness now scans published gate decorators, rejects a bare error
-  response, and records orgs' HTML-only `require_org_role` as the sanctioned exception; the shaped
-  and bare controls pass.
+The prior 12-item index is retained. Each was re-read at the cited anchors; none regressed. Full prior text is in git history. The compact table records the current verification.
 
-### 5. `billing-admin-org-filter` — billing’s tenant admins omit the organization filter
+| Prior ID | Current status | Rechecked anchor(s) |
+|---|---|---|
+| `generated-module-branches` | resolved | generic `quickscale_admin` tag; `project_blocks` Make/CI/compose regions; `settings/base.py.j2:232`; `notifications/adapter.py:155` |
+| `notifications-anymail-wiring-split` | resolved | same adapter; core base settings has only `globals().update(MODULE_SETTINGS)` |
+| `billing-feature-gate` | resolved | `billing/_settings.py:217-270` raises `NotAuthenticated`/`OrgFeatureUnavailableError`; orgs HTML gate is the exception |
+| `billing-admin-org-filter` | resolved | billing four admins list `organization` in `list_display`/`list_filter`; forms custom filter |
+| `forms-tenant-isolation-evidence` | resolved | forms RLS boundary is parameterized over 4/4 models; regular-member view test present |
+| `tenant-suite-default-role` | resolved | forms/listings/social test settings pass `user="quickscale_test_role"` |
+| `crm-null-org-legacy` | resolved | CRM constraints use `organization__isnull=False`; `0002` removes null constraints; admin helper refuses a missing org |
+| `public-read-marker-mixins` | resolved | billing/forms inherit `PublicReadPresentationMixin`; blog/listings inherit `PublicSystemOrgReadMixin` |
+| `listings-publish-org-fallback` | resolved | required keyword-only `organization`; view passes `request.org` and refuses no org |
+| `stale-isolation-narratives` | resolved | CRM/social narratives describe the enforced contract; no present-tense “leak”/“expected to fail” |
+| `orgs-invitation-notification-failure` | resolved | orgs post-commit sender catches `NotificationsError`; status/warning surfaces |
+| `core-cli-module-knowledge` | accepted | `AUTHORITATIVE_MODULE_COUNT = 12`; rule 37 records the remaining CLI sites; no trigger fired |
 
-- **ID / kind / status:** `billing-admin-org-filter` · `drift` · `fixed`.
-- **Aspect / population / context:** E (secondary O) · `tenant-models` · 20 registered tenant-model admins; billing 4.
-- **Table / evidence:** §E/H.1 row 4. `billing/admin.py:47-116` — `CreditBalanceAdmin` has no `list_filter`; `CreditTransactionAdmin` filters `transaction_type, created_at`; `SubscriptionAdmin` filters `status, plan`; `PurchaseCheckoutAdmin` filters `status, plan`. The other 16 tenant admins include `organization` in `list_filter` (blog 4, CRM 7, forms 2 custom, listings 1, social 2).
-- **Difference and cost:** **tax.** `organizations.md:635` says org-aware admin list views should expose an `organization` column and list filter so the operator can focus on a client. Billing is the most sensitive tenant surface and the only one without it; the operator must know the raw `organization__id__exact` query parameter.
-- **Declared rule:** `organizations.md` §Admin Panel Contract (`:631-637`), a recorded operator contract.
-- **Options:** add `"organization"` to `list_filter`; use forms’ always-rendered `OrganizationListFilter` for the System-only fresh project; leave read-only filters as-is.
-- **Recommended rule:** *coherence proposal 5* — Every tenant-model admin exposes the organization column and an organization filter, even when the model is read-only.
-- **Enforcement:** rule 13's admin census requires a tenant admin's organization column and filter (the plain field or a module's selector class), following module-local bases; the control rejects an admin without them. Evidence state: `enforced`.
-- **Migration / acceptance:** add the filter to the four classes; no data migration; rollback trivial. Acceptance: each admin changelist shows the filter. Responsibility: billing owner.
-- **Confidence / hand-off:** high · none.
-- **Resolution (2026-10-26, SA314 (b)):** all four billing tenant admins expose `organization` in
-  `list_display` and `list_filter`; rule 13's harness requires the pair on every tenant-model
-  admin, follows module-local admin bases, and has a control that rejects an admin without them.
+### 4. Pending candidates (not items)
 
-### 6. `forms-tenant-isolation-evidence` — forms’ RLS proof covers one of four tenant tables
+| Candidate | Why it is not an item | Next check |
+|---|---|---|
+| `notifications-validation-status` | `NotificationValidationError` still has no `status_code`/`default_code`; no shipped API lets it escape uncaught, and forms/orgs catch `NotificationsError` | Trace a reachable public API or add the two attributes as a preventive fix |
+| `backups-settings-snapshot-shape` | `build_policy_snapshot_from_settings()` is a private function over the core-owned `BackupPolicySnapshot`, not a module `from_settings()` classmethod; the rule’s intent (one immutable view in `_settings.py`, no defaults) is met; no concrete tax shown | If the snapshot type moves into backups or a second module copies the function, promote |
+| `cli-inert-mypy-override` | root `mypy.ini` wins; no runtime or contract cost demonstrated | Remove with the next CLI pyproject cleanup, or prove the override is read |
+| `seam-app-label-name` | `SeamModule.app_label` holds the package path `quickscale_modules_<name>`, not the Django app label; used internally to test installed apps | Rename to `package`/`module_package` when the seam type is next revised; no current cost |
+| `tenant-admin-org-reassignment` | listings/social are leaf tenant models; the shared immutable-org behavior is used by parents (billing read-only, blog/CRM mixin, forms override) | If a project-owned child model is attached to a leaf, use the shared mixin or make the parent org immutable |
+| `notifications-pre-signature-db-read` | `ingest_webhook_event` calls `load_settings_snapshot()` (an `exists()` plus possible sync) before signature verification; the tech audit keeps it watchlisted, not a finding | Revisit if the endpoint is exposed without the provider throttle assumption, or if the read becomes more than one cheap query |
+| `generated-email-fallback-domain` | generated production settings invent `noreply@/server@/admin@<project>.com` when the corresponding env vars are unset; the tech audit owns the live defect | Tech fix; no sibling-module rule is needed |
+| `tenant-admin-default-org` | all 20 tenant admins share the fail-closed empty changelist; it is a uniform UX defect, not sibling drift | Tech fix; acceptance question in the tech audit |
 
-- **ID / kind / status:** `forms-tenant-isolation-evidence` · `drift` · `fixed`.
-- **Aspect / population / context:** M · `tenant-isolation-suites` · 6 tenant modules; forms.
-- **Table / evidence:** §M.1 row 4. `forms/tests/test_rls_boundary.py:5,26,89,104,124,203` states and tests only the `quickscale_forms_form` table; `_FORMS_TABLES` (all four) is used only for grants (`:72`). `forms/tests/test_isolation.py` has only the superuser operator path and a staff fail-closed path; no regular-member cross-tenant view test. Billing loops 4/4, CRM 7/7, social 2/2, blog 4/4, listings 1/1.
-- **Difference and cost:** **tax.** A regression in RLS on `FormSubmission`, `FormField`, or `FormFieldValue`, or in the forms admin view scoping, would not be caught by the forms suite; these are the submission payload and personal-data tables. The gate runs the suite, so this is a gate-coverage gap, not only local.
-- **Declared rule:** rule 11 required `test_isolation.py` + `test_rls_boundary.py` for tenant models (`module_conventions.md:298-316`); decisions require FORCE-RLS on all 22 tenant tables (`decisions.md:683`).
-- **Options:** loop all four tenant tables in the RLS boundary test (parameterized), add a regular-member view-path test, or add a separate forms-only view test.
-- **Recommended rule:** *coherence proposal 6* — A tenant module’s RLS boundary test exercises every enrolled tenant table with matching, non-matching, and unset org context, and its isolation test exercises the regular-member view path.
-- **Enforcement:** rule 11 now derives each concrete tenant model's table and requires a `SELECT ... FROM` query against it, a non-operator isolation test, and a restricted default role (`_package_files.py`); controls reject a one-table/operator-only/unrestricted suite. Evidence state: `enforced`.
-- **Migration / acceptance:** extend the suite; no product change. Acceptance: all four tables appear in the restricted-role assertions. Responsibility: forms owner.
-- **Confidence / hand-off:** high · none.
-- **Resolution (2026-10-29, SA324 (a)):** forms' boundary suite is parameterized over all four tenant models with matching, non-matching and unset context; `test_regular_member_sees_only_own_org_forms` exercises the member request path; rule 11 rejects a boundary that leaves a tenant table unqueried. Proposal 6 is adopted in `decisions.md`.
+## 6. Proposed rules
 
-### 7. `tenant-suite-default-role` — three tenant suites default to a superuser connection
+These are paste-ready proposals. Proposals 1–15 from the prior report are settled in `decisions.md`/`module_conventions.md` and are not re-proposed; the two below are new and unsettled.
 
-- **ID / kind / status:** `tenant-suite-default-role` · `drift` · `fixed`.
-- **Aspect / population / context:** M (secondary N) · `test-settings` · 12 test settings; 3 tenant suites.
-- **Table / evidence:** §M.1 rows 4–6. `billing/tests/settings.py:101`, `blog/...:80`, `crm/...:48` pass `user="quickscale_test_role"`; `forms/...:105`, `listings/...:80`, `social/...:75` call `suite_database("<module>")`, whose default is `postgres` (`core/testing/settings.py:55-67`). The integration gate overrides via `provision_ci_postgres.sh --profile restricted`, but a direct `pytest` or IDE run uses the default.
-- **Difference and cost:** **tax.** A developer running the forms/listings/social suite directly can silently run as a superuser, which bypasses RLS; the same command in billing/blog/crm runs restricted. The docs say a single module suite requires a restricted role (`development.md:272-274`), so the defaults contradict the stated expectation and produce weaker local evidence.
-- **Declared rule:** `validation_policy.md:179-183` (integration role `NOSUPERUSER NOBYPASSRLS`); proposed rule.
-- **Options:** default all tenant suites to `quickscale_test_role`; require `QS_*_DB_USER`; document the asymmetry. Non-tenant suites can keep `postgres` where they need migration/role setup.
-- **Recommended rule:** *coherence proposal 7* — Every suite for a module with tenant models defaults its connection to the restricted role; an environment variable may override, but the default never bypasses RLS.
-- **Enforcement:** rule 11 requires a tenant module's `tests/settings.py` to pass `user="quickscale_test_role"` to `suite_database`; the control rejects a default `postgres`. Evidence state: `enforced`.
-- **Migration / acceptance:** change three defaults; ensure the provisioning helper grants the role; no product change. Acceptance: direct `pytest` connects as the restricted role. Responsibility: forms/listings/social owners.
-- **Confidence / hand-off:** medium-high (default and gate behavior confirmed; whether direct superuser runs are considered supported is not recorded) · none.
-- **Resolution (2026-10-29, SA324 (a)):** forms, listings and social default `suite_database(..., user="quickscale_test_role")`; `QS_<MODULE>_DB_USER` still overrides. Q4 is answered in favour of the restricted default. Proposal 7 is adopted in `decisions.md` §Unit/Integration Gate Split.
+**Coherence proposal 16 — Verified but untracked webhook events are acknowledged, not retried.** After signature verification, an inbound webhook must answer a well-formed event it does not locally track — including a non-email event type — with a `2xx` and a stable accepted/ignored body; it must not answer `400` merely because no local record matches. `400` remains for a bad signature, malformed payload, or a required field missing from an event the module claims to track. A module may record the ignored event but must not create a delivery or other local state for it. This is a proposal, not a recorded decision.
 
-### 8. `crm-null-org-legacy` — a NULL-organization state the model cannot hold
+**Coherence proposal 17 — A read-only admin’s fieldsets are consistent with its read-only extension point.** Every field a `ReadOnlyAdminMixin` admin exposes in `fieldsets` is a model field, a declared class `readonly_fields` entry, or an `_extra_readonly_fields` entry. The shared mixin returns the union of model fields, `_extra_readonly_fields`, and any superclass/declared read-only fields, so a computed field in a fieldset is always read-only. A subscriber with no non-model fields may keep the empty extension list. This is a proposal, not a recorded decision.
 
-- **ID / kind / status:** `crm-null-org-legacy` · `rule-violation` · `fixed`.
-- **Aspect / population / context:** G (secondary B) · `tenant-models` · CRM models/serializers and orgs’ shared admin form.
-- **Table / evidence:** §G.1 rows 3–4. `TenantModel.organization` is `tenant_org_fk` with `null=False` (`orgs/_tenancy_types.py:121-155`). CRM `Tag` and `Stage` still declare partial unique constraints with `condition=Q(organization__isnull=True)` (`crm/models.py:43,156`) and tests assert those names (`crm/tests/test_models.py:55,206`). CRM serializers accept related rows whose `organization_id is None` as “legacy/solo compatibility” (`crm/serializers.py:64,190,357,446,624`), and orgs’ shared `make_same_org_validated_form` accepts NULL-org related values (`orgs/admin.py:441-442`). CRM tests state the post-0006 contract: NULL-owned stages no longer exist and are not accepted (`test_services.py:108`, `test_serializers.py:1772`).
-- **Difference and cost:** **tax / ambiguity.** The NULL bucket can never match; the dead constraints and branches teach authors a compatibility rule that the schema forbids. The shared admin helper is used by blog and CRM, so the dead acceptance is in a foundation. No live defect found: the database refuses the state.
-- **Declared rule:** rule 13 tenant models; the recorded post-0006 CRM contract in the tests.
-- **Options:** remove the two null-bucket constraints and the NULL checks; keep them with an explicit, tested legacy data path; add a tenant-relation non-null check.
-- **Recommended rule:** *coherence proposal 8* — Tenant-scoped relations are NOT NULL; a compatibility branch for a NULL organization is removed together with its constraint and test, or backed by a named legacy-data decision and a reachable migration.
-- **Enforcement:** proposed AST/constraint check for `organization__isnull` on a NOT NULL tenant field and for `organization_id is None` acceptance in tenant serializers/forms; control case rejects the current CRM pattern. Evidence state: `proposed`.
-- **Migration / acceptance:** remove constraints/branches/tests; no data migration (state cannot exist); rollback by reverting code. Acceptance: no NULL-org branch/constraint remains outside a documented exception. Responsibility: CRM + orgs owners.
-- **Confidence / hand-off:** high · none.
-- **Resolution (2026-10-29, SA324 (b)):** the NULL-owner constraints are removed from the CRM models with a forward `0002` migration, the serializers compare the related organization directly, orgs' shared admin helper refuses a related value without an organization, and the three tests that pinned the dead state are removed or inverted. Proposal 8 is adopted in `decisions.md` §Multi-tenant SaaS Architecture; the constraint check remains a review rule because the roadmap's detector scope is rules 19 and 23.
+**Settled rules retained (not re-litigated):** rule 9’s shaped gate and 401 anonymous outcome; rule 11’s complete tenant evidence and restricted test role; rule 13’s NOT NULL tenant relation and admin organization filter; rule 19’s two public-read shapes; rule 23’s explicit organization; rule 26’s signature-first webhook and empty throttle; rule 30’s module-owned settings; rule 37’s template/CLI exceptions; the notifications post-commit best-effort policy; and `core-cli-module-knowledge`’s 2026-10-13 acceptance.
 
-### 10. `public-read-marker-mixins` — two “public read” mixins do not prime public context
+## 7. Enforcement gaps
 
-- **ID / kind / status:** `public-read-marker-mixins` · `rule-violation` · `fixed`.
-- **Aspect / population / context:** E · `modules` · 4 public-read mixins; billing 6 pages, forms 1 page; blog/listings real mixins.
-- **Table / evidence:** §E/H.1 rows 1–2. `BlogPublicReadMixin(PublicSystemOrgReadMixin)` and `ListingsPublicReadMixin(PublicSystemOrgReadMixin)` override `get_public_org`; `BillingPublicReadMixin` (`billing/views.py:427-434`) and `FormPagePublicReadMixin` (`forms/views.py:622-624`) are empty class bodies. The forms page only renders a React mount div today; the billing pages read global `Plan` rows and `request.user`.
-- **Difference and cost:** **ambiguity.** The name promises the public-read context pattern (rule 19) but the empty mixin does not wrap `dispatch()` in `org_scope`, so a future DB read added to the page would be unscoped instead of fail-closed. The harness accepts any `*PublicReadMixin` by name (`_routes_authorization.py:56-62`), so it cannot tell a marker from an implementation.
-- **Declared rule:** rule 19 (`module_conventions.md:497-522`): a module-owned `*PublicReadMixin` is “built on that pattern.”
-- **Options:** inherit `PublicSystemOrgReadMixin` (even if today’s page does no tenant query); use a distinct no-DB marker and document it; make the name require the behavior.
-- **Recommended rule:** *coherence proposal 10* — A `*PublicReadMixin` either inherits the orgs public-context mixin or is documented as a no-DB presentation marker; a page that reads tenant data uses the priming mixin.
-- **Enforcement:** proposed rule 19 check for the mixin body/base or a documented no-DB declaration; control cases for both. Evidence state: `proposed`.
-- **Migration / acceptance:** change billing/forms mixins; no data migration; rollback trivial. Acceptance: a public page with a tenant query runs under System-org context. Responsibility: billing/forms owners.
-- **Confidence / hand-off:** high · none.
-- **Resolution (2026-10-29, SA324 (b)):** billing's and forms' mixins inherit orgs' `PublicReadPresentationMixin`, each stating that its page reads no tenant-scoped row; blog and listings keep `PublicSystemOrgReadMixin`. Rule 19 now resolves every `*PublicReadMixin` to one of the two shapes and refuses an empty one, with passing controls for both shapes. Proposal 10 is adopted in `decisions.md`.
+**Gap 30 (open, observed-in-source) — no admin change-view test for computed fields.** The core runtime test exercises `_extra_readonly_fields` but not a class `readonly_fields` computed method or a real admin change view (`quickscale_core/tests/test_runtime_admin.py:43-84`); the notifications admin test calls `recipient_count` directly and never opens the change view (`notifications/tests/test_admin.py:94-105`). Proposed control: instantiate every `ReadOnlyAdminMixin` admin, assert every fieldset field is returned by `get_readonly_fields`, and open each registered change view. Linked item 2; evidence state `observed-in-source`/`proposed`.
 
-### 11. `listings-publish-org-fallback` — the publish service defaults to the System org
+**Gap 31 (open, observed-in-source) — rule 26 does not name the unmatched-event case and no test covers it.** The rule lists accepted/duplicate and `webhook_payload_invalid` responses but not a verified event with no local record; the notifications tests cover accepted, duplicate, signature, and malformed cases, not a signed `contact.created` or an unknown `email_id`. Proposed control from item 1. Linked item 1; evidence state `observed-in-source`/`proposed`.
 
-- **ID / kind / status:** `listings-publish-org-fallback` · `drift` · `fixed`.
-- **Aspect / population / context:** D (secondary B) · `modules` · 2 publish services.
-- **Table / evidence:** §D.1 rows 3–4. Blog’s service requires `organization` keyword-only (`blog/services.py:362-367`). Listings’ service declares `organization: Any = None` (`listings/services.py:71-80`) and, when omitted, resolves the ContextVar or `Organization.objects.get_system_org()` (`:107-112`); the view passes `getattr(request, "org", None)` (`listings/views.py:75`). CRM and billing write paths refuse a missing org (`crm/views.py:44-58`; `billing/views.py:65-82`).
-- **Difference and cost:** **ambiguity.** A project caller that omits `organization` silently publishes into the System org, which owns public content; a superuser or direct service call can reach this path. The decisions say the server session is the sole org authority and the fail-hard principle forbids silent fallback (`decisions.md:153-159,584-598`). The blog service already models the explicit contract.
-- **Declared rule:** decisions §Multi-org membership and §Fail-Hard; rule 3 (no runtime default).
-- **Options:** require `organization` keyword-only (no default) and fail closed in the view; keep the fallback only on an explicit public path; add a separate public helper.
-- **Recommended rule:** *coherence proposal 11* — A write service requires an explicit organization (or an explicit public-context marker); it never selects the System org silently.
-- **Enforcement:** proposed signature/AST check and a control call without organization; evidence state `proposed`.
-- **Migration / acceptance:** change the signature and view; update callers/tests; no data migration. Acceptance: omitting the organization raises `TypeError` or a module validation error, not a System-org write. Responsibility: listings owner.
-- **Confidence / hand-off:** high on code divergence, medium on reachability (the HTTP middleware usually supplies an org) · tech.
-- **Resolution (2026-10-29, SA324 (b)):** `create_published_listing_from_payload()` takes `organization` as a required keyword-only argument and the System-org/ContextVar fallback is gone; the view passes `request.org` and refuses a request without one instead of resolving an org. Rule 23 refuses a service `organization` parameter that carries a default, with both controls. Proposal 11 is adopted in `decisions.md`.
+**Prior gaps closed:** gap 21 (rule 17 computed dispatch) closed 2026-10-25; gap 22 (rule 37 template scan) closed 2026-10-26; gap 23 (rule 19 mixin shape) closed 2026-10-29; gap 25 (rule 9 published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-10-26; gap 28 (rule 11 evidence depth) closed 2026-10-29; gap 29 (rule 23 organization default) closed 2026-10-29. No new bypass of a closed gap was found.
 
-### 13. `stale-isolation-narratives` — two isolation suites describe a pre-fix world
-
-- **ID / kind / status:** `stale-isolation-narratives` · `drift` · `fixed`.
-- **Aspect / population / context:** O (secondary M) · `tenant-isolation-suites` · 6 suites; CRM and social.
-- **Table / evidence:** §O.1 row 5. CRM’s module docstring says “CRM models have no `organization` FK … data from one organization is visible to every other organization today” and “These tests document that failure” (`crm/tests/test_isolation.py:1-10`); the class docstring still says the leak “is expected to fail today” (`:126-134`); a test docstring says it “stays RED on v87” (`:232-240`) although the test now asserts isolation. Social’s two assertion messages say “This confirms the cross-tenant isolation gap” when the assertion is that isolation works (`social/tests/test_isolation.py:83,132`). Blog, billing, listings, forms narratives describe the current state.
-- **Difference and cost:** **tax.** A maintainer or auditor reading the suite cannot tell whether isolation is enforced; the stale text pins a fixed Finding 11 and a v87 status that no longer applies. This is test evidence, not a live defect.
-- **Declared rule:** rules 11/29 test evidence; the test files should describe what they protect (rule 11). Rule 29 bans ticket ids in tests; these are Phase/Finding references, not ticket ids.
-- **Options:** update the docstrings/messages to current state; add a review checklist for stale “expected to fail”/“gap” language; leave as historical.
-- **Recommended rule:** *coherence proposal 13* — A test’s module/class docstring and assertion messages describe the current contract; a historical failure belongs in the changelog, not as present-tense test evidence.
-- **Enforcement:** review-only (no reliable static check for stale prose); control is a review of the tenant isolation suite. Evidence state: `review-only`.
-- **Migration / acceptance:** rewrite CRM/social prose; no code change. Acceptance: no present-tense “leak exists”/“expected to fail” claim in a passing isolation test. Responsibility: CRM/social owners.
-- **Confidence / hand-off:** high · none.
-- **Resolution (2026-10-29, SA324 (a)):** CRM's module/class/test docstrings and social's two assertion messages describe the enforced isolation contract; the shared assertion helper names isolation, not a gap. Proposal 13 is adopted as a review-only clause.
-
-### 15. `orgs-invitation-notification-failure` — the invitation is committed, then a send failure escapes as 500
-
-- **ID / kind / status:** `orgs-invitation-notification-failure` · `drift` · `fixed`.
-- **Aspect / population / context:** F (secondary S, D) · `modules` · 2 notification senders; orgs.
-- **Table / evidence:** §F/S.1. Forms’ `_email.py:105-121` catches `NotificationsError` and logs a best-effort failure. Orgs’ `save_invitation_form` calls `sender(...)` inside `transaction.on_commit` without a catch (`orgs/views.py:174-193`); the outer `transaction.atomic()` in `form_valid`/the API view commits before the callback runs, so a `NotificationDisabledError`, `NotificationValidationError`, or `NotificationTemplateError` propagates after the invitation row is committed. The same callback is used by both HTML and JSON invitation flows (`views.py:306-325,409-424`).
-- **Difference and cost:** **defect / ambiguity.** A failed send leaves a saved invitation but returns 500; the caller cannot tell whether the invite exists, and a retry may hit the duplicate/pending guard. Forms treats the same class of failure as non-fatal; the two senders disagree on the contract.
-- **Declared rule:** rules 20, 21, and 43 (`module_conventions.md:524-542,899-909`); the failure policy is not settled.
-- **Options:** (a) catch `NotificationsError` after commit, log, and surface a warning/delivery status (forms’ model); (b) send before commit and roll back the invitation on failure (contradicts rule 21’s on-commit convention); (c) an outbox/delivery record with reconciliation.
-- **Recommended rule:** *coherence proposal 15* — A sender’s post-commit failure has one recorded policy: either a committed write remains and the failure is surfaced/logged, or the write is not committed until the send is accepted; no sender leaves an unhandled exception after commit.
-- **Enforcement:** tests cover a failing sender, a persisted provider failure, and a non-notifications error on the orgs invite paths, plus a review of every `on_commit` sender. Evidence state: `enforced`.
-- **Migration / acceptance:** choose the policy (Q2); update orgs; add a failure-injection test; no data migration unless an outbox is added. Acceptance: a forced sender failure does not produce a bare 500 with an unmarked committed invite. Responsibility: orgs/notifications owners.
-- **Confidence / hand-off:** medium-high (failure paths read; the exact supported policy is unknown) · tech.
-- **Resolution (2026-10-27, SA315 (a)):** the Q2 best-effort policy is recorded in
-  `decisions.md` §Notifications Contract. Orgs' post-commit sender catches only
-  `NotificationsError`, logs the failure, and surfaces it as `notification_status` on the JSON
-  response and a warning on the HTML members page; any other exception stays visible. Tests cover
-  both surfaces and the non-notifications error.
-
-### Prior accepted item
-
-`core-cli-module-knowledge` remains **accepted** under the 2026-10-13 decision: core/CLI name module-specific vocabulary in `contracts/module_options.py` and `manifest/social_manifest.py` (512 lines), with six modules named. Rechecked 2026-10-24; `AUTHORITATIVE_MODULE_COUNT` is still 12 and the trigger (13th module or a new module-named apply step) has not fired. It is not counted among current open items. Hand-off: arch watchlist `core-holds-module-vocabulary`.
-
-## Proposed rules
-
-These are paste-ready proposals. Proposals 3, 4, 5, 9, 12, and 14 are adopted and retained as the settled rule text; the rest are not settled decisions. They are separated from settled-rule compliance work.
-
-**Coherence proposal 1 — Generated templates name no module.** Generator templates outside the listed presentation/diagnostic exceptions contain no per-module branch, constant, URL, or module-prefixed setting. Module-specific admin, CI, compose, or settings behaviour is declared by the module (manifest or module-owned template) or emitted from a managed generic block. Allowed: the 404 path diagnostics (rule 41), the theme’s module surfaces (rules 31/37), the seam tables, and the `.env.example` managed catalog.
-
-**Coherence proposal 2 — One home for module settings.** Every setting a module needs, including nested vendor settings, is written by that module’s adapter or manifest. Core templates carry only generic composition and never name `QUICKSCALE_<MODULE>_*` or a vendor block owned by one module.
-
-**Coherence proposal 3 — Every option has a live consumer (adopted).** An accepted manifest option projects a setting that a supported path reads or enforces. An option with no consumer is removed or rejected with a clear “not supported” message; a “reserved” option is not accepted silently.
-
-**Coherence proposal 4 — Published gates return the API shape (adopted).** A published gate decorator that may wrap a JSON endpoint returns the one QuickScale error shape with a stable code and the correct 401/403/402 class; an HTML-only gate is named and documented as such.
-
-**Coherence proposal 5 — Tenant admin operator contract (adopted).** Every tenant-model admin exposes the organization column and an organization list filter, even when the model is read-only, so the per-org operator path is usable without a raw query parameter.
-
-**Coherence proposal 6 — Tenant isolation evidence is complete (adopted).** A tenant module’s RLS boundary test exercises every enrolled tenant table with matching, non-matching, and unset org context; its isolation test exercises the regular-member view path, not only the operator path.
-
-**Coherence proposal 7 — Tenant suite defaults are restricted (adopted).** Every suite for a module with tenant models defaults its database connection to the restricted role; an environment variable may override, but the default never bypasses RLS.
-
-**Coherence proposal 8 — No NULL-tenant compatibility (adopted).** Tenant-scoped relations are NOT NULL. A compatibility branch for a NULL organization is removed with its constraint and test, or backed by a named legacy-data decision and a reachable migration.
-
-**Coherence proposal 9 — README Extending standard (adopted).** Every module README’s Extending section answers the five standard questions (What QuickScale owns, What the project owns, Update-safe customizations, Structured extension points, Upgrade expectations) as mandatory level-three subsections; managed files and update expectations are named.
-
-**Coherence proposal 10 — Public-read mixins prime context (adopted).** A `*PublicReadMixin` either inherits the orgs public-context mixin or is documented as a no-DB presentation marker; a page that reads tenant data uses the priming mixin.
-
-**Coherence proposal 11 — Write services require an organization (adopted).** A write service requires an explicit organization (or an explicit public-context marker); it never selects the System org silently.
-
-**Coherence proposal 12 — One default home (adopted).** A manifest default has one home; code constants either derive from the manifest or are removed.
-
-**Coherence proposal 13 — Test evidence is current (adopted).** A test’s module/class docstring and assertion messages describe the current contract; a historical failure belongs in the changelog, not as present-tense test evidence.
-
-**Coherence proposal 14 — Error messages name behaviour, not releases (adopted).** A module error message names the current behaviour; a support change is a release note, not a version stamp.
-
-**Coherence proposal 15 — Post-commit send failure policy.** A sender’s post-commit failure has one recorded policy: either the committed write remains and the failure is surfaced/logged, or the write is not committed until the send is accepted; no sender leaves an unhandled exception after commit.
-
-## Enforcement gaps
-
-**Gap 21 (prior, closed 2026-10-25) — rule 17’s computed-operation hole.** `--json` is never required; `--trigger` is checked only when present; the destructive duty keys on the operation name (`_package_commands.py`). `quickscale_backups_pin` called `ADAPTER_FUNCTIONS[operation]` and the DR bridge called `ADAPTER_FUNCTIONS.get(function_name)`, so a computed destructive operation could escape the `--dry-run` duty. The detector now treats a computed adapter dispatch — an adapter-registry subscript with a non-literal key, and a name bound from `ADAPTER_FUNCTIONS.get(...)` and later called — as destructive by construction; both live commands declare `--dry-run` and honor it by reporting the intended call without writing. Control cases pass: a fixture computed `prune` without `--dry-run` fails and the same fixture with the flag passes.
-
-**Gap 22 (closed 2026-10-26) — rule 37’s template scan sees enumerations, not single-name branches.** `_template_module_literals` still counts a bracket/pipeline list, and the scan now also reads each Jinja tag for a quoted module name and each template's `QUICKSCALE_<MODULE>_*`, `quickscale_modules_<module>`, `quickscale_<module>_*`, and `modules/<module>/` tokens (`_identity_module_lists.py`). The theme's declared module surface and the generated isolation test's dormant runtime gate are the recorded exceptions. Controls: a fixture template with a single module branch or prefixed constant fails; the derived discovery template and non-module core tokens pass. State `closed`; linked item 1.
-
-**Gap 23 (closed 2026-10-29) — rule 19 accepted a public-read mixin by name only.** `PUBLIC_READ_MIXIN_SUFFIX` and `_is_sanctioned_guard_name` accept any `*PublicReadMixin` (`_routes_authorization.py:31-62`); there is no check that it subclasses `PublicSystemOrgReadMixin` or primes context. Rule 19 now resolves every module-owned `*PublicReadMixin` to `PublicSystemOrgReadMixin` ancestry or orgs' `PublicReadPresentationMixin` and reports a mixin that declares neither. Controls: an empty mixin fails, a priming mixin passes, a wrapped priming mixin passes, and a presentation marker passes. State `closed` (2026-10-29); linked item 10.
-
-**Gap 25 (closed 2026-10-26) — rule 9 does not scan published gate decorators.** The harness scanned module views and module-owned helpers; `require_org_feature` was a decorator returning `HttpResponse`, not a view, so the bare 402 was invisible. Rule 9's detector now scans gate decorator factories and rejects a bare error response; a shaped 402 is a raise of a declared module error, and orgs' HTML-only `require_org_role` is the recorded exception. Controls pass: a shaped gate and a 401 anonymous gate are accepted, a bare 402/403 is refused, and a recorded HTML-only gate is skipped. Linked item 4.
-
-**Gap 26 (closed 2026-10-26) — rule 30 checks module adapters, not core templates.** `rule_30_settings_composition` reads every core generator template outside the theme tree and reports a `QUICKSCALE_<MODULE>_*` token; the notifications adapter now writes `ANYMAIL` and the generated base settings carries only the generic `MODULE_SETTINGS` application. Control: a core template that reads a module setting fails; the generic `MODULE_SETTINGS`/`compose_rest_framework(...)` composition passes. State `closed`; linked items 1–2.
-
-**Gap 28 (closed 2026-10-29) — rule 11 checks file presence, not isolation evidence.** It did not require every tenant table in the RLS boundary, a regular-member view test, or a restricted default role in `tests/settings.py`. Rule 11 now derives each concrete tenant model's table and requires a `SELECT ... FROM` query against it, a non-operator isolation test, and the restricted default role; the control rejects a one-table/operator-only/unrestricted suite. State `closed`; linked items 6–7.
-
-**Gap 29 (closed 2026-10-29) — rule 23/3 did not require an explicit organization on a write service.** Listings’ optional `organization` and System-org fallback pass the signature and service-surface checks. Rule 23 now refuses an exported service `organization` parameter that carries a default, positional or keyword-only. Controls: a defaulted keyword-only organization fails, a defaulted positional organization fails, a required keyword-only organization passes, and a required organization subject passes. State `closed` (2026-10-29); linked item 11.
-
-## Consistent by design
+## 8. Consistent by design
 
 - **`tenant-admin-authority` (technical/arch hand-off).** All 20 tenant-model admins use `TenantModelAdmin`; the explicit request selector is the documented per-org runtime-role admin contract (`organizations.md:204,631-637`). The content-route session authority and the admin request/session selector are two documented operator/page contexts, not two implementations of one check. Trigger: a non-superuser staff account; then the operator-only premise fails and the arch watchlist item reopens.
-- **`notifications-pre-signature-db-read` / webhook throttle (technical hand-off).** Billing and notifications webhooks declare empty throttle classes; rule 26 says the provider retry burst must not be refused, and the signature is the authentication. The public forms/blog/listings endpoints have throttles because they are user-facing write surfaces. This is a declared difference, not drift.
-- **Auth’s `templates/quickscale_auth/account/*` pages.** The 12 top-level `templates/account/*.html` files are one-line allauth override shims; the real pages live under the module folder and the rule 2/8 `account/` exception covers the vendor path. This was previously reported as a residual and is consistent by design (rule 2/8).
+- **`notifications-webhook-throttle` (technical hand-off).** Billing and notifications webhooks declare empty throttle classes; rule 26 says the provider retry burst must not be refused, and the signature is the authentication. The public forms/blog/listings endpoints have throttles because they are user-facing write surfaces. This is a declared difference, not drift. The unmatched-event policy is the distinct item 1.
+- **Auth’s `templates/quickscale_auth/account/*` pages.** The 12 top-level `templates/account/*.html` files are one-line allauth override shims; the real pages live under the module folder and the rule 2/8 `account/` exception covers the vendor path.
 - **Tenant admin organization immutability.** Billing is read-only; blog/CRM use `OrgAwareAdminMixin`; forms carries an equivalent local read-only override; listings/social are leaf models with no child rows, so operator reassignment is a supported correction. Trigger: a project-owned child model under a leaf base; then use the shared mixin or make the parent org immutable.
-- **Composite-FK helper duplication in frozen migrations.** CRM/forms migrations carry a private `_add_composite_fk` with a `NOT VALID`/`VALIDATE` sequence while blog uses the shared `add_composite_child_fk`; the applied files are frozen from 0.89.0. New migrations must use the shared helper; a source check for a new private helper is appropriate (pending lead, not an active item).
+- **Composite-FK helper duplication in frozen migrations.** CRM/forms migrations carry a private `_add_composite_fk` with a `NOT VALID`/`VALIDATE` sequence while blog uses the shared `add_composite_child_fk`; the applied files are frozen from 0.89.0. New migrations must use the shared helper; a source check for a new private helper is a pending lead, not an active item.
 - **Forms/orgs host-rendered reservations.** `/forms*` and `/orgs*` stay host-rendered under rule 41; forms’ empty marker and the React reservation are a presentation/routing split, not a module contract difference.
-- **`core-cli-module-knowledge`.** Accepted 2026-10-13; six modules are named in core/CLI vocabulary, and the 13th-module trigger has not fired. Not re-litigated.
+- **Backups’ settings snapshot is a private builder over a core-owned type.** The module keeps one immutable view in `_settings.py`, reads every setting directly with no default, and exposes a private function because the snapshot type is `quickscale_core.runtime.BackupPolicySnapshot`, not a module-owned dataclass. Rule 42’s classmethod shape is not applicable without moving the type; no concrete tax was shown. Trigger: the type moves into the module or a second module copies the function.
+- **`core-cli-module-knowledge`.** Accepted 2026-10-13; six modules are named in core/CLI vocabulary, and the 13th-module trigger has not fired. Rule 37’s CLI branch exceptions are recorded with reasons and scanned by the harness; not re-litigated.
 
-## Hand-offs
+## 9. Hand-offs
 
 **To the technical audit (live defects or live-defect risk).**
 
-- `orgs-invitation-notification-failure` — a committed invitation plus an unhandled post-commit sender error; source links in item 15. Resolved 2026-10-27; retained as the hand-off record.
-- `listings-publish-org-fallback` — a supported service call can write public content into the System org. Resolved 2026-10-29; retained as the hand-off record.
-- Pending candidate `notifications-validation-status` — public `NotificationValidationError` has no `status_code`/`default_code`; no confirmed shipped API lets it escape except the orgs post-commit path. Not promoted without a reachable API trace.
+- `readonly-admin-computed-fields` — linked to `notifications-admin-recipient-count`; the notifications message change view 500s. Source links in item 2. **Linked coherence item.**
+- `webhook-unmatched-event-policy` — linked to `notifications-webhook-unmatched-event`; a verified unmatched/non-email Resend event is retried and can disable the endpoint. Source links in item 1. **Linked coherence item.**
+- `notifications-pre-signature-db-read` — standalone watchlist lead; the pre-signature settings read remains a technical concern, not a confirmed coherence item.
+- `generated-email-fallback-domain` — standalone lead; generated error-mail addresses can use an undelegated `<project>.com` when `ADMIN_EMAIL`/`DEFAULT_FROM_EMAIL`/`SERVER_EMAIL` are unset; technical audit owns the live defect.
+- `tenant-admin-default-org` — standalone lead; a fresh superuser tenant changelist is silently empty. Uniform across the 20 admins, so not a sibling item.
 
 **To the architectural audit (structural roots).**
 
-- `generated-module-branches` — linked to `generated-file-ownership-unmodeled`; this pass adds the non-theme generated files (admin index, CI/Makefile, compose, base settings) that the arch finding’s theme-only evidence does not enumerate. Resolved 2026-10-26; retained as the hand-off record.
-- `notifications-anymail-wiring-split` — linked to the module-wiring-authority root; module settings split across core and module. Resolved 2026-10-26.
-- `core-cli-module-knowledge` — prior accepted, already on the watchlist.
+- `generated-module-branches` — linked to `generated-file-ownership-unmodeled`; resolved by module-declared `project_blocks` and the generic admin tag. Retained as the hand-off record.
+- `notifications-anymail-wiring-split` — linked to the module-wiring-authority root; resolved. Retained.
+- `core-cli-module-knowledge` — prior accepted; already on the watchlist `core-holds-module-vocabulary`.
+- `readonly-admin-computed-fields` — the shared admin mixin is a runtime-facade contract; if the fix changes the facade’s `get_readonly_fields` semantics, the arch audit should note the versioned-runtime change. Watchlist only.
 
 **Companion lead dispositions.**
 
 - `tenant-admin-org-selector` (tech) — consistent by design under the documented operator-only premise; trigger recorded above.
-- `notifications-pre-signature-db-read` (tech) — the throttle divergence is consistent by design (rule 26); the pre-signature read itself was not re-traced as a live defect and remains a technical-audit lead.
+- `notifications-pre-signature-db-read` (tech) — throttle difference is consistent by design (rule 26); the pre-signature read itself is retained as a technical watchlist lead.
 - `admin-tenant-authority` (arch watchlist) — carried as the trigger on `tenant-admin-authority`; no new finding.
+- `notifications-admin-recipient-count` and `notifications-webhook-unmatched-event` (tech) — promoted to linked coherence items 2 and 1; the tech IDs remain the defect record.
 
-## Catalogue additions and residual work
+## 10. Catalogue additions and residual work
 
-**Catalogue:** no new aspect letter. The pass used A–V; the only cross-cutting addition is a generated-output-authority clause under L/O, captured as proposal 1. No new aspect is warranted without a population that the current catalogue cannot express.
+**Catalogue:** no new aspect letter. The pass used A–V; the new items fit E/M (admin read-only contract) and H/S (webhook response policy). No new aspect is warranted without a population the current catalogue cannot express.
 
-**Add-one-more probe (paper).** Add a layer-3 module with one routed JSON list, one publish API, one webhook, one transactional email, one vendor secret, one scheduled command, and one tenant model. The normal path requires a manifest (`config`, `required_modules`, `dependencies`, `derivation`, `throttle_scopes`), an adapter, a package layout, a README, `MODULE_CATALOG`/`AUTHORITATIVE_MODULE_COUNT`, a mypy section, a `.env.example` catalog entry, and any seam/admin/CI rows. Settled by SA320 (c): (a) the admin/CI/compose hook is module-declared — a module-owned admin template, `project_blocks` regions, and `compose_env`; (b) nested vendor settings live in the module adapter (notifications writes `ANYMAIL`). Open choices the current contract does not settle for the author: (d) a sender’s post-commit failure follows item 15’s recorded best-effort policy; Settled by SA324 (b): (c) a new public page that reads tenant data uses the priming mixin, while one that reads none declares `PublicReadPresentationMixin`, and (f) a write service takes an explicit organization and never resolves the System org. Settled by SA324 (a): (e) the new module's test settings default restricted and rule 11 requires the RLS proof to cover every tenant table. Each is a forced decision, not a copy-source choice.
+**Add-one-more probe (paper).** Add a layer-3 module with one routed JSON list, one publish API, one webhook, one transactional email, one vendor secret, one scheduled command, and one tenant model. The normal path requires a manifest (`config`, `required_modules`, `dependencies`, `derivation`, `throttle_scopes`, and, where used, `project_blocks`/`frontend_resources`/`ci_env`), an adapter, a package layout, a README with the five Extending subsections, `MODULE_CATALOG`/`AUTHORITATIVE_MODULE_COUNT`, a mypy section, a `.env.example` catalog entry, and any seam/admin/CI rows. Settled by SA320 (c): the admin/CI/compose hook is module-declared; nested vendor settings live in the module adapter. Settled by SA324: public-read mixin shape, explicit organization, complete RLS evidence, restricted test role. Settled by SA315/§Notifications Contract: the post-commit sender policy. Open choices the current contract does not settle: (a) an inbound webhook’s policy for a verified event with no local record (item 1); (b) a read-only admin’s computed field extension point (item 2). Each is a forced decision, not a copy-source choice.
 
 **Residual work and limits.**
 
 - Theme TSX pages/hooks were not read line by line; the seam producer and surface tables were. A frontend-specific pass would be needed to close P.
 - No repository test, harness, generator, build, linter, migration, or service was run. Every “present” in a test table is a source-inventory state, not a pass.
-- The 2026-10-16 41-item census is not itemized in the retained report; its last-known resolved status is not re-established. A future pass should recover that index and reconcile each ID.
-- Pending leads: `notifications-validation-status`; `backups/_settings.py` uses `build_policy_snapshot_from_settings()` rather than a `from_settings()` classmethod (rule 42 wording; possible accepted core-engine exception); `quickscale_cli/pyproject.toml` inert `[[tool.mypy.overrides]]`; `SeamModule.app_label` actually holds a package path; auth account-template nesting; leaf tenant admin org reassignment; `docker-compose.yml` ownership/regeneration. None passes §0 as a confirmed item on current evidence.
-- Deployment unknowns: whether tenant suites are ever run directly under `postgres`, and whether any non-superuser staff account exists.
+- The 2026-10-16 41-item census is recoverable in part from git history; 40 IDs are reconciled in §12 and one is not itemized in the retained index. The 25-ID 2026-10-13 table is retained below.
+- Pending leads: `notifications-validation-status`; `backups-settings-snapshot-shape`; `cli-inert-mypy-override`; `SeamModule.app_label`; auth account-template nesting; leaf tenant admin org reassignment; `notifications-pre-signature-db-read`; generated-email fallback; tenant-admin default org. None passes §0 as a confirmed item on current evidence.
+- Deployment unknowns: whether any live project subscribes the Resend account to non-email/account-wide events; whether a non-superuser staff account exists; whether direct tenant-suite runs use `postgres`; whether `ADMIN_EMAIL` is set in every generated production project.
 
-## Questions that would change a rule
+## 11. Questions that would change a rule
 
-2. **Q2 (`orgs-invitation-notification-failure`) — answered 2026-10-27: best-effort.** The committed invitation stays, the failure is logged and surfaced, and no sender raises after commit (`decisions.md` §Notifications Contract).
-4. **Q4 (`tenant-suite-default-role`) — answered 2026-10-29: the restricted default.** Every tenant suite defaults to `quickscale_test_role`; `QS_<MODULE>_DB_USER` overrides it for a developer or IDE run.
-5. **Q5 (consistent-by-design trigger):** May a leaf tenant admin row be reassigned to another organization? If not, listings/social should use the shared immutable-org admin behavior.
+1. **Should the shared `ReadOnlyAdminMixin` honor declared `readonly_fields`, or should every subscriber use `_extra_readonly_fields`?** This decides whether item 2 is a one-class fix or a shared-runtime semantic change; it affects every future read-only admin.
+2. **Does the Resend account in production subscribe to account-wide or non-email events?** Yes keeps item 1 at high exposure; no narrows it to a future-proofing rule. The technical audit records yes on `bap-web`; this audit treats the live subscription set as a deployment unknown.
+3. **Should a verified, untracked webhook event be recorded as an ignored event row, or only acknowledged?** This decides whether item 1’s fix is stateless or adds a small audit surface; both satisfy the “no retry-refusal” rule.
 
-## Reconciliation log
+## 12. Reconciliation log
 
-**Snapshot:** `82ff3e7d` (v89), 2026-10-24; dirty companion docs excluded; prior report `39d455ef` read only after the independent sweep.
+**Snapshot:** `1edc5293` (v90), 2026-11-02; dirty companion docs excluded; prior report `82ff3e7d` (last content `cd22d5de`) read for reconciliation.
 
-**Prior open/accepted IDs (2026-10-13 index, recovered from `git show 30b0b6b1:docs/others/coherence-audit.md`).**
+**Prior index (12 IDs from the 2026-10-24 report).**
 
-| Prior ID | This pass |
+| Prior ID | 2026-11-02 entry |
+|---|---|
+| `generated-module-branches` | still resolved — generic admin tag, `project_blocks` regions, adapter-owned ANYMAIL re-read; no regression |
+| `notifications-anymail-wiring-split` | still resolved — core base settings has only `MODULE_SETTINGS`; adapter writes `ANYMAIL` |
+| `billing-feature-gate` | still resolved — shaped 401/402; prior `regressed` flag stays false |
+| `billing-admin-org-filter` | still resolved — 4/4 billing tenant admins expose organization |
+| `forms-tenant-isolation-evidence` | still resolved — 4/4 forms tables and member view path |
+| `tenant-suite-default-role` | still resolved — forms/listings/social restrict by default |
+| `crm-null-org-legacy` | still resolved — `0002` and non-null constraints; no NULL branch |
+| `public-read-marker-mixins` | still resolved — two declared shapes |
+| `listings-publish-org-fallback` | still resolved — required keyword-only organization |
+| `stale-isolation-narratives` | still resolved — current-contract prose |
+| `orgs-invitation-notification-failure` | still resolved — best-effort post-commit sender |
+| `core-cli-module-knowledge` | still accepted — 12 modules; trigger not fired; rule 37 records CLI sites |
+
+**Additional 2026-10-16 census IDs (15 recovered from git history).**
+
+| Prior ID | 2026-11-02 entry |
+|---|---|
+| `cli-module-name-branches` | resolved — rule 37 now records each CLI branch with a reason; harness scans membership/constants (`rules_identity.py`) |
+| `startup-presence-guard-copies` | resolved — `module_settings_are_supplied()` is the one presence guard in analytics/billing/notifications/storage |
+| `throttle-rate-merge-copies` | resolved — manifest `throttle_scopes`; adapters no longer hand-merge `DEFAULT_THROTTLE_RATES` |
+| `readme-flag-coverage` | resolved — every command flag appears in its README (census script, 16/16 commands) |
+| `api-renderer-parser-pinning` | last-known resolved; not reverified (`verification: unknown`) |
+| `theme-retired-error-shapes` | last-known resolved; not reverified (`verification: unknown`) |
+| `superuser-escape-spelling` | last-known resolved; not reverified (`verification: unknown`) |
+| `adapter-restates-manifest-validation` | last-known resolved; not reverified (`verification: unknown`) |
+| `command-off-refusal-and-atomic` | last-known resolved; not reverified (`verification: unknown`) |
+| `theme-request-paths` | last-known resolved; not reverified (`verification: unknown`) |
+| `test-ticket-ids-in-identifiers` | last-known resolved; not reverified (`verification: unknown`) |
+| `test-harness-parity` | last-known resolved; not reverified (`verification: unknown`) |
+| `pyproject-residue` | last-known resolved; not reverified (`verification: unknown`) |
+| `manifest-option-residue` | last-known resolved; not reverified (`verification: unknown`) |
+| `structured-log-fields` | last-known resolved; not reverified (`verification: unknown`) |
+
+**Prior 2026-10-13 25-ID index (retained from the prior report; statuses are last-known).** Every row is `verification: unknown` and excluded from current confirmed counts except `core-cli-module-knowledge`, which was re-read and is `source-confirmed`.
+
+| Prior ID | Status |
 |---|---|
 | `module-enabled-switch` | resolved (prior; off parity still checked); no regression found |
 | `markdownx-shared-mount` | resolved (storage owns the shared mount) |
@@ -825,32 +844,6 @@ These are paste-ready proposals. Proposals 3, 4, 5, 9, 12, and 14 are adopted an
 | `test-file-names` | resolved (no ticket ids; `test_<subject>.py`) |
 | `ticket-ids-in-shipped-source` | resolved (0 found) |
 | `constraint-purpose-tokens` | resolved (28 constraints / 6 indexes stemmed) |
-| `mount-path-copies` | resolved (seam paths; no literal mounts) |
 | `contract-vintage-identity` | resolved (4/4 ids) |
 
-**Prior census:** the 2026-10-16 census of 41 IDs remains last-known `resolved`; the retained report does not itemize them, so none is re-verified here. They are excluded from the current confirmed count.
-
-**Prior gap 21:** closed 2026-10-25; computed adapter dispatch is destructive by construction, and both live commands declare and honor `--dry-run`.
-
-**This pass:** 11 open items (10 new + 1 regressed); 1 accepted prior item; 6 open gaps (22–23, 25–26, 28–29; prior 21 closed 2026-10-25); 1 pending candidate plus residual leads. Pass 1 walked A–V; pass 2 followed the generator-template, settings, admin, isolation, and notification-sender leads; pass 3 re-opened every cited anchor and the prior hand-offs and added no new item/aspect. Stopping reason: bounded saturation of the inspected scope; theme execution and live deployment remain unassessed.
-
-- 2026-10-24 — `generated-module-branches`: new, open.
-- 2026-10-24 — `notifications-anymail-wiring-split`: new, open.
-- 2026-10-26 — `generated-module-branches`: **resolved** by SA320 (c); rule 37 enforces the clause.
-- 2026-10-26 — `notifications-anymail-wiring-split`: **resolved** by SA320 (c); rule 30 enforces the clause.
-- 2026-10-24 — `billing-feature-gate`: new, open; reopens `unauthenticated-status-code` for this decorator.
-- 2026-10-24 — `billing-admin-org-filter`: new, open.
-- 2026-10-24 — `forms-tenant-isolation-evidence`: new, open.
-- 2026-10-24 — `tenant-suite-default-role`: new, open.
-- 2026-10-24 — `crm-null-org-legacy`: new, open.
-- 2026-10-24 — `public-read-marker-mixins`: new, open.
-- 2026-10-24 — `listings-publish-org-fallback`: new, open.
-- 2026-10-24 — `stale-isolation-narratives`: new, open.
-- 2026-10-24 — `orgs-invitation-notification-failure`: new, open.
-- 2026-10-24 — `core-cli-module-knowledge`: still accepted; trigger not fired.
-- 2026-10-24 — gap 21: still open; gaps 22, 23, 25, 26, 28 and 29: new, open.
-- 2026-10-25 — gap 21: closed; the computed-operation detector, both fixture controls, and the two commands' `--dry-run` handling landed.
-- 2026-10-26 — `billing-feature-gate` and `billing-admin-org-filter`: fixed by SA314 (b); proposals 4 and 5 adopted, gap 25 closed with its gate controls.
-- 2026-10-27 — `orgs-invitation-notification-failure`: **resolved** by SA315 (a); the best-effort policy is recorded in decisions.md §Notifications Contract, the sender catches only `NotificationsError` and surfaces the failure on both invite surfaces, and tests cover the HTML and JSON outcomes plus a non-notifications error.
-- 2026-10-29 — `forms-tenant-isolation-evidence`, `tenant-suite-default-role` and `stale-isolation-narratives`: **resolved** by SA324 (a); rule 11 now requires every tenant table, a non-operator isolation path and the restricted default role, gap 28 is closed, and forms/listings/social default to `quickscale_test_role`.
-- 2026-10-29 — `crm-null-org-legacy`, `public-read-marker-mixins` and `listings-publish-org-fallback`: **resolved** by SA324 (b); proposals 8, 10 and 11 are adopted in `decisions.md`, rule 19 requires a declared public-read shape and rule 23 an explicit organization, gaps 23 and 29 are closed, CRM's NULL-owner constraints and branches are removed with a forward `0002`, and no confirmed item or enforcement gap remains open.
+**New IDs first seen 2026-11-02:** `webhook-unmatched-event-policy`, `readonly-admin-computed-fields`.
