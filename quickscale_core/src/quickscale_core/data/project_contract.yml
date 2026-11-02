@@ -482,3 +482,9 @@ steps:
     title: "Adopt the refreshed React theme dependency lock"
     adoption_steps:
       - "Compare and manually adopt the current frontend/package.json, frontend/pnpm-workspace.yaml, frontend/pnpm-lock.yaml, and frontend/src/components/forms/FormRenderer.tsx: `zod` moves to `^4.6.7` with the form schema ported to the zod 4 API, while the lock resolves `undici` 8.12.x, `postcss-selector-parser` 6.1.5, and `minimatch` 11.0.x through the workspace override. Refresh with `pnpm install --frozen-lockfile`, confirm `pnpm audit` and `pnpm audit --prod` report no known vulnerabilities, and rebuild the frontend (`pnpm build`)."
+
+  - id: sa334a-request-only-shell-routes
+    minimum: "0.89.0"
+    title: "Adopt the request-only React shell routes"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the managed URLconf in `quickscale_core.runtime.urls` renders the profile/settings and org-scoped shell routes with non-capturing groups, so a project-owned `react_shell_view` declared as `def react_shell_view(request)` serves `/settings/` and `/profile/` instead of raising `TypeError`. No project-side file edit is needed for the managed URLconf; a project that copied the old capturing patterns into its own URLconf replaces them with the non-capturing forms."

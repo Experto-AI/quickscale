@@ -586,7 +586,7 @@ def test_python_detector_rejects_a_namespaced_f_string() -> None:
 
 def test_python_detector_rejects_a_module_alternation() -> None:
     assert _python_violations(
-        're_path(r"^orgs/(?!api(?:/|$))[^/]+/(blog|listings|members|settings)/?$", v)\n'
+        're_path(r"^orgs/(?!api(?:/|$))[^/]+/(?:blog|listings|members|settings)/?$", v)\n'
     )
 
 

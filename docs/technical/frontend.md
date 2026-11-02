@@ -140,7 +140,7 @@ specification of who owns what:
 
 1. `healthcheck/`, `admin/` — user-owned `urls.py`
 2. **Managed URLconf** — `path("", include("<package>.urls_modules"))`, composed in the runtime's fixed order:
-   1. **Shell reservations** — `/`, the reserved `^orgs...` routes (served by `orgs_react_shell_view`, `@login_required`), `^(profile|settings)/?$`, and `^forms/?$` / `^forms/<slug>/?$`
+   1. **Shell reservations** — `/`, the reserved `^orgs...` routes (served by `orgs_react_shell_view`, `@login_required`), `^(?:profile|settings)/?$`, and `^forms/?$` / `^forms/<slug>/?$`
    2. `PRE_HOME_MODULE_URLPATTERNS`
    3. Public social surfaces — `^social/?$`, `^social/embeds/?$`
    4. `POST_HOME_MODULE_URLPATTERNS`

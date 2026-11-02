@@ -160,7 +160,7 @@ generated-automation watchlist trigger fired at the 0.89.0 tag.
 schema: tech-audit/v6
 audited: 1edc52934fa89f4b43e7b85325f4417cab7fc951
 items:
-  - {id: react-shell-route-capturing-group, status: open, severity: S2, category: I,
+  - {id: react-shell-route-capturing-group, status: resolved, severity: S2, category: I,
      title: "The managed profile/settings shell route passes a captured segment to a request-only view",
      effort: Trivial, confidence: High, reality: generated-project,
      anchors: [quickscale_core/src/quickscale_core/runtime/urls.py],
@@ -224,7 +224,6 @@ items:
 
 | ID | Sev | Cat | Title | Effort | Conf | Since |
 |---|---|---|---|---|---|---|
-| `react-shell-route-capturing-group` | S2 | I | Profile/settings shell route passes a captured segment to a request-only view | Trivial | High | new (quick win) |
 | `notifications-admin-recipient-count` | S3 | VI | Notification message change view raises FieldError for computed `recipient_count` | Trivial | High | new (quick win) |
 | `notifications-webhook-unmatched-event` | S3 | VI | Signed unmatched/non-email Resend events return 400 and are retried | Small | High | new |
 | `generated-email-fallback-domain` | S3 | VI | Generated projects invent an undelegated `<project>.com` error-mail address | Small | High | new |
@@ -232,57 +231,6 @@ items:
 | `generated-project-automation-local-only` | S3 | VII | Generated-project automation gate is local-only; the 0.89.0 tag failed on generated artifacts | Small | High | promoted |
 
 ## Findings
-
-### S2
-
-#### Finding 1: The managed profile/settings shell route passes a captured segment to a request-only view
-
-- **ID:** `react-shell-route-capturing-group`
-- **Severity:** S2 · **High × Common** (a project-owned request-only `react_shell_view` is a
-  supported shape; `bap-web` runs it in production) · deployment reality: generated project
-  · oracle: `compose_managed_urlpatterns`' own contract that the project owns
-  `react_shell_view`; no unverified assumption.
-- **Category:** I (correctness), secondary X (generated runtime contract).
-- **Confidence:** High — reproduced with a scratch Django resolver and read through the generated
-  `views.py.j2`/`urls_modules.py.j2` path.
-- **Location:** `quickscale_core/src/quickscale_core/runtime/urls.py:85`;
-  `quickscale_core/src/quickscale_core/generator/templates/project_name/views.py.j2:16`;
-  `quickscale_core/src/quickscale_core/generator/templates/project_name/urls_modules.py.j2:9`;
-  `quickscale_core/src/quickscale_core/module_wiring.py:494-510`.
-- **Defect:** The managed shell route is
-  `re_path(r"^(profile|settings)/?$", react_shell_view)`. The capturing group makes Django pass the
-  matched segment as an extra positional argument. The generated default is
-  `TemplateView.as_view()`, which tolerates extra arguments, but a project that owns a normal
-  request-only function view (the documented, supported shape used by `bap-web`) receives two
-  arguments and raises `TypeError`; `/settings/` and `/profile/` return 500.
-- **Failure scenario:** A generated project with
-  `def react_shell_view(request): return render(request, "index.html")` (or any request-only
-  view) gets `GET /settings/`; Django calls `react_shell_view(request, "settings")`; the view raises
-  `TypeError: react_shell_view() takes 1 positional argument but 2 were given`; the request 500s.
-  `/forms/example/` is unaffected because its route uses `[^/]+` with no capture.
-- **Evidence:** `re_path(r"^(profile|settings)/?$", react_shell_view)` at `runtime/urls.py:85`;
-  every other shell route uses `(?!...)`/`[^/]+` without a capture group. Scratch resolver:
-  `/settings/: TypeError: react_shell_view() takes 1 positional argument but 2 were given`;
-  `/profile/: TypeError: ...`; `/forms/example/: 200`.
-- **Refutation:** Searched every shell route and the manifest `spa_routes`; only this route
-  captures. The generated `TemplateView.as_view()` masks the defect, and no test resolves
-  `/settings`/`/profile` against a request-only view. `bap-web`'s post-cutover report confirms the
-  500 in production. The fix is a one-character-class change; no caller depends on the positional
-  argument.
-- **Fix:** Use a non-capturing group: `r"^(?:profile|settings)/?$"`. Audit the other shell
-  `re_path` routes (core and manifest `spa_routes` emitted by `module_wiring.py`); add a test that
-  resolves both paths against a request-only function view. **Effort:** Trivial.
-- **Fix files:** `quickscale_core/src/quickscale_core/runtime/urls.py`;
-  `quickscale_core/tests/test_runtime_urls.py`.
-- **Depends on:** none.
-- **Verification:** A test composes the managed URLconf with `def view(request)` and asserts
-  `resolve("/settings/").func(request, *args, **kwargs)` returns 200; the same for `/profile/`.
-- **Fix risk:** Low — no URL path changes; projects whose shell view accepted `*args` continue to
-  work.
-- **Detection signal:** 500 with `TypeError: react_shell_view() takes 1 positional argument but 2
-  were given` on `/settings` or `/profile`; the traceback names `react_shell_view`.
-- **Deliberate?** No comment or suppression; the capturing group is incidental to the route table.
-  Long-standing since the managed URLconf; the production symptom appeared at the 0.89.0 cutover.
 
 ### S3
 
@@ -342,7 +290,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 |---|---|---|---|---|---|
 | Generated boot (`start.sh`, `predeploy.sh`, Dockerfile) | n/a | non-root image, `SECRET_KEY` guard, runtime-role split | readiness `/ready/` gates DB + migrations; `/healthcheck/` liveness | pre-deploy migrations once; boot provisions the runtime role | verified; Compose is dev only |
 | Generated HTTP (base/production settings) | Django session | `ALLOWED_HOSTS`, CSRF, secure cookies, HSTS, conditional proxy trust | no request-size tuning | n/a | verified |
-| Generated runtime URLconf | n/a | shell routes + module includes; project-owned `react_shell_view` | no capture groups except the profile/settings route | n/a | `react-shell-route-capturing-group` |
+| Generated runtime URLconf | n/a | shell routes + module includes; project-owned `react_shell_view` | no capturing groups; every shell view receives only the request | n/a | verified |
 | Module content APIs (CRM/blog/listings/forms/orgs) | session + allauth | org role + RLS + object filters | DRF serializers, throttles | transactions on writes | prior fixes re-verified |
 | Public endpoints (forms submit, blog/listing public, social) | anonymous by design | System-org scope / published filter | forms 5/hour, blog/listing 5/hour | atomic submission | prior fixes re-verified |
 | Webhooks (Stripe, Resend/Svix) | signature over raw body | event-type allowlist/permission | no throttle by declared rule 26 | event-id dedup + advisory/parent lock | `notifications-webhook-unmatched-event`; pre-signature read watchlist |
@@ -358,10 +306,10 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 
 ## Fix order and batching
 
-**Batch A — quick wins, independent:** `react-shell-route-capturing-group` (one regex + test),
-`notifications-admin-recipient-count` (one readonly field + test),
-`generated-email-fallback-domain` (production template + test), `tenant-admin-default-org`
-(admin default/notice + tests). These touch disjoint files and can run in parallel.
+**Batch A — quick wins, independent:** `notifications-admin-recipient-count` (one readonly
+field + test), `generated-email-fallback-domain` (production template + test),
+`tenant-admin-default-org` (admin default/notice + tests). These touch disjoint files and can run
+in parallel.
 
 **Batch B — notifications contract:** `notifications-webhook-unmatched-event` (service/view
 behavior + tests). Same module as the admin fix but a different file; coordinate the release note if
@@ -376,7 +324,8 @@ findings touch the same file.
 
 ## Per-subsystem verdicts
 
-- **Generated runtime/URLconf:** one finding (`react-shell-route-capturing-group`); the other shell
+- **Generated runtime/URLconf:** no open finding; the shell route is non-capturing and a
+  request-only project view serves every shell path. The other shell
   routes, orgs API exclusion, social pages, and manifest `spa_routes` use non-capturing patterns.
 - **Notifications:** `notifications-admin-recipient-count` and
   `notifications-webhook-unmatched-event`; signature-over-raw-body, event-id dedup, forward-only
@@ -400,10 +349,11 @@ findings touch the same file.
 
 ## Clean sweeps and rejected candidates
 
-- **React shell:** verified the orgs, forms, home, and social routes use non-capturing patterns; the
-  only capture is `(profile|settings)`. Refuted: "the generated `TemplateView.as_view()` shape is
-  the only supported shell view" — the runtime contract and `bap-web` show a project-owned function
-  view is supported.
+- **React shell:** verified the orgs, forms, home, and social routes. The audit found the
+  `(profile|settings)` capture and, while fixing it, an org-scoped sub-route alternation capture
+  the sweep had missed; both are non-capturing now. Refuted: "the generated `TemplateView.as_view()`
+  shape is the only supported shell view" — the runtime contract and `bap-web` show a
+  project-owned function view is supported.
 - **Notifications:** signature is verified over the raw body before parsing; the event id is the
   replay key; the status rank is forward-only; sibling webhooks lock the parent message; the
   settings admin page works. The message change view is the only admin gap.
@@ -447,8 +397,9 @@ findings touch the same file.
 
 ## Tooling gaps
 
-- **No test resolves `/settings` and `/profile` against a request-only function view.** Add the
-  test from `react-shell-route-capturing-group`; it would have caught the S2 before the cutover.
+- **No test resolved `/settings` and `/profile` against a request-only function view.** Added:
+  `test_runtime_urls.py` resolves every shell path, org-scoped routes included, against a
+  request-only view and asserts no composed shell pattern has a capturing group.
 - **No admin change-view test for computed fields.** Add a loop over every `ReadOnlyAdminMixin`
   admin that opens its change view; it would catch `recipient_count` and any future computed field.
 - **No signed unmatched/non-email webhook test.** Add a signed `contact.created` event and a signed
@@ -588,3 +539,7 @@ entry blocks release.
 - 2026-11-02 — reconciliation counts: prior still-open **0**; prior resolved **43**; prior withdrawn
   **1**; carried watchlist **23**; accepted **0**; regressed **0**; superseded **0**; new open **5**;
   promoted **1**; new watchlist **0**. Total open **6** (S2 1 · S3 5).
+- 2026-11-02 — `react-shell-route-capturing-group`: **resolved** (the profile/settings route and
+  the org-scoped `blog`/`listings`/`members`/`settings` sub-route alternation are non-capturing;
+  `test_runtime_urls.py` resolves every shell path against a request-only view and asserts no
+  composed shell pattern has a capturing group. Current open count **5** (S2 0 · S3 5).)
