@@ -43,6 +43,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Generated error mail never invents a domain.** Production settings derive
     `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
+  - **The website-migration smoke gate proves the 0.90.0 line.** Its declared source window moves to
+    `>=0.88.0,<0.91.0`, so the gate exercises donors from 0.88.0 and 0.89.0 against the current
+    generator.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

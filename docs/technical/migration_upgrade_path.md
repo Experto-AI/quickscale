@@ -47,9 +47,14 @@ long-lived project" trigger.
 
 ## Count to watch
 
-The count is declared adoption steps per release: 58 on 2026-10-23 (61 at the 2026-10-29 audit).
-The target is zero: `website_migration` and the playbook MUST absorb what the port did by hand, and
-SA277 (b) re-counts the count against the cutover evidence.
+The count is declared adoption steps per release, measured from
+`quickscale_core/src/quickscale_core/data/project_contract.yml`: the top-level `steps` entries and
+their nested `adoption_steps`. It went 58 steps on 2026-10-23 (61 at the 2026-10-29 audit), 68
+steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **72 steps / 135
+sub-steps** at the 2026-11-02 confirmation, after SA333 and SA334 slices 1, 2 and 5 each added a
+step. SA336 has not landed, so the ledger is still counted by ID membership; its step classes
+carry the next re-count. The target is zero: `website_migration` and the playbook MUST absorb what
+the port did by hand.
 
 ## Port evidence — what the tool covered, what the port did by hand
 
@@ -68,6 +73,11 @@ From the landed `bap-web-new` run report and the prompt's recorded slices:
 | Test parity, live parity, and the committed design baselines | the prompt-driven port |
 | The cutover script, its reseed step, and the rehearsal | the prompt-driven port (`CUTOVER.md`) |
 | Repinning to the moving `v89` tree and the module re-embed | the prompt-driven port |
+
+Re-read against this evidence at the 2026-11-02 confirmation, the split still holds: every
+recurring 2026-10 gap is tool behavior or a playbook step, the one-off surfaces stay in the
+prompt, and `bap-web` remains the only long-lived project, so the second-project trigger has not
+fired.
 
 **Related docs:** [roadmap.md](./roadmap.md) | [arch-audit.md](../others/arch-audit.md) |
 [beta-site-migration.md](../planning/beta-site-migration.md)

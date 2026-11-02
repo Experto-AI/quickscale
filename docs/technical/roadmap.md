@@ -35,14 +35,13 @@ Sessions measure state instead of trusting this text.
 | SA337 | Bind the generated-project automation gate to hosted CI and the release preflight | 3 | — | Required |
 | SA338 | Give uploaded media an owner and a purge deletion path | 2 | SA336 | Optional |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
-| SA277 | Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt | 3 | — | Optional |
 
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
 Track 1: SA334.5 (email fallback) done ─► SA337.b (release preflight, after SA337.a)
 Track 2: SA334.1–4 ─► SA338 (after SA336)
-Track 3: SA335 done ─► SA337.a done ∥ SA277 (b) ─► SA336 (after SA334.1) ─► SA339 (after SA338)
+Track 3: SA335 done ─► SA337.a done ─► SA336 (after SA334.1) ─► SA339 (after SA338)
      portal (deferred): SA153 ─► SA154
 ```
 
@@ -78,8 +77,8 @@ within it. Later batches wait only for the named predecessor.
 
 SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
 about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
-ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337.a has landed;
-SA277 (b) is the remaining Track 3 starter. SA338.a waits for SA336 so the media
+ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337.a and SA277 (b)
+have landed; SA336 (a) is the next Track 3 slice. SA338.a waits for SA336 so the media
 migration ships as a deterministic adoption step, not another self-asserted one.
 
 ### Track states
@@ -88,7 +87,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 |---|---|---|---|---|
 | 1 | SA337.b | yes | yes | yes |
 | 2 | SA334.4 | yes | yes | yes |
-| 3 | SA277 (b) (then SA336) | yes | yes | yes |
+| 3 | SA336 (a) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -169,24 +168,14 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 ### Track 3
 
-- [ ] **SA277 — Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt.**
-
-  One upgrade path in two stages: `website_migration` does what it can mechanically; the
-  prompt-driven port handles what it reports it could not. Decisions record the path, boundary rule
-  and revocation triggers.
-
-  **Slices:**
-  - [ ] (b) Confirm those against the cutover evidence and update `migration_upgrade_path.md`'s
-    count: the 2026-11-02 audit counts **68 declared steps and 131 sub-steps**, and the file still
-    records 58/61. Record the trend; if SA336 has landed, re-count under the new classes; validate
-    links and smoke instructions (Tier 1, Track 3).
+- [x] **SA277 — Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt.**
 
 - [x] **SA335 — Make CLI automation non-interactive with one cancellation/exit-code contract.**
 
 - [ ] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
   Architecture audit rank 1, `generated-contract-adoption-unverified` (M, two-way). The contract
-  ledger is ID-membership only: every emitted change mints a step (68 today), apply/update/deploy
+  ledger is ID-membership only: every emitted change mints a step (72 today), apply/update/deploy
   accept `--confirm-contract-adoption` without checking the user-owned file, and a project can
   record `sa318`/`sa320c` with no tenant-isolation lane. The audit recommends option 1 (classify
   emitted files by ownership) with option 2's classification (only runtime-affecting files mint
