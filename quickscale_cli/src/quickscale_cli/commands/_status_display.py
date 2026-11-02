@@ -279,6 +279,36 @@ def _display_managed_file_drift(diagnostics: dict) -> None:
         )
 
 
+def _display_region_drift(diagnostics: dict) -> None:
+    """Display managed-region marker and content drift."""
+    entries = diagnostics.get("region_drift", [])
+    if not entries:
+        click.secho("   Region drift: ✅ clean", fg="green")
+        return
+
+    labels = {
+        "markers_missing": "missing marker pair",
+        "markers_malformed": "malformed marker pair",
+        "modified": "modified since last apply",
+        "unreadable": "file unreadable",
+    }
+    missing = [entry for entry in entries if entry["state"] == "markers_missing"]
+    click.secho(
+        f"   Region drift: ⚠️  {len(entries)} region(s) drifted",
+        fg="yellow",
+    )
+    for entry in entries:
+        label = labels.get(str(entry["state"]), str(entry["state"]))
+        click.echo(f"     {entry['path']} [{entry['region']}]: {label}")
+    if missing:
+        click.echo(
+            "     Add each missing marker pair, then run "
+            "'quickscale apply --confirm-contract-adoption' (or 'quickscale "
+            "update' when the project embeds modules) to refresh and record "
+            "the region."
+        )
+
+
 def _display_module_content_drift(diagnostics: dict) -> None:
     """Display embedded module edits against each recorded commit tree."""
     entries = diagnostics.get("module_content_drift", [])
@@ -406,6 +436,7 @@ def _display_drift_diagnostics(diagnostics: dict) -> None:
     _display_managed_files(diagnostics)
     _display_filesystem_drift(diagnostics)
     _display_managed_file_drift(diagnostics)
+    _display_region_drift(diagnostics)
     _display_module_content_drift(diagnostics)
     _display_version_drift(diagnostics)
     _display_contract_vintage(diagnostics)

@@ -300,7 +300,10 @@ def _record_managed_wiring_hashes(
     (SA319 (b)); this helper only refreshes the hash records in memory.
     """
     _project_state_hashes.record_managed_file_hashes(
-        state.managed_files, project_path, project_package
+        state.managed_files,
+        project_path,
+        project_package,
+        managed_regions=state.managed_regions,
     )
 
 

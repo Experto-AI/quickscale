@@ -40,7 +40,12 @@ from quickscale_cli.commands.contract_vintage import (
     enforce_contract_vintage,
     record_contract_adoption,
 )
-from quickscale_core.manifest import ContractVintage, ModuleManifest
+from quickscale_core.manifest import (
+    MECHANICAL_CONTRACT_STEP_CLASSES,
+    ContractVintage,
+    ModuleManifest,
+    ProjectContractStep,
+)
 from quickscale_core.manifest.loader import (
     load_manifest_from_path,
     load_project_contract_vintage,
@@ -1313,7 +1318,7 @@ def test_apply_enforces_vintage_before_execution(
     context = SimpleNamespace(
         existing_state=state,
         qs_config=SimpleNamespace(modules={"orgs": object()}),
-        delta=object(),
+        delta=SimpleNamespace(has_changes=True),
         output_path=tmp_path,
         has_pending_post_embed_recovery=False,
     )
@@ -1430,3 +1435,323 @@ def test_deploy_enforces_vintage_before_preflight(
             f" {expected_contract} is behind."
         ) in result.output
         assert "generated project (sa201-throttling)" in result.output
+
+
+def _classified_step(step_id: str, step_class: str) -> ProjectContractStep:
+    return ProjectContractStep(
+        id=step_id,
+        minimum="0.89.0",
+        title=f"Temporary {step_class} step",
+        step_class=step_class,
+        manual_adoption_steps=["Temporary adoption step"],
+    )
+
+
+@pytest.mark.parametrize("step_class", ["managed", "region"])
+def test_mechanical_steps_do_not_block_a_deterministic_write(
+    step_class: str,
+) -> None:
+    """SA336b: apply/update may run when only a managed/region step is behind."""
+    enforce_contract_vintage(
+        _state("0.89.0", modules=()),
+        {},
+        operation="'quickscale apply'",
+        acknowledged=False,
+        project_steps=(_classified_step("sa336-temporary", step_class),),
+        allow_mechanical_steps=True,
+    )
+
+
+def test_manual_and_informational_steps_still_block_a_deterministic_write(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """SA336b does not weaken the gate for operator-verified steps."""
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            _state("0.89.0", modules=()),
+            {},
+            operation="'quickscale apply'",
+            acknowledged=False,
+            project_steps=(_classified_step("sa336-temporary", "manual"),),
+            allow_mechanical_steps=True,
+        )
+    assert "sa336-temporary" in capsys.readouterr().err
+
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            _state("0.89.0", modules=()),
+            {},
+            operation="'quickscale apply'",
+            acknowledged=False,
+            project_steps=(_classified_step("sa336-temporary", "informational"),),
+            allow_mechanical_steps=True,
+        )
+
+
+def test_mechanical_adoption_records_only_managed_and_region_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The automatic path must not bulk-adopt a manual step."""
+    steps = (
+        _classified_step("sa336-managed", "managed"),
+        _classified_step("sa336-region", "region"),
+        _classified_step("sa336-manual", "manual"),
+    )
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    state = _state("0.89.0", modules=())
+
+    adoption = _contract_vintage.apply_contract_adoption(
+        state, step_classes=MECHANICAL_CONTRACT_STEP_CLASSES
+    )
+
+    assert state.project.project_contract == "0.89.0"
+    assert state.project.adopted_contract_steps == ["sa336-managed", "sa336-region"]
+    assert adoption is not None
+    assert adoption.recorded_steps == ("sa336-managed", "sa336-region")
+
+
+def test_apply_adopts_managed_steps_without_a_confirmation_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A generated project adopts managed steps through apply's own write."""
+    from quickscale_core.generator.generator import ProjectGenerator
+    from quickscale_core.project_state_hashes import detect_managed_region_drift
+
+    monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+    project = tmp_path / "example"
+    ProjectGenerator(theme="showcase_react", selected_modules=[]).generate(
+        "example", project
+    )
+
+    managed_ids = {
+        step.id
+        for step in load_project_contract_vintage().steps
+        if step.step_class in MECHANICAL_CONTRACT_STEP_CLASSES
+    }
+    adopted = tuple(
+        step_id for step_id in _DECLARED_STEP_IDS if step_id not in managed_ids
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=adopted)
+    StateManager(project).save(state)
+
+    # Make both mechanical classes observably stale before apply.
+    managed_file = project / "frontend" / "src" / "quickscaleSeam.keys.ts"
+    managed_file.write_text("// stale managed content\n")
+    makefile = project / "Makefile"
+    makefile.write_text(
+        makefile.read_text().replace(
+            "# End QuickScale module make targets",
+            "STALE := 1\n# End QuickScale module make targets",
+        )
+    )
+
+    context = SimpleNamespace(
+        existing_state=state,
+        qs_config=SimpleNamespace(
+            modules={}, project=SimpleNamespace(package="example")
+        ),
+        delta=SimpleNamespace(has_changes=False),
+        output_path=project,
+        has_pending_post_embed_recovery=False,
+    )
+    execute = Mock()
+    config_path = tmp_path / "quickscale.yml"
+    config_path.write_text("version: '1'\n")
+
+    monkeypatch.setattr(
+        _context, "_resolve_apply_preflight", Mock(return_value=project)
+    )
+    monkeypatch.setattr(_context, "_prepare_apply_context", Mock(return_value=context))
+    monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
+    monkeypatch.setattr(_generation, "_display_config_summary", Mock())
+    monkeypatch.setattr(
+        _context, "_provenance_repair_might_be_needed", Mock(return_value=False)
+    )
+    monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
+    monkeypatch.setattr(_steps, "_execute_apply_steps", execute)
+
+    result = CliRunner().invoke(apply_command.apply, [str(config_path)])
+
+    assert result.exit_code == 0, result.output
+    assert execute.call_count == 0
+    assert managed_file.read_text() != "// stale managed content\n"
+    assert "STALE := 1" not in makefile.read_text()
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
+    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.managed_regions
+    assert detect_managed_region_drift(project, reloaded.managed_regions) == []
+    assert "Applied generated-project contract steps" in result.output
+
+
+def test_update_records_mechanical_adoption_without_a_confirmation_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The update set records the managed/region classes its wiring rewrote."""
+    project = tmp_path / "example"
+    project.mkdir()
+    managed_ids = {
+        step.id
+        for step in load_project_contract_vintage().steps
+        if step.step_class in MECHANICAL_CONTRACT_STEP_CLASSES
+    }
+    adopted = tuple(
+        step_id for step_id in _DECLARED_STEP_IDS if step_id not in managed_ids
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=adopted)
+
+    monkeypatch.setattr(
+        _module_embed, "_sync_module_dependencies", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_refresh_update_lockfile", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update, "_regenerate_update_wiring", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
+    )
+
+    outcome = _module_update._finalize_update_set(
+        project, state, [], confirm_contract_adoption=False
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
+    assert reloaded.project.project_contract == "0.89.0"
+
+
+def test_region_step_without_markers_stays_blocking(tmp_path: Path) -> None:
+    """A region step is not mechanically satisfied when the sync cannot write it."""
+    (tmp_path / "Makefile").write_text(".DEFAULT_GOAL := help\n")
+
+    classes = _contract_vintage.applied_mechanical_step_classes(tmp_path)
+
+    assert classes == frozenset({"managed"})
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            _state("0.89.0", modules=()),
+            {},
+            operation="'quickscale apply'",
+            acknowledged=False,
+            project_steps=(_classified_step("sa336-region", "region"),),
+            allow_mechanical_steps=True,
+            applied_mechanical_classes=classes,
+        )
+
+
+def test_region_step_applies_when_markers_are_complete(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A complete marker pair makes the region class mechanically applicable."""
+    (tmp_path / "Makefile").write_text(
+        "# QuickScale module make targets (managed)\n"
+        "# End QuickScale module make targets\n"
+    )
+    monkeypatch.setattr(
+        _contract_vintage,
+        "load_declared_project_steps",
+        lambda: (_classified_step("sa336-region", "region"),),
+    )
+    state = _state("0.89.0", modules=())
+
+    _contract_vintage.apply_mechanical_contract_adoption(state, tmp_path)
+
+    assert state.project.adopted_contract_steps == ["sa336-region"]
+
+
+def test_mechanical_adoption_leaves_a_region_step_pending_without_markers(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The automatic path cannot record a region step the sync skipped."""
+    (tmp_path / "Makefile").write_text(".DEFAULT_GOAL := help\n")
+    monkeypatch.setattr(
+        _contract_vintage,
+        "load_declared_project_steps",
+        lambda: (_classified_step("sa336-region", "region"),),
+    )
+    state = _state("0.89.0", modules=())
+
+    adoption = _contract_vintage.apply_mechanical_contract_adoption(state, tmp_path)
+
+    assert adoption is not None
+    assert adoption.already_recorded
+    assert state.project.adopted_contract_steps == []
+
+
+def test_status_missing_marker_repair_sequence(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The documented repair command refreshes and records a new marker pair."""
+    from quickscale_core.generator.generator import ProjectGenerator
+    from quickscale_core.project_state_hashes import detect_managed_region_drift
+
+    monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+    project = tmp_path / "example"
+    ProjectGenerator(theme="showcase_react", selected_modules=[]).generate(
+        "example", project
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=_DECLARED_STEP_IDS)
+    StateManager(project).save(state)
+
+    makefile = project / "Makefile"
+    makefile.write_text(".DEFAULT_GOAL := help\n")
+    monkeypatch.chdir(project)
+    before = CliRunner().invoke(status_command.status, [])
+    assert before.exit_code == 0, before.output
+    assert "Makefile [module make targets]: missing marker pair" in before.output
+    assert "quickscale apply --confirm-contract-adoption" in before.output
+
+    makefile.write_text(
+        ".DEFAULT_GOAL := help\n"
+        "# QuickScale module make targets (managed)\n"
+        "STALE := 1\n"
+        "# End QuickScale module make targets\n"
+    )
+
+    context = SimpleNamespace(
+        existing_state=state,
+        qs_config=SimpleNamespace(
+            modules={}, project=SimpleNamespace(package="example")
+        ),
+        delta=SimpleNamespace(has_changes=False),
+        output_path=project,
+        has_pending_post_embed_recovery=False,
+    )
+    config_path = tmp_path / "quickscale.yml"
+    config_path.write_text("version: '1'\n")
+    monkeypatch.setattr(
+        _context, "_resolve_apply_preflight", Mock(return_value=project)
+    )
+    monkeypatch.setattr(_context, "_prepare_apply_context", Mock(return_value=context))
+    monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
+    monkeypatch.setattr(_generation, "_display_config_summary", Mock())
+    monkeypatch.setattr(
+        _context, "_provenance_repair_might_be_needed", Mock(return_value=False)
+    )
+    monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
+    monkeypatch.setattr(_steps, "_execute_apply_steps", Mock())
+
+    repaired = CliRunner().invoke(
+        apply_command.apply,
+        [str(config_path), "--confirm-contract-adoption"],
+    )
+
+    assert repaired.exit_code == 0, repaired.output
+    assert "STALE := 1" not in makefile.read_text()
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.managed_regions
+    assert detect_managed_region_drift(project, reloaded.managed_regions) == []
+    after = CliRunner().invoke(status_command.status, ["--json"])
+    assert after.exit_code == 0, after.output
+    assert json.loads(after.output)["drift"]["region_drift"] == []

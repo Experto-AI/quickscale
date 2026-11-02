@@ -158,6 +158,9 @@ def _capture_managed_file_hashes_after_apply(
         _project_state_hashes.prune_stale_managed_output_records(
             state.managed_files, project_path, qs_config.project.package
         )
+        _project_state_hashes.record_managed_region_hashes(
+            state.managed_regions, project_path
+        )
     return outcome
 
 
@@ -366,6 +369,13 @@ def _merge_legacy_recovery_state(
         current = merged_state.managed_files.get(path)
         if current is None or record.applied_at >= current.applied_at:
             merged_state.managed_files[path] = copy.deepcopy(record)
+    for key, region_record in legacy_state.managed_regions.items():
+        current_region = merged_state.managed_regions.get(key)
+        if (
+            current_region is None
+            or region_record.applied_at >= current_region.applied_at
+        ):
+            merged_state.managed_regions[key] = copy.deepcopy(region_record)
     return merged_state
 
 

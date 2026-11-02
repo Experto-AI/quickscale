@@ -19,7 +19,13 @@ from quickscale_core.generator.project_blocks import (
     COMPOSE_RELATIVE_PATH,
     MAKEFILE_RELATIVE_PATH,
     MAKE_REGION_TITLE,
+    REGION_FILE_MISSING,
+    REGION_MARKERS_MISSING,
+    REGION_MARKERS_PRESENT,
+    REGIONS,
     ProjectBlockRegionError,
+    inspect_project_block_regions,
+    region_body_from_text,
     render_project_block_content,
     sync_project_block_regions,
 )
@@ -140,13 +146,14 @@ def test_sync_splices_content_at_the_marker_indentation(tmp_path: Path) -> None:
     _seed_files(tmp_path)
     content = render_project_block_content(["orgs", "billing"], package_name="demo")
 
-    changed = sync_project_block_regions(tmp_path, content)
+    result = sync_project_block_regions(tmp_path, content)
 
-    assert changed == [
+    assert list(result.changed) == [
         CI_WORKFLOW_RELATIVE_PATH,
         MAKEFILE_RELATIVE_PATH,
         COMPOSE_RELATIVE_PATH,
     ]
+    assert result.missing_markers == ()
     makefile = (tmp_path / MAKEFILE_RELATIVE_PATH).read_text()
     assert "check-tenant-isolation:" in makefile
     workflow = (tmp_path / CI_WORKFLOW_RELATIVE_PATH).read_text()
@@ -162,7 +169,7 @@ def test_sync_is_idempotent(tmp_path: Path) -> None:
     content = render_project_block_content(["orgs"], package_name="demo")
 
     sync_project_block_regions(tmp_path, content)
-    assert sync_project_block_regions(tmp_path, content) == []
+    assert sync_project_block_regions(tmp_path, content).changed == ()
 
 
 def test_sync_leaves_a_file_without_markers_untouched(tmp_path: Path) -> None:
@@ -170,7 +177,11 @@ def test_sync_leaves_a_file_without_markers_untouched(tmp_path: Path) -> None:
     makefile.write_text(".DEFAULT_GOAL := help\n")
     content = render_project_block_content(["orgs"], package_name="demo")
 
-    assert sync_project_block_regions(tmp_path, content) == []
+    result = sync_project_block_regions(tmp_path, content)
+    assert result.changed == ()
+    assert [
+        (marker.relative_path, marker.title) for marker in result.missing_markers
+    ] == [(MAKEFILE_RELATIVE_PATH, MAKE_REGION_TITLE)]
     assert makefile.read_text() == ".DEFAULT_GOAL := help\n"
 
 
@@ -192,7 +203,9 @@ def test_generated_project_regions_match_the_sync(tmp_path: Path, monkeypatch) -
     ProjectGenerator(selected_modules=_ALL_MODULES).generate("demo", output)
     content = render_project_block_content(_ALL_MODULES, package_name="demo")
 
-    assert sync_project_block_regions(output, content) == []
+    result = sync_project_block_regions(output, content)
+    assert result.changed == ()
+    assert result.missing_markers == ()
 
 
 def test_restore_managed_region_content_preserves_outside_edits() -> None:
@@ -236,3 +249,43 @@ def test_restore_managed_region_content_refuses_a_marker_mismatch() -> None:
             "# QuickScale module make targets (managed)\n"
             "# End QuickScale module make targets\n",
         )
+
+
+def test_region_inspection_reports_each_marker_state(tmp_path: Path) -> None:
+    _seed_files(tmp_path)
+    inspections = inspect_project_block_regions(tmp_path)
+
+    assert len(inspections) == len(REGIONS)
+    assert {inspection.state for inspection in inspections} == {REGION_MARKERS_PRESENT}
+
+    (tmp_path / MAKEFILE_RELATIVE_PATH).write_text(".DEFAULT_GOAL := help\n")
+    inspections = inspect_project_block_regions(tmp_path)
+    makefile_states = [
+        inspection.state
+        for inspection in inspections
+        if inspection.relative_path == MAKEFILE_RELATIVE_PATH
+    ]
+    assert makefile_states == [REGION_MARKERS_MISSING]
+
+    (tmp_path / COMPOSE_RELATIVE_PATH).unlink()
+    inspections = inspect_project_block_regions(tmp_path)
+    compose_states = [
+        inspection.state
+        for inspection in inspections
+        if inspection.relative_path == COMPOSE_RELATIVE_PATH
+    ]
+    assert compose_states == [REGION_FILE_MISSING]
+
+
+def test_region_body_excludes_the_marker_lines() -> None:
+    text = (
+        "before\n"
+        f"# QuickScale {MAKE_REGION_TITLE} (managed)\n"
+        "RENDERED := content\n"
+        f"# End QuickScale {MAKE_REGION_TITLE}\n"
+        "after\n"
+    )
+    region = next(item for item in REGIONS if item.title == MAKE_REGION_TITLE)
+
+    assert region_body_from_text(text, region) == "RENDERED := content"
+    assert region_body_from_text("no markers\n", region) is None

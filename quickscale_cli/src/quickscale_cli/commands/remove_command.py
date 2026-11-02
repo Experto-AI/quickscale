@@ -412,7 +412,10 @@ def _record_regenerated_managed_hashes(
         return
 
     _project_state_hashes.record_managed_file_hashes(
-        state.managed_files, project_path, project_package
+        state.managed_files,
+        project_path,
+        project_package,
+        managed_regions=state.managed_regions,
     )
     project_state_manager.save_state(state)
 

@@ -102,6 +102,52 @@ class ManagedFileRecord:
 
 
 @dataclass
+class ManagedRegionRecord:
+    """Hash of one marker-paired managed region's body in ``state.yml``.
+
+    The surrounding file stays user-owned: only the bytes between a region's
+    start and end markers are QuickScale-managed, so the record hashes that
+    body instead of the whole file.  A local edit inside a region is drift;
+    an edit to the user-authored lines around it is not.
+
+    Attributes:
+        path: Project-relative path of the region-bearing file.
+        region: The region's declared title (its marker identity).
+        hash: SHA-256 hex digest of the region body at capture time.
+        applied_at: ISO-8601 timestamp when the hash was recorded.
+    """
+
+    path: str
+    region: str
+    hash: str
+    applied_at: str = field(default_factory=lambda: datetime.now().isoformat())
+
+    @property
+    def key(self) -> str:
+        """Return the stable mapping key for this region record."""
+        return f"{self.path}::{self.region}"
+
+    def to_dict(self) -> dict[str, str]:
+        """Return a YAML-friendly dictionary representation."""
+        return {
+            "path": self.path,
+            "region": self.region,
+            "hash": self.hash,
+            "applied_at": self.applied_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ManagedRegionRecord":
+        """Build a :class:`ManagedRegionRecord` from a YAML mapping."""
+        return cls(
+            path=str(data["path"]),
+            region=str(data["region"]),
+            hash=str(data["hash"]),
+            applied_at=str(data.get("applied_at", datetime.now().isoformat())),
+        )
+
+
+@dataclass
 class ProjectState:
     """State tracking for the generated project.
 
@@ -130,13 +176,17 @@ class QuickScaleState:
     """Complete QuickScale applied state from .quickscale/state.yml.
 
     Phase 2 adds an optional ``managed_files`` mapping that consolidates
-    the managed-file hash ledger into the authoritative state file.
+    the managed-file hash ledger into the authoritative state file.  SA336b
+    adds ``managed_regions``: the hash of each marker-paired managed region's
+    body, so ``quickscale status`` reports a local edit inside a region as
+    region drift while leaving the user-authored lines around it alone.
     """
 
     version: str
     project: ProjectState
     modules: dict[str, ModuleState] = field(default_factory=dict)
     managed_files: dict[str, ManagedFileRecord] = field(default_factory=dict)
+    managed_regions: dict[str, ManagedRegionRecord] = field(default_factory=dict)
 
     @property
     def has_consolidated_modules(self) -> bool:
@@ -282,6 +332,42 @@ def _parse_state_managed_files(data: dict[str, Any]) -> dict[str, ManagedFileRec
     return managed_files
 
 
+def _state_managed_region_record(
+    entry: Any, *, key: str | None = None
+) -> ManagedRegionRecord | None:
+    """Return one validated managed-region record, or None when unusable."""
+    if not isinstance(entry, dict):
+        return None
+    if key is not None:
+        path, _, region = key.partition("::")
+        if not path or not region:
+            return None
+        entry = {**entry, "path": path, "region": region}
+    try:
+        return ManagedRegionRecord.from_dict(entry)
+    except KeyError, TypeError, ValueError:
+        return None
+
+
+def _parse_state_managed_regions(
+    data: dict[str, Any],
+) -> dict[str, ManagedRegionRecord]:
+    """Validate and build the managed-regions section of a state file."""
+    managed_regions: dict[str, ManagedRegionRecord] = {}
+    managed_regions_data = data.get("managed_regions")
+    if isinstance(managed_regions_data, list):
+        for entry in managed_regions_data:
+            record = _state_managed_region_record(entry)
+            if record is not None:
+                managed_regions[record.key] = record
+    elif isinstance(managed_regions_data, dict):
+        for key, entry in managed_regions_data.items():
+            record = _state_managed_region_record(entry, key=str(key))
+            if record is not None:
+                managed_regions[record.key] = record
+    return managed_regions
+
+
 def build_state_payload(
     state: QuickScaleState,
     *,
@@ -341,6 +427,11 @@ def build_state_payload(
             record.to_dict() for record in state.managed_files.values()
         ]
 
+    if state.managed_regions:
+        data["managed_regions"] = [
+            record.to_dict() for record in state.managed_regions.values()
+        ]
+
     return data
 
 
@@ -381,12 +472,14 @@ class StateManager:
             project = _parse_state_project(data.get("project", {}))
             modules = _parse_state_modules(data)
             managed_files = _parse_state_managed_files(data)
+            managed_regions = _parse_state_managed_regions(data)
 
             return QuickScaleState(
                 version=data.get("version", "1"),
                 project=project,
                 modules=modules,
                 managed_files=managed_files,
+                managed_regions=managed_regions,
             )
         except yaml.YAMLError as e:
             raise StateError(f"Failed to parse state file: {e}") from e

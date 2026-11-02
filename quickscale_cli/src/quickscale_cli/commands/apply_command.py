@@ -289,6 +289,10 @@ def apply(
         | set(ctx.existing_state.modules if ctx.existing_state else ()),
         operation="'quickscale apply'",
         acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
+        allow_mechanical_steps=True,
+        applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
+            ctx.output_path
+        ),
     )
     if split_refs_from_branches:
         split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)
@@ -309,14 +313,17 @@ def apply(
     # Adoption-only confirmation: a project whose configuration is unchanged
     # still needs a path to record the confirmed adoption (SA207).  The record
     # is written under the same advisory lock the mutating path uses.
+    mechanical_adoption_pending = _context._context_has_pending_mechanical_adoption(ctx)
     if (
-        confirm_contract_adoption
+        (confirm_contract_adoption or mechanical_adoption_pending)
         and ctx.existing_state is not None
         and not ctx.delta.has_changes
         and not ctx.has_pending_post_embed_recovery
         and not has_pending_provenance_repair
     ):
-        adopted = _context._record_confirmed_adoption(ctx)
+        adopted = _context._record_confirmed_adoption(
+            ctx, mechanical_only=not confirm_contract_adoption
+        )
         if adopted is None:
             # A concurrent apply landed between the pre-lock read and the
             # lock.  The desired configuration in memory may be stale, so do

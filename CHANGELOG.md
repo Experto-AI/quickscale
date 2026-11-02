@@ -56,6 +56,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Contract adoption steps declare their ownership.** Each step in the generated-project
     contract declaration carries `managed`, `region`, `manual`, or `informational` ownership,
     and the vintage gate refuses a new manual step that names no content or hash check.
+  - **Managed and region contract steps upgrade themselves.** `quickscale apply` and
+    `quickscale update` rewrite a managed file or marker-paired region and record that contract
+    step without `--confirm-contract-adoption`, while `quickscale status` reports a missing
+    marker pair or a modified region body as region drift.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

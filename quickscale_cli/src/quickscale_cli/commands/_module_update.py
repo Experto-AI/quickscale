@@ -51,6 +51,7 @@ from quickscale_core.generator.project_blocks import (
     managed_region_paths,
     strip_managed_region_content,
 )
+
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_cli.utils.module_provenance as _module_provenance
 
@@ -370,6 +371,10 @@ def _validate_update_preconditions(
         state.modules,
         operation="'quickscale update'",
         acknowledged=acknowledged,
+        allow_mechanical_steps=True,
+        applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
+            project_path
+        ),
     )
 
     # Surface module version drift between state and legacy config.
@@ -1153,10 +1158,14 @@ def _finalize_update_set(
     if not _regenerate_update_wiring(project_path, state):
         return _UpdateOutcome([], [target.name for target in targets], False, True)
 
+    # SA336b: the regenerated managed wiring and regions are the adoption of
+    # a managed/region step, so record those classes even without the bulk
+    # confirmation flag.  A confirmation still records every step and advances
+    # the recorded vintage.
     adoption = (
         _contract_vintage.apply_contract_adoption(state)
         if confirm_contract_adoption
-        else None
+        else _contract_vintage.apply_mechanical_contract_adoption(state, project_path)
     )
     _project_state_manager.ProjectStateManager(project_path).save_state(state)
     _module_update_io._commit_module_update_set(
@@ -1164,7 +1173,9 @@ def _finalize_update_set(
         state.project.package,
         transaction_id=transaction_id,
     )
-    if adoption is not None:
+    if adoption is not None and (
+        confirm_contract_adoption or not adoption.already_recorded
+    ):
         _contract_vintage.report_contract_adoption(adoption)
     _module_update_journal._clear_update_journal(project_path)
     return _UpdateOutcome([], [target.name for target in targets], False, False)

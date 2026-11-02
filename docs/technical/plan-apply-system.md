@@ -116,7 +116,17 @@ managed_files:
   - path: myapp/settings/base.py
     hash: sha256hex...
     applied_at: "2025-11-28T10:30:00"
+
+managed_regions:
+  - path: Makefile
+    region: module make targets
+    hash: sha256hex...
+    applied_at: "2025-11-28T10:30:00"
 ```
+
+``managed_regions`` records the hash of each marker-paired managed region's
+body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``, and
+``docker-compose.yml`` stay user-owned.
 
 Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only: read-through imported when the consolidated sections above are absent, ignored when present.
 
@@ -179,10 +189,10 @@ user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`
 - **Recoverable**: state enables drift detection and recovery workflows
 
 **Consolidated State (Phase 2 / M2)**:
-1. **State file** (`.quickscale/state.yml`): Sole authoritative applied-state store, with consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`) and managed-file drift/hash records (`managed_files`).
+1. **State file** (`.quickscale/state.yml`): Sole authoritative applied-state store, with consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`), managed-file drift/hash records (`managed_files`), and marker-paired region body hashes (`managed_regions`).
 2. **Advisory lock** (`.quickscale/<name>.lock`): Exclusive-create file-based lock that serializes concurrent `apply` operations. Fail-fast contention; stale-lock inspection and manual-clear guidance only.
 3. **Legacy compatibility**: `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only — read-through imported when `state.yml` lacks consolidated sections, ignored when consolidated sections are present. Leftover legacy files may remain on disk as ignored compatibility debris after a successful authoritative save.
-4. **Drift diagnostics**: `quickscale status` text and `--json` output report state consolidation status, legacy files on disk, legacy-compat active mode, per-module tracking completeness, managed-files consolidation, filesystem drift, managed-file drift, and version drift.
+4. **Drift diagnostics**: `quickscale status` text and `--json` output report state consolidation status, legacy files on disk, legacy-compat active mode, per-module tracking completeness, managed-files consolidation, filesystem drift, managed-file drift, managed-region drift (including a missing or malformed marker pair), and version drift.
 5. **Update journal** (`.quickscale/update-journal.yml`): recovery intent for one `quickscale update`; it records the pre-pull commit and module targets, never applied state. The update writes `state.yml` once for the set and clears the journal after its single commit; `apply` refuses while it is pending, and the next update resumes the recorded set.
 
 **Apply logic**:

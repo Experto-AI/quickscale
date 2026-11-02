@@ -75,7 +75,7 @@ within it. Later batches wait only for the named predecessor.
 SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
 about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
 ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337 and SA277 (b)
-have landed; SA336 (b) and (c) are the next Track 3 slices. SA338.a waits for SA336 so the media
+have landed; SA336 (c) is the next Track 3 slice. SA338.a waits for SA336 so the media
 migration ships as a deterministic adoption step, not another self-asserted one.
 
 ### Track states
@@ -84,7 +84,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 |---|---|---|---|---|
 | 1 | — (portal deferred) | no | — | yes |
 | 2 | SA338 (after SA336) | no | yes | yes |
-| 3 | SA336 (b), (c) | yes | yes | yes |
+| 3 | SA336 (c) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -162,11 +162,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
   **Slices:**
   - [x] (a) Classify steps and extend the gate (Tier 2-full, Track 3).
-  - [ ] (b) Deterministic apply/update and region drift (Tier 2-full, Track 3; after (a)).
-    `apply`/`update` write the managed and region classes; `sync_project_block_regions` applies
-    existing marker pairs and reports missing markers; add region drift to `quickscale status`
-    and the managed-file hash surface. Acceptance: a generated-project test adopts the new
-    contract with no hand edit for managed/region classes; status reports a missing marker pair.
+  - [x] (b) Deterministic apply/update and region drift (Tier 2-full, Track 3; after (a)).
   - [ ] (c) Manual content/hash checks and tenant lane (Tier 2-full, Track 3; after (a), parallel
     with (b)). Every manual step carries a verifiable content/hash check; `record_contract_adoption`
     refuses an unchanged target; `sa318`/`sa320c` cannot be recorded without the tenant-isolation

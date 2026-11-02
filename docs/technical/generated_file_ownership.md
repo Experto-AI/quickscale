@@ -184,8 +184,9 @@ recipient-managed protected root files
 (``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the recipient's
 copies and never writes donor content over them, and a project does not
 hand-edit the files because the next apply that regenerates the managed files
-overwrites them (``quickscale apply --confirm-contract-adoption`` does so
-without a configuration change; a plain no-delta apply reports nothing to do).
+overwrites them (a plain no-delta apply regenerates them while a managed or
+region contract step is pending; otherwise ``quickscale apply
+--confirm-contract-adoption`` does so without a configuration change).
 
 ### Managed CI environment file
 
@@ -241,9 +242,13 @@ installed modules' manifest ``project_blocks`` declarations:
 
 ``quickscale apply``, ``quickscale update``, and ``quickscale remove`` refresh
 every region from the same manifests, preserving the user-authored lines
-around them.  A project generated before the region contract has no markers;
-the recorded contract step documents the one-time adoption, and a sync leaves
-such a file untouched.  A file carrying only one marker of a pair fails
+around them.  Each region's body is hash-tracked in ``state.yml`` under
+``managed_regions``, so ``quickscale status`` reports a local edit inside a
+region as region drift while an edit to the surrounding user-owned lines stays
+clean.  A project generated before the region contract has no markers; the
+recorded contract step documents the one-time adoption, the sync leaves such a
+file untouched, and both the sync result and ``quickscale status`` report the
+missing marker pair.  A file carrying only one marker of a pair fails
 explicitly instead of leaving a half-written region.
 
 ## Categories

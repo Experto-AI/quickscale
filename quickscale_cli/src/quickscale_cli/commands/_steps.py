@@ -101,15 +101,24 @@ def _execute_apply_steps(
 
         # A confirmed adoption on a project with nothing else to apply is
         # recorded here, under the lock, after any provenance repair, so the
-        # no-op gate below cannot discard the confirmation (SA207).  The
-        # managed wiring is regenerated first so the adoption carries the
-        # release's settings schema; a failed regeneration records nothing.
+        # no-op gate below cannot discard the confirmation (SA207).  The same
+        # path runs when the only unadopted steps are managed/region classes
+        # (SA336b): the regeneration is the adoption, so no confirmation flag
+        # is needed.  The managed wiring is regenerated first so the adoption
+        # carries the release's settings schema; a failed regeneration records
+        # nothing.
+        confirms_adoption = _context._context_confirms_contract_adoption(ctx)
         if (
-            _context._context_confirms_contract_adoption(ctx)
+            (
+                confirms_adoption
+                or _context._context_has_pending_mechanical_adoption(ctx)
+            )
             and not ctx.delta.has_changes
             and not ctx.has_pending_post_embed_recovery
         ):
-            if not _context._regenerate_and_record_adoption(ctx):
+            if not _context._regenerate_and_record_adoption(
+                ctx, mechanical_only=not confirms_adoption
+            ):
                 raise click.Abort()
             click.secho(
                 "\n✅ Nothing else to do. Configuration matches applied state.",
@@ -142,12 +151,22 @@ def _execute_apply_steps(
 
         # Record the confirmed adoption after apply's own final state write,
         # still under the lock, so the outer command never re-acquires it
-        # (SA207).
-        if _context._context_confirms_contract_adoption(ctx):
+        # (SA207).  Without a confirmation, record only the managed/region
+        # steps this run deterministically wrote (SA336b).
+        if _context._context_confirms_contract_adoption(ctx) or (
+            _context._context_has_pending_mechanical_adoption(ctx)
+        ):
             current_state = _project_state_manager.ProjectStateManager(
                 ctx.output_path
             ).load_state()
-            _contract_vintage.record_contract_adoption(current_state, ctx.output_path)
+            if _context._context_confirms_contract_adoption(ctx):
+                _contract_vintage.record_contract_adoption(
+                    current_state, ctx.output_path
+                )
+            else:
+                _contract_vintage.record_mechanical_contract_adoption(
+                    current_state, ctx.output_path
+                )
     finally:
         lock.release()
 

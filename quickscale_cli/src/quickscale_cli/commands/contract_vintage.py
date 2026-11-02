@@ -24,7 +24,13 @@ from quickscale_core.advisory_lock import (
     AdvisoryLockContentionError,
 )
 from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
+from quickscale_core.generator.project_blocks import (
+    REGION_FILE_MISSING,
+    REGION_MARKERS_PRESENT,
+    inspect_project_block_regions,
+)
 from quickscale_core.manifest import (
+    MECHANICAL_CONTRACT_STEP_CLASSES,
     ContractVintage,
     ModuleManifest,
     ProjectContractStep,
@@ -96,6 +102,7 @@ def check_contract_vintage(
             project_steps_behind.append(
                 {
                     "id": step.id,
+                    "class": step.step_class,
                     "minimum": step.minimum,
                     "title": step.title,
                     "manual_adoption_steps": list(step.manual_adoption_steps),
@@ -152,8 +159,19 @@ def enforce_contract_vintage(
     acknowledged: bool,
     requirements: Mapping[str, ContractVintage] | None = None,
     project_steps: Sequence[ProjectContractStep] | None = None,
+    allow_mechanical_steps: bool = False,
+    applied_mechanical_classes: frozenset[str] | None = None,
 ) -> None:
-    """Refuse an operation when upgradable code outruns generated files."""
+    """Refuse an operation when upgradable code outruns generated files.
+
+    With *allow_mechanical_steps*, an unadopted mechanical step does not block
+    an apply/update run: the command writes it and records it after the
+    deterministic write succeeds.  *applied_mechanical_classes* narrows that
+    set to the classes the project can actually write; a region step stays
+    blocking while an existing region file lacks its marker pair, because the
+    sync cannot refresh it.  A ``manual`` or ``informational`` step still
+    blocks, as does every module vintage requirement.
+    """
     if state is None:
         return
 
@@ -171,6 +189,11 @@ def enforce_contract_vintage(
     )
     steps_behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
     consumers_behind = cast(list[dict[str, object]], diagnostics["modules_behind"])
+    if allow_mechanical_steps:
+        applied_classes = applied_mechanical_classes or MECHANICAL_CONTRACT_STEP_CLASSES
+        steps_behind = [
+            entry for entry in steps_behind if entry.get("class") not in applied_classes
+        ]
     if not steps_behind and not consumers_behind:
         return
 
@@ -224,6 +247,8 @@ def enforce_shipped_contract_vintage(
     operation: str,
     acknowledged: bool,
     project_steps: Sequence[ProjectContractStep] | None = None,
+    allow_mechanical_steps: bool = False,
+    applied_mechanical_classes: frozenset[str] | None = None,
 ) -> None:
     """Enforce current shipped requirements for an existing project."""
     if state is None:
@@ -234,6 +259,8 @@ def enforce_shipped_contract_vintage(
         operation=operation,
         acknowledged=acknowledged,
         project_steps=project_steps,
+        allow_mechanical_steps=allow_mechanical_steps,
+        applied_mechanical_classes=applied_mechanical_classes,
     )
 
 
@@ -241,66 +268,151 @@ def enforce_shipped_contract_vintage(
 class _ContractAdoption:
     """The in-memory adoption outcome, reported by the caller after its save."""
 
-    target_contract: str
+    target_contract: str | None
     adopted_steps: tuple[str, ...]
+    recorded_steps: tuple[str, ...]
     already_recorded: bool
+    mechanical_only: bool = False
 
 
-def apply_contract_adoption(state: QuickScaleState | None) -> _ContractAdoption | None:
+def applied_mechanical_step_classes(project_path: object) -> frozenset[str]:
+    """Return the mechanical classes this project can actually write.
+
+    A region file that exists without a complete marker pair cannot be
+    refreshed by the sync, so a region step stays blocking until the operator
+    adds the pair.  A missing file is ignored: the sync leaves it untouched,
+    and a project may deliberately remove a user-owned root file.  Loose test
+    doubles may pass a non-path object; the pessimistic full set keeps the
+    helper callable without weakening production behavior.
+    """
+    if not isinstance(project_path, (str, Path)):
+        return MECHANICAL_CONTRACT_STEP_CLASSES
+    missing = any(
+        inspection.state not in {REGION_FILE_MISSING, REGION_MARKERS_PRESENT}
+        for inspection in inspect_project_block_regions(project_path)
+    )
+    if missing:
+        return frozenset({"managed"})
+    return MECHANICAL_CONTRACT_STEP_CLASSES
+
+
+def pending_mechanical_step_ids(
+    state: QuickScaleState | None,
+    *,
+    project_steps: Sequence[ProjectContractStep] | None = None,
+    step_classes: frozenset[str] | None = None,
+) -> tuple[str, ...]:
+    """Return the managed/region steps whose deterministic write is pending."""
+    if not isinstance(state, QuickScaleState):
+        return ()
+    adopted = set(state.project.adopted_contract_steps or ())
+    applied_classes = step_classes or MECHANICAL_CONTRACT_STEP_CLASSES
+    steps = (
+        tuple(project_steps)
+        if project_steps is not None
+        else load_declared_project_steps()
+    )
+    return tuple(
+        step.id
+        for step in steps
+        if step.step_class in applied_classes and step.id not in adopted
+    )
+
+
+def apply_contract_adoption(
+    state: QuickScaleState | None,
+    *,
+    step_classes: frozenset[str] | None = None,
+) -> _ContractAdoption | None:
     """Apply the declared project vintage to in-memory state.
 
-    Advances ``project_contract`` and records every declared adoption step id
-    without saving, so a caller that owns one state write for a wider
-    transaction (``quickscale update``) can include the adoption in it.
-    Callers that own the save report the result with
-    :func:`report_contract_adoption`.
+    Without *step_classes*, this is the explicit confirmation: it records every
+    declared project step id and every installed module's vintage id, and
+    advances ``project_contract`` to the highest declared minimum.  With
+    *step_classes*, it records only the declared project steps of those classes
+    and leaves the vintage unchanged, because the remaining manual and
+    informational steps are still behind.  Callers that own the save report
+    the result with :func:`report_contract_adoption`.
     """
-    if state is None:
+    if not isinstance(state, QuickScaleState):
         return None
 
     steps = load_declared_project_steps()
-    recorded = declared_project_vintage(steps)
-    declared_steps = declared_adoption_step_ids(state.modules)
+    selected_project_steps = [
+        step
+        for step in steps
+        if step_classes is None or step.step_class in step_classes
+    ]
+    recorded_ids = (
+        declared_adoption_step_ids(state.modules)
+        if step_classes is None
+        else [step.id for step in selected_project_steps]
+    )
+    adopted_before = list(state.project.adopted_contract_steps or ())
+    adopted_set = set(adopted_before)
+    newly_recorded = tuple(
+        step_id for step_id in recorded_ids if step_id not in adopted_set
+    )
     # Union with the previously recorded ids: an older CLI confirming a newer
     # project's state must not discard ids it does not declare.
-    adopted = list(
-        dict.fromkeys([*(state.project.adopted_contract_steps or ()), *declared_steps])
-    )
+    adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
     current = state.project.project_contract
-    already_recorded = (
-        current is not None
-        and parse_version_tuple(current) >= parse_version_tuple(recorded)
-        and set(declared_steps) <= set(state.project.adopted_contract_steps or ())
-    )
+    target_contract: str | None
+
+    if step_classes is None:
+        recorded = declared_project_vintage(steps)
+        target_contract = recorded
+        # Never move a recorded vintage backwards: a newer state read by an
+        # older CLI keeps its greater contract while still recording the ids.
+        if current is not None and parse_version_tuple(current) > parse_version_tuple(
+            recorded
+        ):
+            target_contract = current
+        already_recorded = (
+            not newly_recorded
+            and current is not None
+            and parse_version_tuple(current) >= parse_version_tuple(recorded)
+        )
+    else:
+        target_contract = current
+        already_recorded = not newly_recorded
+
     if already_recorded:
         return _ContractAdoption(
-            target_contract=cast(str, current),
+            target_contract=target_contract,
             adopted_steps=tuple(adopted),
+            recorded_steps=(),
             already_recorded=True,
+            mechanical_only=step_classes is not None,
         )
 
-    # Never move a recorded vintage backwards: a newer state read by an older
-    # CLI keeps its greater contract while still recording the step ids.
-    target_contract = recorded
-    if current is not None and parse_version_tuple(current) > parse_version_tuple(
-        recorded
-    ):
-        target_contract = current
-
-    state.project.project_contract = target_contract
+    if step_classes is None:
+        state.project.project_contract = target_contract
     state.project.adopted_contract_steps = adopted
     return _ContractAdoption(
         target_contract=target_contract,
         adopted_steps=tuple(adopted),
+        recorded_steps=newly_recorded,
         already_recorded=False,
+        mechanical_only=step_classes is not None,
     )
 
 
 def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
     """Print the outcome of an adoption applied to already-saved state."""
     if adoption.already_recorded:
+        if adoption.mechanical_only:
+            return adoption.target_contract
         click.secho(
             f"✅ Project contract already recorded as {adoption.target_contract}.",
+            fg="green",
+        )
+        return adoption.target_contract
+
+    if adoption.mechanical_only:
+        click.secho(
+            "✅ Applied generated-project contract steps: "
+            + ", ".join(adoption.recorded_steps),
             fg="green",
         )
         return adoption.target_contract
@@ -316,6 +428,8 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
 def record_contract_adoption(
     state: QuickScaleState | None,
     project_path: Path,
+    *,
+    step_classes: frozenset[str] | None = None,
 ) -> str | None:
     """Record the declared project vintage after the user confirms adoption.
 
@@ -323,10 +437,12 @@ def record_contract_adoption(
     every declared adoption step id, so a project that has adopted every step
     no longer needs the per-invocation acknowledgement flag and a project
     generated before a step existed cannot pass on a shared version alone.
+    With *step_classes*, only those mechanical steps are recorded and the
+    vintage is left unchanged (SA336b).
     """
     if state is None:
         return None
-    adoption = apply_contract_adoption(state)
+    adoption = apply_contract_adoption(state, step_classes=step_classes)
     if adoption is None:
         return None
     if adoption.already_recorded:
@@ -339,6 +455,29 @@ def record_contract_adoption(
             f"Unable to record the project contract adoption: {error}"
         ) from error
     return report_contract_adoption(adoption)
+
+
+def apply_mechanical_contract_adoption(
+    state: QuickScaleState | None,
+    project_path: Path,
+) -> _ContractAdoption | None:
+    """Apply only the mechanical steps this project's write actually covered."""
+    return apply_contract_adoption(
+        state,
+        step_classes=applied_mechanical_step_classes(project_path),
+    )
+
+
+def record_mechanical_contract_adoption(
+    state: QuickScaleState | None,
+    project_path: Path,
+) -> str | None:
+    """Record only the mechanical steps the deterministic write applied."""
+    return record_contract_adoption(
+        state,
+        project_path,
+        step_classes=applied_mechanical_step_classes(project_path),
+    )
 
 
 def record_confirmed_adoption(project_path: Path, *, operation: str) -> str | None:

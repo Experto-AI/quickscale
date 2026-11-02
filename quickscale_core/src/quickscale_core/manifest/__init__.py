@@ -91,6 +91,7 @@ from quickscale_core.manifest.social_manifest import (  # noqa: F401
 from quickscale_core.manifest.schema import (
     CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
+    MECHANICAL_CONTRACT_STEP_CLASSES,
     ConfigOption,
     ContractContentCheck,
     ContractVintage,
@@ -114,6 +115,7 @@ __all__ = [
     "MANIFEST_ADAPTER_REGISTRY",
     "MANAGED_ADAPTER_ORIGINS",
     "MANAGED_FILE_ROOT_PREFIX",
+    "MECHANICAL_CONTRACT_STEP_CLASSES",
     "ManagedFileDeclaration",
     "ManifestAdapterNotFound",
     "ManifestError",

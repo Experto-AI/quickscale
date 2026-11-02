@@ -52,9 +52,10 @@ The count is declared adoption steps per release, measured from
 their nested `adoption_steps`. It went 58 steps on 2026-10-23 (61 at the 2026-10-29 audit), 68
 steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **72 steps / 135
 sub-steps** after SA333 and SA334 slices 1, 2 and 5. SA336(a) adds each step's ownership class and
-the manual content/hash-check rule but mints no step, so the count is unchanged; SA336(b)–(d)
-still owe the deterministic upgrade and verified adoption. The target is zero: `website_migration`
-and the playbook MUST absorb what the port did by hand.
+the manual content/hash-check rule, and SA336(b) makes a managed/region step's deterministic write
+its adoption; neither mints a step, so the count is unchanged. SA336(c)–(d) still owe the verified
+manual adoption and the acceptance probe. The target is zero: `website_migration` and the playbook
+MUST absorb what the port did by hand.
 
 ## Port evidence — what the tool covered, what the port did by hand
 

@@ -34,7 +34,7 @@ User-editable configuration file. See [plan-apply-system.md § Schema Definition
 
 ### **Applied State Schema** (`.quickscale/state.yml`)
 
-System-managed; the sole authoritative applied-state store. Canonical shape, including per-module tracking fields (`prefix`, `branch`, `installed_at`) and `managed_files`: [plan-apply-system.md § Schema Definitions](./plan-apply-system.md#quickscalestateyml-applied-state--sole-authoritative-store).
+System-managed; the sole authoritative applied-state store. Canonical shape, including per-module tracking fields (`prefix`, `branch`, `installed_at`) and managed-file/region hash records (`managed_files`, `managed_regions`): [plan-apply-system.md § Schema Definitions](./plan-apply-system.md#quickscalestateyml-applied-state--sole-authoritative-store).
 
 Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-through imported when `state.yml` lacks the consolidated sections, ignored otherwise. Leftover legacy files are ignored debris.
 

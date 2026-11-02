@@ -573,4 +573,7 @@ def _build_materialized_state(
         ),
         modules=modules,
         managed_files=managed_files,
+        managed_regions=(
+            dict(existing_state.managed_regions) if existing_state is not None else {}
+        ),
     )

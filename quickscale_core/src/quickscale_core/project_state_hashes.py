@@ -9,6 +9,7 @@ The unified owner stays importable from ``quickscale_core.project_state``.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,13 +17,24 @@ import yaml
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
+from quickscale_core.generator.project_blocks import (
+    REGION_MARKERS_PRESENT,
+    REGIONS,
+    ProjectBlockRegionError,
+    inspect_project_block_regions,
+    region_body_from_text,
+)
 from quickscale_core.project_state_records import ManagedFileHash
 from quickscale_core.runtime.seam import (
     SEAM_DECLARATION_RELATIVE_PATH,
     SEAM_HOOKS_RELATIVE_PATH,
     SEAM_KEY_MANIFEST_RELATIVE_PATH,
 )
-from quickscale_core.schema.state_schema import ManagedFileRecord, StateError
+from quickscale_core.schema.state_schema import (
+    ManagedFileRecord,
+    ManagedRegionRecord,
+    StateError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, MutableMapping
@@ -122,10 +134,143 @@ def prune_stale_managed_output_records(
         del managed_files[path]
 
 
+def _region_key(relative_path: str, title: str) -> str:
+    """Return the state mapping key for one managed region."""
+    return f"{relative_path}::{title}"
+
+
+def _region_body_digest(body: str) -> str:
+    """Return the SHA-256 hex digest of one region body."""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def record_managed_region_hashes(
+    managed_regions: MutableMapping[str, ManagedRegionRecord],
+    project_path: Path,
+) -> dict[str, str]:
+    """Record the current managed-region body hashes in applied state.
+
+    Only the bytes between a region's marker pair are managed, so the record
+    hashes the body rather than the whole user-owned file.  A file without a
+    pair is left out of the record set: its one-time adoption is reported by
+    ``quickscale status`` as a missing marker pair, and a record that can
+    never match would read as drift forever.  A malformed pair is likewise
+    left out; the region sync raises on it before capture runs, and the status
+    surface reports it as ``markers_malformed``.
+    """
+    inspections = inspect_project_block_regions(project_path)
+    present = {
+        (inspection.relative_path, inspection.title)
+        for inspection in inspections
+        if inspection.state == REGION_MARKERS_PRESENT
+    }
+    fresh: dict[str, ManagedRegionRecord] = {}
+    for region in REGIONS:
+        if (region.relative_path, region.title) not in present:
+            continue
+        text = (Path(project_path) / region.relative_path).read_text(encoding="utf-8")
+        body = region_body_from_text(text, region)
+        if body is None:
+            continue
+        record = ManagedRegionRecord(
+            path=region.relative_path,
+            region=region.title,
+            hash=_region_body_digest(body),
+        )
+        fresh[record.key] = record
+    managed_regions.clear()
+    managed_regions.update(fresh)
+    return {record.key: record.hash for record in fresh.values()}
+
+
+@dataclass(frozen=True)
+class ManagedRegionDrift:
+    """One managed region whose managed content no longer matches its record."""
+
+    relative_path: str
+    title: str
+    state: str
+    expected_hash: str | None = None
+
+
+def detect_managed_region_drift(
+    project_path: Path,
+    managed_regions: MutableMapping[str, ManagedRegionRecord],
+) -> list[ManagedRegionDrift]:
+    """Return the managed regions that drifted since the last capture.
+
+    A region is drifted when its file exists and:
+
+    * the marker pair is absent (the file predates the region contract, so the
+      sync cannot refresh it),
+    * the marker pair is malformed (a half, duplicate, or out-of-order pair),
+    * the current body hash differs from the recorded hash, or
+    * the file cannot be read.
+
+    A missing file, a user edit outside the markers, and a region with no
+    record are not reported: the surrounding file is user-owned, and an
+    absent file may be a deliberate removal.
+    """
+    base = Path(project_path)
+    drifted: list[ManagedRegionDrift] = []
+    for region in REGIONS:
+        path = base / region.relative_path
+        if not path.is_file():
+            continue
+        record = managed_regions.get(_region_key(region.relative_path, region.title))
+        expected_hash = record.hash if record is not None else None
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            drifted.append(
+                ManagedRegionDrift(
+                    relative_path=region.relative_path,
+                    title=region.title,
+                    state="unreadable",
+                    expected_hash=expected_hash,
+                )
+            )
+            continue
+        try:
+            body = region_body_from_text(text, region)
+        except ProjectBlockRegionError:
+            drifted.append(
+                ManagedRegionDrift(
+                    relative_path=region.relative_path,
+                    title=region.title,
+                    state="markers_malformed",
+                    expected_hash=expected_hash,
+                )
+            )
+            continue
+        if body is None:
+            drifted.append(
+                ManagedRegionDrift(
+                    relative_path=region.relative_path,
+                    title=region.title,
+                    state="markers_missing",
+                    expected_hash=expected_hash,
+                )
+            )
+            continue
+        if record is not None and _region_body_digest(body) != record.hash:
+            drifted.append(
+                ManagedRegionDrift(
+                    relative_path=region.relative_path,
+                    title=region.title,
+                    state="modified",
+                    expected_hash=record.hash,
+                )
+            )
+    return drifted
+
+
 def record_managed_file_hashes(
     managed_files: MutableMapping[str, ManagedFileRecord],
     project_path: Path,
     package_name: str,
+    *,
+    managed_regions: MutableMapping[str, ManagedRegionRecord] | None = None,
 ) -> dict[str, str]:
     """Record the current managed-file hashes in applied state.
 
@@ -133,7 +278,9 @@ def record_managed_file_hashes(
     function, so every path that rewrites the managed files refreshes the same
     record set under the same rules.  Stale module outputs are pruned before
     the new records land, so a removal does not leave a permanent drift
-    warning for a file the regeneration just deleted.
+    warning for a file the regeneration just deleted.  When *managed_regions*
+    is supplied, the same funnel refreshes every marker-paired region body's
+    hash record.
     """
     hashes = compute_file_hashes(
         project_path, resolve_managed_file_paths(package_name, project_path)
@@ -141,6 +288,8 @@ def record_managed_file_hashes(
     prune_stale_managed_output_records(managed_files, project_path, package_name)
     for path, digest in hashes.items():
         managed_files[path] = ManagedFileRecord(path=path, hash=digest)
+    if managed_regions is not None:
+        record_managed_region_hashes(managed_regions, project_path)
     return hashes
 
 

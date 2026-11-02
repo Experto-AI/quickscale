@@ -154,6 +154,31 @@ def _module_content_drift_diagnostics(
     ]
 
 
+def _region_drift_diagnostics(
+    project_path: Path,
+    state: QuickScaleState | None,
+) -> list[dict[str, object]]:
+    """Return managed-region drift, including missing marker pairs.
+
+    The region-bearing root files stay user-owned; only the body between a
+    region's marker pair is QuickScale-managed.  The check therefore reports
+    an absent or malformed marker pair (the sync cannot refresh it) and a
+    body whose hash differs from the recorded one, while an edit outside the
+    markers stays clean.
+    """
+    return [
+        {
+            "path": drift.relative_path,
+            "region": drift.title,
+            "state": drift.state,
+        }
+        for drift in _project_state_hashes.detect_managed_region_drift(
+            project_path,
+            state.managed_regions if state is not None else {},
+        )
+    ]
+
+
 def _version_drift_diagnostics(
     project_state_manager: ProjectStateManager,
 ) -> list[dict[str, object]]:
@@ -203,6 +228,8 @@ def _compute_drift_diagnostics(
       is populated in state.
     * ``filesystem_drift`` — orphaned, missing, and incomplete modules.
     * ``managed_file_drift`` — managed files that drifted since last apply.
+    * ``region_drift`` — managed regions whose marker pair is absent or
+      malformed, or whose body changed since the last capture.
     * ``module_content_drift`` — embedded module edits against each module's
       recorded ``commit_sha`` tree.
     * ``version_drift`` — version disagreements between state and config.
@@ -238,6 +265,9 @@ def _compute_drift_diagnostics(
     managed_file_drift = [
         {"path": r.path, "expected_hash": r.hash} for r in managed_drift_records
     ]
+
+    # Managed-region drift: marker presence plus body hashes.
+    region_drift = _region_drift_diagnostics(project_path, state)
 
     # Embedded module content drift against each recorded commit_sha.
     module_content_drift = _module_content_drift_diagnostics(project_path, state)
@@ -276,6 +306,7 @@ def _compute_drift_diagnostics(
             "incomplete_modules": filesystem_drift["incomplete_modules"],
         },
         "managed_file_drift": managed_file_drift,
+        "region_drift": region_drift,
         "module_content_drift": module_content_drift,
         "version_drift": version_drift,
         "contract_vintage": contract_vintage,

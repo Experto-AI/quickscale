@@ -6,6 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping
 
+import click
+
 from quickscale_core.contracts.module_discovery import (
     ImproperlyConfigured,
     ModulePresenceState,
@@ -374,7 +376,20 @@ def _write_wiring_files(
         _write_ci_environment(project_path, ci_entries)
         _seed_local_environment(project_path, ci_entries)
         _write_operations_page(project_path, operations_page)
-        sync_project_block_regions(project_path, project_blocks)
+        region_result = sync_project_block_regions(project_path, project_blocks)
+        if region_result.missing_markers:
+            missing = ", ".join(
+                f"{marker.relative_path} [{marker.title}]"
+                for marker in region_result.missing_markers
+            )
+            click.secho(
+                "⚠️  Managed region marker pairs are missing and were left "
+                f"untouched: {missing}. Add each pair, then run "
+                "'quickscale apply --confirm-contract-adoption' (or "
+                "'quickscale update' when the project embeds modules) to "
+                "refresh and record the region.",
+                fg="yellow",
+            )
     except Exception as error:
         return False, f"Failed to write managed wiring files: {error}"
     return True, "Managed wiring files regenerated"

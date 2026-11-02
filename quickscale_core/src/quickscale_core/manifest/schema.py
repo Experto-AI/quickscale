@@ -22,6 +22,11 @@ MANAGED_FILE_ROOT_PREFIX = "quickscale_managed/"
 #: CI pins, lockfiles, or a dependency-only update).
 CONTRACT_STEP_CLASSES = frozenset({"managed", "region", "manual", "informational"})
 
+#: The classes an apply/update run writes and records without the bulk
+#: confirmation flag (SA336b).  A project whose only unadopted steps are
+#: these is not blocked: the deterministic write is the adoption.
+MECHANICAL_CONTRACT_STEP_CLASSES = frozenset({"managed", "region"})
+
 
 @dataclass(frozen=True)
 class ManagedFileDeclaration:

@@ -193,6 +193,7 @@ first.
 | --- | --- | --- |
 | `modules/<name>/` — module code, including its Django templates and static files | Yes | Local edits are unsupported; `quickscale update` refuses and lists them unless `--allow-local-changes` is passed. |
 | Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
+| Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
 | `frontend/` — the React app | Never, except the managed `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, and `frontend/src/quickscaleSeam.hooks.ts` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
 | `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
 | Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
@@ -204,9 +205,12 @@ compares the adopted contract steps recorded in `.quickscale/state.yml` with the
 generated-project declaration and each installed module's declared step id. An old or
 unknown legacy project stops before mutation and names each outstanding generated-project step and
 each incompatible module or command, with its minimum and manual adoption steps. Fresh projects
-without state keep the normal generation flow.
+without state keep the normal generation flow. A step classified `managed` or `region` does not
+stop `quickscale apply` or `quickscale update`: the command rewrites that managed file or
+marker-paired region and records the step itself. The `manual` and `informational` classes still
+need the confirmation described next.
 
-After completing every named adoption step, repeat the command with
+After completing every named manual adoption step, repeat the command with
 `--confirm-contract-adoption` to record the adopted vintage in `.quickscale/state.yml`, or with
 `--acknowledge-contract-vintage` to proceed for that invocation only. Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
@@ -218,8 +222,9 @@ from the installed modules — which is how an adoption step whose
 deliverable is managed wiring, such as the SA217 settings schema, completes. Such a step therefore
 runs in this order: make and commit the manual edit (`quickscale update` refuses a dirty tree),
 then run `quickscale update --confirm-contract-adoption`, which updates the embedded modules,
-regenerates the wiring, and records the adoption; a confirmed no-delta `quickscale apply`
-regenerates the wiring the same way. Only the recording option advances `project_contract`, and
+regenerates the wiring, and records the adoption; a no-delta `quickscale apply` also
+regenerates the wiring when a managed or region step is pending, and
+`quickscale apply --confirm-contract-adoption` does so while manual steps remain. Only the recording option advances `project_contract`, and
 once it does, the project needs no flag again until a later vintage increase.
 
 For the shared-design step declared in the project-level contract, adopt all of the following

@@ -202,7 +202,7 @@ When modules are embedded or applies are recorded, QuickScale writes:
 
 Rules:
 - `quickscale.yml` is user-edited desired state.
-- `.quickscale/state.yml` is the sole authoritative applied-state store (system-managed). It carries consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`) and managed-file drift records (`managed_files`).
+- `.quickscale/state.yml` is the sole authoritative applied-state store (system-managed). It carries consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`), managed-file drift records (`managed_files`), and marker-paired region body hashes (`managed_regions`).
 - Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only: read-through imported when `state.yml` lacks consolidated sections, ignored when consolidated sections are present. Leftover legacy files may remain on disk as ignored compatibility debris.
 - Generated projects remain standalone even when modules are embedded.
 

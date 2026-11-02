@@ -1,5 +1,6 @@
 """Tests for quickscale status command"""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -680,6 +681,7 @@ class TestStatusM2DriftDiagnostics:
             assert "managed_files_consolidated" in drift
             assert "filesystem_drift" in drift
             assert "managed_file_drift" in drift
+            assert "region_drift" in drift
             assert "version_drift" in drift
 
     def test_consolidated_state_detected(self):
@@ -880,3 +882,113 @@ class TestStatusM2DriftDiagnostics:
             fs = data["drift"]["filesystem_drift"]
             assert "orphan_mod" in fs["orphaned_modules"]
             assert "missing_mod" in fs["missing_modules"]
+
+
+class TestStatusRegionDrift:
+    """Status reports managed-region marker and body drift (SA336b)."""
+
+    @staticmethod
+    def _write_state(root: Path, managed_regions: list[dict] | None = None) -> None:
+        os.makedirs(root / ".quickscale", exist_ok=True)
+        state = {
+            "version": "1",
+            "project": {
+                "slug": "testapp",
+                "package": "testapp",
+                "theme": "showcase_react",
+                "created_at": "2025-12-01T10:00:00",
+                "last_applied": "2025-12-01T12:00:00",
+            },
+            "modules": {},
+        }
+        if managed_regions is not None:
+            state["managed_regions"] = managed_regions
+        (root / ".quickscale" / "state.yml").write_text(yaml.dump(state))
+
+    @staticmethod
+    def _write_makefile(root: Path, body: str = "RENDERED := content\n") -> None:
+        (root / "Makefile").write_text(
+            "USER_LINE := original\n"
+            "# QuickScale module make targets (managed)\n"
+            f"{body}"
+            "# End QuickScale module make targets\n"
+            "USER_TAIL := original\n"
+        )
+
+    def test_json_reports_a_missing_marker_pair(self):
+        """A file without a marker pair is reported, not silently ignored."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_state(Path("."))
+            Path("Makefile").write_text(".DEFAULT_GOAL := help\n")
+
+            result = runner.invoke(status, ["--json"])
+
+            assert result.exit_code == 0, result.output
+            entries = json.loads(result.output)["drift"]["region_drift"]
+            assert {
+                (entry["path"], entry["region"], entry["state"]) for entry in entries
+            } == {
+                ("Makefile", "module make targets", "markers_missing"),
+            }
+
+    def test_text_reports_a_missing_marker_pair(self):
+        """The text surface names the missing pair and the repair."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_state(Path("."))
+            Path("Makefile").write_text(".DEFAULT_GOAL := help\n")
+
+            result = runner.invoke(status, [])
+
+            assert result.exit_code == 0, result.output
+            assert "Region drift" in result.output
+            assert (
+                "Makefile [module make targets]: missing marker pair" in result.output
+            )
+            assert "Add each missing marker pair" in result.output
+
+    def test_json_reports_a_modified_region_body(self):
+        """A body edit is drift; an edit outside the markers is user-owned."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            body = "RENDERED := content"
+            self._write_state(
+                Path("."),
+                managed_regions=[
+                    {
+                        "path": "Makefile",
+                        "region": "module make targets",
+                        "hash": hashlib.sha256(body.encode()).hexdigest(),
+                    }
+                ],
+            )
+            self._write_makefile(Path("."))
+            clean = runner.invoke(status, ["--json"])
+            assert clean.exit_code == 0, clean.output
+            assert json.loads(clean.output)["drift"]["region_drift"] == []
+
+            makefile = Path("Makefile")
+            makefile.write_text(
+                makefile.read_text().replace(
+                    "USER_LINE := original", "USER_LINE := edited"
+                )
+            )
+            outside_edit = runner.invoke(status, ["--json"])
+            assert outside_edit.exit_code == 0, outside_edit.output
+            assert json.loads(outside_edit.output)["drift"]["region_drift"] == []
+
+            makefile.write_text(
+                makefile.read_text().replace(
+                    "RENDERED := content", "RENDERED := edited"
+                )
+            )
+            body_edit = runner.invoke(status, ["--json"])
+            assert body_edit.exit_code == 0, body_edit.output
+            assert json.loads(body_edit.output)["drift"]["region_drift"] == [
+                {
+                    "path": "Makefile",
+                    "region": "module make targets",
+                    "state": "modified",
+                }
+            ]

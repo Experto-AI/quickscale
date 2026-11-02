@@ -567,6 +567,10 @@ def _enforce_apply_contract_vintage_preflight(
         module_names,
         operation="'quickscale apply'",
         acknowledged=acknowledged or confirmed,
+        allow_mechanical_steps=True,
+        applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
+            output_path
+        ),
     )
 
 
@@ -584,21 +588,30 @@ def _record_regenerated_wiring_hashes(ctx: ApplyContext) -> None:
     if state is None:
         return
     _project_state_hashes.record_managed_file_hashes(
-        state.managed_files, ctx.output_path, ctx.qs_config.project.package
+        state.managed_files,
+        ctx.output_path,
+        ctx.qs_config.project.package,
+        managed_regions=state.managed_regions,
     )
     state_manager.save_state(state)
 
 
-def _regenerate_and_record_adoption(ctx: ApplyContext) -> bool:
-    """Regenerate managed wiring, then record the confirmed adoption.
+def _regenerate_and_record_adoption(
+    ctx: ApplyContext,
+    *,
+    mechanical_only: bool = False,
+) -> bool:
+    """Regenerate managed wiring, then record the adoption it applied.
 
     Adopting the current generation contract includes its managed wiring: an
     older ``settings/modules.py`` without the release's schema would leave
-    every installed module refusing startup.  The regenerated files' hashes
-    are recorded before the adoption so the project does not report
-    QuickScale's own regeneration as drift.  Nothing is recorded when the
-    regeneration fails, so a project can never acknowledge a contract it did
-    not receive.
+    every installed module refusing startup.  The regenerated files' and
+    managed regions' hashes are recorded before the adoption so the project
+    does not report QuickScale's own regeneration as drift.  Nothing is
+    recorded when the regeneration fails, so a project can never acknowledge
+    a contract it did not receive.  With *mechanical_only*, only the managed
+    and region steps the write applied are recorded; the remaining manual
+    steps stay behind.
     """
     embedded_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
     if not _regenerate_managed_wiring_for_apply(ctx, embedded_modules):
@@ -612,18 +625,53 @@ def _regenerate_and_record_adoption(ctx: ApplyContext) -> bool:
     current_state = _project_state_manager.ProjectStateManager(
         ctx.output_path
     ).load_state()
-    _contract_vintage.record_contract_adoption(current_state, ctx.output_path)
+    if mechanical_only:
+        _contract_vintage.record_mechanical_contract_adoption(
+            current_state, ctx.output_path
+        )
+    else:
+        _contract_vintage.record_contract_adoption(current_state, ctx.output_path)
     return True
 
 
-def _record_confirmed_adoption(ctx: ApplyContext) -> bool | None:
-    """Record a confirmed contract adoption under the apply advisory lock.
+def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
+    """Return whether a mechanical step awaits apply's deterministic write.
+
+    Loose test doubles expose arbitrary attributes as truthy mocks; the
+    production context always carries a real state object, so anything else
+    means there is nothing to evaluate.
+    """
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    step_classes = (
+        _contract_vintage.applied_mechanical_step_classes(output_path)
+        if isinstance(output_path, Path)
+        else None
+    )
+    return bool(
+        _contract_vintage.pending_mechanical_step_ids(
+            existing_state,
+            step_classes=step_classes,
+        )
+    )
+
+
+def _record_confirmed_adoption(
+    ctx: ApplyContext,
+    *,
+    mechanical_only: bool = False,
+) -> bool | None:
+    """Record a contract adoption under the apply advisory lock.
 
     The locked section re-reads authoritative state and recomputes the delta
     before acting, so a concurrent apply that landed between the pre-lock
     read and the lock cannot be overwritten by a regeneration built from the
     stale context.  Returns ``None`` when the no-delta premise no longer
     holds; the caller aborts rather than acting on a stale desired snapshot.
+    With *mechanical_only*, only the managed/region steps the regeneration
+    applied are recorded.
     """
     lock = _advisory_lock.AdvisoryLock(ctx.output_path, operation="apply")
     try:
@@ -637,6 +685,6 @@ def _record_confirmed_adoption(ctx: ApplyContext) -> bool | None:
         _refresh_context_after_lock(ctx)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
-        return _regenerate_and_record_adoption(ctx)
+        return _regenerate_and_record_adoption(ctx, mechanical_only=mechanical_only)
     finally:
         lock.release()
