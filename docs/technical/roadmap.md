@@ -88,7 +88,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA337.b (after SA337.a) | no | yes | yes |
-| 2 | SA334.1 | yes | yes | yes |
+| 2 | SA334.2 | yes | yes | yes |
 | 3 | SA335 (beside it: SA337.a, SA277 (b)) | yes | yes | yes |
 
 ### Ownership and merge coordination
@@ -127,12 +127,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
   The slices are independent and file-disjoint; the email-fallback slice was a Track 1 handoff.
 
   **Slices:**
-  - [ ] (1) React shell route (Tier 1, Track 2). Audit `react-shell-route-capturing-group` (S2).
-    Use `r"^(?:profile|settings)/?$"`; audit every shell `re_path` in `runtime/urls.py` and the
-    manifest `spa_routes` emitted by `module_wiring.py`; add a test that resolves `/settings/` and
-    `/profile/` against a request-only function view. Acceptance: both 200; no shell route passes
-    a positional argument. `bap-web` needs no project-side change. Context:
-    [React shell route](#sa334-context--react-shell-route).
+  - [x] (1) React shell route (Tier 1, Track 2).
   - [ ] (2) Notifications admin and shared read-only contract (Tier 2-full, Track 2). Audits
     `notifications-admin-recipient-count` and coherence `readonly-admin-computed-fields`. Make
     `ReadOnlyAdminMixin.get_readonly_fields` return the union of model fields, declared/super
@@ -278,7 +273,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 The [architecture audit](../others/arch-audit.md), [technical audit](../others/tech-audit.md) and
 [coherence audit](../others/coherence-audit.md) own deferred findings, watch notes, and their growth
-triggers; items stay there until a trigger fires. The three `SA334 context` sections are
+triggers; items stay there until a trigger fires. The remaining `SA334 context` sections are
 not deferred work. Standing scope rules, presence contracts, and resource safeguards live
 in [decisions](decisions.md) and
 [validation policy](validation_policy.md#candidate-review-and-integration).
@@ -321,17 +316,6 @@ Found on production `bap-web`; hot-patched in `bap-web`'s copy of the notificati
    `generator/templates/project_name/settings/production.py.j2` fell back to
    `noreply@`/`server@`/`admin@{{ project_name }}.com`. On `bap-web` `ADMINS` went to
    `admin@bap-web.com` (no DNS), so production error mail bounced unseen. Fixed in slice 5.
-
-<a id="sa334-context--react-shell-route"></a>
-
-### SA334 context — React shell route passes a positional argument (QuickScale, core runtime)
-
-Production `bap-web` `/settings` and `/profile` return 500
-`TypeError: react_shell_view() takes 1 positional argument but 2 were given`.
-`compose_managed_urlpatterns` (`quickscale_core/runtime/urls.py`) registers
-`re_path(r"^(profile|settings)/?$", react_shell_view)`; the capturing group passes the matched
-segment positionally. The generated `TemplateView.as_view()` shell tolerates it; a project-owned
-function view `def react_shell_view(request)` crashes.
 
 <a id="deferred-property-portal"></a>
 

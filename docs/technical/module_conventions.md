@@ -880,9 +880,9 @@ mapping that mirrors this section.
   module only.
 - ✅ Project-namespace route names for module pages served by the module's own URLconf are
   `quickscale_<module>:<name>` (rule 2). A host-rendered shell route carries the module stem in a
-  flat project route name (`quickscale_crm_shell`): Django resolves one resolver per namespace, so
-  a second include cannot share the module's `quickscale_<module>` namespace and a colon form
-  cannot reverse.
+  flat project route name (`quickscale_crm_shell`): one resolver per namespace, so a second
+  include cannot share it and a colon form cannot reverse. Every shell route, manifest
+  `spa_routes` included, is non-capturing: a request-only shell view receives only the request.
 - ✅ The theme seam carries each API-bearing module's API base (`moduleApiPaths`), resolved from
   the module's URL names at rule 7's `<mount>api/` boundary and rendered by the `quickscale_seam`
   library like `modulePaths` (rule 31), and the theme's API clients read it.
