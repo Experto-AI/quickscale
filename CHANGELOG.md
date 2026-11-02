@@ -43,6 +43,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Generated error mail never invents a domain.** Production settings derive
     `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
+  - **The website-migration smoke gate proves the 0.90.0 line.** Its declared source window moves to
+    `>=0.88.0,<0.91.0`, so the gate exercises donors from 0.88.0 and 0.89.0 against the current
+    generator.
   - **The generated-project automation gate runs in the publish preflight.** The publish workflow
     provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
     test, migrate, and healthcheck commands before building or publishing, and the local make
