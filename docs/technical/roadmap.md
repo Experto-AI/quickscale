@@ -30,8 +30,7 @@ Sessions measure state instead of trusting this text.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA334 | Land the post-cutover QuickScale fixes and their shared admin/webhook contracts | 2 | — | Required |
-| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | SA334 | Required |
+| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | — | Required |
 | SA337 | Bind the generated-project automation gate to hosted CI and the release preflight | 3 | — | Required |
 | SA338 | Give uploaded media an owner and a purge deletion path | 2 | SA336 | Optional |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
@@ -41,7 +40,7 @@ Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-t
 
 ```text
 Track 1: SA334.5 (email fallback) done ─► SA337.b (release preflight, after SA337.a)
-Track 2: SA334.1–4 ─► SA338 (after SA336)
+Track 2: SA334 done ─► SA338 (after SA336)
 Track 3: SA335 done ─► SA337.a done ∥ SA277 (b) ─► SA336 (after SA334.1) ─► SA339 (after SA338)
      portal (deferred): SA153 ─► SA154
 ```
@@ -87,7 +86,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA337.b | yes | yes | yes |
-| 2 | SA334.4 | yes | yes | yes |
+| 2 | SA338 (after SA336) | no | yes | yes |
 | 3 | SA277 (b) (then SA336) | yes | yes | yes |
 
 ### Ownership and merge coordination
@@ -121,25 +120,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 ### Track 2
 
-- [ ] **SA334 — Land the post-cutover QuickScale fixes and their shared admin/webhook contracts.**
-
-  The slices are independent and file-disjoint; the email-fallback slice was a Track 1 handoff.
-
-  **Slices:**
-  - [x] (1) React shell route (Tier 1, Track 2).
-  - [x] (2) Notifications admin and shared read-only contract (Tier 2-full, Track 2).
-  - [x] (3) Notifications unmatched webhook and rule 26 (Tier 2-fast, Track 2).
-  - [ ] (4) Tenant admin default organization (Tier 2-fast, Track 2). Audit
-    `tenant-admin-default-org`. When a platform operator has no resolved organization and exactly
-    one non-personal organization exists, or the System organization exists, default to it and
-    show an "organization not selected" notice; non-operators still fail closed. The
-    `tenant-admin-authority` watchlist remains; no non-superuser staff account is introduced.
-    Acceptance: a fresh superuser session lists System forms and submissions under the restricted
-    runtime role; tests cover both. Context:
-    [tenant admin](#sa334-context--tenant-admin-default-organization).
-  - [x] (5) Generated email fallback (Tier 1, Track 1). Audit `generated-email-fallback-domain`.
-
-  `bap-web` then drops its local notifications hot-patch (`b3d45589`) by updating QuickScale.
+- [x] **SA334 — Land the post-cutover QuickScale fixes and their shared admin/webhook contracts.**
 
 - [ ] **SA338 — Give uploaded media an owner and a purge deletion path.**
 
@@ -265,11 +246,13 @@ Project-owned follow-ups; they are not QuickScale tickets.
 
 ### SA334 context — tenant admin default organization (QuickScale, orgs module)
 
-Production `/admin/` shows empty Forms and Form submissions changelists although the submission
-exists (`__system__`). Not a data defect: `TenantModelAdmin`
-(`quickscale_modules_orgs/admin.py`) resolves the organization from VIEW-AS, then the
-`organization__id__exact` filter, then the session, and otherwise fails closed (empty list,
-HTTP 200). Workaround: choose **System** in the changelist's "organization" filter, or use VIEW-AS.
+Production `/admin/` showed empty Forms and Form submissions changelists although the submission
+existed (`__system__`). Not a data defect: `TenantModelAdmin`
+(`quickscale_modules_orgs/admin.py`) resolved the organization from VIEW-AS, then the
+`organization__id__exact` filter, then the session, and otherwise failed closed (empty list,
+HTTP 200). Resolved by slice (4): a platform operator with no resolved organization defaults to the
+System organization (or the sole non-personal organization) and sees an "organization not selected"
+notice; non-operators stay fail-closed.
 
 <a id="sa334-context--notifications"></a>
 

@@ -170,7 +170,10 @@ class OrganizationInvitationAdmin(admin.ModelAdmin):
 #   2. Explicit request selection (POST form field or GET list filter)
 #   3. Session persistence (ACTIVE_ORG_SESSION_KEY)
 #
-# When no org is resolved the admin fails closed (empty queryset).
+# When those sources resolve no org, a platform operator falls back to the
+# System organization, or to the sole non-personal organization, and sees an
+# "organization not selected" notice.  Every other unresolved case keeps the
+# admin fail-closed (empty queryset).
 # ---------------------------------------------------------------------------
 
 
@@ -243,19 +246,74 @@ def _resolve_active_org_id(request: Any) -> uuid.UUID | None:
         return None
 
 
+DEFAULT_ADMIN_ORG_NOTICE = "Organization not selected"
+
+
+def _default_org_for_platform_operator(request: Any) -> Organization | None:
+    """Return a platform operator's fallback org, or ``None``.
+
+    A platform operator is a superuser (:func:`is_platform_operator`); a fresh
+    admin session starts without VIEW-AS, an explicit filter, or a session
+    selection.  Such a session defaults to the System organization when it
+    exists, otherwise to the only non-personal organization.  Two or more
+    non-personal organizations without System resolve to ``None``, and a
+    non-operator always resolves to ``None``; both cases keep the admin
+    fail-closed.
+    """
+    if not is_platform_operator(getattr(request, "user", None)):
+        return None
+
+    system_org = Organization.objects.filter(is_system=True).first()
+    if system_org is not None:
+        return system_org
+
+    candidates = list(Organization.objects.filter(is_personal=False)[:2])
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
+def _queue_org_selection_notice(
+    request: Any,
+    default_org: Organization | None,
+) -> None:
+    """Tell a platform operator that no organization was explicitly selected.
+
+    The notice is operator-only, matching the default itself.  Messages need
+    the message middleware; a request built without it (unit tests calling
+    :func:`_org_db_context` directly) simply gets no notice.
+    """
+    if not is_platform_operator(getattr(request, "user", None)):
+        return
+    if getattr(request, "_messages", None) is None:
+        return
+    if default_org is None:
+        messages.warning(
+            request,
+            f"{DEFAULT_ADMIN_ORG_NOTICE}; choose an organization to view its records.",
+        )
+        return
+    messages.info(
+        request,
+        f"{DEFAULT_ADMIN_ORG_NOTICE}; using the {default_org.name} organization.",
+    )
+
+
 @contextlib.contextmanager
 def _org_db_context(request: Any) -> Iterator[None]:
     """Context manager setting ContextVar and DB ``app.current_org_id``.
 
     Resolves the active org for *request* via :func:`_resolve_active_org_id`
-    and delegates to :func:`~quickscale_modules_orgs.current_org.org_scope`
-    (the blessed public API for entering org context).  ``org_scope``
-    internally wraps in ``transaction.atomic()`` and handles both
-    the ContextVar and ``SET LOCAL app.current_org_id`` so that
-    RLS-protected tables are visible.
+    and, when that resolves nothing, the platform-operator default from
+    :func:`_default_org_for_platform_operator`.  It then delegates to
+    :func:`~quickscale_modules_orgs.current_org.org_scope` (the blessed public
+    API for entering org context).  ``org_scope`` internally wraps in
+    ``transaction.atomic()`` and handles both the ContextVar and
+    ``SET LOCAL app.current_org_id`` so that RLS-protected tables are visible.
 
-    On the fail-closed path (no org or org not found) delegates to
-    ``org_scope(None)``.
+    A platform operator with no resolved org sees an "organization not
+    selected" notice beside the default.  On the fail-closed path (no
+    resolvable org, or a non-operator) delegates to ``org_scope(None)``.
 
     Stores the validated org result (``uuid.UUID | None``) on
     *request._validated_org_id* so downstream consumers such as
@@ -264,6 +322,13 @@ def _org_db_context(request: Any) -> Iterator[None]:
     """
     org_id = _resolve_active_org_id(request)
     if org_id is None:
+        default_org = _default_org_for_platform_operator(request)
+        _queue_org_selection_notice(request, default_org)
+        if default_org is not None:
+            request._validated_org_id = default_org.pk  # type: ignore[attr-defined]
+            with org_scope(default_org):
+                yield
+            return
         request._validated_org_id = None  # type: ignore[attr-defined]
         with org_scope(None):
             yield
@@ -300,10 +365,14 @@ class TenantModelAdmin(admin.ModelAdmin):
     2. Explicit request selection (POST form field ``organization`` or
        GET list filter ``organization__id__exact``).
     3. Session persistence (``ACTIVE_ORG_SESSION_KEY``).
+    4. Platform-operator default: the System organization when it exists,
+       otherwise the only non-personal organization, with an
+       "organization not selected" notice.
 
-    When no org is resolved the admin fails closed (empty queryset).
-    This is the generalization of the ``PerOrgAdminMixin`` pattern that
-    ``social/admin.py`` proves works under RLS.
+    A non-operator with no resolved org keeps the fail-closed behavior
+    (empty queryset).  This is the generalization of the
+    ``PerOrgAdminMixin`` pattern that ``social/admin.py`` proves works
+    under RLS.
     """
 
     # ------------------------------------------------------------------

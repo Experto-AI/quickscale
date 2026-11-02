@@ -40,6 +40,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Untracked webhook events are acknowledged.** The notifications webhook answers a verified
     Resend event it does not track — a non-`email.*` type or an unknown message id — with
     `200 {"status": "ignored"}` and records no delivery state, so the provider stops retrying it.
+  - **Tenant admin defaults to System.** A platform operator with no selected organization sees the
+    System organization's rows, or the sole non-personal organization's, with an "organization not
+    selected" notice instead of an empty changelist; non-operators stay fail-closed.
   - **Generated error mail never invents a domain.** Production settings derive
     `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.

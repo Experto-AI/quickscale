@@ -19,6 +19,7 @@ from quickscale_modules_orgs.admin import (
     OrganizationInvitationAdminForm,
     OrganizationMembershipAdmin,
     TenantModelAdmin,
+    _default_org_for_platform_operator,
     _explicit_org_from_request,
     _org_db_context,
     _persist_org_to_session,
@@ -30,6 +31,7 @@ from quickscale_modules_orgs._constants import (
 )
 from quickscale_modules_orgs.current_org import (
     get_current_org_id,
+    org_scope,
     reset_current_org_id,
     set_current_org_id,
 )
@@ -781,21 +783,30 @@ class TestTenantModelAdminEndToEnd:
         assert "Org A Link" in content
         assert "Org B Link" not in content
 
-    def test_changelist_shows_empty_when_no_session_org(
-        self, admin_client: Client, org: Organization
+    def test_changelist_shows_empty_when_no_default_org(
+        self,
+        admin_client: Client,
+        org_a: Organization,
+        org_b: Organization,
     ) -> None:
-        """The changelist should be empty (fail-closed) when no session org."""
+        """Multiple non-personal orgs without System leave no operator
+        default, so the changelist stays empty and shows the notice."""
         from quickscale_modules_social.models import SocialLink
 
-        set_current_org_id(org.pk)
-        try:
-            SocialLink.objects.create(
-                title="Some Link",
-                url="https://www.linkedin.com/company/test/",
-                organization=org,
-            )
-        finally:
-            reset_current_org_id()
+        _retire_seeded_system_org(slug="atlas", name="Atlas")
+        for organization, title in (
+            (org_a, "Org A Link"),
+            (org_b, "Org B Link"),
+        ):
+            set_current_org_id(organization.pk)
+            try:
+                SocialLink.objects.create(
+                    title=title,
+                    url=f"https://www.linkedin.com/company/{organization.slug}/",
+                    organization=organization,
+                )
+            finally:
+                reset_current_org_id()
         self._clear_session_org(admin_client)
         from django.urls import reverse
 
@@ -803,7 +814,10 @@ class TestTenantModelAdminEndToEnd:
             reverse("admin:quickscale_social_sociallink_changelist")
         )
         content = response.content.decode("utf-8")
-        assert "Some Link" not in content
+        assert response.status_code == 200
+        assert "Org A Link" not in content
+        assert "Org B Link" not in content
+        assert "Organization not selected" in content
 
     def test_change_view_loads_when_org_matches(
         self, admin_client: Client, org: Organization
@@ -831,6 +845,230 @@ class TestTenantModelAdminEndToEnd:
         )
         assert response.status_code == 200
         assert "Test Link" in response.content.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# TenantModelAdmin — platform-operator default organization
+# ---------------------------------------------------------------------------
+
+
+def _retire_seeded_system_org(
+    *,
+    slug: str,
+    name: str,
+    is_personal: bool = False,
+) -> Organization:
+    """Turn the forms-migration System seed into a normal org for a test.
+
+    The orgs suite installs forms, whose initial migration seeds the System
+    org.  Tests for the "no System" branches retire that seed instead of
+    deleting it, because the seeded preset forms keep a protected reference
+    to it.  A suite without the seed gets an equivalent fresh org.
+    """
+    retired = Organization.objects.filter(is_system=True).update(
+        is_system=False,
+        slug=slug,
+        name=name,
+        is_personal=is_personal,
+    )
+    if retired:
+        return Organization.objects.get(slug=slug)
+    return Organization.objects.create(name=name, slug=slug, is_personal=is_personal)
+
+
+def _create_system_form_and_submission() -> tuple[Any, Any]:
+    """Create one System-owned Form and FormSubmission for admin read tests."""
+    from quickscale_modules_forms.models import Form, FormSubmission
+
+    system_org = Organization.objects.get_system_org()
+    with org_scope(system_org):
+        form = Form.all_objects.create(
+            organization=system_org,
+            title="System Contact",
+            slug="system-contact",
+        )
+        submission = FormSubmission.all_objects.create(
+            organization=system_org,
+            form=form,
+        )
+    return form, submission
+
+
+@pytest.mark.django_db
+class TestTenantModelAdminDefaultOrg:
+    """A platform operator with no selected org gets a default and a notice."""
+
+    def test_fresh_superuser_lists_system_forms_and_submissions(
+        self, admin_client: Client
+    ) -> None:
+        """A fresh superuser session lists System forms and submissions and
+        sees the "organization not selected" notice on both changelists."""
+        form, _submission = _create_system_form_and_submission()
+
+        form_response = admin_client.get(
+            reverse("admin:quickscale_forms_form_changelist")
+        )
+        submission_response = admin_client.get(
+            reverse("admin:quickscale_forms_formsubmission_changelist")
+        )
+        form_content = form_response.content.decode("utf-8")
+        submission_content = submission_response.content.decode("utf-8")
+
+        assert form_response.status_code == 200
+        assert form.title in form_content
+        assert "Organization not selected" in form_content
+        assert submission_response.status_code == 200
+        assert form.title in submission_content
+        assert "Organization not selected" in submission_content
+
+    def test_operator_defaults_to_the_only_non_personal_org(
+        self, admin_client: Client
+    ) -> None:
+        """Without a System org, the only non-personal org is the default."""
+        from quickscale_modules_forms.models import Form
+
+        organization = _retire_seeded_system_org(slug="atlas", name="Atlas")
+        with org_scope(organization):
+            form = Form.all_objects.create(
+                organization=organization,
+                title="Atlas Contact",
+                slug="atlas-contact",
+            )
+
+        response = admin_client.get(reverse("admin:quickscale_forms_form_changelist"))
+        content = response.content.decode("utf-8")
+
+        assert response.status_code == 200
+        assert form.title in content
+        assert "Organization not selected" in content
+
+    def test_operator_prefers_system_over_other_organizations(
+        self, admin_client: Client, org_a: Organization
+    ) -> None:
+        """The System default wins when other non-personal orgs also exist."""
+        from quickscale_modules_forms.models import Form
+
+        system_form, _submission = _create_system_form_and_submission()
+        with org_scope(org_a):
+            org_form = Form.all_objects.create(
+                organization=org_a,
+                title="Org A Form",
+                slug="org-a-form",
+            )
+
+        response = admin_client.get(reverse("admin:quickscale_forms_form_changelist"))
+        content = response.content.decode("utf-8")
+
+        assert response.status_code == 200
+        assert system_form.title in content
+        assert org_form.title not in content
+
+    def test_operator_fails_closed_when_no_default_is_available(
+        self,
+        admin_client: Client,
+        org_a: Organization,
+        org_b: Organization,
+    ) -> None:
+        """Multiple non-personal orgs without System leave the admin fail-closed."""
+        from quickscale_modules_social.models import SocialLink
+
+        _retire_seeded_system_org(slug="atlas", name="Atlas")
+        set_current_org_id(org_a.pk)
+        try:
+            SocialLink.objects.create(
+                title="Org A Link",
+                url="https://www.linkedin.com/company/org-a/",
+                organization=org_a,
+            )
+        finally:
+            reset_current_org_id()
+
+        response = admin_client.get(
+            reverse("admin:quickscale_social_sociallink_changelist")
+        )
+        content = response.content.decode("utf-8")
+
+        assert response.status_code == 200
+        assert "Org A Link" not in content
+        assert "Organization not selected" in content
+
+    def test_session_org_takes_priority_over_the_operator_default(
+        self, rf: RequestFactory, superuser: Any, org_a: Organization
+    ) -> None:
+        """An existing session selection is never replaced by the default."""
+        Organization.objects.get_system_org()
+        request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org_a.pk)})
+        request.user = superuser
+
+        with _org_db_context(request):
+            assert request._validated_org_id == org_a.pk
+
+    def test_default_helper_returns_none_when_no_eligible_organization(
+        self, rf: RequestFactory, superuser: Any
+    ) -> None:
+        """A personal-only population resolves no default."""
+        _retire_seeded_system_org(
+            slug="personal-seed", name="Personal Seed", is_personal=True
+        )
+        request = _request_with_session(rf)
+        request.user = superuser
+
+        assert _default_org_for_platform_operator(request) is None
+
+    def test_default_helper_ignores_personal_organizations(
+        self, rf: RequestFactory, superuser: Any
+    ) -> None:
+        """A personal org is not a default candidate."""
+        _retire_seeded_system_org(
+            slug="personal-seed", name="Personal Seed", is_personal=True
+        )
+        team = Organization.objects.create(name="Team", slug="team")
+        request = _request_with_session(rf)
+        request.user = superuser
+
+        assert _default_org_for_platform_operator(request) == team
+
+    def test_non_operator_has_no_default(self, rf: RequestFactory) -> None:
+        """A non-superuser never receives the operator default."""
+        request = _request_with_session(rf)
+        request.user = type("FakeUser", (), {"is_superuser": False})()
+
+        assert _default_org_for_platform_operator(request) is None
+
+    def test_non_operator_changelist_stays_empty(self, org_a: Organization) -> None:
+        """A staff user without superuser stays fail-closed and gets no notice."""
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Permission
+
+        from quickscale_modules_forms.models import Form
+
+        with org_scope(org_a):
+            form = Form.all_objects.create(
+                organization=org_a,
+                title="Staff Hidden Form",
+                slug="staff-hidden-form",
+            )
+        staff = get_user_model().objects.create_user(
+            username="form-viewer",
+            email="form-viewer@example.com",
+            password="secret123",
+            is_staff=True,
+        )
+        staff.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="quickscale_forms",
+                codename="view_form",
+            )
+        )
+        client = Client()
+        client.force_login(staff)
+
+        response = client.get(reverse("admin:quickscale_forms_form_changelist"))
+        content = response.content.decode("utf-8")
+
+        assert response.status_code == 200
+        assert form.title not in content
+        assert "Organization not selected" not in content
 
 
 # ---------------------------------------------------------------------------
