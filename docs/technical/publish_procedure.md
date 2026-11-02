@@ -134,9 +134,9 @@ on an unpinned `uses:` ref or a workflow missing a top-level `permissions:` bloc
 `check-secret-scanning` fails on any secret in the working tree or reachable history that the
 expiring, justified entries in `scripts/secret_scan_suppressions.json` and the structural
 exclusions in `scripts/gitleaks.toml` do not cover. The set also runs the publish-bound
-`check-module-seals` freshness check together with `check-generated-workflow-lint`,
-`check-migration-hashes`, and `check-security-negative-probes`. None of these gates may be waived
-to publish.
+`check-module-seals` freshness check together with `check-generated-project-automation`,
+`check-generated-workflow-lint`, `check-migration-hashes`, and `check-security-negative-probes`.
+None of these gates may be waived to publish.
 
 ---
 

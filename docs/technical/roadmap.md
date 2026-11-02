@@ -6,7 +6,8 @@
 
 0.89.0 is live and published; the tree is at 0.90.0. The 0.90.0 release lands the post-cutover
 QuickScale fixes (SA334), a non-interactive CLI contract (SA335), content-verified deterministic
-contract adoption (SA336), and a hosted generated-project automation gate (SA337). Owner-aware media
+contract adoption (SA336), and a hosted and publish-preflight generated-project automation gate
+(SA337). Owner-aware media
 deletion (SA338, SA339) is optional for 0.90.0: its trigger is the first real upload or erasure. The
 property portal stays [deferred](#deferred-property-portal).
 
@@ -32,7 +33,6 @@ Sessions measure state instead of trusting this text.
 |---|---|---|---|---|
 | SA334 | Land the post-cutover QuickScale fixes and their shared admin/webhook contracts | 2 | — | Required |
 | SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | SA334 | Required |
-| SA337 | Bind the generated-project automation gate to hosted CI and the release preflight | 3 | — | Required |
 | SA338 | Give uploaded media an owner and a purge deletion path | 2 | SA336 | Optional |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
 | SA277 | Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt | 3 | — | Optional |
@@ -40,9 +40,9 @@ Sessions measure state instead of trusting this text.
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
-Track 1: SA334.5 (email fallback) done ─► SA337.b (release preflight, after SA337.a)
+Track 1: — (portal deferred)
 Track 2: SA334.1–4 ─► SA338 (after SA336)
-Track 3: SA335 done ─► SA337.a done ∥ SA277 (b) ─► SA336 (after SA334.1) ─► SA339 (after SA338)
+Track 3: SA335 done ─► SA277 (b) ─► SA336 (after SA334.1) ─► SA339 (after SA338)
      portal (deferred): SA153 ─► SA154
 ```
 
@@ -68,8 +68,6 @@ within it. Later batches wait only for the named predecessor.
 | SA336.b deterministic apply/update and region drift | arch `generated-contract-adoption-unverified` | 2-full | 3 | SA336.a | B |
 | SA336.c manual content/hash checks and tenant lane | arch `generated-contract-adoption-unverified` | 2-full | 3 | SA336.a | B |
 | SA336.d acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336.b, SA336.c, SA334.1 | C |
-| SA337.a hosted CI binding | tech `generated-project-automation-local-only` | 2-fast | 3 | — | A |
-| SA337.b release preflight | tech `generated-project-automation-local-only` | 2-fast | 1 | SA337.a | B |
 | SA338.a owner-aware media keys and migration | arch `media-ownership-unmodeled` (rank 3) | 2-full | 2 | SA336 | D |
 | SA338.b purge `DELETE_FILE` obligation | arch `media-ownership-unmodeled` | 2-full | 2 | SA338.a | D |
 | SA338.c media conformance test | arch `media-ownership-unmodeled` | 2-fast | 2 | SA338.a | D |
@@ -78,30 +76,30 @@ within it. Later batches wait only for the named predecessor.
 
 SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
 about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
-ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337.a has landed;
-SA277 (b) is the remaining Track 3 starter. SA338.a waits for SA336 so the media
+ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA277 (b) is the
+remaining Track 3 starter. SA338.a waits for SA336 so the media
 migration ships as a deterministic adoption step, not another self-asserted one.
 
 ### Track states
 
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA337.b | yes | yes | yes |
+| 1 | — (portal deferred) | no | — | yes |
 | 2 | SA334.4 | yes | yes | yes |
 | 3 | SA277 (b) (then SA336) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
 - Track 1: generated-project templates, the theme and managed hooks, release workflows, and
-  the deferred portal. Audit handoffs: the release preflight (SA337.b).
+  the deferred portal. Audit handoffs: none open.
 - Track 2: dependency manifests, locks and advisory disposition; module runtime code and tests in
   billing, CRM, orgs, auth, storage, forms, listings and notifications; media ownership keys and
   purge (SA338).
 - Track 3: `website_migration/`, apply/update state and CLI commands, the contract-vintage gate,
   backups and `dr_engine`, module manifests/READMEs, repository gates, supported-version
   fixtures, versioned upgrade prompt, and upgrade decision/operator guidance. Audit work: the CLI
-  contract (SA335), contract-adoption verification (SA336), the automation-gate registry/CI binding
-  (SA337.a), and media inventory/DR reconciliation (SA339).
+  contract (SA335), contract-adoption verification (SA336), and media inventory/DR reconciliation
+  (SA339).
 - One delivery candidate per track; serialize merges into `v90`.
 - **Conflict surface:** this roadmap, CHANGELOG, the three audits, `project_contract.yml`,
   `decisions.md`, `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, and
@@ -214,23 +212,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
     apply/update with no hand edit, or the manual step fails when the file is unchanged. A live
     two-version update remains an isolated experiment.
 
-- [ ] **SA337 — Bind the generated-project automation gate to hosted CI and the release preflight.**
-
-  Technical audit `generated-project-automation-local-only` (S3, promoted). The gate that runs a
-  freshly generated project's rendered CI test, migrate and healthcheck had `ci_job: null`; the
-  0.89.0 tag failed on generated artifacts the local gate did not exercise. Slice (a) binds it to
-  hosted CI; the release preflight remains. Keep the local make target.
-
-  **Slices:**
-  - [x] (a) Hosted CI binding (Tier 2-fast, Track 3). Set `ci_job` in `scripts/gate_registry.json`
-    and add the job to hosted CI using the provisioned PostgreSQL profile; keep `local-serial` and
-    `local-parallel`. Acceptance: a hosted run executes the gate on a generated project
-    (test/migrate/healthcheck).
-  - [ ] (b) Release preflight (Tier 2-fast, Track 1; after (a)). Add the gate to the release
-    preflight before a tag. Acceptance: the preflight fails when the gate fails; the local target
-    remains.
-
-  Land before the next tag.
+- [x] **SA337 — Bind the generated-project automation gate to hosted CI and the release preflight.**
 
 - [ ] **SA339 — Reconcile the media inventory with backup and restore.**
 
