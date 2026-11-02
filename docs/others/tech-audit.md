@@ -190,11 +190,13 @@ the delta (SA253, 2026-10-10); it is not an unreviewed delta change.
   `scripts/module_conventions` harness, migrations beyond constraints/RLS targets, and the docs tree.
 - **Skipped:** `bap-web` (external deployment), real Stripe/S3/Railway services, the full test suite,
   Playwright/E2E, the frontend bundle, and a fresh dependency audit. The prior accepted postcss
-  advisory was re-read, not re-run.
+  advisory was re-read, not re-run at audit time; the React theme lock refresh now resolves it (see
+  the reconciliation log).
 - **Audit tools:** no dependency auditor was run this pass. The Python lockfile changed in the
   review-tracked SA308 refresh, so the prior "no new advisories" claim is **not** re-established
-  here; the JS lockfile still carries the accepted postcss dev-only exception. A fresh `pnpm audit`
-  / `pip-audit` is residual risk. `ruff`/`mypy` were not run because the sweep is read-only and the
+  here; the JS lockfile carried the accepted postcss dev-only exception at audit time. The React
+  theme lock now resolves 6.1.5, and `pnpm audit` and `pnpm audit --prod` are clean on a fresh
+  generated project; `pip-audit` remains residual risk. `ruff`/`mypy` were not run because the sweep is read-only and the
   repository's gates are not the audit's subject. `git grep`,
   `git log/blame`, and read-only AST inspection were used. Empirical checks: (1) a scratch
   PostgreSQL 18.6 container created and destroyed by the audit proved `pg_dump` fails on a FORCE-RLS
@@ -473,7 +475,7 @@ items:
   - {id: media-storage-orphans, status: watchlist}
   - {id: backups-artifact-path-trust, status: watchlist}
   - {id: social-cache-bulk-invalidation, status: watchlist}
-  - {id: postcss-selector-parser-build-time-advisory, status: accepted}
+  - {id: postcss-selector-parser-build-time-advisory, status: resolved}
 ```
 
 ## Summary table
@@ -1034,7 +1036,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Tenant ORM/RLS | n/a | `TenantManager` + FORCE RLS | n/a | GUC per scope | `billing-credit-services-missing-org-scope`; `orgs-contextvar-leak-on-db-error` |
 | Caches / throttles | n/a | per-user/anon scopes | DRF rates | shared cache required | `social-cache-bulk-invalidation` |
 | Release pipeline | GitHub OIDC / tokens | least privilege, SHA pins | n/a | artifact promotion | none open |
-| Dependencies | n/a | lockfiles/pins | n/a | n/a | accepted postcss advisory; no fresh audit |
+| Dependencies | n/a | lockfiles/pins | n/a | n/a | postcss advisory retired; fresh audit clean |
 | Backups | n/a | operator/admin gate | checksum/format/migration identity | dump+sidecar | `backups-*` findings; F6 structural context |
 
 ## Fix order and batching
@@ -1150,8 +1152,8 @@ reviewers.
   fork's code with write secrets” (tag-triggered, no `pull_request_target`).
 - **Scanner hits dismissed:** no committed credential was found in HEAD (the matches are documented
   placeholders/test fixture strings); `gitleaks` was not run and history scanning is a tooling gap,
-  not a finding. No dependency hit was re-verified; the carried postcss advisory is the only
-  exception.
+  not a finding. No dependency hit was re-verified at audit time; the carried postcss advisory was
+  the only exception and is now retired by the React theme lock refresh.
 
 ## Structural smells
 
@@ -1251,13 +1253,13 @@ trigger. The chain pass reads this list.
 | `media-storage-orphans` | blog/listing media and avatars are deleted with the row only; no storage cleanup | an erasure/retention obligation covers media objects | not fired: the public-media contract defers this; add a cleanup job |
 | `backups-artifact-path-trust` | download/restore/purge treat a restored row's `local_path`/`snapshot.local_root_path` as authoritative | a crafted/restored DB row reaches the backup admin | not fired: the trusted-match upload path is the intended boundary; treat post-restore rows as data |
 | `social-cache-bulk-invalidation` | Django admin bulk delete does not invalidate the social public payload cache | a bulk delete is used on published social links | not fired: no bulk-delete workflow documented; add a post-delete signal |
-| `postcss-selector-parser-build-time-advisory` | **accepted** `GHSA-rj75-hqrm-r3gf` / `postcss-selector-parser@6.1.4`, dev-only build-time, owner Track 2, expires 2026-11-22 | a dependency/lockfile or exposure change; before expiry | carried: the current JS lock still resolves 6.1.4; the acceptance evidence was not re-run. Re-check `pnpm audit` and `pnpm audit --prod` on the next dependency change |
+| `postcss-selector-parser-build-time-advisory` | **resolved** `GHSA-rj75-hqrm-r3gf` / `postcss-selector-parser@6.1.4`, dev-only build-time, owner Track 2 | a dependency/lockfile or exposure change; before expiry | retired 2026-11-02: the React theme lock resolves 6.1.5, and `pnpm audit` and `pnpm audit --prod` are clean on a fresh generated project |
 
-The accepted advisory's evidence and recheck rule are the prior record: the dependency is a
-dev-only build-time path in the React starter (`tailwindcss` → `postcss-selector-parser@6.1.4`);
-both runtime images copy only `static/frontend/assets` and `favicon.svg`, never `node_modules`;
-`pnpm audit --prod` was clean at acceptance. A finding with no matching accepted entry blocks
-release.
+The prior acceptance recorded the dependency as a dev-only build-time path in the React starter
+(`tailwindcss` → `postcss-selector-parser@6.1.4`); both runtime images copy only
+`static/frontend/assets` and `favicon.svg`, never `node_modules`. The lock now resolves 6.1.5 and
+`pnpm audit --prod` remains clean, so the advisory is retired. A finding with no matching accepted
+entry blocks release.
 
 ## Questions that would change severity
 
@@ -1430,3 +1432,6 @@ release.
   clears a row whose IP is present or whose user agent is non-empty; and the webhook path locks the
   parent message before reconciling the delivery and re-aggregating its status, so sibling events
   serialize in dispatch's message-then-deliveries order).
+- 2026-11-02 — `postcss-selector-parser-build-time-advisory`: **resolved** (the React theme lock
+  resolves `postcss-selector-parser` 6.1.5, and `pnpm audit` and `pnpm audit --prod` are clean on
+  a fresh `showcase_react` project).

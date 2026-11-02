@@ -8,8 +8,8 @@ Ship 0.89.0 to production. The re-cut 0.89.0 is proven on `bap-web` `develop` (S
 orgs pins are fixed (SA328), the cutover plan is approved (SA329), and production runs it
 (SA330) at `SHIP_SHA` `86ba951b`; 0.89.0 is published to PyPI (SA331, 2026-11-01), and the old
 database is retired (SA332). A live 0.88.0 install moves to 0.89.0 on a fresh database. The next
-release clears the open Dependabot advisories (SA333) and lands the post-cutover QuickScale fixes
-(SA334). The property portal (SA153, SA154) can now be re-scheduled (see
+release lands the post-cutover QuickScale fixes (SA334). The property portal (SA153, SA154) can
+now be re-scheduled (see
 [Deferred — property portal](#deferred-property-portal)).
 
 The scheduling table owns track, dependencies, and release requirement. Ticket bodies own
@@ -30,15 +30,14 @@ Tier 3 slices with plan review: their risk is the irreversible operation itself.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA333 | Clear the open Dependabot advisories in the generated React theme lock | 2 | — | Required |
-| SA334 | Land the post-cutover QuickScale fixes (tenant admin, notifications, React shell route) | 2 | SA333 | Required |
+| SA334 | Land the post-cutover QuickScale fixes (tenant admin, notifications, React shell route) | 2 | — | Required |
 | SA277 | Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt | 3 | — | Optional |
 
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
 Track 1: — (portal deferred)
-Track 2: SA331 (publish) done ─► SA332 (retire) done ─► SA333 (advisories) ─► SA334 (post-cutover fixes)
+Track 2: SA331 (publish) done ─► SA332 (retire) done ─► SA333 (advisories) done ─► SA334 (post-cutover fixes)
 Track 3: SA277 (a) done ─► SA277 (b)
      portal (deferred): publication ─► SA153 ─► SA154
 ```
@@ -55,7 +54,7 @@ the project-owned extension as `0002+` migrations.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | — (portal deferred) | no: nothing queued | no: nothing queued | yes |
-| 2 | SA333 | yes: SA332 closed | yes | yes |
+| 2 | SA334 | yes: SA333 closed | yes | yes |
 | 3 | SA277 (b) | yes: SA330 accepted | yes: cutover evidence available | yes |
 
 ### Ownership and merge coordination
@@ -186,25 +185,7 @@ note in `bap-web/docs/` and an update to its ticket here.
 
 ### Track 2 — next release
 
-- [ ] **SA333 — Clear the open Dependabot advisories in the generated React theme lock.**
-
-  GitHub reports 8 open alerts (5 high, 3 moderate on 2026-11-01), all in
-  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/pnpm-lock.yaml`:
-  `undici` 8.11.2 (GHSA-4w7w-5xrc-9h26, GHSA-2m5v-pch6-74hx, GHSA-qrxm-fqhp-jwvm,
-  GHSA-xjj6-f33q-929c, GHSA-9fm3-97px-rjf6; patched 8.12.2), `zod` 3.25.76 (GHSA-mrhx-c7xc-m3w5;
-  patched 4.6.6), `postcss-selector-parser` 6.1.4 (GHSA-rj75-hqrm-r3gf; patched 6.1.5) and
-  `minimatch` 10.2.6 (GHSA-g3hv-75wg-m249; patched 11.0.1). `zod` is a runtime dependency
-  (`package.json.j2` `^3.25.0`), so its fix is a major upgrade to 4.x and must port the theme's
-  schemas; the others are transitive and move through lock refreshes or `pnpm.overrides`.
-  `bap-web` already carries `zod` 4.6.7 and the patched `undici`/`postcss-selector-parser`
-  (SA191d). Template changes need a `project_contract.yml` adoption step and the SA90 emission
-  manifest refresh.
-
-  **Acceptance:** the Dependabot alert list for the repository is empty (or each remaining alert
-  is dismissed with a recorded reason); `pnpm audit` on a freshly generated `showcase_react`
-  project is clean; the theme's lint, type-check, vitest and E2E checks pass; the contract
-  adoption step names the upgraded packages (Tier 2-fast; Tier 2-full if the `zod` 4 port
-  reaches generated module hooks).
+- [x] **SA333 — Clear the open Dependabot advisories in the generated React theme lock.**
 
 - [ ] **SA334 — Land the post-cutover QuickScale fixes (tenant admin, notifications, React shell route).**
 

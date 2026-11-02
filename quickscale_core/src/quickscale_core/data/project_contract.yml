@@ -476,3 +476,9 @@ steps:
     title: "Adopt the Django-runner-safe tenant-isolation skip"
     adoption_steps:
       - "Compare and manually adopt the current tests/test_tenant_isolation.py: when the orgs module is not installed, the module raises unittest.SkipTest instead of calling pytest.skip(allow_module_level=True), so `python manage.py test` (the Django unittest loader) skips the suite instead of reporting an import error. Pytest behavior is unchanged."
+
+  - id: sa333-react-theme-advisories
+    minimum: "0.89.0"
+    title: "Adopt the refreshed React theme dependency lock"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/package.json, frontend/pnpm-workspace.yaml, frontend/pnpm-lock.yaml, and frontend/src/components/forms/FormRenderer.tsx: `zod` moves to `^4.6.7` with the form schema ported to the zod 4 API, while the lock resolves `undici` 8.12.x, `postcss-selector-parser` 6.1.5, and `minimatch` 11.0.x through the workspace override. Refresh with `pnpm install --frozen-lockfile`, confirm `pnpm audit` and `pnpm audit --prod` report no known vulnerabilities, and rebuild the frontend (`pnpm build`)."

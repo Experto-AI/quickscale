@@ -22,8 +22,8 @@ interface FormRendererProps {
 
 type FormValues = Record<string, string>
 
-function buildZodSchema(fields: FormFieldSchema[]): z.ZodObject<Record<string, z.ZodTypeAny>> {
-  const shape: Record<string, z.ZodTypeAny> = {}
+function buildZodSchema(fields: FormFieldSchema[]): z.ZodType<FormValues, FormValues> {
+  const shape: Record<string, z.ZodType> = {}
   for (const field of fields) {
     // Honeypot and hidden fields: the visitor cannot fill them, so they
     // never block submission locally; the server's shaped response is
@@ -33,12 +33,15 @@ function buildZodSchema(fields: FormFieldSchema[]): z.ZodObject<Record<string, z
       continue
     }
 
-    let schema: z.ZodTypeAny
+    // z.email() and z.url() are string formats but not ZodString instances
+    // in zod 4, so select the string rules by field type instead.
+    const isStringField = field.field_type !== 'number'
+    let schema: z.ZodType
 
     if (field.field_type === 'email') {
-      schema = z.string().email('Please enter a valid email address')
+      schema = z.email('Please enter a valid email address')
     } else if (field.field_type === 'url') {
-      schema = z.string().url('Please enter a valid URL')
+      schema = z.url('Please enter a valid URL')
     } else if (field.field_type === 'number') {
       schema = z
         .string()
@@ -48,19 +51,25 @@ function buildZodSchema(fields: FormFieldSchema[]): z.ZodObject<Record<string, z
     }
 
     const rules = field.validation_rules
-    if (rules.min_length !== undefined && schema instanceof z.ZodString) {
-      schema = schema.min(rules.min_length, `Minimum ${rules.min_length} characters`)
+    if (rules.min_length !== undefined && isStringField) {
+      schema = (schema as z.ZodString).min(
+        rules.min_length,
+        `Minimum ${rules.min_length} characters`,
+      )
     }
-    if (rules.max_length !== undefined && schema instanceof z.ZodString) {
-      schema = schema.max(rules.max_length, `Maximum ${rules.max_length} characters`)
+    if (rules.max_length !== undefined && isStringField) {
+      schema = (schema as z.ZodString).max(
+        rules.max_length,
+        `Maximum ${rules.max_length} characters`,
+      )
     }
-    if (rules.regex !== undefined && schema instanceof z.ZodString) {
-      schema = schema.regex(new RegExp(rules.regex), 'Invalid format')
+    if (rules.regex !== undefined && isStringField) {
+      schema = (schema as z.ZodString).regex(new RegExp(rules.regex), 'Invalid format')
     }
 
     if (field.required) {
-      if (schema instanceof z.ZodString) {
-        schema = schema.min(1, `${field.label} is required`)
+      if (isStringField) {
+        schema = (schema as z.ZodString).min(1, `${field.label} is required`)
       }
     } else {
       schema = schema.optional()
@@ -68,7 +77,10 @@ function buildZodSchema(fields: FormFieldSchema[]): z.ZodObject<Record<string, z
 
     shape[field.name] = schema
   }
-  return z.object(shape)
+  // Every field resolves to a string (optional fields are seeded with '' by
+  // buildDefaultValues), which z.object's Record<string, unknown> output
+  // cannot express without per-field generics.
+  return z.object(shape) as unknown as z.ZodType<FormValues, FormValues>
 }
 
 function buildDefaultValues(fields: FormFieldSchema[]): FormValues {

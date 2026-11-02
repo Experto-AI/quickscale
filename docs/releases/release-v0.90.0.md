@@ -1,0 +1,33 @@
+# Release v0.90.0 — Post-Cutover Maintenance
+
+**Date:** 2026-11-02 · **Status:** Prepared release artifact
+
+## Summary
+
+The generated `showcase_react` starter now resolves patched versions of `zod`, `undici`,
+`postcss-selector-parser`, and `minimatch`, and its form schema uses the zod 4 API. A freshly
+generated project's full and production dependency audits report no known vulnerabilities.
+
+Existing projects adopt the current frontend dependency files together; the zod upgrade is a
+major-version change that touches the generated form schema.
+
+## Highlights
+
+- **Patched React theme dependencies.** A fresh `showcase_react` project resolves zod 4.6.7,
+  undici 8.12.x, postcss-selector-parser 6.1.5, and minimatch 11.0.x, with no known
+  vulnerabilities in the full or production audit.
+
+## Breaking changes
+
+- **zod 4.** The theme's form schema moves from zod 3 to zod 4 and uses `z.email()`/`z.url()` for
+  typed fields. A project that keeps its earlier `frontend/src/components/forms/FormRenderer.tsx`
+  or lockfile will fail type-checking or keep resolving the advisory-affected packages; adopt the
+  four dependency files together.
+
+## Upgrade steps
+
+1. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
+   `frontend/pnpm-lock.yaml`, and `frontend/src/components/forms/FormRenderer.tsx` together. The
+   workspace override resolves `minimatch` 11; the lock resolves the patched `zod`, `undici`, and
+   `postcss-selector-parser` versions; and the form schema uses the zod 4 API.
+2. Run `pnpm install --frozen-lockfile` and rebuild the frontend with `pnpm build`.

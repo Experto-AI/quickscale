@@ -13,6 +13,7 @@ TICKET = r"SA\d+[a-z]?"
 RETAINED_CLOSED_TICKETS = {
     "SA331",
     "SA332",
+    "SA333",
     "SA152",
     "SA160",
     "SA177",
