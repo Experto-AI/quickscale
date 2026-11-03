@@ -7,19 +7,23 @@
 0.89.0 is live and published; the tree is at 0.90.0. The 0.90.0 release lands the post-cutover
 QuickScale fixes (SA334), a non-interactive CLI contract (SA335), content-verified deterministic
 contract adoption (SA336), and a hosted and publish-preflight generated-project automation gate
-(SA337). Owner-aware media
-deletion (SA338, SA339) is optional for 0.90.0: its trigger is the first real upload or erasure. The
-property portal stays [deferred](#deferred-property-portal).
+(SA337). The 2026-11-03 audits add two small required fixes: the region-drift hint (SA340) and the
+orphaned naming draft (SA341). Owner-aware media deletion (SA338, SA339) is optional for 0.90.0: its
+trigger is the first real upload or erasure. The property portal stays
+[deferred](#deferred-property-portal).
 
-The scheduling table owns track, dependencies, and release requirement. Ticket bodies own
-context, scope, acceptance, and each slice's tier; [CHANGELOG.md](../../CHANGELOG.md) preserves
+The scheduling table owns each ticket's lead track, ticket-level dependencies, and release
+requirement; the slice table below owns each slice's tier, track, and dependencies. Ticket bodies own
+context, scope, and acceptance; [CHANGELOG.md](../../CHANGELOG.md) preserves
 history.
 
 **Sizing.** Every slice carries an Adaptive tier
 (Adaptive `docs/guides/operator-guide.md` § Planning and implementation):
 Tier 1 is one bounded low-risk concern within direct context fit; Tier 2-fast is a specified
 change with known targets, acceptance, and checks; Tier 2-full is one whose callers, mechanism,
-or environment still need discovery, or that carries an open strategic choice. No Tier 3 is queued.
+or environment still need discovery, or that carries an open strategic choice. No Tier 3 is queued:
+SA336 (c) and SA339 were Tier 3 as written and are split below. A slice whose plan finds a named
+high-risk failure stops and is re-split rather than proceeding under its tier.
 
 **Execution model.** Each ticket is handed to an AI session from a cold context. The human approves
 operator gates only: every push, tag push, Railway change, restore, deletion, and PyPI upload.
@@ -31,73 +35,74 @@ Sessions measure state instead of trusting this text.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | — | Required |
-| SA338 | Give uploaded media an owner and a purge deletion path | 2 | SA336 | Optional |
+| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | SA340 | Required |
+| SA338 | Give uploaded media an owner and a purge deletion path | 2 | — | Optional |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
+| SA340 | State the scope of `--confirm-contract-adoption` in the region-drift remediation | 1 | — | Required |
+| SA341 | Link the naming-conventions draft from the docs index | 1 | — | Required |
 
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
-Track 1: — (portal deferred)
-Track 2: SA334 done ─► SA338 (after SA336)
-Track 3: SA335 done ─► SA277 (b) done ─► SA336 (after SA334.1) ─► SA339 (after SA338)
+         Wave A (now)      Wave B              Wave C              Wave D
+Track 1: SA340, SA341  ─►  SA336 (c3)      ─►  SA339 (a)
+Track 2: SA338 (a)     ─►  SA338 (b)       ─►  SA339 (b)
+Track 3: SA336 (c1)    ─►  SA336 (c2)      ─►  SA336 (c4)      ─►  SA336 (d) ─► SA339 (c)
      portal (deferred): SA153 ─► SA154
 ```
 
-Arrows are queue order; table dependencies gate ticket completion. SA334's slices are independent. Module migration history is
+Arrows are queue order; table dependencies gate ticket completion. Each wave runs its tracks at the
+same time. SA340 and SA341 are independent of each other. Module migration history is
 frozen: a module schema change ships as a new migration, and SA153's tables live in the
 project-owned extension as `0002+` migrations.
 
 ### Audit integration — tiering, tracks and batches
 
-Each open 2026-11-02 audit finding maps to at least one slice below; the parent ticket carries the acceptance from the
-audit. `Batch A` is the set with no audit prerequisite; a track's own queue can still serialize
-within it. Later batches wait only for the named predecessor.
+Each open 2026-11-03 audit finding maps to at least one slice below. A wave starts when its
+predecessors in the Depends on column have merged; a track's queue can still serialize within it.
 
-| Task (slice) | Audit finding(s) | Tier | Track | Depends on | Batch |
+| Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA334.1 React shell route | tech `react-shell-route-capturing-group` (S2) | 1 | 2 | — | A |
-| SA334.2 notifications admin computed field and shared mixin | tech `notifications-admin-recipient-count`; coherence `readonly-admin-computed-fields` | 2-full | 2 | — | A |
-| SA334.3 notifications unmatched webhook and rule 26 | tech `notifications-webhook-unmatched-event`; coherence `webhook-unmatched-event-policy` | 2-fast | 2 | — | A |
-| SA334.4 tenant admin default organization | tech `tenant-admin-default-org` | 2-fast | 2 | — | A |
-| SA334.5 generated email fallback | tech `generated-email-fallback-domain` | 1 | 1 | — | A |
-| SA335 CLI non-interactive contract | arch `cli-headless-gap` (rank 2) | 2-fast | 3 | — | A |
-| SA336.a step classification and gate | arch `generated-contract-adoption-unverified` (rank 1) | 2-full | 3 | SA335 | B |
-| SA336.b deterministic apply/update and region drift | arch `generated-contract-adoption-unverified` | 2-full | 3 | SA336.a | B |
-| SA336.c manual content/hash checks and tenant lane | arch `generated-contract-adoption-unverified` | 2-full | 3 | SA336.a | B |
-| SA336.d acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336.b, SA336.c, SA334.1 | C |
-| SA338.a owner-aware media keys and migration | arch `media-ownership-unmodeled` (rank 3) | 2-full | 2 | SA336 | D |
-| SA338.b purge `DELETE_FILE` obligation | arch `media-ownership-unmodeled` | 2-full | 2 | SA338.a | D |
-| SA338.c media conformance test | arch `media-ownership-unmodeled` | 2-fast | 2 | SA338.a | D |
-| SA339 inventory and DR reconciliation | arch `media-ownership-unmodeled` | 2-full | 3 | SA338 | E |
-| SA277 (b) step-count confirmation | arch `generated-contract-adoption-unverified`; `migration_upgrade_path.md` count | 1 | 3 | — (re-count after SA336 if landed) | A |
+| SA340 region-drift remediation text | tech `region-drift-hint-bulk-adopts-manual-steps` (S2) | 1 | 1 | — | A |
+| SA341 docs index link | coherence `planning-naming-doc-unindexed` | 1 | 1 | — | A |
+| SA336 (c1) content-check verifier and tenant lane | arch `generated-contract-adoption-unverified` (rank 1); tech `contract-content-check-unread`; coherence gap 33 | 2-full | 3 | — | A |
+| SA338 (a) owner-aware media keys and migration | arch `media-ownership-unmodeled` (rank 2) | 2-full | 2 | — | A |
+| SA336 (c2) informational steps recorded from proof | arch `generated-contract-adoption-unverified` | 2-full | 3 | SA336 (c1) | B |
+| SA336 (c3) content checks on the remaining manual steps | arch `generated-contract-adoption-unverified` | 2-full | 1 | SA336 (c1) | B |
+| SA338 (b) purge deletes org media | arch `media-ownership-unmodeled`; tech `media-storage-orphans` | 2-full | 2 | SA338 (a) | B |
+| SA336 (c4) end bulk adoption; non-bulk region refresh | arch `generated-contract-adoption-unverified`; tech structural smell "region refresh has no non-bulk path" | 2-full | 3 | SA336 (c2), SA336 (c3), SA340 | C |
+| SA339 (a) read-only media inventory report | arch `media-ownership-unmodeled` | 2-full | 1 | SA338 (a) | C |
+| SA339 (b) durable purge record outside the restored database | arch `media-ownership-unmodeled` | 2-full | 2 | SA338 (b) | C |
+| SA336 (d) acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336 (c4) | D |
+| SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (a), SA339 (b), SA336 (d) | D |
 
-SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
-about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
-ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337 and SA277 (b)
-have landed; SA336 (c) is the next Track 3 slice. SA338.a waits for SA336 so the media
-migration ships as a deterministic adoption step, not another self-asserted one.
+SA340 ships first because the hint is wrong today; SA336 (c4) rewrites the same text when the flag's
+meaning changes. SA336 (c2) and (c1) both edit `contract_vintage.py`, so they serialize on Track 3;
+(c3) edits only the declaration and its tests, so it runs beside (c2). SA338 no longer waits for
+SA336: it changes module code, not an emitted template or public runtime module, so the vintage gate
+mints no step. If SA338 (a) turns out to need a step, that step waits for SA336 (c1). SA339 (c) waits
+for SA336 (d) only because Track 3 is one worktree, not because of its code.
 
 ### Track states
 
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | — (portal deferred) | no | — | yes |
-| 2 | SA338 (after SA336) | no | yes | yes |
-| 3 | SA336 (c) | yes | yes | yes |
+| 1 | SA340, SA341 | yes | yes | yes |
+| 2 | SA338 (a) | yes | yes | yes |
+| 3 | SA336 (c1) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
 - Track 1: generated-project templates, the theme and managed hooks, release workflows, and
-  the deferred portal. Audit handoffs: none open.
+  the deferred portal. Audit work: the region-drift text (SA340), the docs link (SA341), the manual
+  step checks (SA336 c3), and the read-only media inventory (SA339 a).
 - Track 2: dependency manifests, locks and advisory disposition; module runtime code and tests in
   billing, CRM, orgs, auth, storage, forms, listings and notifications; media ownership keys and
-  purge (SA338).
+  purge (SA338), and the durable purge record (SA339 b).
 - Track 3: `website_migration/`, apply/update state and CLI commands, the contract-vintage gate,
   backups and `dr_engine`, module manifests/READMEs, repository gates, supported-version
   fixtures, versioned upgrade prompt, and upgrade decision/operator guidance. Audit work: the CLI
-  contract (SA335), contract-adoption verification (SA336), and media inventory/DR reconciliation
-  (SA339).
+  contract (SA335), contract-adoption verification (SA336), and restore reconciliation (SA339 c).
 - One delivery candidate per track; serialize merges into `v90`.
 - **Conflict surface:** this roadmap, CHANGELOG, the three audits, `project_contract.yml`,
   `decisions.md`, `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, and
@@ -115,33 +120,54 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 ## Work
 
+### Track 1
+
+- [ ] **SA340 — State the scope of `--confirm-contract-adoption` in the region-drift remediation.**
+
+  Technical audit S2, `region-drift-hint-bulk-adopts-manual-steps`. `quickscale status` and the
+  apply warning tell an operator with a missing marker pair to run
+  `quickscale apply --confirm-contract-adoption`, without saying the flag records every pending step,
+  including the manual steps they have not done. Message-only, in `_status_display.py`,
+  `module_wiring_manager.py`, `apply_command.py` (concurrent-apply retry), and the flag's help text.
+  The retry message preserves the operator's original command rather than adding the flag.
+
+  **Acceptance:** with pending manual steps and a missing marker, the hint says the flag records every
+  pending step and names `quickscale status` as the list of manual steps; the concurrent-apply retry
+  repeats the original command. **Tier 1, Track 1.**
+
+- [ ] **SA341 — Link the naming-conventions draft from the docs index.**
+
+  Coherence audit `planning-naming-doc-unindexed`. `START_HERE.md` says every document is listed in
+  `docs/index.md`; `docs/planning/naming-conventions.md` is not. Add the link beside
+  `planning/beta-site-migration.md`.
+
+  **Acceptance:** the link resolves from `docs/index.md`. **Tier 1, Track 1.**
+
 ### Track 2
 
 - [x] **SA334 — Land the post-cutover QuickScale fixes and their shared admin/webhook contracts.**
 
 - [ ] **SA338 — Give uploaded media an owner and a purge deletion path.**
 
-  Architecture audit rank 3, `media-ownership-unmodeled` (M, two-way). Today `build_upload_path`
+  Architecture audit rank 2, `media-ownership-unmodeled` (M, two-way). Today `build_upload_path`
   carries no organization/user segment; blog and listings media keys are unowned; row and tenant
   deletion have no file cleanup; the org purge deletes rows only; the backup then captures the
   orphans. This is deletion, not the accepted local-media durability exception
   (`production-local-media-flag`), which stays in force until the first real upload.
 
   **Slices:**
-  - [ ] (a) Owner-aware keys and backfill (Tier 2-full, Track 2). Extend `build_upload_path` and
+  - [ ] (a) Owner-aware keys (Tier 2-full, Track 2). Extend `build_upload_path` and
     `UniqueKeyS3Storage` to carry an organization/user segment; route `BlogMediaAsset.file`,
     `Post.featured_image`, `AuthorProfile.avatar`, `Listing.featured_image` and Markdownx uploads
-    through it; ship a new module migration (history is frozen). No key backfill: no real uploads
-    exist, and SA339's inventory reports old keys. Acceptance: every new object key carries the
-    owner segment; old keys remain readable.
+    through it; ship new module migrations (history is frozen). No key backfill: no real uploads
+    exist, and SA339 (a) reports old keys. Acceptance: every new object key carries the owner
+    segment; old keys remain readable; a conformance test fails on an unowned `FileField`.
   - [ ] (b) Purge obligation (Tier 2-full, Track 2; after (a)). Add a `DELETE_FILE` removal action
-    and declare it for the org-owned media fields (blog, listings); the org purge deletes the
-    objects; the avatar's account-deletion path stays. Acceptance: an org purge leaves no object
-    under its prefix; a purge test asserts the object is gone.
-  - [ ] (c) Media conformance test (Tier 2-fast, Track 2; after (a)). Assert every `FileField`
-    uses the owner-aware path and every tenant model with media declares a purge obligation; a
-    control fails on an unowned field. Acceptance: the test fails on the current shape and passes
-    after (a) and (b).
+    and declare it for the org-owned media fields (blog, listings); object deletion runs after the
+    purge commits, and a failure heals through the existing tombstone retry path; the avatar's
+    account-deletion path stays. Acceptance: an org purge leaves no object under its prefix; a purge
+    test asserts the object is gone; a failed object delete is retried; the conformance test fails
+    on a tenant media model with no obligation.
 
   The remaining `tenant-removal-coverage` stores stay watchlisted in the audits.
 
@@ -154,38 +180,75 @@ suite, and merge only the reviewed delivery through the serialized queue.
 - [ ] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
   Architecture audit rank 1, `generated-contract-adoption-unverified` (M, two-way). The contract
-  ledger is ID-membership only: every emitted change mints a step (72 today), apply/update/deploy
-  accept `--confirm-contract-adoption` without checking the user-owned file, and a project can
-  record `sa318`/`sa320c` with no tenant-isolation lane. The audit recommends option 1 (classify
-  emitted files by ownership) with option 2's classification (only runtime-affecting files mint
-  steps).
+  ledger is ID-membership only: every emitted change mints a step (72 today; 55 manual,
+  15 informational, 2 managed, 0 region), apply/update/deploy accept `--confirm-contract-adoption`
+  without checking the user-owned file, no code reads `content_check` and no step declares one, and a
+  project can record `sa318`/`sa320c` with no tenant-isolation lane. The audit recommends verified
+  per-step adoption (option 1) with option 2's informational auto-record.
 
   **Slices:**
   - [x] (a) Classify steps and extend the gate (Tier 2-full, Track 3).
   - [x] (b) Deterministic apply/update and region drift (Tier 2-full, Track 3; after (a)).
-  - [ ] (c) Manual content/hash checks and tenant lane (Tier 2-full, Track 3; after (a), parallel
-    with (b)). Every manual step carries a verifiable content/hash check; `record_contract_adoption`
-    refuses an unchanged target; `sa318`/`sa320c` cannot be recorded without the tenant-isolation
-    job; `--confirm-contract-adoption` no longer bulk-adopts unchecked steps. Acceptance: an
-    adopted `sa318` without the lane is rejected; an unchanged manual target fails the contract.
-  - [ ] (d) Acceptance probe (Tier 2-fast, Track 3; after (b), (c) and SA334.1). Use the SA334
-    shell-route change as the one-line runtime probe: it reaches an existing project through
-    apply/update with no hand edit, or the manual step fails when the file is unchanged. A live
-    two-version update remains an isolated experiment.
+
+  Slice (c) as first written was Tier 3: its verifier, retrofit, and flag change are interdependent
+  and change adoption for every existing project. It is split so each decision lands alone and the
+  flag changes last.
+
+  - [ ] (c1) Verifier and tenant lane (Tier 2-full, Track 3). Evaluate `content_check` before the
+    state write in `record_contract_adoption` and `record_confirmed_adoption`. A check names one path
+    today, but `sa318` spans the tests, Makefile, CI job, and production settings, so the schema must
+    accept several targets. Declare checks for `sa318` and `sa320c`. `quickscale status` reports a
+    recorded step whose check now fails, which also finds projects recorded through the old hint.
+    Steps with no check keep today's behavior. Acceptance: an adopted `sa318` without the lane is
+    rejected; a declared check that fails blocks its step, on the deploy path too.
+  - [ ] (c2) Informational steps (Tier 2-full, Track 3; after (c1)). Record package-only steps from
+    the installed `quickscale-core` lockstep pin, without the flag. Discovery is needed: some of the
+    15 steps change project files (generated CI pins, tests), which the pin cannot prove, so each is
+    kept, reclassified, or given a check. Acceptance: a package-only fix such as
+    `sa334a-request-only-shell-routes` records without the flag; no project-file step records from
+    the pin alone.
+  - [ ] (c3) Manual step checks (Tier 2-full, Track 1; after (c1)). Declare a check on the remaining 53
+    manual steps, editing `project_contract.yml` and its tests only. Checks use `contains` on text a
+    later step does not supersede; a user-owned file rarely fits a `sha256`. Acceptance: every manual
+    step declares a check; a freshly rendered project passes every check; a project at its pre-step
+    content fails a sampled set.
+  - [ ] (c4) End bulk adoption (Tier 2-full, Track 3; after (c2), (c3), SA340). The flag records only
+    steps whose check passes, may proceed for one invocation, and no longer advances the ledger for
+    the rest; it names each failing file. Give a no-delta `apply` a region refresh that does not use
+    the flag, and rewrite the SA340 text to match. Acceptance: an unchanged manual target stays
+    unrecorded after the flag; a missing or modified region refreshes with no flag; a project whose
+    checks all pass records with no flag.
+  - [ ] (d) Acceptance probe (Tier 2-fast, Track 3; after (c4)). Use the SA334 shell-route change as
+    the one-line runtime probe: it reaches an existing project through apply/update with no hand
+    edit, or the manual step fails when the file is unchanged. A live two-version update remains an
+    isolated experiment.
 
 - [x] **SA337 — Bind the generated-project automation gate to hosted CI and the release preflight.**
 
 - [ ] **SA339 — Reconcile the media inventory with backup and restore.**
 
-  Architecture audit rank 3, second half. The version 2 snapshot walks every file under
+  Architecture audit rank 2, second half. The version 2 snapshot walks every file under
   `MEDIA_ROOT` and the restore re-materializes the captured set, so a purge can be undone by a
-  restore. Add an inventory reconciliation over local/S3 keys with no database row; report or
-  remove orphans per policy; integrate with the purge and `dr_engine` capture/restore so a restore
-  either excludes deleted media or re-applies the deletion.
+  restore. `OrganizationTombstone` lives in the database, so restoring a pre-purge backup also erases
+  the record that the purge happened; the row and the media both return.
 
-  **Acceptance:** an inventory shows no orphan for a purged org; a backup/restore plus purge
-  re-deletes; no deleted media is resurrected. Source-checkable; a live S3 drill is an isolated
-  experiment. **Tier 2-full, Track 3.**
+  Written as one ticket this was Tier 3: removing orphans and re-deleting during restore are plausible
+  irreversible data loss. The split keeps generic orphan removal out of scope, reporting orphans only,
+  and limits deletion to organizations with a recorded purge.
+
+  **Slices:**
+  - [ ] (a) Inventory report (Tier 2-full, Track 1; after SA338 (a)). A read-only report over local
+    and S3 keys: keys with no database row, and pre-owner keys. It deletes nothing. Acceptance: it
+    lists a planted orphan and an old key on both backends.
+  - [ ] (b) Durable purge record (Tier 2-full, Track 2; after SA338 (b)). The purge writes a record
+    that survives a database restore, outside the restored database; the plan settles where it lives
+    and how `orgs` reaches it without naming `dr_engine` internals. Acceptance: the record survives a
+    restore of a pre-purge dump; a failed write fails the purge closed.
+  - [ ] (c) Restore re-applies purges (Tier 2-full, Track 3; after (a), (b), SA336 (d)). After a
+    restore, re-run the purge for each recorded organization, rows and media, with the existing
+    operator gate and dry run. Acceptance: backup, purge, then restore leaves no row or object for
+    the purged org; an org with no record is untouched; the report shows no orphan for the purged
+    org. A live S3 drill remains an isolated experiment.
 
 ## Deferred constraints and references
 
