@@ -53,10 +53,10 @@ their nested `adoption_steps`. It went 58 steps on 2026-10-23 (61 at the 2026-10
 steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **72 steps / 135
 sub-steps** after SA333 and SA334 slices 1, 2 and 5. SA336(a) adds each step's ownership class and
 the manual content/hash-check rule, SA336(b) makes a managed/region step's deterministic write its
-adoption, and SA336(c) verifies every manual step's declared check before recording it and refuses
-an unchecked tenant-isolation lane; none mints a step, so the count is unchanged. SA336(d) still
-owes the acceptance probe. The target is zero: `website_migration` and the playbook MUST absorb
-what the port did by hand.
+adoption, SA336(c1) verifies every manual check before recording it and refuses an unchecked
+tenant-isolation lane, and SA336(c3) declares the checks on every manual step; none mints a step, so
+the count is unchanged. SA336(c2), (c4) and (d) remain. The target is zero: `website_migration` and
+the playbook MUST absorb what the port did by hand.
 
 ## Port evidence — what the tool covered, what the port did by hand
 
