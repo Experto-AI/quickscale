@@ -60,6 +60,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `quickscale update` rewrite a managed file or marker-paired region and record that contract
     step without `--confirm-contract-adoption`, while `quickscale status` reports a missing
     marker pair or a modified region body as region drift.
+  - **Manual contract steps are verified before adoption.** Every manual step declares a target
+    with text or a SHA-256 digest, and `--confirm-contract-adoption` refuses while an unadopted
+    target is missing or unchanged; the tenant-isolation steps also require the generated CI job
+    when `orgs` is installed and are re-verified on later contract checks.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

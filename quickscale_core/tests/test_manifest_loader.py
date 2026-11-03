@@ -3759,8 +3759,10 @@ class TestLoadProjectContractVintage:
             (
                 "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n"
                 "  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
-                "    title: t\n    adoption_steps: [s]\n",
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n",
                 "duplicates",
             ),
             (
@@ -3808,6 +3810,18 @@ class TestLoadProjectContractVintage:
                 "    content_check:\n      path: x\n      sha256: not-a-digest\n",
                 "64-character",
             ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "content_check.*required for a manual step",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n"
+                "      requires_modules: orgs\n",
+                "requires_modules",
+            ),
         ],
     )
     def test_malformed_declaration_fails_closed(
@@ -3831,7 +3845,8 @@ class TestLoadProjectContractVintage:
             "    adoption_steps: [s]\n"
             "    content_check:\n"
             "      path: '<package>/settings/base.py'\n"
-            "      contains: REST_FRAMEWORK\n",
+            "      contains: REST_FRAMEWORK\n"
+            "      requires_modules: [orgs]\n",
             encoding="utf-8",
         )
 
@@ -3843,3 +3858,4 @@ class TestLoadProjectContractVintage:
         assert step.content_check.path == "<package>/settings/base.py"
         assert step.content_check.contains == "REST_FRAMEWORK"
         assert step.content_check.sha256 is None
+        assert step.content_check.requires_modules == ("orgs",)

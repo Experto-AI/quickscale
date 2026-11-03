@@ -212,7 +212,23 @@ need the confirmation described next.
 
 After completing every named manual adoption step, repeat the command with
 `--confirm-contract-adoption` to record the adopted vintage in `.quickscale/state.yml`, or with
-`--acknowledge-contract-vintage` to proceed for that invocation only. Neither flag rewrites the
+`--acknowledge-contract-vintage` to proceed for that invocation only. The confirming option
+verifies every unadopted manual step's declared content/hash check against the project before it
+records anything: a missing target, unchanged text, or wrong digest refuses the command and names
+the step, target, and reason, and records no step. A check that declares `requires_modules`
+applies only while every named module is installed and is re-verified even after its step is
+recorded; the `sa318` and `sa320c` steps name `orgs`, so a project with orgs must carry the
+generated tenant-isolation job in `.github/workflows/ci.yml` before either step is recorded and on
+every later contract check. A manual step that names an embedded module's own source is verified
+after `quickscale update` pulls the module, so the confirming update can install the
+implementation and records only once the new source is in place. The option records the verified
+manual steps and the informational steps, plus the managed/region steps the same command wrote;
+`deploy railway` writes no managed file or region, so those steps stay outstanding for the next
+apply or update. It advances
+`project_contract` only when every declared project step is recorded, and once it does, the project
+needs no flag again until a later vintage increase.
+
+Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
 apply` the confirming option also regenerates the QuickScale-managed files (`<package>/settings/modules.py`,
 `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`,
@@ -224,8 +240,7 @@ runs in this order: make and commit the manual edit (`quickscale update` refuses
 then run `quickscale update --confirm-contract-adoption`, which updates the embedded modules,
 regenerates the wiring, and records the adoption; a no-delta `quickscale apply` also
 regenerates the wiring when a managed or region step is pending, and
-`quickscale apply --confirm-contract-adoption` does so while manual steps remain. Only the recording option advances `project_contract`, and
-once it does, the project needs no flag again until a later vintage increase.
+`quickscale apply --confirm-contract-adoption` does so while manual steps remain.
 
 For the shared-design step declared in the project-level contract, adopt all of the following
 project-owned generated-file changes before recording adoption or using

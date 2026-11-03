@@ -216,7 +216,8 @@ import quickscale_cli.commands._steps as _steps
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Record the generated-project contract adoption in .quickscale/state.yml "
+        "Verify each unadopted manual step's content/hash check, record the "
+        "verified generated-project contract adoption in .quickscale/state.yml, "
         "and proceed."
     ),
 )
@@ -293,6 +294,9 @@ def apply(
         applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
             ctx.output_path
         ),
+        confirming=confirm_contract_adoption,
+        project_path=ctx.output_path,
+        writes_managed_files=True,
     )
     if split_refs_from_branches:
         split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)

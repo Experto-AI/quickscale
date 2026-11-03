@@ -75,7 +75,7 @@ within it. Later batches wait only for the named predecessor.
 SA334.1–SA334.4 and SA338.a–SA338.c run on Track 2 in a single worktree, so their independence is
 about write ownership, not simultaneous worktrees. SA336.b and SA336.c have disjoint write
 ownership after SA336.a and may run as parallel branches; SA336.d is the join. SA337 and SA277 (b)
-have landed; SA336 (c) is the next Track 3 slice. SA338.a waits for SA336 so the media
+have landed; SA336 (d) is the next Track 3 slice. SA338.a waits for SA336 so the media
 migration ships as a deterministic adoption step, not another self-asserted one.
 
 ### Track states
@@ -84,7 +84,7 @@ migration ships as a deterministic adoption step, not another self-asserted one.
 |---|---|---|---|---|
 | 1 | — (portal deferred) | no | — | yes |
 | 2 | SA338 (after SA336) | no | yes | yes |
-| 3 | SA336 (c) | yes | yes | yes |
+| 3 | SA336 (d) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -153,21 +153,16 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 - [ ] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
-  Architecture audit rank 1, `generated-contract-adoption-unverified` (M, two-way). The contract
-  ledger is ID-membership only: every emitted change mints a step (72 today), apply/update/deploy
-  accept `--confirm-contract-adoption` without checking the user-owned file, and a project can
-  record `sa318`/`sa320c` with no tenant-isolation lane. The audit recommends option 1 (classify
-  emitted files by ownership) with option 2's classification (only runtime-affecting files mint
-  steps).
+  Architecture audit rank 1, `generated-contract-adoption-unverified` (M, two-way). Slices (a)–(c)
+  classify every emitted change, make the managed/region classes deterministic, and verify every
+  manual step's content/hash check before adoption, including the tenant-isolation lane. Slice (d)
+  proves the path with the SA334 shell-route change.
 
   **Slices:**
   - [x] (a) Classify steps and extend the gate (Tier 2-full, Track 3).
   - [x] (b) Deterministic apply/update and region drift (Tier 2-full, Track 3; after (a)).
-  - [ ] (c) Manual content/hash checks and tenant lane (Tier 2-full, Track 3; after (a), parallel
-    with (b)). Every manual step carries a verifiable content/hash check; `record_contract_adoption`
-    refuses an unchanged target; `sa318`/`sa320c` cannot be recorded without the tenant-isolation
-    job; `--confirm-contract-adoption` no longer bulk-adopts unchecked steps. Acceptance: an
-    adopted `sa318` without the lane is rejected; an unchanged manual target fails the contract.
+  - [x] (c) Manual content/hash checks and tenant lane (Tier 2-full, Track 3; after (a), parallel
+    with (b)).
   - [ ] (d) Acceptance probe (Tier 2-fast, Track 3; after (b), (c) and SA334.1). Use the SA334
     shell-route change as the one-line runtime probe: it reaches an existing project through
     apply/update with no hand edit, or the manual step fails when the file is unchanged. A live

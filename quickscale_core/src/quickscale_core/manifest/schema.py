@@ -146,13 +146,22 @@ class ContractContentCheck:
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
             the generated project's Python package where needed.
-        contains: Text the target must contain.
+        contains: Text the target must contain.  ``{package}`` is
+            substituted from the project's Python package like the path.
         sha256: Hex SHA-256 digest the target must match.
+        requires_modules: Installed modules that make the check applicable.
+            Empty means every project is checked.  A check for a
+            module-specific surface, such as the orgs tenant-isolation lane,
+            names its module so a project that does not install it is not
+            asked to carry it.  A module-scoped check is re-verified even
+            after its step id is recorded, because a safety contract can be
+            absent while the id is present (SA336c).
     """
 
     path: str
     contains: str | None = None
     sha256: str | None = None
+    requires_modules: tuple[str, ...] = ()
 
 
 @dataclass
@@ -167,8 +176,8 @@ class ProjectContractStep:
     change: a ``managed`` file is rewritten by ``quickscale apply``/``update``,
     a ``region`` file is refreshed in its marker pair, a ``manual`` file is
     edited by the operator, and an ``informational`` step changes no
-    generated-project runtime behavior.  The vintage gate refuses a new
-    ``manual`` step that declares no check.
+    generated-project runtime behavior.  A ``manual`` step always declares a
+    check and adoption records it only after the target verifies (SA336c).
 
     Attributes:
         id: Stable identifier for the change (e.g. ``"sa201-throttling"``).

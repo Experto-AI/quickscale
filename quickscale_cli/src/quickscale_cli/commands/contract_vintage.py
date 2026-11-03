@@ -23,6 +23,13 @@ from quickscale_core.advisory_lock import (
     AdvisoryLock,
     AdvisoryLockContentionError,
 )
+from quickscale_core.contracts.adoption_checks import (
+    ContentCheckResult,
+    failed_content_checks,
+)
+from quickscale_core.contracts.adoption_verification import (
+    manual_content_failures as _manual_content_failures,
+)
 from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.generator.project_blocks import (
     REGION_FILE_MISSING,
@@ -151,6 +158,25 @@ def load_shipped_contract_manifests(
     return manifests
 
 
+def _format_content_check_failures(
+    failures: Sequence[ContentCheckResult],
+) -> str:
+    """Name every manual step whose target does not carry its declared change."""
+    lines = [
+        "Cannot record generated-project contract adoption: a manual step "
+        "target does not carry the declared change.",
+    ]
+    for failure in failures:
+        target = failure.path or "<unresolved target>"
+        lines.append(f"  • {failure.step_id}: {target}")
+        lines.append(f"    - {failure.reason}")
+    lines.append(
+        "\nComplete every named adoption step, then retry with "
+        f"{CONFIRM_CONTRACT_ADOPTION_OPTION}."
+    )
+    return "\n".join(lines)
+
+
 def enforce_contract_vintage(
     state: QuickScaleState | None,
     manifests: Mapping[str, ModuleManifest] | None,
@@ -161,6 +187,9 @@ def enforce_contract_vintage(
     project_steps: Sequence[ProjectContractStep] | None = None,
     allow_mechanical_steps: bool = False,
     applied_mechanical_classes: frozenset[str] | None = None,
+    confirming: bool = False,
+    project_path: Path | None = None,
+    writes_managed_files: bool = False,
 ) -> None:
     """Refuse an operation when upgradable code outruns generated files.
 
@@ -171,6 +200,14 @@ def enforce_contract_vintage(
     blocking while an existing region file lacks its marker pair, because the
     sync cannot refresh it.  A ``manual`` or ``informational`` step still
     blocks, as does every module vintage requirement.
+
+    With *confirming*, an unadopted manual step's content/hash check is
+    verified against *project_path* before the acknowledgement is honoured:
+    a missing or unchanged target refuses the operation even when the
+    confirmation flag is set, so the flag never records an adoption the
+    project does not carry (SA336c).  *writes_managed_files* skips a check
+    whose target is a managed file or marker-paired region, because this
+    command rewrites it before the post-write recorder verifies it again.
     """
     if state is None:
         return
@@ -194,6 +231,18 @@ def enforce_contract_vintage(
         steps_behind = [
             entry for entry in steps_behind if entry.get("class") not in applied_classes
         ]
+    if project_path is not None:
+        failures = _manual_content_failures(
+            state,
+            declared_steps,
+            project_path,
+            writes_managed_files=writes_managed_files,
+            include_unadopted=confirming,
+            region_modules=(set(manifests) if manifests is not None else None),
+        )
+        if failures and (confirming or not acknowledged):
+            raise click.ClickException(_format_content_check_failures(failures))
+
     if not steps_behind and not consumers_behind:
         return
 
@@ -249,6 +298,9 @@ def enforce_shipped_contract_vintage(
     project_steps: Sequence[ProjectContractStep] | None = None,
     allow_mechanical_steps: bool = False,
     applied_mechanical_classes: frozenset[str] | None = None,
+    confirming: bool = False,
+    project_path: Path | None = None,
+    writes_managed_files: bool = False,
 ) -> None:
     """Enforce current shipped requirements for an existing project."""
     if state is None:
@@ -261,6 +313,9 @@ def enforce_shipped_contract_vintage(
         project_steps=project_steps,
         allow_mechanical_steps=allow_mechanical_steps,
         applied_mechanical_classes=applied_mechanical_classes,
+        confirming=confirming,
+        project_path=project_path,
+        writes_managed_files=writes_managed_files,
     )
 
 
@@ -273,6 +328,12 @@ class _ContractAdoption:
     recorded_steps: tuple[str, ...]
     already_recorded: bool
     mechanical_only: bool = False
+    outstanding_steps: tuple[str, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        """Return whether every declared project step is now recorded."""
+        return not self.outstanding_steps
 
 
 def applied_mechanical_step_classes(project_path: object) -> frozenset[str]:
@@ -319,83 +380,193 @@ def pending_mechanical_step_ids(
     )
 
 
-def apply_contract_adoption(
-    state: QuickScaleState | None,
+def _mechanical_adoption(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
     *,
-    step_classes: frozenset[str] | None = None,
-) -> _ContractAdoption | None:
-    """Apply the declared project vintage to in-memory state.
-
-    Without *step_classes*, this is the explicit confirmation: it records every
-    declared project step id and every installed module's vintage id, and
-    advances ``project_contract`` to the highest declared minimum.  With
-    *step_classes*, it records only the declared project steps of those classes
-    and leaves the vintage unchanged, because the remaining manual and
-    informational steps are still behind.  Callers that own the save report
-    the result with :func:`report_contract_adoption`.
-    """
-    if not isinstance(state, QuickScaleState):
-        return None
-
-    steps = load_declared_project_steps()
-    selected_project_steps = [
-        step
-        for step in steps
-        if step_classes is None or step.step_class in step_classes
-    ]
-    recorded_ids = (
-        declared_adoption_step_ids(state.modules)
-        if step_classes is None
-        else [step.id for step in selected_project_steps]
-    )
+    step_classes: frozenset[str],
+) -> _ContractAdoption:
+    """Record only the mechanical classes a deterministic write applied."""
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
+    recorded_ids = [step.id for step in steps if step.step_class in step_classes]
+    newly_recorded = tuple(
+        step_id for step_id in recorded_ids if step_id not in adopted_set
+    )
+    adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
+    adoption = _ContractAdoption(
+        target_contract=state.project.project_contract,
+        adopted_steps=tuple(adopted),
+        recorded_steps=newly_recorded,
+        already_recorded=not newly_recorded,
+        mechanical_only=True,
+        outstanding_steps=tuple(
+            step.id for step in steps if step.id not in set(adopted)
+        ),
+    )
+    if newly_recorded:
+        state.project.adopted_contract_steps = adopted
+    return adoption
+
+
+def _confirmed_recorded_ids(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    selected_ids: set[str],
+    complete: bool,
+) -> list[str]:
+    """Return the project ids to record plus the module vintages when complete."""
+    recorded_ids = [step.id for step in steps if step.id in selected_ids]
+    if not complete:
+        return recorded_ids
+    # declared_adoption_step_ids includes the project steps; union keeps the
+    # module vintages without duplicating a project id.
+    return list(
+        dict.fromkeys([*recorded_ids, *declared_adoption_step_ids(state.modules)])
+    )
+
+
+def _confirmed_target_contract(
+    current: str | None,
+    steps: Sequence[ProjectContractStep],
+    complete: bool,
+) -> str | None:
+    """Return the vintage to record, never moving a newer one backwards."""
+    if not complete:
+        return current
+    recorded = declared_project_vintage(steps)
+    if current is not None and parse_version_tuple(current) > parse_version_tuple(
+        recorded
+    ):
+        return current
+    return recorded
+
+
+def _confirmed_adoption(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    *,
+    project_path: Path,
+    mechanical_classes: frozenset[str] | None,
+) -> _ContractAdoption:
+    """Verify each manual target, then record the verified and written steps."""
+    adopted_before = list(state.project.adopted_contract_steps or ())
+    adopted_set = set(adopted_before)
+    current = state.project.project_contract
+    project_step_ids = {step.id for step in steps}
+    failures = failed_content_checks(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=adopted_before,
+        include_adopted_module_checks=True,
+    )
+    if failures:
+        raise click.ClickException(_format_content_check_failures(failures))
+
+    applied_mechanical = (
+        mechanical_classes
+        if mechanical_classes is not None
+        else MECHANICAL_CONTRACT_STEP_CLASSES
+    )
+    selected_ids = {
+        step.id
+        for step in steps
+        if step.step_class in {"manual", "informational"}
+        or step.step_class in applied_mechanical
+    }
+    complete = project_step_ids <= adopted_set | selected_ids
+    recorded_ids = _confirmed_recorded_ids(steps, state, selected_ids, complete)
     newly_recorded = tuple(
         step_id for step_id in recorded_ids if step_id not in adopted_set
     )
     # Union with the previously recorded ids: an older CLI confirming a newer
     # project's state must not discard ids it does not declare.
     adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
-    current = state.project.project_contract
-    target_contract: str | None
-
-    if step_classes is None:
-        recorded = declared_project_vintage(steps)
-        target_contract = recorded
-        # Never move a recorded vintage backwards: a newer state read by an
-        # older CLI keeps its greater contract while still recording the ids.
-        if current is not None and parse_version_tuple(current) > parse_version_tuple(
-            recorded
-        ):
-            target_contract = current
-        already_recorded = (
-            not newly_recorded
-            and current is not None
-            and parse_version_tuple(current) >= parse_version_tuple(recorded)
-        )
-    else:
-        target_contract = current
-        already_recorded = not newly_recorded
-
-    if already_recorded:
-        return _ContractAdoption(
-            target_contract=target_contract,
-            adopted_steps=tuple(adopted),
-            recorded_steps=(),
-            already_recorded=True,
-            mechanical_only=step_classes is not None,
-        )
-
-    if step_classes is None:
+    target_contract = _confirmed_target_contract(current, steps, complete)
+    outstanding = tuple(step.id for step in steps if step.id not in set(adopted))
+    if adopted != adopted_before:
+        state.project.adopted_contract_steps = adopted
+    if target_contract != current:
         state.project.project_contract = target_contract
-    state.project.adopted_contract_steps = adopted
     return _ContractAdoption(
         target_contract=target_contract,
         adopted_steps=tuple(adopted),
         recorded_steps=newly_recorded,
-        already_recorded=False,
-        mechanical_only=step_classes is not None,
+        already_recorded=not newly_recorded and target_contract == current,
+        mechanical_only=False,
+        outstanding_steps=outstanding,
     )
+
+
+def apply_contract_adoption(
+    state: QuickScaleState | None,
+    *,
+    step_classes: frozenset[str] | None = None,
+    project_path: Path | None = None,
+    mechanical_classes: frozenset[str] | None = None,
+) -> _ContractAdoption | None:
+    """Apply the declared project vintage to in-memory state.
+
+    With *step_classes*, this is the mechanical path: it records only the
+    declared project steps of those classes and leaves the vintage unchanged,
+    because the remaining manual and informational steps are still behind
+    (SA336b).
+
+    Without *step_classes*, this is the explicit confirmation.  Each unadopted
+    manual step's content/hash check is verified against *project_path* first,
+    and an adopted module-scoped safety check is re-verified; a missing or
+    unchanged target raises instead of recording the step, so the confirmation
+    flag never bulk-adopts an unchecked change (SA336c).  The confirmation
+    records the verified manual steps and every informational step, plus the
+    mechanical steps this run actually wrote, named by *mechanical_classes*.
+    It advances ``project_contract`` only when every declared project step is
+    recorded.  Callers that own the save report the result with
+    :func:`report_contract_adoption`.
+    """
+    if not isinstance(state, QuickScaleState):
+        return None
+    steps = load_declared_project_steps()
+    if step_classes is not None:
+        return _mechanical_adoption(steps, state, step_classes=step_classes)
+    if project_path is None:
+        raise click.ClickException(
+            "Cannot record generated-project contract adoption without the "
+            "project path used to verify each manual step."
+        )
+    return _confirmed_adoption(
+        steps,
+        state,
+        project_path=project_path,
+        mechanical_classes=mechanical_classes,
+    )
+
+
+def enforce_confirmed_adoption_content(
+    state: QuickScaleState | None,
+    project_path: Path,
+) -> None:
+    """Refuse a confirmed apply whose manual targets still fail after writes.
+
+    The preflight defers a check the managed-file or region sync is about to
+    write.  This runs after that sync and before the destructive/remote phase,
+    so a deferred check the sync could not satisfy stops the run before Docker,
+    migrations, or deployment.  It verifies every manual step, including an
+    adopted module-scoped safety check, rather than trusting the ledger.
+    """
+    if state is None:
+        return
+    failures = failed_content_checks(
+        load_declared_project_steps(),
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=state.project.adopted_contract_steps or (),
+        include_adopted_module_checks=True,
+    )
+    if failures:
+        raise click.ClickException(_format_content_check_failures(failures))
 
 
 def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
@@ -403,10 +574,18 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
     if adoption.already_recorded:
         if adoption.mechanical_only:
             return adoption.target_contract
+        if adoption.complete:
+            click.secho(
+                f"✅ Project contract already recorded as {adoption.target_contract}.",
+                fg="green",
+            )
+            return adoption.target_contract
         click.secho(
-            f"✅ Project contract already recorded as {adoption.target_contract}.",
-            fg="green",
+            "ℹ️  No new generated-project contract steps verified; the project "
+            "is still behind.",
+            fg="yellow",
         )
+        click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
         return adoption.target_contract
 
     if adoption.mechanical_only:
@@ -417,11 +596,21 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
         )
         return adoption.target_contract
 
+    if not adoption.complete:
+        click.secho(
+            "✅ Recorded verified generated-project contract steps.",
+            fg="green",
+        )
+        click.echo(f"   Adopted steps: {', '.join(adoption.recorded_steps)}")
+        click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
+        return adoption.target_contract
+
     click.secho(
         f"✅ Recorded generated-project contract adoption: {adoption.target_contract}",
         fg="green",
     )
-    click.echo(f"   Adopted steps: {', '.join(adoption.adopted_steps)}")
+    if adoption.recorded_steps:
+        click.echo(f"   Adopted steps: {', '.join(adoption.recorded_steps)}")
     return adoption.target_contract
 
 
@@ -430,19 +619,29 @@ def record_contract_adoption(
     project_path: Path,
     *,
     step_classes: frozenset[str] | None = None,
+    mechanical_classes: frozenset[str] | None = None,
 ) -> str | None:
     """Record the declared project vintage after the user confirms adoption.
 
-    Advances ``project_contract`` in ``.quickscale/state.yml`` and records
-    every declared adoption step id, so a project that has adopted every step
-    no longer needs the per-invocation acknowledgement flag and a project
-    generated before a step existed cannot pass on a shared version alone.
     With *step_classes*, only those mechanical steps are recorded and the
     vintage is left unchanged (SA336b).
+
+    Without *step_classes*, every unadopted manual step's content/hash check
+    is verified against *project_path* first, and an adopted module-scoped
+    safety check is re-verified; a missing or unchanged target raises and
+    records nothing (SA336c).  The verified manual steps and the
+    informational steps are recorded, plus the mechanical steps named by
+    *mechanical_classes* (default: every mechanical class).  ``deploy`` passes
+    an empty set because it does not rewrite managed files or regions.
     """
     if state is None:
         return None
-    adoption = apply_contract_adoption(state, step_classes=step_classes)
+    adoption = apply_contract_adoption(
+        state,
+        step_classes=step_classes,
+        project_path=project_path,
+        mechanical_classes=mechanical_classes,
+    )
     if adoption is None:
         return None
     if adoption.already_recorded:
@@ -485,7 +684,10 @@ def record_confirmed_adoption(project_path: Path, *, operation: str) -> str | No
 
     Recording from a state object loaded before the command's own preflight
     could overwrite a concurrent locked change, so the write re-reads the
-    authoritative state while holding the project lock.
+    authoritative state while holding the project lock.  ``deploy`` rewrites
+    no managed file or region, so it records only the verified manual and
+    informational steps; a mechanical step stays outstanding until an
+    apply/update writes it.
     """
     lock = AdvisoryLock(project_path, operation=operation)
     try:
@@ -497,6 +699,8 @@ def record_confirmed_adoption(project_path: Path, *, operation: str) -> str | No
         ) from error
     try:
         state = ProjectStateManager(project_path).load_state()
-        return record_contract_adoption(state, project_path)
+        return record_contract_adoption(
+            state, project_path, mechanical_classes=frozenset()
+        )
     finally:
         lock.release()

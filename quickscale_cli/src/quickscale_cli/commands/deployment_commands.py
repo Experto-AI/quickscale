@@ -80,7 +80,8 @@ def deploy() -> None:
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Record the generated-project contract adoption in .quickscale/state.yml "
+        "Verify each unadopted manual step's content/hash check, record the "
+        "verified generated-project contract adoption in .quickscale/state.yml, "
         "and proceed."
     ),
 )
@@ -115,6 +116,8 @@ def railway(
         state.modules if state else (),
         operation="'quickscale deploy railway'",
         acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
+        confirming=confirm_contract_adoption,
+        project_path=project_path,
     )
 
     click.echo("🚀 Deploying to Railway...")

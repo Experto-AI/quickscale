@@ -10,13 +10,14 @@
 # operator confirms adoption, so a project generated before the step existed
 # cannot pass on a shared package version alone. `minimum` documents the
 # QuickScale version that introduced the contract. `apply` and `update` refuse
-# while a `manual` or `informational` step id is missing and name the
+# while an unrecorded `manual` or `informational` step id is missing and name the
 # outstanding steps; they write and record the `managed`/`region` classes
 # themselves, so those steps do not need the confirmation flag. `deploy
 # railway` does not regenerate the project, so it refuses while any step id is
-# missing. Confirming adoption records every declared id and the highest
-# declared minimum, so a caught-up project no longer needs the per-invocation
-# acknowledgement flag. A changed contract gets a new step id.
+# missing. Confirming adoption records the verified manual and informational
+# steps and advances the declared minimum only when every project step and
+# module vintage is recorded, so a caught-up project no longer needs the
+# per-invocation acknowledgement flag. A changed contract gets a new step id.
 #
 # `scripts/check_project_contract_vintage.py` fails when a commit changes a
 # template the generator emits into a generated project, a generator change
@@ -37,9 +38,10 @@
 # with a content/hash check), or `informational` (no generated-project file
 # carries the change: tests, docs, CI pins, lockfiles, or a package-only fix).
 # A manual step's `content_check` names the target and either text it must
-# contain or its SHA-256 digest.  The rule applies from `step_classes_since`
-# onward, and the vintage gate refuses a new manual step that declares no
-# content/hash check.
+# contain or its SHA-256 digest.  The loader refuses a manual step without
+# one.  The vintage gate's new-step class rule applies from
+# `step_classes_since` onward, and it refuses a new manual step that declares
+# no content/hash check.
 #
 # SA336b makes the deterministic write the adoption for the `managed` and
 # `region` classes: `quickscale apply`/`update` rewrite that managed file or
@@ -48,12 +50,25 @@
 # that exists without its marker pair is left untouched and reported by the
 # region sync; `quickscale status` reports it as region drift, along with a
 # modified region body.
+#
+# SA336c verifies a manual step's `content_check` before adoption is recorded:
+# `apply`/`update`/`deploy --confirm-contract-adoption` refuse while an
+# unrecorded manual target is missing or does not carry the declared text or
+# digest, and record only the steps that verify.  `requires_modules` limits a
+# check to projects that install every named module, so the orgs
+# tenant-isolation steps require the generated lane only where orgs is
+# installed.  A module-scoped check is re-verified even after its id is
+# recorded, because a safety contract can be absent while the id is present.
+# Every manual step declares a check; the loader refuses one that does not.
 runtime_watch_since: "0.89.0"
 step_classes_since: "0.90.0"
 
 steps:
   - id: sa192-shared-design
     class: manual
+    content_check:
+      path: "templates/base.html"
+      contains: "QUICKSCALE_FRONTEND_ORIGIN"
     minimum: "0.89.0"
     title: "Adopt the shared design across generated templates"
     adoption_steps:
@@ -65,6 +80,9 @@ steps:
 
   - id: sa200-proxy-trust
     class: manual
+    content_check:
+      path: "{package}/settings/production.py"
+      contains: "secure_proxy_ssl_header(USE_X_FORWARDED_FOR)"
     minimum: "0.89.0"
     title: "Adopt the gated proxy-trust contract in production settings"
     adoption_steps:
@@ -72,6 +90,9 @@ steps:
 
   - id: sa201-throttling
     class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "REST_FRAMEWORK = compose_rest_framework("
     minimum: "0.89.0"
     title: "Adopt the composed DRF throttling contract"
     adoption_steps:
@@ -79,6 +100,9 @@ steps:
 
   - id: sa206-runtime-settings-facade
     class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "from quickscale_core.runtime.settings import ("
     minimum: "0.89.0"
     title: "Adopt the quickscale_core.runtime settings facade"
     adoption_steps:
@@ -86,6 +110,9 @@ steps:
 
   - id: runtime-role-contract
     class: manual
+    content_check:
+      path: "start.sh"
+      contains: "quickscale_runtime"
     minimum: "0.89.0"
     title: "Adopt the canonical runtime-role provisioning contract"
     adoption_steps:
@@ -95,6 +122,9 @@ steps:
 
   - id: compose-frontend-install-retries
     class: manual
+    content_check:
+      path: "docker-compose.yml"
+      contains: "--config.fetch-retries=5"
     minimum: "0.89.0"
     title: "Adopt the resilient frontend dependency install"
     adoption_steps:
@@ -102,12 +132,19 @@ steps:
 
   - id: sa218-drf-error-shape
     class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "compose_rest_framework("
     minimum: "0.89.0"
     title: "Adopt the one QuickScale DRF error shape"
     adoption_steps:
       - "Compare and manually adopt the current settings/base.py REST_FRAMEWORK block: it installs quickscale_core.runtime.conventions.exception_handler as EXCEPTION_HANDLER unless a module already contributed one, so every DRF-handled API error answers {\"error\": {\"code\", \"message\", \"fields\"}} with the HTTP status carrying the error class."
   - id: sa221-identity-stem
     class: manual
+    content_check:
+      path: "Makefile"
+      contains: "quickscale_orgs_check_tenant_isolation"
+      requires_modules: [orgs]
     minimum: "0.89.0"
     title: "Adopt the quickscale_<module> identities in generated files"
     adoption_steps:
@@ -115,6 +152,9 @@ steps:
       - "Recreate the project database after adopting: module tables, content types, permissions, and AUTH_USER_MODEL moved to the quickscale_<module> stem, so a database created under the previous names cannot be carried over."
   - id: sa225-vendor-secret-compose-route
     class: manual
+    content_check:
+      path: "docker-compose.yml"
+      contains: "env_file:"
     minimum: "0.89.0"
     title: "Adopt the Compose backend vendor-credential route"
     adoption_steps:
@@ -127,6 +167,9 @@ steps:
       - "Superseded: this step's placeholder-credential Dockerfile contract was replaced before adoption by the one-shot QUICKSCALE_SKIP_MODULE_CHECKS=all declared in the sa225-vendor-secret-route-generic step. Adopt that final contract; do not add placeholder credentials to the Dockerfile."
   - id: sa225-vendor-secret-route-generic
     class: manual
+    content_check:
+      path: "Dockerfile"
+      contains: "QUICKSCALE_SKIP_MODULE_CHECKS=all"
     minimum: "0.89.0"
     title: "Adopt the generic vendor-credential route and the build-time check skip"
     adoption_steps:
@@ -134,6 +177,9 @@ steps:
       - "Compare and manually adopt the current Dockerfile collectstatic step: it passes the one-shot QUICKSCALE_SKIP_MODULE_CHECKS=all instead of placeholder credentials, because an image build carries no runtime credentials and a configured credential name cannot be known statically; registration and every serving process keep the checks, and the launcher never sets the skip."
   - id: sa225-vendor-secret-skip-guard
     class: manual
+    content_check:
+      path: "docker-compose.yml"
+      contains: "QUICKSCALE_SKIP_MODULE_CHECKS="
     minimum: "0.89.0"
     title: "Adopt the container-side build-skip guard"
     adoption_steps:
@@ -147,6 +193,9 @@ steps:
       - "A project that configured a custom *_env_var name adds that variable to the same job environment; the placeholders are test values only and do not belong in a serving environment."
   - id: sa217-settings-schema
     class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "MODULE_SETTINGS_SCHEMA"
     minimum: "0.89.0"
     title: "Adopt the managed settings schema import"
     adoption_steps:
@@ -154,6 +203,9 @@ steps:
       - "A project generated at this version or later already imports the schema; only an earlier project needs the manual edit."
   - id: sa223-theme-error-shape
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useApi.ts"
+      contains: "export function getApiFieldErrors"
     minimum: "0.89.0"
     title: "Adopt the one-shape API error parsing in the React theme client"
     adoption_steps:
@@ -161,6 +213,9 @@ steps:
       - "Optionally copy the new frontend/src/test/useApiErrors.test.ts to pin the parser behavior."
   - id: sa223-theme-error-shape-social
     class: manual
+    content_check:
+      path: "frontend/src/hooks/usePublicSocialSurface.ts"
+      contains: "transportError"
     minimum: "0.89.0"
     title: "Adopt one-shape error parsing in the theme's public social pages"
     adoption_steps:
@@ -168,6 +223,9 @@ steps:
       - "Optionally copy the current frontend/src/test/PublicSocialPages.test.tsx cases to pin the message and first-field-message behavior."
   - id: sa223-theme-error-shape-forms
     class: manual
+    content_check:
+      path: "frontend/src/components/forms/FormRenderer.tsx"
+      contains: "getApiFieldErrors"
     minimum: "0.89.0"
     title: "Adopt one-shape error handling in the theme's form client"
     adoption_steps:
@@ -175,6 +233,9 @@ steps:
       - "Optionally copy the current frontend/src/test/FormRenderer.test.tsx cases to pin the field-error, non-field-error, shaped-message, and network-failure behavior."
   - id: sa223-orgs-url-mount
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useOrgs.ts"
+      contains: "ORGS_RESOURCE_PATHS"
     minimum: "0.89.0"
     title: "Adopt the orgs module's /orgs/ mount and /orgs/api/ JSON API"
     adoption_steps:
@@ -183,6 +244,9 @@ steps:
       - "Audit project-owned template overrides of the orgs templates (for example a copied templates/quickscale_orgs/members.html) for the retired global route names org-members-invite, org-members-invitation-revoke, and org-debug-exit, and rename them to their quickscale_orgs snake_case forms (quickscale_orgs:members_invite, quickscale_orgs:members_invitation_revoke, quickscale_orgs:debug_exit); the module's own templates already use the namespaced names."
   - id: sa223-billing-url-mount
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useOrgs.ts"
+      contains: "BILLING_RESOURCE_PATHS"
     minimum: "0.89.0"
     title: "Adopt the billing module's /billing/ mount and /billing/api/ JSON API"
     adoption_steps:
@@ -190,6 +254,9 @@ steps:
       - "Audit project-owned template overrides that reverse the retired kebab-case billing route names (billing-config, subscription-plans, credit-balance, credit-transactions, purchase-checkout, subscription-detail, subscription-checkout, subscription-cancel-current, billing-portal-session, billing-dashboard, pricing-page, purchase-success, purchase-cancel, subscription-success, subscription-cancel, portal-return, stripe-webhook) and rename them to their snake_case forms under quickscale_billing: (config, subscription_plans, credit_balance, credit_transactions, purchase_checkout, subscription_detail, subscription_checkout, subscription_cancel_current, portal_session, dashboard, pricing_page, purchase_success, purchase_cancel, subscription_success, subscription_cancel, portal_return, stripe_webhook)."
   - id: sa223-crm-forms-url-mount
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useFormSchema.ts"
+      contains: "moduleApiPaths.forms"
     minimum: "0.89.0"
     title: "Adopt the crm and forms module mounts and their moved JSON APIs"
     adoption_steps:
@@ -198,6 +265,9 @@ steps:
       - "Audit project-owned Django templates and Python code that reverse the retired analytics-dashboard route name and rename it to quickscale_analytics:dashboard; the analytics page URL is unchanged at /analytics/."
   - id: sa219-orgs-mode-setting
     class: manual
+    content_check:
+      path: "templates/index.html"
+      contains: "settings.QUICKSCALE_ORGS_MODE"
     minimum: "0.89.0"
     title: "Adopt the QUICKSCALE_ORGS_MODE rename in project templates"
     adoption_steps:
@@ -206,6 +276,9 @@ steps:
       - "Remove QUICKSCALE_MODE from the project's settings and run `quickscale apply`: the orgs startup check refuses the retired name with the replacement named, and the managed settings/modules.py then carries QUICKSCALE_ORGS_MODE from the module's manifest."
   - id: sa219-module-enabled-flags
     class: manual
+    content_check:
+      path: "templates/index.html"
+      contains: "seam_module_flags"
     minimum: "0.89.0"
     title: "Adopt per-module enabled awareness in the React module flags"
     adoption_steps:
@@ -213,6 +286,9 @@ steps:
       - "Run `quickscale apply` for a project whose settings/modules.py predates the enabled option: the managed file then carries QUICKSCALE_<MODULE>_ENABLED for each of the four modules and its urls.py drops the mounts of any module switched off."
   - id: sa219-foundation-enabled-flags
     class: manual
+    content_check:
+      path: "templates/base.html"
+      contains: "settings.QUICKSCALE_SOCIAL_ENABLED"
     minimum: "0.89.0"
     title: "Adopt enabled awareness for the foundation modules and the remaining React flags"
     adoption_steps:
@@ -220,6 +296,9 @@ steps:
       - "Run `quickscale apply` for a project whose settings/modules.py predates the enabled option: the managed file then carries QUICKSCALE_AUTH_ENABLED, QUICKSCALE_BACKUPS_ENABLED, QUICKSCALE_ORGS_ENABLED, QUICKSCALE_SOCIAL_ENABLED, and QUICKSCALE_STORAGE_ENABLED, its urls.py drops the mounts of any switched-off module (auth's accounts/ mounts, orgs' orgs/ mount in either mode, social's managed /social mount), the backups scheduled create/prune runs refuse while off, and apply refuses to switch off a module another installed module requires."
   - id: sa217-schema-import-exposure
     class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "MODULE_SETTINGS_SCHEMA,  # noqa: F401"
     minimum: "0.89.0"
     title: "Adopt the schema exposure annotation in the generated base settings"
     adoption_steps:
@@ -227,6 +306,9 @@ steps:
       - "A project generated at this version or later already carries the annotation; no other change is needed."
   - id: sa219-discovery-seam-producer
     class: manual
+    content_check:
+      path: "templates/index.html"
+      contains: "seam_module_paths"
     minimum: "0.89.0"
     title: "Adopt the discovery-rendered React seam and its {% url %}-based module paths"
     adoption_steps:
@@ -234,6 +316,9 @@ steps:
       - "Compare and manually adopt the current <package>/urls.py: the /crm/ React shell route is named crm-shell so the seam's crm path reverses it; a project that moved that route updates the name instead of editing the seam."
   - id: sa235-module-shell-routes
     class: manual
+    content_check:
+      path: "{package}/urls.py"
+      contains: "from {package}.views import react_shell_view"
     minimum: "0.89.0"
     title: "Adopt manifest-declared module React shell routes"
     adoption_steps:
@@ -242,12 +327,19 @@ steps:
       - "Compare and manually adopt the current templates/index.html, templates/base.html, and templates/social/*.html: the two public social pages render the shared seam (flags and {% url %}-based modulePaths) through the `quickscale_seam` runtime template tag, the shared navigation reads the module's projected QUICKSCALE_SOCIAL_* path settings, and the CRM modulePaths entry reverses quickscale_crm_shell."
   - id: sa235-context-processor-billing-urls
     class: manual
+    content_check:
+      path: "{package}/context_processors.py"
+      contains: "installed_module_context"
     minimum: "0.89.0"
     title: "Adopt route-name billing URLs in the generated context processor"
     adoption_steps:
       - "Compare and manually adopt the current <package>/context_processors.py: `modules.billing.url` reverses `quickscale_billing:pricing_page` for anonymous visitors and `quickscale_billing:dashboard` for authenticated ones instead of repeating `/billing/...` path strings, in both deployment modes, and the retired organization-scoped `/orgs/<slug>/billing/pricing/` value is gone because no organization-scoped billing URL tree exists. The projected `QUICKSCALE_BILLING_ENABLED` setting gates the value, so while billing is absent or switched off it is `None` and a template that links the value guards it with `{% if modules.billing.url %}`. This step supersedes the `sa219-orgs-mode-setting` step's context-processor guidance, which described the retired mode-dependent URL: adopt the route-name behavior for that file while keeping that step's `templates/index.html` and settings edits."
   - id: sa219-billing-projected-secrets
     class: manual
+    content_check:
+      path: "{package}/settings/modules.py"
+      contains: "QUICKSCALE_BILLING_SECRET_KEY"
+      requires_modules: [billing]
     minimum: "0.89.0"
     title: "Adopt the projected Stripe secret settings billing reads at runtime"
     adoption_steps:
@@ -256,6 +348,9 @@ steps:
 
   - id: sa226-org-role-back-offices
     class: manual
+    content_check:
+      path: "frontend/src/pages/CrmPage.tsx"
+      contains: "available to organization viewers"
     minimum: "0.89.0"
     title: "Adopt the organization-role CRM workspace wording"
     adoption_steps:
@@ -263,6 +358,9 @@ steps:
 
   - id: sa214-design-layer
     class: manual
+    content_check:
+      path: "frontend/src/index.css"
+      contains: "@import \"../design/tokens.css\";"
     minimum: "0.89.0"
     title: "Adopt the project-owned design layer"
     adoption_steps:
@@ -273,18 +371,29 @@ steps:
 
   - id: sa251-billing-async-payment-events
     class: manual
+    content_check:
+      path: "quickscale-operations.md"
+      contains: "checkout.session.async_payment_succeeded"
+      requires_modules: [billing]
     minimum: "0.89.0"
     title: "Adopt the billing async-payment webhook events"
     adoption_steps:
       - "Compare the current OPERATIONS.md Stripe Billing section and subscribe the project's Stripe webhook endpoint to `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed` alongside the events it already receives. A delayed-notification payment method (SEPA, ACH, Bacs, bank transfer) completes its one-time Checkout before the money settles, so without both events the purchase is charged but never credited, and a failed payment keeps blocking account deletion and organization purge."
   - id: sa266-command-flags
     class: manual
+    content_check:
+      path: "Makefile"
+      contains: "quickscale_orgs_check_tenant_isolation --postgres-only --json"
+      requires_modules: [orgs]
     minimum: "0.89.0"
     title: "Adopt the tenant-isolation command's --json flag"
     adoption_steps:
       - "Compare and manually adopt the current Makefile check-tenant-isolation target and .github/workflows/ci.yml isolation step: both invoke `quickscale_orgs_check_tenant_isolation --postgres-only --json`, because the command's machine output flag is `--json` and `--format json` is no longer accepted."
   - id: sa258-runtime-seam-tag
     class: manual
+    content_check:
+      path: "templates/index.html"
+      contains: "{% load static quickscale_seam %}"
     minimum: "0.89.0"
     title: "Adopt the runtime React seam template tag"
     adoption_steps:
@@ -293,6 +402,9 @@ steps:
 
   - id: sa258-runtime-drf-composition
     class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "compose_rest_framework("
     minimum: "0.89.0"
     title: "Adopt the runtime DRF composition"
     adoption_steps:
@@ -300,6 +412,9 @@ steps:
 
   - id: sa258-managed-urlconf
     class: manual
+    content_check:
+      path: "{package}/urls.py"
+      contains: 'include("{package}.urls_modules")'
     minimum: "0.89.0"
     title: "Adopt the managed URLconf and the runtime template-URL context"
     adoption_steps:
@@ -309,6 +424,10 @@ steps:
 
   - id: sa262-social-resolution-marker
     class: manual
+    content_check:
+      path: "modules/social/src/quickscale_modules_social/services.py"
+      contains: "_PUBLIC_RESOLUTION_ERROR = \"Embed metadata could not be resolved.\""
+      requires_modules: [social]
     minimum: "0.89.0"
     title: "Adopt the stable public social-embed resolution marker"
     adoption_steps:
@@ -317,6 +436,9 @@ steps:
 
   - id: sa253-generated-automation
     class: manual
+    content_check:
+      path: ".github/workflows/ci.yml"
+      contains: "contents: read"
     minimum: "0.89.0"
     title: "Adopt the generated automation that passes as rendered"
     adoption_steps:
@@ -336,6 +458,9 @@ steps:
 
   - id: sa261-seam-module-api-paths
     class: manual
+    content_check:
+      path: "templates/index.html"
+      contains: "moduleApiPaths"
     minimum: "0.89.0"
     title: "Adopt the seam's module API bases and the one shared editor mount"
     adoption_steps:
@@ -364,6 +489,9 @@ steps:
 
   - id: sa276-theme-seam-consumers
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useModules.ts"
+      contains: "QuickScaleModuleApiPaths"
     minimum: "0.89.0"
     title: "Adopt the theme's declaration-consuming hooks and validator"
     adoption_steps:
@@ -378,6 +506,9 @@ steps:
 
   - id: sa274-crm-theme-stats
     class: manual
+    content_check:
+      path: "frontend/src/pages/CrmPage.tsx"
+      contains: "CRM_RESOURCE_PATHS.stats"
     minimum: "0.89.0"
     title: "Adopt the CRM stats endpoint in the theme's CRM workspace"
     adoption_steps:
@@ -392,6 +523,9 @@ steps:
 
   - id: sa289-theme-one-error-parser
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useApi.ts"
+      contains: "  if (isRecord(error)) {\n    return isRecord(error.fields) ? normalizeFieldErrors(error.fields) : null\n  }\n\n  return null\n}"
     minimum: "0.89.0"
     title: "Adopt the theme's one-shape API error parser"
     adoption_steps:
@@ -399,6 +533,9 @@ steps:
 
   - id: sa289-theme-request-client-and-seam-paths
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useModules.ts"
+      contains: "moduleDocumentPaths"
     minimum: "0.89.0"
     title: "Adopt the theme's one request client and its seam-backed module page paths"
     adoption_steps:
@@ -407,6 +544,9 @@ steps:
 
   - id: sa286-managed-ci-environment
     class: manual
+    content_check:
+      path: ".github/workflows/ci.yml"
+      contains: "cat .github/quickscale-ci-env"
     minimum: "0.89.0"
     title: "Adopt the managed CI environment file and its single load step"
     adoption_steps:
@@ -415,6 +555,9 @@ steps:
 
   - id: sa286-managed-operations-page
     class: manual
+    content_check:
+      path: "OPERATIONS.md"
+      contains: "quickscale-operations.md"
     minimum: "0.89.0"
     title: "Adopt the managed operations page and its single link"
     adoption_steps:
@@ -423,6 +566,9 @@ steps:
 
   - id: sa291-declared-throttle-scopes
     class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "MODULE_THROTTLE_SCOPES"
     minimum: "0.89.0"
     title: "Adopt the manifest-declared throttle scopes in the composed REST_FRAMEWORK"
     adoption_steps:
@@ -430,6 +576,9 @@ steps:
 
   - id: sa153e3-public-page-prerender-reverted
     class: manual
+    content_check:
+      path: "frontend/src/main.tsx"
+      contains: "createRoot"
     minimum: "0.89.0"
     title: "Adopt the social-only publicPage seam after the prerender reversion"
     adoption_steps:
@@ -437,6 +586,9 @@ steps:
 
   - id: sa299d-generated-test-harness
     class: manual
+    content_check:
+      path: "pyproject.toml"
+      contains: "testpaths = [\"tests\"]"
     minimum: "0.89.0"
     title: "Adopt the generated test harness's project-only collection and test-role allowance"
     adoption_steps:
@@ -453,6 +605,9 @@ steps:
 
   - id: sa308-dependency-runtime-refresh
     class: manual
+    content_check:
+      path: "Dockerfile"
+      contains: "python:3.14.9-slim-bookworm"
     minimum: "0.89.0"
     title: "Adopt the refreshed runtime images and dependency floors"
     adoption_steps:
@@ -486,6 +641,9 @@ steps:
 
   - id: sa312-generated-release-safety
     class: manual
+    content_check:
+      path: "pyproject.toml"
+      contains: "redis = "
     minimum: "0.89.0"
     title: "Adopt the generated project's release-safety contract"
     adoption_steps:
@@ -495,6 +653,9 @@ steps:
 
   - id: sa327-dependency-floors
     class: manual
+    content_check:
+      path: "pyproject.toml"
+      contains: "Django = \">=6.0.8,<6.1.0\""
     minimum: "0.89.0"
     title: "Adopt the raised Django and module dependency floors"
     adoption_steps:
@@ -503,6 +664,10 @@ steps:
 
   - id: sa318-generated-tenant-isolation-lane
     class: manual
+    content_check:
+      path: ".github/workflows/ci.yml"
+      contains: "tenant-isolation:"
+      requires_modules: [orgs]
     minimum: "0.89.0"
     title: "Adopt the generated tenant-isolation lane and the serving bypass refusal"
     adoption_steps:
@@ -512,6 +677,9 @@ steps:
 
   - id: sa320-managed-module-hooks
     class: manual
+    content_check:
+      path: "frontend/src/pages/CrmPage.tsx"
+      contains: "from '@/quickscaleSeam.hooks'"
     minimum: "0.89.0"
     title: "Adopt the managed module resource hooks"
     adoption_steps:
@@ -520,6 +688,9 @@ steps:
 
   - id: sa320b-theme-module-contracts
     class: manual
+    content_check:
+      path: "frontend/src/hooks/useOrgs.ts"
+      contains: "from '@/quickscaleSeam.hooks'"
     minimum: "0.89.0"
     title: "Adopt the theme's generated module contracts"
     adoption_steps:
@@ -528,6 +699,10 @@ steps:
 
   - id: sa320c-project-blocks
     class: manual
+    content_check:
+      path: ".github/workflows/ci.yml"
+      contains: "tenant-isolation:"
+      requires_modules: [orgs]
     minimum: "0.89.0"
     title: "Adopt the module-owned generated-project regions"
     adoption_steps:
@@ -538,6 +713,9 @@ steps:
 
   - id: sa321-production-deploy-contract
     class: manual
+    content_check:
+      path: "railway.json"
+      contains: "\"preDeployCommand\""
     minimum: "0.89.0"
     title: "Adopt the generated production deployment contract"
     adoption_steps:
@@ -569,6 +747,9 @@ steps:
 
   - id: sa333-react-theme-advisories
     class: manual
+    content_check:
+      path: "frontend/package.json"
+      contains: "\"zod\": \"^4.6.7\""
     minimum: "0.89.0"
     title: "Adopt the refreshed React theme dependency lock"
     adoption_steps:
@@ -583,6 +764,9 @@ steps:
 
   - id: sa334-5-generated-email-fallback
     class: manual
+    content_check:
+      path: "{package}/settings/production.py"
+      contains: "ADMINS = [(\"Admin\", _admin_email)] if _admin_email else []"
     minimum: "0.89.0"
     title: "Adopt the generated error-mail fallbacks"
     adoption_steps:

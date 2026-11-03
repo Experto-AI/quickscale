@@ -1670,6 +1670,37 @@ def test_new_manual_step_with_a_check_passes(
     assert result.returncode == 0, result.stderr
 
 
+def test_new_manual_step_with_a_malformed_requires_modules_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The gate refuses a check whose module applicability is malformed."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a malformed module-scoped check",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: ".github/workflows/ci.yml"\n'
+                    '      contains: "tenant-isolation:"\n'
+                    "      requires_modules: orgs\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "requires_modules" in result.stderr
+
+
 def test_lock_only_step_is_informational(
     classed_repository: tuple[Path, str],
 ) -> None:

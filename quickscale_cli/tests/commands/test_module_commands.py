@@ -2242,9 +2242,11 @@ class TestUpdateCommand:
             version="0.70.0",
             prefix="modules/billing",
             branch="splits/billing-module",
+            options={},
         )
         state = Mock(
             project=Mock(
+                package="example",
                 project_contract=CORE_VERSION,
                 adopted_contract_steps=[
                     *_ADOPTED_CONTRACT_STEPS,
@@ -2254,6 +2256,14 @@ class TestUpdateCommand:
             modules={"billing": module_state},
         )
         mock_manager_cls.return_value.load_state.return_value = state
+        package_dir = tmp_path / "example" / "settings"
+        package_dir.mkdir(parents=True)
+        (package_dir / "modules.py").write_text(
+            "QUICKSCALE_BILLING_SECRET_KEY = ''\n", encoding="utf-8"
+        )
+        (tmp_path / "quickscale-operations.md").write_text(
+            "checkout.session.async_payment_succeeded\n", encoding="utf-8"
+        )
 
         from click.testing import CliRunner
 
@@ -2269,7 +2279,7 @@ class TestUpdateCommand:
         ):
             result = runner.invoke(update, ["--no-preview"])
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
         assert "internal packaged Phase 1 foundation" not in result.output
         assert (
             "Billing remains excluded from public quickscale embed" not in result.output

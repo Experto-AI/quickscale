@@ -363,7 +363,7 @@ def _load_update_state(project_path: Path) -> Any:
 
 
 def _validate_update_preconditions(
-    state: Any, project_path: Path, *, acknowledged: bool
+    state: Any, project_path: Path, *, acknowledged: bool, confirming: bool
 ) -> None:
     """Enforce contract vintage, warn on drift, and validate module readiness."""
     _contract_vintage.enforce_shipped_contract_vintage(
@@ -375,6 +375,9 @@ def _validate_update_preconditions(
         applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
             project_path
         ),
+        confirming=confirming,
+        project_path=project_path,
+        writes_managed_files=True,
     )
 
     # Surface module version drift between state and legacy config.
@@ -1160,10 +1163,18 @@ def _finalize_update_set(
 
     # SA336b: the regenerated managed wiring and regions are the adoption of
     # a managed/region step, so record those classes even without the bulk
-    # confirmation flag.  A confirmation still records every step and advances
-    # the recorded vintage.
+    # confirmation flag.  SA336c: a confirmation verifies every unadopted
+    # manual target first and records only the verified steps, plus the
+    # mechanical classes this run wrote, then advances the vintage when the
+    # project is complete.
     adoption = (
-        _contract_vintage.apply_contract_adoption(state)
+        _contract_vintage.apply_contract_adoption(
+            state,
+            project_path=project_path,
+            mechanical_classes=(
+                _contract_vintage.applied_mechanical_step_classes(project_path)
+            ),
+        )
         if confirm_contract_adoption
         else _contract_vintage.apply_mechanical_contract_adoption(state, project_path)
     )
@@ -1382,7 +1393,8 @@ def _report_update_outcome(outcome: _UpdateOutcome) -> None:
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Record the generated-project contract adoption in .quickscale/state.yml "
+        "Verify each unadopted manual step's content/hash check, record the "
+        "verified generated-project contract adoption in .quickscale/state.yml, "
         "and proceed."
     ),
 )
@@ -1443,6 +1455,7 @@ def update(
                 state,
                 project_path,
                 acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
+                confirming=confirm_contract_adoption,
             )
 
             # Show installed modules

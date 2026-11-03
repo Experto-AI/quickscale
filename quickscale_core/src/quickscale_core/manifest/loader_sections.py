@@ -592,15 +592,20 @@ def _parse_project_contract_step_body(
         raw_step.get("adoption_steps"), label
     )
 
+    step_class = _parse_contract_step_class(raw_step.get("class"), label)
+    content_check = _parse_contract_content_check(raw_step.get("content_check"), label)
+    # A manual step is adopted only by proving its user-owned target carries
+    # the change; without a check its adoption cannot be verified (SA336c).
+    if step_class == "manual" and content_check is None:
+        raise ManifestError(f"'{label}.content_check' is required for a manual step")
+
     return ProjectContractStep(
         id=step_id,
         minimum=minimum,
         title=title,
-        step_class=_parse_contract_step_class(raw_step.get("class"), label),
+        step_class=step_class,
         manual_adoption_steps=adoption_steps,
-        content_check=_parse_contract_content_check(
-            raw_step.get("content_check"), label
-        ),
+        content_check=content_check,
     )
 
 
@@ -621,6 +626,8 @@ def _parse_contract_content_check(
 
     Exactly one of ``contains`` and ``sha256`` is required, so a check has
     one meaning.  A malformed check fails closed instead of being dropped.
+    ``requires_modules`` optionally limits the check to projects that install
+    every named module.
     """
     if raw_check is None:
         return None
@@ -648,7 +655,21 @@ def _parse_contract_content_check(
         raise ManifestError(
             f"'{label}.content_check.sha256' must be a 64-character hex digest"
         )
-    return ContractContentCheck(path=path, contains=contains, sha256=sha256)
+
+    requires_modules = raw_check.get("requires_modules", [])
+    if not isinstance(requires_modules, list) or any(
+        not isinstance(module, str) or not module for module in requires_modules
+    ):
+        raise ManifestError(
+            f"'{label}.content_check.requires_modules' must be a list of "
+            "non-empty module names"
+        )
+    return ContractContentCheck(
+        path=path,
+        contains=contains,
+        sha256=sha256,
+        requires_modules=tuple(requires_modules),
+    )
 
 
 def _parse_required_adoption_steps(adoption_raw: Any, label: str) -> list[str]:

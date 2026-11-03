@@ -13,6 +13,7 @@ import yaml
 from click.testing import CliRunner
 
 from quickscale_core import __version__ as CORE_VERSION
+from quickscale_core.manifest import ProjectContractStep
 from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_cli.commands import _context
@@ -853,6 +854,20 @@ def test_noop_transaction_is_not_mistaken_for_an_already_committed_set(
     (project / "operator-note.txt").write_text("unrelated\n")
     _git(project, "add", "operator-note.txt")
     _git(project, "commit", "-qm", "operator note")
+
+    monkeypatch.setattr(
+        _module_update._contract_vintage,
+        "load_declared_project_steps",
+        lambda: (
+            ProjectContractStep(
+                id="sa336-test-informational",
+                minimum="0.89.0",
+                title="Temporary informational step",
+                step_class="informational",
+                manual_adoption_steps=["Adopt the change."],
+            ),
+        ),
+    )
 
     with (
         patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,

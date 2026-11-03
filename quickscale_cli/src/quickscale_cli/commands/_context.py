@@ -571,6 +571,9 @@ def _enforce_apply_contract_vintage_preflight(
         applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
             output_path
         ),
+        confirming=confirmed,
+        project_path=output_path,
+        writes_managed_files=True,
     )
 
 
@@ -630,8 +633,28 @@ def _regenerate_and_record_adoption(
             current_state, ctx.output_path
         )
     else:
-        _contract_vintage.record_contract_adoption(current_state, ctx.output_path)
+        _contract_vintage.record_contract_adoption(
+            current_state,
+            ctx.output_path,
+            mechanical_classes=(
+                _contract_vintage.applied_mechanical_step_classes(ctx.output_path)
+            ),
+        )
     return True
+
+
+def _enforce_confirmed_adoption_content(ctx: Any) -> None:
+    """Refuse a confirmed apply whose deferred manual checks still fail.
+
+    Runs after the managed wiring and region sync and before the destructive
+    and remote phase, so an adoption the write could not deliver stops the run
+    before Docker, migrations, or deployment.
+    """
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return
+    state = _project_state_manager.ProjectStateManager(output_path).load_state()
+    _contract_vintage.enforce_confirmed_adoption_content(state, output_path)
 
 
 def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:

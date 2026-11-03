@@ -161,7 +161,13 @@ def _execute_apply_steps(
             ).load_state()
             if _context._context_confirms_contract_adoption(ctx):
                 _contract_vintage.record_contract_adoption(
-                    current_state, ctx.output_path
+                    current_state,
+                    ctx.output_path,
+                    mechanical_classes=(
+                        _contract_vintage.applied_mechanical_step_classes(
+                            ctx.output_path
+                        )
+                    ),
                 )
             else:
                 _contract_vintage.record_mechanical_contract_adoption(
@@ -725,6 +731,12 @@ def _execute_apply_steps_locked(
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
     )
+
+    # A deferred manual check must be satisfied by the writes above before
+    # any destructive or remote operation runs (SA336c).  The final recorder
+    # verifies again after the run.
+    if _context._context_confirms_contract_adoption(ctx):
+        _context._enforce_confirmed_adoption_content(ctx)
 
     # ------------------------------------------------------------------
     # Late confirmation gate — destructive/remote phase (steps 11-16)

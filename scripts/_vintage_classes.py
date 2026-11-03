@@ -299,6 +299,11 @@ def content_check_problem(raw_check: object) -> str | None:
         return "declares a content/hash check with an empty contains value"
     if sha256 is not None and (not isinstance(sha256, str) or not _SHA256_RE.match(sha256)):
         return "declares a content/hash check with an invalid sha256 digest"
+    requires_modules = raw_check.get("requires_modules", [])
+    if not isinstance(requires_modules, list) or any(
+        not isinstance(module, str) or not module for module in requires_modules
+    ):
+        return "declares a content/hash check whose requires_modules is not a list of module names"
     return None
 
 
