@@ -184,7 +184,7 @@ adopted-step state. The report's silence does not clear those.
 | Tenant RLS on shipped tables | FORCE RLS migrations, boot guard, restricted-role integration gate | structural in modules | 22/22 enrolled |
 | Generated-project tenant isolation evidence | generated two-organization lane under the restricted role | gated in fresh projects; convention in upgrades | **still weakened**: `sa318` is manual; the lane can be recorded absent |
 | Tenant removal obligations | app-declared `removal_obligations`; coordinator | convention | 4 of 12 apps declare; media absent |
-| Media ownership/deletion | none; upload paths carry no org/user segment | convention (absent) | **gap** |
+| Media ownership/deletion | new keys carry an `org/`/`user/` segment via storage's builder; no deletion path | convention (partial) | **partial, improved**: SA338(a) owner-aware keys; purge/inventory absent |
 | Module version lockstep | manifest assertion + `version_tool.sh` | gated | stable |
 | Embedded module content identity | tag at embed; sealed-tag tree verified at update | gated | stable |
 | Module migrations frozen | migration-content identity in update/restore | gated | stable |
@@ -204,7 +204,7 @@ adopted-step state. The report's silence does not clear those.
 | Rank | ID | Title | Horizon | Conf. | Size | Rev. | Problem |
 |---|---|---|---|---|---|---|---|
 | 1 | `generated-contract-adoption-unverified` | Generated-project contracts are still adopted by flag, not by content | now | High | M | two-way | SA336 a/b made only 2 managed steps deterministic; 55 manual and 15 informational steps (70/72) are still bulk-confirmed, the new `content_check` is never read, and the tenant lane can be recorded absent. |
-| 2 | `media-ownership-unmodeled` | Uploaded media has no owner or deletion path | 6–18 months | High | M | two-way | Media keys carry no org/user segment, and row/tenant deletion has no cleanup; org purge leaves files that the backup then captures. |
+| 2 | `media-ownership-unmodeled` | Uploaded media has no owner or deletion path | 6–18 months | High | M | two-way | New upload keys carry an org/user segment (SA338 a), but row/tenant deletion still has no cleanup; org purge leaves files the backup then captures. |
 
 ## Machine-readable index
 
@@ -411,6 +411,13 @@ items:
   "stays in force until the first real upload" (`roadmap.md:127-128`).
 - **Confidence:** High on the mechanism (fields, paths, purge, obligations, backup read); Medium on
   live impact because no live upload inventory is documented.
+- **Post-snapshot progress (2026-11-04):** SA338 (a) landed owner-aware new keys
+  (`org/<uuid>/` or `user/<id>/`) for `BlogMediaAsset.file`, `Post.featured_image`,
+  `AuthorProfile.avatar`, `Listing.featured_image`, and Markdownx uploads, with new blog/listings
+  migrations and a closed-world `FileField` conformance gate; old keys remain readable. The
+  finding stays open for SA338 (b) (purge `DELETE_FILE` obligation) and SA339 (inventory,
+  durable purge record, restore re-application). The evidence below describes the snapshot at
+  `9b337c33`.
 - **Context dependence:** `wrong-for-now` (dimensions: real upload volume and an erasure/retention
   obligation). Lives in deployment reality (B); a recorded erasure obligation or real uploads would
   make it urgent.
@@ -703,6 +710,10 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
 - 2026-11-03 — `media-ownership-unmodeled`: **still-open**. No media code changed in the delta;
   SA338/SA339 are scheduled but not landed; no real uploads documented; the accepted local-media flag
   still holds the durability exception.
+- 2026-11-04 — `media-ownership-unmodeled`: **partially resolved** (SA338 a). New keys carry an
+  org/user segment, all five media routes use storage's owner-aware builders, and a closed-world
+  `FileField` conformance gate covers the shipped modules; old keys stay readable. Still open:
+  SA338 (b) purge `DELETE_FILE` obligation and SA339 inventory, durable purge record, and restore.
 - 2026-11-03 — `production-local-media-flag`: **carried** (revocation trigger not fired; no real
   uploads; no second media-bearing project).
 - 2026-11-03 — watchlist: all 15 prior items carried with trigger evaluations; new

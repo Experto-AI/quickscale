@@ -88,7 +88,7 @@ for SA336 (d) only because Track 3 is one worktree, not because of its code.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA340, SA341 | yes | yes | yes |
-| 2 | SA338 (a) | yes | yes | yes |
+| 2 | SA338 (b) | yes | yes | yes |
 | 3 | SA336 (c1) | yes | yes | yes |
 
 ### Ownership and merge coordination
@@ -149,19 +149,14 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 - [ ] **SA338 — Give uploaded media an owner and a purge deletion path.**
 
-  Architecture audit rank 2, `media-ownership-unmodeled` (M, two-way). Today `build_upload_path`
-  carries no organization/user segment; blog and listings media keys are unowned; row and tenant
-  deletion have no file cleanup; the org purge deletes rows only; the backup then captures the
-  orphans. This is deletion, not the accepted local-media durability exception
-  (`production-local-media-flag`), which stays in force until the first real upload.
+  Architecture audit rank 2, `media-ownership-unmodeled` (M, two-way). New upload keys are
+  owner-scoped by slice (a); row and tenant deletion still have no file cleanup, the org purge
+  deletes rows only, and the backup then captures the orphans. This is deletion, not the accepted
+  local-media durability exception (`production-local-media-flag`), which stays in force until the
+  first real upload.
 
   **Slices:**
-  - [ ] (a) Owner-aware keys (Tier 2-full, Track 2). Extend `build_upload_path` and
-    `UniqueKeyS3Storage` to carry an organization/user segment; route `BlogMediaAsset.file`,
-    `Post.featured_image`, `AuthorProfile.avatar`, `Listing.featured_image` and Markdownx uploads
-    through it; ship new module migrations (history is frozen). No key backfill: no real uploads
-    exist, and SA339 (a) reports old keys. Acceptance: every new object key carries the owner
-    segment; old keys remain readable; a conformance test fails on an unowned `FileField`.
+  - [x] (a) Owner-aware keys (Tier 2-full, Track 2).
   - [ ] (b) Purge obligation (Tier 2-full, Track 2; after (a)). Add a `DELETE_FILE` removal action
     and declare it for the org-owned media fields (blog, listings); object deletion runs after the
     purge commits, and a failure heals through the existing tombstone retry path; the avatar's

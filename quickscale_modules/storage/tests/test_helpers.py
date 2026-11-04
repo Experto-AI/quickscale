@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from io import BytesIO
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -13,12 +15,14 @@ from PIL import Image
 from quickscale_modules_storage._helpers import (
     build_public_media_url,
     build_upload_path,
+    build_user_upload_path,
     list_s3_compatible_media_inventory,
     make_cache_friendly_name,
     sanitize_relative_media_path,
     select_storage_backend,
     validate_file_upload,
 )
+from quickscale_modules_storage.exceptions import StorageError
 
 
 def _storage_settings(**overrides: object) -> dict[str, object]:
@@ -230,23 +234,99 @@ class TestUploadPathAndNaming:
         name = make_cache_friendly_name("hero image.png", version="Release 1")
         assert name.startswith("hero-image-release-1-")
 
-    def test_build_upload_path_scopes_by_module_kind_and_date(self) -> None:
+    def test_build_upload_path_scopes_by_owner_module_kind_and_date(self) -> None:
+        organization = uuid4()
         path = build_upload_path(
             "blog",
             asset_kind="uploads",
             filename="hero.png",
+            organization=organization,
             image_format="PNG",
             now=datetime(2026, 3, 18, tzinfo=timezone.utc),
             content=b"abc",
         )
-        assert path.startswith("blog/uploads/2026/03/")
+        assert path.startswith(f"org/{organization.hex}/blog/uploads/2026/03/")
         assert path.endswith(".png")
+
+    def test_build_upload_path_scopes_a_user_owner(self) -> None:
+        """A user-owned key carries the user's ``user/<id>`` segment."""
+        path = build_user_upload_path(
+            "markdownx",
+            asset_kind="uploads",
+            filename="editor.png",
+            user=SimpleNamespace(pk=4242),
+            image_format="PNG",
+            now=datetime(2026, 3, 18, tzinfo=timezone.utc),
+        )
+
+        assert path.startswith("user/4242/markdownx/uploads/2026/03/")
+        assert path.endswith(".png")
+
+    def test_build_upload_path_accepts_a_primary_key_directly(self) -> None:
+        """A caller may pass the owner's UUID or an owner instance."""
+        organization_id = uuid4()
+
+        path = build_upload_path(
+            "blog",
+            asset_kind="uploads",
+            filename="hero.png",
+            organization=organization_id,
+            image_format="PNG",
+        )
+
+        assert path.startswith(f"org/{organization_id.hex}/")
+
+    def test_build_upload_path_requires_an_organization(self) -> None:
+        """Rule 23: the organization service never defaults its owner."""
+        with pytest.raises(TypeError):
+            build_upload_path(  # type: ignore[call-arg]
+                "blog",
+                asset_kind="uploads",
+                filename="hero.png",
+                image_format="PNG",
+            )
+
+    def test_build_user_upload_path_requires_a_user(self) -> None:
+        """The user-owned service never defaults its owner."""
+        with pytest.raises(TypeError):
+            build_user_upload_path(  # type: ignore[call-arg]
+                "markdownx",
+                asset_kind="uploads",
+                filename="editor.png",
+                image_format="PNG",
+            )
+
+    def test_build_upload_path_refuses_an_unsaved_owner(self) -> None:
+        """An unsaved owner has no key identity, so the path is refused."""
+        with pytest.raises(StorageError, match="saved primary key"):
+            build_upload_path(
+                "blog",
+                asset_kind="uploads",
+                filename="hero.png",
+                organization=SimpleNamespace(pk=None),
+            )
+
+    def test_build_upload_path_refuses_an_unsaved_owner_instance(self) -> None:
+        """A preallocated UUID does not make an in-memory owner saved."""
+        unsaved_owner = SimpleNamespace(
+            pk=uuid4(),
+            _state=SimpleNamespace(adding=True),
+        )
+
+        with pytest.raises(StorageError, match="must be saved"):
+            build_upload_path(
+                "blog",
+                asset_kind="uploads",
+                filename="hero.png",
+                organization=unsaved_owner,
+            )
 
     def test_build_upload_path_defaults_to_django_timezone_now(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Without ``now``, the date segment comes from django.utils.timezone.now()."""
         frozen = datetime(2031, 5, 6, 12, 0, tzinfo=timezone.utc)
+        organization = uuid4()
         monkeypatch.setattr(
             "quickscale_modules_storage._helpers.timezone.now", lambda: frozen
         )
@@ -255,11 +335,12 @@ class TestUploadPathAndNaming:
             "blog",
             asset_kind="uploads",
             filename="hero.png",
+            organization=organization,
             image_format="PNG",
             content=b"abc",
         )
 
-        assert path.startswith("blog/uploads/2031/05/")
+        assert path.startswith(f"org/{organization.hex}/blog/uploads/2031/05/")
         assert path.endswith(".png")
 
     def test_build_upload_path_uses_the_validated_format_over_the_client_name(
@@ -277,6 +358,7 @@ class TestUploadPathAndNaming:
             "blog",
             asset_kind="uploads",
             filename=uploaded.name,
+            organization=uuid4(),
             image_format=validated.format,
         )
 
@@ -290,6 +372,8 @@ class TestUploadPathAndNaming:
             ("PNG", ".png"),
             ("WEBP", ".webp"),
             ("GIF", ".gif"),
+            ("BMP", ".bmp"),
+            ("TIFF", ".tif"),
         ],
     )
     def test_build_upload_path_maps_each_validated_format(
@@ -301,6 +385,7 @@ class TestUploadPathAndNaming:
             "blog",
             asset_kind="uploads",
             filename="x.html",
+            organization=uuid4(),
             image_format=image_format,
         )
 
@@ -309,7 +394,12 @@ class TestUploadPathAndNaming:
     def test_build_upload_path_without_a_validated_format_never_trusts_the_name(
         self,
     ) -> None:
-        path = build_upload_path("blog", asset_kind="uploads", filename="x.html")
+        path = build_upload_path(
+            "blog",
+            asset_kind="uploads",
+            filename="x.html",
+            organization=uuid4(),
+        )
 
         assert path.endswith(".bin")
         assert not path.endswith(".html")

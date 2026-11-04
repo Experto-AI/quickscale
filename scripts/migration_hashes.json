@@ -13,7 +13,8 @@
       "0002_credittransaction_reference.py": "3b81b9064edd31874c08258dce1ee6757ced52f8db29245d0aef7c9c60b68a81"
     },
     "blog": {
-      "0001_initial.py": "fc4cfe45993670c5b2c37527507425b6be97ed171871f665c3ce309beaca1a79"
+      "0001_initial.py": "fc4cfe45993670c5b2c37527507425b6be97ed171871f665c3ce309beaca1a79",
+      "0002_alter_authorprofile_avatar_alter_post_featured_image.py": "30c034c19f37c57372c486eab8e0273f333f2b88ad80979bdacf39a9724e1f9b"
     },
     "crm": {
       "0001_initial.py": "268b91ee8ddff0d90e88442709293dd94a174cc735cb0ac64f430c8e8cd63ad1",
@@ -23,7 +24,8 @@
       "0001_initial.py": "d290ecae7aa42cb00d22d4674a5feae6941165d17b39b8e714680a44715b10ef"
     },
     "listings": {
-      "0001_initial.py": "bad9d06dab4502fbcbdc3a89fcdff70e18b9c5229c03d9eb2adb7e2f58fb193c"
+      "0001_initial.py": "bad9d06dab4502fbcbdc3a89fcdff70e18b9c5229c03d9eb2adb7e2f58fb193c",
+      "0002_alter_listing_featured_image.py": "5e6903be6849f4e05a75325b1bfafb804ace55949fd07b0df079c40deb30053c"
     },
     "notifications": {
       "0001_initial.py": "99197d8fa73691b7e6f9430712f36341ecf690ae46d04059d57877a0a664d09d"

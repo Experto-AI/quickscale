@@ -459,9 +459,9 @@ between the batch and the watchlist.
   `content_check` declaration has no runtime reader, and the tenant-isolation lane can be recorded
   absent. The open finding is the operator-facing hint for that root; the root itself is the
   architectural audit's rank-1 finding, not a §0 finding here.
-- **Media ownership is unmodeled** (arch `media-ownership-unmodeled`): upload keys carry no
-  org/user segment and row/tenant deletion has no cleanup; the technical watchlist
-  `media-storage-orphans` records the concrete orphan path.
+- **Media ownership is partly modeled** (arch `media-ownership-unmodeled`): SA338 (a) makes new
+  upload keys carry an org/user segment, but row/tenant deletion still has no cleanup; the
+  technical watchlist `media-storage-orphans` records the concrete orphan path.
 - **Region refresh has no non-bulk path** (new, points at the same adoption model): `status` reports
   a missing or modified region, but a no-delta `apply` is a no-op unless a mechanical step is
   pending; the only current force is the bulk-confirm flag. A dedicated safe refresh (or treating

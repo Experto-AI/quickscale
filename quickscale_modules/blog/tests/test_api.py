@@ -1262,7 +1262,9 @@ class TestUploadMediaApi:
         assert payload["kind"] == BlogMediaAsset.Kind.INLINE
         assert payload["width"] == 1600
         assert payload["height"] == 900
-        assert payload["url"].startswith("http://testserver/media/blog/uploads/")
+        assert payload["url"].startswith(
+            f"http://testserver/media/org/{staff_org.id.hex}/blog/uploads/"
+        )
         with blog_org_scope(staff_org):
             asset = BlogMediaAsset.all_objects.get(pk=payload["id"])
             # Media asset should be stamped with the user's personal org

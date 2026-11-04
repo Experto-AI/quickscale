@@ -45,7 +45,7 @@ organization it is given and never resolves the ambient context or the System or
 | `price` | DecimalField | Price (nullable for "Contact for price") |
 | `location` | CharField(200) | Free-text location |
 | `status` | CharField | DRAFT, PUBLISHED, SOLD, ARCHIVED |
-| `featured_image` | ImageField | Featured image (optional, stored under `listings/images/`) |
+| `featured_image` | ImageField | Featured image (optional, stored under `org/<organization-uuid>/listings/images/`) |
 | `featured_image_alt` | CharField | Alt text for accessibility |
 | `created_at` | DateTimeField | Auto-set on creation |
 | `updated_at` | DateTimeField | Auto-set on update |

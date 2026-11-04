@@ -20,6 +20,7 @@ import sys
 import threading
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -463,6 +464,27 @@ class TestCloudUploadKeyUniqueness:
         assert first != second
         assert storage.payloads == {first: b"first", second: b"second"}
         assert options["file_overwrite"] is False
+
+    def test_owner_directory_survives_key_allocation(self) -> None:
+        """Tokenisation changes only the stem, never the owner prefix."""
+        pytest.importorskip("storages.backends.s3")
+        from django.core.files.base import ContentFile
+
+        spec = _storage_manifest_adapter({"backend": "s3", "bucket_name": "bucket"})
+        options = spec.settings["STORAGES"]["default"]["OPTIONS"]
+        storage = self._recording_storage(options)
+        organization = uuid4()
+        owner_prefix = f"org/{organization.hex}/blog/uploads/2026/03/"
+
+        saved = storage.save(
+            f"{owner_prefix}hero.png",
+            ContentFile(b"payload"),
+            max_length=100,
+        )
+
+        assert saved.startswith(owner_prefix)
+        assert saved.endswith(".png")
+        assert storage.payloads == {saved: b"payload"}
 
     @pytest.mark.parametrize(
         "filename",

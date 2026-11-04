@@ -1,11 +1,140 @@
 """Listing models for QuickScale listings module"""
 
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
 from django.db import models
+from django.db.models.fields.files import ImageFieldFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
+from PIL import Image, UnidentifiedImageError
 
 from quickscale_modules_orgs.models import TenantModel
+
+from . import _storage
+
+#: The fixed extension for each Pillow format listings accepts. A stored name
+#: never takes its extension from the client-supplied filename.
+_IMAGE_EXTENSION_BY_FORMAT: dict[str, str] = {
+    "JPEG": ".jpg",
+    "PNG": ".png",
+    "WEBP": ".webp",
+    "GIF": ".gif",
+    "BMP": ".bmp",
+    "TIFF": ".tif",
+}
+
+
+def _content_image_format(content: Any) -> str | None:
+    """Return the Pillow format of an incoming upload, or ``None`` if unreadable."""
+    if content is None:
+        return None
+    try:
+        content.seek(0)
+        with Image.open(content) as image:
+            image_format = str(image.format or "").upper()
+    except (
+        Image.DecompressionBombError,
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+    ):
+        return None
+    finally:
+        content.seek(0)
+    return image_format or None
+
+
+class _ListingImageFieldFile(ImageFieldFile):
+    """FieldFile that records a new upload's decoded format.
+
+    ``upload_to`` receives only the instance and the client filename, while
+    ``FieldFile.save`` has the bytes; the recorded format lets the owner-aware
+    path builder map a server-side-validated format to a fixed extension.
+    """
+
+    _validated_image_format: str | None = None
+
+    def save(self, name: str, content: Any, save: bool = True) -> None:
+        self._validated_image_format = _content_image_format(content)
+        super().save(name, content, save=save)
+
+
+class ListingImageField(models.ImageField):
+    """Public image field that records each new upload's decoded format."""
+
+    attr_class = _ListingImageFieldFile
+
+
+def _owner_identifier(owner: Any) -> str:
+    """Return a path-safe identity for a saved owner instance or primary key."""
+    owner_state = getattr(owner, "_state", None)
+    if owner_state is not None and getattr(owner_state, "adding", False):
+        raise ValueError("A media owner must be saved before media is stored")
+
+    identifier = getattr(owner, "pk", owner)
+    if identifier is None:
+        raise ValueError("A media owner requires a saved primary key")
+
+    if isinstance(identifier, UUID):
+        return identifier.hex
+
+    text = str(identifier).strip()
+    try:
+        return UUID(text).hex
+    except AttributeError, ValueError:
+        pass
+
+    if not (text.isascii() and text.isalnum()):
+        raise ValueError("A media owner identifier must be path-safe")
+    return text
+
+
+def _owner_reference(instance: Any, field_name: str) -> Any:
+    """Return the cached related owner, else the instance's foreign-key id.
+
+    A related instance assigned in memory is cached on the model state, so an
+    unsaved owner (an ``Organization`` receives its UUID in ``__init__``) is
+    still visible to storage's saved-owner check without a database query.
+    A row loaded with only its foreign-key id falls back to that id.
+    """
+    fields_cache = getattr(getattr(instance, "_state", None), "fields_cache", None)
+    if fields_cache is not None:
+        cached = fields_cache.get(field_name)
+        if cached is not None:
+            return cached
+    return getattr(instance, f"{field_name}_id")
+
+
+def _owner_segment(owner_id: Any) -> str:
+    """Return the leading ``org/<id>`` segment for a listing owner."""
+    return f"org/{_owner_identifier(owner_id)}"
+
+
+def listing_featured_image_upload_to(instance: "AbstractListing", filename: str) -> str:
+    """Build an organization-owned upload path for a listing's featured image."""
+    image_format = getattr(
+        getattr(instance, "featured_image", None), "_validated_image_format", None
+    )
+    services = _storage.storage_services()
+    if services is not None:
+        return services.build_upload_path(
+            "listings",
+            asset_kind="images",
+            filename=filename,
+            image_format=image_format,
+            organization=_owner_reference(instance, "organization"),
+        )
+
+    extension = _IMAGE_EXTENSION_BY_FORMAT.get(image_format or "", ".bin")
+    stem = slugify(Path(filename).stem) or "image"
+    owner_segment = _owner_segment(_owner_reference(instance, "organization"))
+    return (
+        f"{owner_segment}/listings/images/"
+        f"{timezone.now():%Y/%m}/{stem}-{uuid4().hex[:12]}{extension}"
+    )
 
 
 class AbstractListing(TenantModel):
@@ -40,8 +169,8 @@ class AbstractListing(TenantModel):
         choices=Status.choices,
         default=Status.DRAFT,
     )
-    featured_image = models.ImageField(
-        upload_to="listings/images/",
+    featured_image = ListingImageField(
+        upload_to=listing_featured_image_upload_to,
         blank=True,
         null=True,
         help_text="Featured image for the listing",

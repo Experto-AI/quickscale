@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "django_filters",
     "markdownx",
     "quickscale_modules_orgs",
+    "quickscale_modules_storage",
     "quickscale_modules_listings",
     "tests.listing_app.apps.ListingAppConfig",  # ConcreteListing fixture app
 ]
@@ -102,11 +103,28 @@ QUICKSCALE_LISTINGS_ENABLED = True
 QUICKSCALE_LISTINGS_PER_PAGE = 12
 QUICKSCALE_LISTINGS_API_RATE_LIMIT = "5/hour"
 
+# Rule 3: storage's declared settings, so installing it here satisfies both
+# its generic settings check and the rule 35 vendor check.
+QUICKSCALE_STORAGE_ENABLED = True
+QUICKSCALE_STORAGE_BACKEND = "local"
+QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+AWS_STORAGE_BUCKET_NAME = ""
+AWS_S3_ENDPOINT_URL = ""
+AWS_S3_REGION_NAME = ""
+QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR = "AWS_ACCESS_KEY_ID"
+QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR = "AWS_SECRET_ACCESS_KEY"
+AWS_DEFAULT_ACL = ""
+AWS_QUERYSTRING_AUTH = False
+AWS_ACCESS_KEY_ID = ""
+AWS_SECRET_ACCESS_KEY = ""
+
 # Rule 3: the compiled option schema the generic startup check reads.  The
 # test settings generate it from the module's own manifest, the form rule 3
 # allows, so it can never drift from the declared options.
 _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
-MODULE_SETTINGS_SCHEMA = module_settings_schema(_MODULES_ROOT, "listings", "orgs")
+MODULE_SETTINGS_SCHEMA = module_settings_schema(
+    _MODULES_ROOT, "listings", "orgs", "storage"
+)
 
 # DRF configuration mirroring the generated settings: session authentication
 # only, the composed JSON renderer and parser defaults (rule 9), the one

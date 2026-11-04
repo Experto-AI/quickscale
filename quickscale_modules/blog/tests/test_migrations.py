@@ -1,9 +1,9 @@
-"""Fresh-initial contract tests for the blog module migrations.
+"""Contract tests for the blog module migrations.
 
-The module ships one consolidated ``0001_initial`` (clean-break history);
-these tests prove that single migration reproduces today's models, installs
-the module's tables, and enrolls every organization-scoped table in the
-exact FORCE-RLS policy pair.
+The module ships one consolidated ``0001_initial`` (clean-break history) and
+appends higher-numbered migrations for later schema changes; these tests prove
+the chain reproduces today's models, installs the module's tables, and enrolls
+every organization-scoped table in the exact FORCE-RLS policy pair.
 """
 
 from __future__ import annotations
@@ -21,7 +21,10 @@ pytestmark = [
 ]
 
 APP_LABEL = "quickscale_blog"
-MIG_0001 = (APP_LABEL, "0001_initial")
+MIG_LEAF = (
+    APP_LABEL,
+    "0002_alter_authorprofile_avatar_alter_post_featured_image",
+)
 
 
 def _shipped_models() -> list[type[Model]]:
@@ -33,20 +36,20 @@ def _shipped_models() -> list[type[Model]]:
     ]
 
 
-def test_module_ships_exactly_one_initial_migration() -> None:
-    """The clean-break history holds one ``0001_initial`` and nothing else."""
+def test_module_ships_the_frozen_initial_and_the_owner_migration() -> None:
+    """The chain keeps the frozen ``0001_initial`` and appends one migration."""
     loader = MigrationLoader(connection=connection, ignore_no_migrations=True)
     names = sorted(
         name for (app_label, name) in loader.disk_migrations if app_label == APP_LABEL
     )
-    assert names == ["0001_initial"]
+    assert names == ["0001_initial", MIG_LEAF[1]]
 
 
-def test_fresh_initial_reproduces_the_current_models() -> None:
+def test_latest_migration_reproduces_the_current_models() -> None:
     """Every model's fields, table, ordering, constraints, and indexes match."""
     executor = MigrationExecutor(connection)
-    executor.migrate([MIG_0001])
-    historical_apps = executor.loader.project_state([MIG_0001]).apps
+    executor.migrate([MIG_LEAF])
+    historical_apps = executor.loader.project_state([MIG_LEAF]).apps
 
     current_models = _shipped_models()
     assert current_models, "the module must expose at least one shipped model"
