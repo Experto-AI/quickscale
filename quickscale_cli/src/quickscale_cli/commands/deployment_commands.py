@@ -81,7 +81,8 @@ def deploy() -> None:
     is_flag=True,
     help=(
         "Record the verified manual and informational generated-project "
-        "contract steps in .quickscale/state.yml and proceed; deploy rewrites "
+        "contract steps, plus any package step the installed quickscale-core "
+        "pin proves, in .quickscale/state.yml and proceed; deploy rewrites "
         "no managed file or region, so those steps stay pending for apply or "
         "update. Complete the manual steps 'quickscale status' lists first."
     ),

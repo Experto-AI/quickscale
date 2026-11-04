@@ -78,6 +78,7 @@ class DeclaredStep:
     id: str
     step_class: object
     content_check: object
+    package_minimum: object = None
 
 
 def _is_module_manifest_path(path: str) -> bool:
@@ -405,6 +406,7 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
             id=step_id,
             step_class=step.get("class"),
             content_check=step.get("content_check"),
+            package_minimum=step.get("package_minimum"),
         )
     return declared
 

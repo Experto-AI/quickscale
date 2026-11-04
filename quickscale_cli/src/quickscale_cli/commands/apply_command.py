@@ -315,11 +315,18 @@ def apply(
     has_pending_provenance_repair = _context._provenance_repair_might_be_needed(ctx)
 
     # Adoption-only confirmation: a project whose configuration is unchanged
-    # still needs a path to record the confirmed adoption (SA207).  The record
-    # is written under the same advisory lock the mutating path uses.
+    # still needs a path to record the confirmed adoption (SA207), and a
+    # pin-proven package step records the same way without the flag
+    # (SA336c2).  The record is written under the same advisory lock the
+    # mutating path uses.
     mechanical_adoption_pending = _context._context_has_pending_mechanical_adoption(ctx)
+    package_adoption_pending = _context._context_has_pending_package_adoption(ctx)
     if (
-        (confirm_contract_adoption or mechanical_adoption_pending)
+        (
+            confirm_contract_adoption
+            or mechanical_adoption_pending
+            or package_adoption_pending
+        )
         and ctx.existing_state is not None
         and not ctx.delta.has_changes
         and not ctx.has_pending_post_embed_recovery

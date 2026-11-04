@@ -207,8 +207,13 @@ unknown legacy project stops before mutation and names each outstanding generate
 each incompatible module or command, with its minimum and manual adoption steps. Fresh projects
 without state keep the normal generation flow. A step classified `managed` or `region` does not
 stop `quickscale apply` or `quickscale update`: the command rewrites that managed file or
-marker-paired region and records the step itself. The `manual` and `informational` classes still
-need the confirmation described next.
+marker-paired region and records the step itself. A `package` step does not stop a command whose
+project carries it: its change ships entirely inside `quickscale-core`, so the project's declared
+lockstep pin is its proof. `quickscale apply` or `quickscale update` records it with no flag once
+the pin's floor reaches the step's `package_minimum` release; an older or unreadable pin leaves it
+outstanding and the refusal names the required `quickscale-core` version. The `manual` and
+`informational` classes, and an unsatisfied `package` step, still need the confirmation described
+next.
 
 After completing every named manual adoption step, repeat the command with
 `--confirm-contract-adoption` to record the adopted vintage in `.quickscale/state.yml`, or with
@@ -228,11 +233,13 @@ pulls the module, so the confirming update can install the implementation and re
 the new source is in place. `quickscale status` lists any recorded step whose declared targets no
 longer verify under `Recorded steps failing their content check`, so a target edited after
 adoption stays visible. The option records the verified
-manual steps and the informational steps, plus the managed/region steps the same command wrote;
-`deploy railway` writes no managed file or region, so those steps stay outstanding for the next
-apply or update. It advances
+manual steps, the informational steps, and any package step the installed pin proves, plus the
+managed/region steps the same command wrote; `deploy railway` writes no managed file or region, so
+those steps stay outstanding for the next apply or update. It advances
 `project_contract` only when every declared project step is recorded, and once it does, the project
-needs no flag again until a later vintage increase.
+needs no flag again until a later vintage increase. A step that changes a project-owned file (CI,
+tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
+files, so it keeps the confirmation path.
 
 Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale

@@ -29,12 +29,13 @@ Stripe identifiers, and private backup artifacts; `decisions.md` claims a "GDPR-
 organization purge. One maintainer authored essentially all changes (`git shortlog -sn HEAD` reports
 one author); 3,916 non-merge commits landed in the last twelve months (the history includes
 synthetic subtree-split replays, so per-file churn is inflated). Growth direction (roadmap): 0.90.0
-owes the last of contract-adoption verification: informational auto-record and end of bulk adoption
-(SA336 c2, c4) and the acceptance probe (SA336 d). SA338/SA339 (owner-aware media deletion and DR
-inventory reconciliation) are optional and gated on the first real upload or erasure. The property
-portal is deferred. Stated-vs-actual gaps are the subject of the findings: the contract ledger's
-target is zero while it is **72 steps**; the adoption flag still advances the ledger and the 15
-informational steps cannot record without it; media has no deletion path.
+owes the last of contract-adoption verification: end of bulk adoption (SA336 c4) and the acceptance
+probe (SA336 d); package-only steps record from the installed pin (SA336 c2, landed). SA338/SA339
+(owner-aware media deletion and DR inventory reconciliation) are optional and gated on the first
+real upload or erasure. The property portal is deferred. Stated-vs-actual gaps are the subject of
+the findings: the contract ledger's target is zero while it is **72 steps**; the adoption flag still
+advances the ledger for the remaining 13 informational steps, the region refresh is missing, and
+media has no deletion path.
 
 **Declared architecture (from `docs/technical/decisions.md`, `migration_upgrade_path.md`,
 `module_architecture.md`, `plan-apply-system.md`, `module_conventions.md`, and the generated
@@ -130,8 +131,10 @@ source behavior change carries an `SAnnn` subject; `docs: clean the v90 roadmap 
 `docs: add naming conventions` are documentation. The merge workflow is worktree merges into `v90`;
 the delta is viewed first-parent for release shape. Key censuses: twelve modules;
 `AUTHORITATIVE_MODULE_COUNT = 12`; **72 project adoption steps / 124 nested adoption sub-steps**
-(68/120 at `1edc5293`); classes **55 manual, 15 informational, 2 managed, 0 region**; **0 steps
-declare a `content_check`**; 25 registry gates with a deliberate `EXPECTED_GATE_COUNT` pin; 14 exact
+(68/120 at `1edc5293`); classes **55 manual, 13 informational, 2 package, 2 managed, 0 region**
+(15 informational at the audit snapshot; SA336 c2 reclassified the two package-only steps); **0
+steps declare a `content_check` at the snapshot; 55/55 manual steps now do**; 25 registry gates with
+a deliberate `EXPECTED_GATE_COUNT` pin; 14 exact
 secret-scan suppressions; 22 enrolled tenant models; four apps declare `removal_obligations` (orgs,
 blog, billing, auth), while notifications anonymizes without an org obligation; four stored media
 fields plus Markdownx editor uploads; the top churn files over twelve months are
@@ -174,7 +177,7 @@ adopted-step state. The report's silence does not clear those.
 |---|---|---|---|
 | Module wiring only in managed files | `test_emission_closed_world.py` over `get_generator_emission_mapping` | gated, closed-world | stable |
 | Generated-file change declares a new step id | `check_project_contract_vintage.py` over emitted templates and public runtime | gated, closed-world for a new id | **strengthened** (SA336a class derivation) |
-| Project actually adopted a declared step | `state.yml.adopted_contract_steps` membership; operator `--confirm-contract-adoption` | gated for manual steps; convention for informational | **partially strengthened, still open**: 55 manual checks evaluated; 15 informational steps recorded by the flag |
+| Project actually adopted a declared step | `state.yml.adopted_contract_steps` membership; operator `--confirm-contract-adoption`; installed lockstep pin for a package step | gated for manual and package steps; convention for informational | **partially strengthened, still open**: 55 manual checks evaluated; 2 package steps record from the pin; 13 informational steps recorded by the flag |
 | Step class matches the changed destination | `_vintage_classes.py` derives `managed`/`region`/`manual`/`informational` from the emission mapping | gated, closed-world for new steps | **new**; approximations are test-pinned |
 | Manual step declares a content/hash check | `_step_class_violations` shape check | gated, evaluated at adoption | **closed**: 55/55 manual steps declare a check; adoption evaluates it |
 | Managed-file drift | `project_state_hashes.py` resolves `quickscale_managed/*`, seam, CI env, operations page | structural | stable |
@@ -201,7 +204,7 @@ adopted-step state. The report's silence does not clear those.
 
 | Rank | ID | Title | Horizon | Conf. | Size | Rev. | Problem |
 |---|---|---|---|---|---|---|---|
-| 1 | `generated-contract-adoption-unverified` | Package-only contract steps need the flag, and the flag still advances the ledger | now | High | M | two-way | Manual checks are evaluated at adoption, but 15 informational steps record only through the flag, it refuses all-or-nothing rather than recording per step, and a no-delta `apply` has no region refresh. |
+| 1 | `generated-contract-adoption-unverified` | The flag still advances the ledger, and a no-delta `apply` has no region refresh | now | High | M | two-way | Manual checks are evaluated at adoption and package-only steps now record from the installed pin, but 13 informational steps record only through the flag, it refuses all-or-nothing rather than recording per step, and a no-delta `apply` has no region refresh. |
 | 2 | `media-ownership-unmodeled` | Uploaded media has no deletion path | 6–18 months | High | M | two-way | Row/tenant deletion has no cleanup; org purge leaves files the backup then captures, and a restore undoes a purge. |
 
 ## Machine-readable index
@@ -212,7 +215,7 @@ audited: 9b337c332e0548509925ff3e37705691e1f09068
 snapshot_basis: "9b337c33 (v90), clean worktree at audit start; no uncommitted or untracked inputs read; only post-snapshot change is this deliverable; prior audited 1edc5293"
 items:
   - {id: generated-contract-adoption-unverified, status: open, rank: 1,
-     title: "Package-only contract steps need the flag, and the flag still advances the ledger",
+     title: "The flag still advances the ledger, and a no-delta apply has no region refresh",
      lenses: [V, VII, XV, XIX, XX], horizon: now, confidence: High, size: M,
      reversibility: two-way door, depends_on: [], amplifies: [media-ownership-unmodeled],
      anchors: [quickscale_core/src/quickscale_core/data/project_contract.yml,
@@ -259,7 +262,7 @@ items:
 
 ## Ranked findings
 
-### Finding 1: Package-only contract steps need the flag, and the flag still advances the ledger
+### Finding 1: The flag still advances the ledger, and a no-delta apply has no region refresh
 
 - **ID:** `generated-contract-adoption-unverified`
 - **Rank rationale:** High × High. It crosses the generator ↔ project upgrade boundary, and the step
@@ -270,25 +273,25 @@ items:
   2026-11-04.
 - **Context dependence:** `wrong-for-now` (dimension: number of live generated projects). Lives in
   deployment reality (B); the live project is freshly generated, so the cost is operator-side today.
-- **Problem:** Manual steps are verified, but three gaps remain. A package-only fix cannot record
-  without the flag, and the pin is not yet used as its proof. The flag is all-or-nothing rather than
-  per-step. A missing or modified managed region has no refresh path except the flag.
+- **Problem:** Manual steps are verified and package-only steps record from the installed pin, but
+  two gaps remain. The flag is all-or-nothing rather than per-step. A missing or modified managed
+  region has no refresh path except the flag.
 - **Evidence:**
-  - `project_contract.yml` declares 72 steps: 55 `manual` (all with `content_check`), 15
-    `informational`, 2 `managed`, 0 `region`.
-  - `contract_vintage.py` `apply_contract_adoption` records the verified manual steps and **every**
-    informational step under the flag; nothing records an informational step without it.
-  - Of the 15 informational steps, several change project files (generated CI pins, tests), which the
-    lockstep pin cannot prove; `sa334a-request-only-shell-routes` and `sa334b-read-only-admin-union`
-    are package-only.
-  - `status` reports region drift, but a no-delta `apply` is a no-op unless a mechanical step is
-    pending.
-- **Do-nothing cost:** every package-only fix costs each project's operator a flag run, and the flag
-  stays the only way past a drifted region.
+  - `project_contract.yml` declares 72 steps: 55 `manual` (all with `content_check`), 2 `package`,
+    13 `informational`, 2 `managed`, 0 `region`.
+  - `contract_vintage.py` records a pin-proven package step without the flag; the flag records the
+    verified manual steps and every remaining informational step under the flag.
+  - The 13 informational steps change project files (generated CI pins, tests), which the lockstep
+    pin cannot prove; `sa334a-request-only-shell-routes` and `sa334b-read-only-admin-union` are
+    package-only and record from the pin.
+  - `status` reports region drift, but a no-delta `apply` is a no-op unless a mechanical or package
+    step is pending.
+- **Do-nothing cost:** the flag stays the only way past a drifted region and still advances the
+  ledger for an informational step whose change the project may not carry.
 - **Correct shape:** a recorded step is a claim verified at adoption. Package-only steps record from
   the lockstep pin or are not minted; a bulk acknowledgement may proceed for one invocation but must
   not advance the ledger for a step whose check fails.
-- **Recommendation:** finish verified per-step adoption with informational auto-record (SA336 c2, c4).
+- **Recommendation:** finish verified per-step adoption with informational auto-record (SA336 c4).
   **Size:** M. **Reversibility:** two-way door. **Guard:** a CLI test that the flag leaves an unchanged
   target unrecorded. **Acceptance check:** a one-line runtime change (the request-only shell route)
   reaches an existing project through apply/update with no manual edit, or a manual step fails when
@@ -336,10 +339,11 @@ items:
 probe).** Stations: `quickscale_core/runtime/urls.py` (public runtime), `project_contract.yml` (new
 step `sa334a-request-only-shell-routes`, `informational`), the existing project's adoption, docs, and
 tests. The change is a one-line non-capturing group plus an audit; the contract gate forced a new
-step, and the step is `informational`, so an existing project still needs
-`--confirm-contract-adoption` even though the fix is inside the package. Verdict: **finding evidence
-for `generated-contract-adoption-unverified`** — a package-only fix minted a flag-recorded step instead
-of reaching the project deterministically.
+step, and the step was `informational`, so an existing project still needed
+`--confirm-contract-adoption` even though the fix is inside the package. SA336 c2 later reclassified
+the step as `package`, so the installed pin records it without the flag. Verdict at the snapshot:
+**finding evidence for `generated-contract-adoption-unverified`** — a package-only fix minted a
+flag-recorded step instead of reaching the project deterministically.
 
 **Probe B — SA334.5's generated error-mail fallback (landed in the delta).** Stations:
 `settings/production.py.j2` (user-owned), `project_contract.yml` (new step
@@ -363,8 +367,8 @@ literal duplication is carried on the watchlist).
 ## Fix order and interactions
 
 - **`generated-contract-adoption-unverified` first (M).** It is the gate for every other generated
-  project change: SA336 (c2, c4) finish per-step adoption, and SA336 (d) proves the one-line runtime
-  change. It does not depend on the media work.
+  project change: SA336 (c4) finishes per-step adoption (c2's package-only recording landed), and
+  SA336 (d) proves the one-line runtime change. It does not depend on the media work.
 - **`media-ownership-unmodeled` is independent of the contract fix (M).** The remaining purge and
   restore work changes module code and mints no contract step.
 - The accepted `production-local-media-flag` is independent of the media-ownership fix: it covers
@@ -489,7 +493,7 @@ literal duplication is carried on the watchlist).
 - **Will a second long-lived generated project be supported before 1.0?** Yes → Finding 1's operator
   cost doubles and the one-fresh-project containment is gone; Finding 2 rises with a second
   media-bearing project. No → both keep their current horizon.
-- **Will SA336 (c2, c4, d) land in 0.90.0?** Yes → Finding 1 resolves; no → it stays rank 1.
+- **Will SA336 (c4, d) land in 0.90.0?** Yes → Finding 1 resolves; no → it stays rank 1.
 - **Will real uploads start in `bap-web` or another project before the media fix?** Yes → Finding 2
   moves to `now` and the local-media accepted commitment is revoked; no → it stays at 6–18 months.
 
@@ -527,6 +531,11 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
 - 2026-11-04 — `generated-contract-adoption-unverified`: **partially resolved** (SA336 c1, c3). All 55
   manual steps declare a check that adoption evaluates, and the tenant lane is refused when absent.
   Still open: informational auto-record, per-step flag behavior, region refresh, and the probe.
+- 2026-11-04 — `generated-contract-adoption-unverified`: **partial further** (SA336 c2). The two
+  package-only steps (`sa334a`, `sa334b`) are classified `package` and record from the project's
+  installed `quickscale-core` lockstep pin with no flag on apply/update; the other 13 informational
+  steps change project files and still need the confirmation. Still open: per-step flag behavior,
+  region refresh, and the probe (SA336 c4, d).
 - 2026-11-03 — `cli-headless-gap`: **resolved** (SA335). One shared `--yes`/`--non-interactive`
   option, one `interaction` helper and 0/1/2 exit-code contract, E2E uses `--yes`, and the AST prompt
   guard covers the four commands. Fix-regression audit: mechanism removed, interactive default and

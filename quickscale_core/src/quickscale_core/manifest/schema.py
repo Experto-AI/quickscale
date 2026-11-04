@@ -15,12 +15,15 @@ from typing import Any, Literal
 MANAGED_FILE_ROOT_PREFIX = "quickscale_managed/"
 
 #: The ownership classes a generated-project contract step may declare
-#: (SA336a).  ``managed`` is written by ``quickscale apply``/``update``,
+#: (SA336a, SA336c2).  ``managed`` is written by ``quickscale apply``/``update``,
 #: ``region`` is refreshed inside a marker-paired region, ``manual`` is a
-#: user-owned file the operator edits and verifies, and ``informational``
-#: records a change with no generated-project runtime behavior (tests, docs,
-#: CI pins, lockfiles, or a dependency-only update).
-CONTRACT_STEP_CLASSES = frozenset({"managed", "region", "manual", "informational"})
+#: user-owned file the operator edits and verifies, ``package`` is a change
+#: that reaches the project only through the installed ``quickscale-core``
+#: lockstep pin, and ``informational`` records a change with no generated-project
+#: runtime behavior (tests, docs, CI pins, or lockfiles).
+CONTRACT_STEP_CLASSES = frozenset(
+    {"managed", "region", "manual", "package", "informational"}
+)
 
 #: The classes an apply/update run writes and records without the bulk
 #: confirmation flag (SA336b).  A project whose only unadopted steps are
@@ -195,9 +198,11 @@ class ProjectContractStep:
     content/hash check.  The class says how an existing project adopts the
     change: a ``managed`` file is rewritten by ``quickscale apply``/``update``,
     a ``region`` file is refreshed in its marker pair, a ``manual`` file is
-    edited by the operator, and an ``informational`` step changes no
-    generated-project runtime behavior.  A ``manual`` step always declares a
-    check and adoption records it only after the target verifies (SA336c).
+    edited by the operator, a ``package`` step is proven by the project's
+    installed ``quickscale-core`` lockstep pin (SA336c2), and an
+    ``informational`` step changes no generated-project runtime behavior.  A
+    ``manual`` step always declares a check and adoption records it only after
+    the target verifies (SA336c).
 
     Attributes:
         id: Stable identifier for the change (e.g. ``"sa201-throttling"``).
@@ -208,6 +213,10 @@ class ProjectContractStep:
         manual_adoption_steps: Human-readable steps an existing project
             follows to catch up.
         content_check: The verifiable check a ``manual`` step declares.
+        package_minimum: For a ``package`` step, the minimum installed
+            ``quickscale-core`` version that carries the change.  The project's
+            declared lockstep pin is compared against it, so the step records
+            with no confirmation flag once the pin carries this release.
     """
 
     id: str
@@ -216,6 +225,7 @@ class ProjectContractStep:
     step_class: str
     manual_adoption_steps: list[str] = field(default_factory=list)
     content_check: ContractContentCheck | None = None
+    package_minimum: str | None = None
 
 
 @dataclass

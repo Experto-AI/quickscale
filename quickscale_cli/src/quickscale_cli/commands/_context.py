@@ -613,8 +613,8 @@ def _regenerate_and_record_adoption(
     does not report QuickScale's own regeneration as drift.  Nothing is
     recorded when the regeneration fails, so a project can never acknowledge
     a contract it did not receive.  With *mechanical_only*, only the managed
-    and region steps the write applied are recorded; the remaining manual
-    steps stay behind.
+    and region steps the write applied and any package step the installed pin
+    proves are recorded; the remaining manual steps stay behind (SA336c2).
     """
     embedded_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
     if not _regenerate_managed_wiring_for_apply(ctx, embedded_modules):
@@ -679,6 +679,17 @@ def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
             step_classes=step_classes,
         )
     )
+
+
+def _context_has_pending_package_adoption(ctx: Any) -> bool:
+    """Return whether the installed pin proves an unrecorded package step."""
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return bool(_contract_vintage.pending_package_step_ids(existing_state, output_path))
 
 
 def _record_confirmed_adoption(

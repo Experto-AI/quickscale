@@ -600,6 +600,23 @@ def _parse_project_contract_step_body(
     if step_class == "manual" and content_check is None:
         raise ManifestError(f"'{label}.content_check' is required for a manual step")
 
+    package_minimum_raw = raw_step.get("package_minimum")
+    if step_class == "package":
+        if content_check is not None:
+            raise ManifestError(
+                f"'{label}.content_check' is not valid for a package step: the "
+                "installed quickscale-core pin is its proof"
+            )
+        package_minimum = _validate_declared_minimum(
+            package_minimum_raw, f"'{label}.package_minimum'"
+        )
+    elif package_minimum_raw is not None:
+        raise ManifestError(
+            f"'{label}.package_minimum' is only valid for a package step"
+        )
+    else:
+        package_minimum = None
+
     return ProjectContractStep(
         id=step_id,
         minimum=minimum,
@@ -607,6 +624,7 @@ def _parse_project_contract_step_body(
         step_class=step_class,
         manual_adoption_steps=adoption_steps,
         content_check=content_check,
+        package_minimum=package_minimum,
     )
 
 

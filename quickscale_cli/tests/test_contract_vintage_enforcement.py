@@ -102,9 +102,19 @@ def _write_declared_content_checks(
     These tests exercise vintage arithmetic and command wiring, not the
     shipped declaration's content.  A confirmation now verifies each manual
     target (SA336c), so the fixture writes the minimal file each applicable
-    check names.  A future sha256 check cannot be preimaged here, so it fails
-    loudly instead of silently skipping the check.
+    check names.  The project's lockstep pin is written at the current release
+    so a package-only step is provable (SA336c2); a test that exercises an
+    older pin replaces the file.  A future sha256 check cannot be preimaged
+    here, so it fails loudly instead of silently skipping the check.
     """
+    pyproject_path = project / "pyproject.toml"
+    if not pyproject_path.exists():
+        pyproject_path.write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.90.0,<0.91.0"\n',
+            encoding="utf-8",
+        )
     for step in load_project_contract_vintage().steps:
         check = step.content_check
         if step.step_class != "manual" or check is None:
@@ -123,7 +133,11 @@ def _write_declared_content_checks(
             prefix = target.read_text(encoding="utf-8") if target.exists() else ""
             if declared in prefix:
                 continue
-            target.write_text(f"{prefix}{declared}\n", encoding="utf-8")
+            # A pyproject target also carries the lockstep pin this fixture
+            # reads, so its declared text goes in a comment: the file stays
+            # valid TOML while still containing the checked text.
+            line = f"# {declared}" if target.name == "pyproject.toml" else declared
+            target.write_text(f"{prefix}{line}\n", encoding="utf-8")
 
 
 def _state(
@@ -503,6 +517,7 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
     StateManager(project).save(state)
     (project / "pyproject.toml").write_text(
         '[tool.poetry.dependencies]\npython = "^3.14"\n'
+        'quickscale-core = ">=0.90.0,<0.91.0"\n'
         'redis = "^8.1.0"\n'
         'Django = ">=6.0.8,<6.1.0"\n'
         '\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
@@ -523,7 +538,7 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
         (module_dir / "pyproject.toml").write_text(
             f'[project]\nname = "quickscale-modules-{module}"\n\n'
             '[tool.poetry.dependencies]\npython = "^3.14"\n'
-            'quickscale-core = ">=0.89.0,<0.90.0"\n'
+            'quickscale-core = ">=0.90.0,<0.91.0"\n'
         )
     _write_declared_content_checks(
         project, package="example", modules=("backups", "social")
@@ -1917,6 +1932,164 @@ def test_mechanical_adoption_records_only_managed_and_region_steps(
     assert adoption.recorded_steps == ("sa336-managed", "sa336-region")
 
 
+def _write_core_pin(project: Path, pin: str) -> None:
+    """Write a project lockstep pin the package-step tests can vary."""
+    (project / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f'quickscale-core = "{pin}"\n',
+        encoding="utf-8",
+    )
+
+
+def _package_step(step_id: str = "sa336-package") -> ProjectContractStep:
+    return ProjectContractStep(
+        id=step_id,
+        minimum="0.89.0",
+        title="Temporary package step",
+        step_class="package",
+        manual_adoption_steps=["Update the QuickScale dependency to this release."],
+        package_minimum="0.90.0",
+    )
+
+
+def test_package_step_records_from_the_lockstep_pin_without_the_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Acceptance: a package-only fix records from the installed pin (SA336c2)."""
+    steps = (_package_step(),)
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    _write_core_pin(tmp_path, ">=0.90.0,<0.91.0")
+    state = _state("0.89.0", modules=())
+
+    enforce_contract_vintage(
+        state,
+        {},
+        operation="'quickscale apply'",
+        acknowledged=False,
+        project_steps=steps,
+        allow_mechanical_steps=True,
+        project_path=tmp_path,
+    )
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=MECHANICAL_CONTRACT_STEP_CLASSES,
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert adoption.recorded_steps == ("sa336-package",)
+    assert state.project.adopted_contract_steps == ["sa336-package"]
+    assert state.project.project_contract == "0.89.0"
+
+
+def test_shipped_package_steps_record_from_the_pin(
+    tmp_path: Path,
+) -> None:
+    """Acceptance: the real sa334a/sa334b steps record with no flag."""
+    _write_core_pin(tmp_path, ">=0.90.0,<0.91.0")
+    state = _state("0.89.0", modules=())
+
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=frozenset(),
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert {
+        "sa334a-request-only-shell-routes",
+        "sa334b-read-only-admin-union",
+    } <= set(adoption.recorded_steps)
+    assert "sa334a-request-only-shell-routes" in (
+        state.project.adopted_contract_steps or ()
+    )
+
+
+def test_shipped_package_steps_stay_behind_on_the_old_pin(
+    tmp_path: Path,
+) -> None:
+    """An 0.89.0 pin does not prove the 0.90.0 package fixes."""
+    _write_core_pin(tmp_path, ">=0.89.0,<0.90.0")
+    state = _state("0.89.0", modules=())
+
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=frozenset(),
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert "sa334a-request-only-shell-routes" not in (
+        state.project.adopted_contract_steps or ()
+    )
+    assert "sa334b-read-only-admin-union" not in (
+        state.project.adopted_contract_steps or ()
+    )
+
+
+def test_package_step_stays_behind_on_an_older_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An older lockstep pin proves nothing, with or without the flag."""
+    steps = (_package_step(),)
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    _write_core_pin(tmp_path, ">=0.89.0,<0.90.0")
+    state = _state("0.89.0", modules=())
+
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            state,
+            {},
+            operation="'quickscale apply'",
+            acknowledged=False,
+            project_steps=steps,
+            allow_mechanical_steps=True,
+            project_path=tmp_path,
+        )
+    assert "requires quickscale-core >= 0.90.0" in capsys.readouterr().err
+
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=MECHANICAL_CONTRACT_STEP_CLASSES,
+        project_path=tmp_path,
+    )
+    assert adoption is not None
+    assert adoption.already_recorded
+    assert state.project.adopted_contract_steps == []
+
+    recorded = record_contract_adoption(state, tmp_path)
+    assert recorded == "0.89.0"
+    assert state.project.adopted_contract_steps == []
+
+
+def test_project_file_informational_step_does_not_record_from_the_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Acceptance: the pin proves only a package-only step (SA336c2)."""
+    steps = (
+        _package_step(),
+        _temporary_step("sa336-informational", "informational"),
+    )
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    _write_core_pin(tmp_path, ">=0.90.0,<0.91.0")
+    state = _state("0.89.0", modules=())
+
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=MECHANICAL_CONTRACT_STEP_CLASSES,
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert adoption.recorded_steps == ("sa336-package",)
+    assert state.project.adopted_contract_steps == ["sa336-package"]
+
+
 def test_apply_adopts_managed_steps_without_a_confirmation_flag(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1990,7 +2163,129 @@ def test_apply_adopts_managed_steps_without_a_confirmation_flag(
     assert reloaded.project.project_contract == "0.89.0"
     assert reloaded.managed_regions
     assert detect_managed_region_drift(project, reloaded.managed_regions) == []
-    assert "Applied generated-project contract steps" in result.output
+    assert "Recorded generated-project contract steps" in result.output
+
+
+def test_apply_records_package_only_pending_steps_without_the_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A no-delta apply records a pin-proven package step (SA336c2)."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    package_ids = {
+        "sa334a-request-only-shell-routes",
+        "sa334b-read-only-admin-union",
+    }
+    adopted = tuple(
+        step_id for step_id in _DECLARED_STEP_IDS if step_id not in package_ids
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=adopted)
+    StateManager(project).save(state)
+    context = SimpleNamespace(
+        existing_state=state,
+        qs_config=SimpleNamespace(
+            modules={}, project=SimpleNamespace(package="example")
+        ),
+        delta=SimpleNamespace(has_changes=False),
+        output_path=project,
+        has_pending_post_embed_recovery=False,
+    )
+    _patch_apply_preflight(monkeypatch, tmp_path, context)
+    monkeypatch.setattr(
+        _context, "_regenerate_managed_wiring_for_apply", Mock(return_value=True)
+    )
+
+    result = CliRunner().invoke(apply_command.apply, [str(tmp_path / "quickscale.yml")])
+
+    assert result.exit_code == 0, result.output
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert package_ids <= set(reloaded.project.adopted_contract_steps or ())
+
+
+def test_executed_apply_records_package_steps_after_a_delta(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A delta apply records a pin-proven package step after its write."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    package_ids = {
+        "sa334a-request-only-shell-routes",
+        "sa334b-read-only-admin-union",
+    }
+    adopted = tuple(
+        step_id for step_id in _DECLARED_STEP_IDS if step_id not in package_ids
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=adopted)
+    StateManager(project).save(state)
+    ctx = SimpleNamespace(
+        existing_state=state,
+        qs_config=SimpleNamespace(
+            modules={}, project=SimpleNamespace(package="example")
+        ),
+        delta=SimpleNamespace(has_changes=True),
+        output_path=project,
+        has_pending_post_embed_recovery=False,
+        confirm_contract_adoption=False,
+    )
+    execute_locked = Mock()
+
+    monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
+    monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
+    monkeypatch.setattr(_context, "_attempt_provenance_repair_if_needed", Mock())
+    monkeypatch.setattr(_context, "_handle_delta_and_existing_state", Mock())
+    monkeypatch.setattr(_steps, "_execute_apply_steps_locked", execute_locked)
+
+    _steps._execute_apply_steps(ctx, False, True, True)
+
+    assert execute_locked.call_count == 1
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert package_ids <= set(reloaded.project.adopted_contract_steps or ())
+
+
+def test_update_records_package_steps_without_a_confirmation_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Update finalization records a pin-proven package step (SA336c2)."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    package_ids = {
+        "sa334a-request-only-shell-routes",
+        "sa334b-read-only-admin-union",
+    }
+    adopted = tuple(
+        step_id for step_id in _DECLARED_STEP_IDS if step_id not in package_ids
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=adopted)
+
+    monkeypatch.setattr(
+        _module_embed, "_sync_module_dependencies", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_refresh_update_lockfile", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update, "_regenerate_update_wiring", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
+    )
+
+    outcome = _module_update._finalize_update_set(
+        project, state, [], confirm_contract_adoption=False
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert package_ids <= set(reloaded.project.adopted_contract_steps or ())
 
 
 def test_update_records_mechanical_adoption_without_a_confirmation_flag(

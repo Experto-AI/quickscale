@@ -3717,14 +3717,25 @@ class TestLoadProjectContractVintage:
         assert all(step.title for step in declaration.steps)
         assert all(step.manual_adoption_steps for step in declaration.steps)
         assert all(
-            step.step_class in {"managed", "region", "manual", "informational"}
+            step.step_class
+            in {"managed", "region", "manual", "package", "informational"}
             for step in declaration.steps
         )
         by_id = {step.id: step.step_class for step in declaration.steps}
         assert by_id["sa192-shared-design"] == "manual"
         assert by_id["sa276-managed-seam-types"] == "managed"
         assert by_id["release-2026-10-29-action-pins"] == "informational"
-        assert by_id["sa334b-read-only-admin-union"] == "informational"
+        assert by_id["sa334a-request-only-shell-routes"] == "package"
+        assert by_id["sa334b-read-only-admin-union"] == "package"
+        package_minimums = {
+            step.id: step.package_minimum
+            for step in declaration.steps
+            if step.step_class == "package"
+        }
+        assert package_minimums == {
+            "sa334a-request-only-shell-routes": "0.90.0",
+            "sa334b-read-only-admin-union": "0.90.0",
+        }
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
         """A missing declaration file fails hard."""
@@ -3848,6 +3859,29 @@ class TestLoadProjectContractVintage:
                 "        - path: x\n          contains: y\n          sha256: z\n",
                 "exactly one",
             ),
+            (
+                "steps:\n  - id: sa1\n    class: package\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "package_minimum",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: package\n"
+                "    package_minimum: not-a-version\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "dotted-numeric",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: package\n    package_minimum: '0.90.0'\n"
+                "    minimum: '0.89.0'\n    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n",
+                "not valid for a package step",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: informational\n"
+                "    package_minimum: '0.90.0'\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "only valid for a package step",
+            ),
         ],
     )
     def test_malformed_declaration_fails_closed(
@@ -3887,6 +3921,26 @@ class TestLoadProjectContractVintage:
         assert target.contains == "REST_FRAMEWORK"
         assert target.sha256 is None
         assert step.content_check.requires_modules == ("orgs",)
+
+    def test_package_step_parses_its_core_release(self, tmp_path: Path) -> None:
+        """A package-only step declares the core release that carries it."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sa1\n"
+            "    class: package\n"
+            "    package_minimum: '0.90.0'\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n",
+            encoding="utf-8",
+        )
+
+        step = load_project_contract_vintage(declaration_path).steps[0]
+
+        assert step.step_class == "package"
+        assert step.package_minimum == "0.90.0"
+        assert step.content_check is None
 
     def test_multi_target_content_check_parses(self, tmp_path: Path) -> None:
         """A check may declare one target per file a lane spans (SA336c1)."""

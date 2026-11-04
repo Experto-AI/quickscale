@@ -27,6 +27,7 @@ from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     failed_content_checks,
     recorded_content_check_failures as _recorded_content_check_failures,
+    satisfied_package_step_ids as _satisfied_package_step_ids,
 )
 from quickscale_core.contracts.adoption_verification import (
     manual_content_failures as _manual_content_failures,
@@ -112,6 +113,7 @@ def check_contract_vintage(
                     "id": step.id,
                     "class": step.step_class,
                     "minimum": step.minimum,
+                    "package_minimum": step.package_minimum,
                     "title": step.title,
                     "manual_adoption_steps": list(step.manual_adoption_steps),
                 }
@@ -221,8 +223,10 @@ def enforce_contract_vintage(
     deterministic write succeeds.  *applied_mechanical_classes* narrows that
     set to the classes the project can actually write; a region step stays
     blocking while an existing region file lacks its marker pair, because the
-    sync cannot refresh it.  A ``manual`` or ``informational`` step still
-    blocks, as does every module vintage requirement.
+    sync cannot refresh it.  A ``package`` step the installed lockstep pin
+    satisfies never blocks, on any command (SA336c2).  A ``manual`` or
+    ``informational`` step still blocks, as does every module vintage
+    requirement.
 
     With *confirming*, an unadopted manual step's content/hash check is
     verified against *project_path* before the acknowledgement is honoured:
@@ -254,6 +258,20 @@ def enforce_contract_vintage(
         steps_behind = [
             entry for entry in steps_behind if entry.get("class") not in applied_classes
         ]
+    # A package-only step is satisfied by the project's installed lockstep pin:
+    # the change ships inside quickscale-core and no project file carries it
+    # (SA336c2).  The installed pin is the record's proof, so it never blocks a
+    # command; apply/update record it, and status still lists it until then.
+    if project_path is not None:
+        satisfied_package_steps = set(
+            _satisfied_package_step_ids(declared_steps, project_path)
+        )
+        if satisfied_package_steps:
+            steps_behind = [
+                entry
+                for entry in steps_behind
+                if entry.get("id") not in satisfied_package_steps
+            ]
     if project_path is not None:
         failures = _manual_content_failures(
             state,
@@ -285,11 +303,18 @@ def enforce_contract_vintage(
         bold=True,
     )
     for entry in steps_behind:
-        click.echo(
-            f"  • generated project ({entry['id']}) requires project_contract"
-            f" >= {entry['minimum']}",
-            err=True,
-        )
+        if entry.get("class") == "package":
+            click.echo(
+                f"  • generated project ({entry['id']}) requires quickscale-core"
+                f" >= {entry['package_minimum']}",
+                err=True,
+            )
+        else:
+            click.echo(
+                f"  • generated project ({entry['id']}) requires project_contract"
+                f" >= {entry['minimum']}",
+                err=True,
+            )
         click.echo(f"    - {entry['title']}", err=True)
         for step in cast(list[str], entry["manual_adoption_steps"]):
             click.echo(f"    - {step}", err=True)
@@ -403,16 +428,48 @@ def pending_mechanical_step_ids(
     )
 
 
+def pending_package_step_ids(
+    state: QuickScaleState | None,
+    project_path: Path | None,
+    *,
+    project_steps: Sequence[ProjectContractStep] | None = None,
+) -> tuple[str, ...]:
+    """Return the pin-proven package steps the project has not recorded."""
+    if not isinstance(state, QuickScaleState) or project_path is None:
+        return ()
+    adopted = set(state.project.adopted_contract_steps or ())
+    steps = (
+        tuple(project_steps)
+        if project_steps is not None
+        else load_declared_project_steps()
+    )
+    return tuple(
+        step_id
+        for step_id in _satisfied_package_step_ids(steps, project_path)
+        if step_id not in adopted
+    )
+
+
 def _mechanical_adoption(
     steps: Sequence[ProjectContractStep],
     state: QuickScaleState,
     *,
     step_classes: frozenset[str],
+    package_step_ids: Iterable[str] = (),
 ) -> _ContractAdoption:
-    """Record only the mechanical classes a deterministic write applied."""
+    """Record the mechanical classes a deterministic write applied.
+
+    A package-only step whose installed pin proves it is recorded on the same
+    path: it needs no write and no confirmation flag (SA336c2).
+    """
+    recorded_package_ids = set(package_step_ids)
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
-    recorded_ids = [step.id for step in steps if step.step_class in step_classes]
+    recorded_ids = [
+        step.id
+        for step in steps
+        if step.step_class in step_classes or step.id in recorded_package_ids
+    ]
     newly_recorded = tuple(
         step_id for step_id in recorded_ids if step_id not in adopted_set
     )
@@ -499,6 +556,10 @@ def _confirmed_adoption(
         if step.step_class in {"manual", "informational"}
         or step.step_class in applied_mechanical
     }
+    # A satisfied package-only step is recorded on the confirmation path too;
+    # an unsatisfied one stays outstanding even with the flag, because the pin
+    # is its proof and the project does not carry it (SA336c2).
+    selected_ids.update(_satisfied_package_step_ids(steps, project_path))
     complete = project_step_ids <= adopted_set | selected_ids
     recorded_ids = _confirmed_recorded_ids(steps, state, selected_ids, complete)
     newly_recorded = tuple(
@@ -535,24 +596,36 @@ def apply_contract_adoption(
     With *step_classes*, this is the mechanical path: it records only the
     declared project steps of those classes and leaves the vintage unchanged,
     because the remaining manual and informational steps are still behind
-    (SA336b).
+    (SA336b).  A package-only step the installed pin satisfies is recorded on
+    either path without the confirmation flag (SA336c2).
 
     Without *step_classes*, this is the explicit confirmation.  Each unadopted
     manual step's content/hash check is verified against *project_path* first,
     and an adopted module-scoped safety check is re-verified; a missing or
     unchanged target raises instead of recording the step, so the confirmation
     flag never bulk-adopts an unchecked change (SA336c).  The confirmation
-    records the verified manual steps and every informational step, plus the
-    mechanical steps this run actually wrote, named by *mechanical_classes*.
-    It advances ``project_contract`` only when every declared project step is
-    recorded.  Callers that own the save report the result with
+    records the verified manual steps, every informational step, and any
+    package step the installed pin satisfies, plus the mechanical steps this
+    run actually wrote, named by *mechanical_classes*.  It advances
+    ``project_contract`` only when every declared project step is recorded.
+    Callers that own the save report the result with
     :func:`report_contract_adoption`.
     """
     if not isinstance(state, QuickScaleState):
         return None
     steps = load_declared_project_steps()
     if step_classes is not None:
-        return _mechanical_adoption(steps, state, step_classes=step_classes)
+        package_step_ids = (
+            _satisfied_package_step_ids(steps, project_path)
+            if project_path is not None
+            else ()
+        )
+        return _mechanical_adoption(
+            steps,
+            state,
+            step_classes=step_classes,
+            package_step_ids=package_step_ids,
+        )
     if project_path is None:
         raise click.ClickException(
             "Cannot record generated-project contract adoption without the "
@@ -613,7 +686,7 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
 
     if adoption.mechanical_only:
         click.secho(
-            "✅ Applied generated-project contract steps: "
+            "✅ Recorded generated-project contract steps: "
             + ", ".join(adoption.recorded_steps),
             fg="green",
         )
@@ -683,10 +756,15 @@ def apply_mechanical_contract_adoption(
     state: QuickScaleState | None,
     project_path: Path,
 ) -> _ContractAdoption | None:
-    """Apply only the mechanical steps this project's write actually covered."""
+    """Apply only the mechanical steps this project's write actually covered.
+
+    The project path is forwarded so a satisfied package-only step records on
+    the same path without the confirmation flag (SA336c2).
+    """
     return apply_contract_adoption(
         state,
         step_classes=applied_mechanical_step_classes(project_path),
+        project_path=project_path,
     )
 
 

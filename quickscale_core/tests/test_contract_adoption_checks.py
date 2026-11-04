@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from quickscale_core.contracts.adoption_checks import (
     CHECK_FAILED,
     CHECK_NOT_APPLICABLE,
@@ -12,8 +14,11 @@ from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     check_contract_content,
     check_manual_step_contents,
+    declared_core_version,
     failed_content_checks,
+    package_step_satisfied,
     recorded_content_check_failures,
+    satisfied_package_step_ids,
 )
 from quickscale_core.manifest.schema import (
     ContentCheckTarget,
@@ -35,6 +40,31 @@ def _step(
         step_class=step_class,
         manual_adoption_steps=["Adopt the change."],
         content_check=check,
+    )
+
+
+def _package_step(
+    *,
+    step_id: str = "sa336-package",
+    package_minimum: str | None = "0.90.0",
+    step_class: str = "package",
+) -> ProjectContractStep:
+    return ProjectContractStep(
+        id=step_id,
+        minimum="0.89.0",
+        title="Temporary package step",
+        step_class=step_class,
+        manual_adoption_steps=["Update the QuickScale dependency to this release."],
+        package_minimum=package_minimum,
+    )
+
+
+def _write_core_dependency(project_path: Path, value: str) -> None:
+    (project_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f"quickscale-core = {value}\n",
+        encoding="utf-8",
     )
 
 
@@ -465,3 +495,103 @@ def test_recorded_failures_are_empty_when_every_target_still_verifies(
         )
         == ()
     )
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ('">=0.90.0,<0.91.0"', "0.90.0"),
+        ('"^0.89.0"', "0.89.0"),
+        ('"~0.90"', "0.90.0"),
+        ('"0.90.0"', "0.90.0"),
+        ('">=0.89.0"', "0.89.0"),
+        ('">=0.90.0,!=0.90.5,<0.91.0"', "0.90.0"),
+        ('">=0.89.0,>0.90.0,<0.91.0"', "0.90.0"),
+    ],
+)
+def test_declared_core_version_reads_the_lockstep_pin_floor(
+    tmp_path: Path,
+    spec: str,
+    expected: str,
+) -> None:
+    _write_core_dependency(tmp_path, spec)
+
+    assert declared_core_version(tmp_path) == expected
+
+
+@pytest.mark.parametrize("spec", ['"<0.91.0"', '"*"', '"!=0.90.0"'])
+def test_declared_core_version_rejects_a_floorless_pin(
+    tmp_path: Path,
+    spec: str,
+) -> None:
+    """An upper bound, wildcard, or exclusion proves no installed version."""
+    _write_core_dependency(tmp_path, spec)
+
+    assert declared_core_version(tmp_path) is None
+
+
+def test_declared_core_version_pads_a_short_floor(tmp_path: Path) -> None:
+    _write_core_dependency(tmp_path, '">=0.89"')
+
+    assert declared_core_version(tmp_path) == "0.89.0"
+
+
+def test_declared_core_version_reads_a_wheel_path(tmp_path: Path) -> None:
+    _write_core_dependency(
+        tmp_path,
+        '{path = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"}',
+    )
+
+    assert declared_core_version(tmp_path) == "0.90.0"
+
+
+def test_declared_core_version_reads_a_source_path(tmp_path: Path) -> None:
+    version_file = (
+        tmp_path
+        / "vendor"
+        / "quickscale_core"
+        / "src"
+        / "quickscale_core"
+        / "version.py"
+    )
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text('__version__ = "0.90.1"\n', encoding="utf-8")
+    _write_core_dependency(tmp_path, '{path = "vendor/quickscale_core"}')
+
+    assert declared_core_version(tmp_path) == "0.90.1"
+
+
+def test_declared_core_version_returns_none_without_a_readable_pin(
+    tmp_path: Path,
+) -> None:
+    assert declared_core_version(tmp_path) is None
+
+    (tmp_path / "pyproject.toml").write_text("not toml = [\n", encoding="utf-8")
+    assert declared_core_version(tmp_path) is None
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nDjango = ">=6.0.8,<6.1.0"\n',
+        encoding="utf-8",
+    )
+    assert declared_core_version(tmp_path) is None
+
+
+def test_package_step_satisfied_compares_the_pin_floor(tmp_path: Path) -> None:
+    _write_core_dependency(tmp_path, '">=0.90.0,<0.91.0"')
+
+    assert package_step_satisfied(_package_step(), tmp_path)
+    assert not package_step_satisfied(_package_step(package_minimum="0.90.1"), tmp_path)
+    assert not package_step_satisfied(_package_step(step_class="manual"), tmp_path)
+    assert not package_step_satisfied(_package_step(package_minimum=None), tmp_path)
+
+
+def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> None:
+    """The pin proves package steps only; a project-file step stays out."""
+    _write_core_dependency(tmp_path, '">=0.90.0,<0.91.0"')
+    steps = (
+        _package_step(step_id="sa336-package"),
+        _package_step(step_id="sa336-informational", step_class="informational"),
+        _package_step(step_id="sa336-manual", step_class="manual"),
+    )
+
+    assert satisfied_package_step_ids(steps, tmp_path) == ("sa336-package",)
