@@ -45,6 +45,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 ## Operations
 - [deployment/railway.md](deployment/railway.md): deploy to Railway; [operations](deployment/railway-operations.md) (backups, DR, media), [config as code](deployment/railway-config-as-code.md), [troubleshooting](deployment/railway-troubleshooting.md)
 - [planning/beta-site-migration.md](planning/beta-site-migration.md): keep `bap-web` current with releases
+- [planning/naming-conventions.md](planning/naming-conventions.md): current naming state and open decisions
 
 ## Audits (open findings only; not authoritative)
 - [arch-audit.md](others/arch-audit.md), [tech-audit.md](others/tech-audit.md), [coherence-audit.md](others/coherence-audit.md)

@@ -3822,6 +3822,32 @@ class TestLoadProjectContractVintage:
                 "      requires_modules: orgs\n",
                 "requires_modules",
             ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets: []\n",
+                "non-empty list",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n"
+                "      targets:\n        - path: z\n          contains: w\n",
+                "not both",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n        - contains: y\n",
+                r"targets\[0\]\.path",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          contains: y\n          sha256: z\n",
+                "exactly one",
+            ),
         ],
     )
     def test_malformed_declaration_fails_closed(
@@ -3855,7 +3881,43 @@ class TestLoadProjectContractVintage:
         step = declaration.steps[0]
         assert step.step_class == "manual"
         assert step.content_check is not None
-        assert step.content_check.path == "<package>/settings/base.py"
-        assert step.content_check.contains == "REST_FRAMEWORK"
-        assert step.content_check.sha256 is None
+        assert len(step.content_check.targets) == 1
+        target = step.content_check.targets[0]
+        assert target.path == "<package>/settings/base.py"
+        assert target.contains == "REST_FRAMEWORK"
+        assert target.sha256 is None
         assert step.content_check.requires_modules == ("orgs",)
+
+    def test_multi_target_content_check_parses(self, tmp_path: Path) -> None:
+        """A check may declare one target per file a lane spans (SA336c1)."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sa1\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      requires_modules: [orgs]\n"
+            "      targets:\n"
+            "        - path: tests/conftest.py\n"
+            "          contains: TENANT_ISOLATION\n"
+            "        - path: '{package}/settings/production.py'\n"
+            "          contains: allow_bypass_rls\n",
+            encoding="utf-8",
+        )
+
+        declaration = load_project_contract_vintage(declaration_path)
+
+        check = declaration.steps[0].content_check
+        assert check is not None
+        assert [target.path for target in check.targets] == [
+            "tests/conftest.py",
+            "{package}/settings/production.py",
+        ]
+        assert [target.contains for target in check.targets] == [
+            "TENANT_ISOLATION",
+            "allow_bypass_rls",
+        ]
+        assert check.requires_modules == ("orgs",)

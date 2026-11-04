@@ -1,11 +1,14 @@
 """Content/hash verification for generated-project contract adoption (SA336c).
 
-A ``manual`` project-contract step names a user-owned generated file the
+A ``manual`` project-contract step names user-owned generated files the
 operator edits.  Its declared ``content_check`` says how a verifier can prove
-that the project actually carries the change: the target path plus text it
-must contain or its SHA-256 digest.  The CLI adoption recorder evaluates these
+that the project actually carries the change: each target path plus text it
+must contain or its SHA-256 digest.  A step may name several targets
+(SA336c1), so a check that spans a lane — the tenant-isolation tests, the
+Makefile target, the CI job, and the production settings — passes only when
+every applicable target verifies.  The CLI adoption recorder evaluates these
 checks before it records a step, so a project cannot claim a manual adoption
-while the file is unchanged or the target is absent.
+while a target is unchanged, missing, or absent.
 
 A check may declare ``requires_modules``: it applies only while the project
 installs every named module.  The orgs tenant-isolation lane uses this, so a
@@ -21,7 +24,11 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from string import Formatter
 
-from quickscale_core.manifest.schema import ContractContentCheck, ProjectContractStep
+from quickscale_core.manifest.schema import (
+    ContentCheckTarget,
+    ContractContentCheck,
+    ProjectContractStep,
+)
 
 #: Outcomes of one content check.
 CHECK_PASSED = "passed"
@@ -34,7 +41,7 @@ _ALLOWED_PLACEHOLDERS = frozenset({"package"})
 
 @dataclass(frozen=True)
 class ContentCheckResult:
-    """The outcome of applying one step's content check to a project.
+    """The outcome of applying one target of a step's content check.
 
     Attributes:
         step_id: The declared step the check belongs to.
@@ -44,12 +51,18 @@ class ContentCheckResult:
             :data:`CHECK_NOT_APPLICABLE`.
         reason: Human-readable failure detail; empty when the check passed or
             did not apply.
+        contains: The declared text the target must contain, after
+            ``{package}`` substitution; ``None`` for a digest target or an
+            unresolvable placeholder.  The preflight uses it to defer a
+            failing region check only when the rendered region body actually
+            carries the required text.
     """
 
     step_id: str
     path: str
     outcome: str
     reason: str = ""
+    contains: str | None = None
 
     @property
     def passed(self) -> bool:
@@ -82,6 +95,17 @@ def _expand_check_path(check_path: str, package: str | None) -> str | None:
     return check_path
 
 
+def _expand_contains(contains: str | None, package: str | None) -> str | None:
+    """Return the expected text with ``{package}`` substituted, or ``None``."""
+    if contains is None:
+        return None
+    if _PACKAGE_PLACEHOLDER not in contains:
+        return contains
+    if not isinstance(package, str) or not package:
+        return None
+    return contains.replace(_PACKAGE_PLACEHOLDER, package)
+
+
 def _safe_project_target(project_path: Path, relative_path: str) -> Path | None:
     """Return the target under *project_path*, or ``None`` when it escapes it."""
     candidate = PurePosixPath(relative_path)
@@ -107,62 +131,45 @@ def check_applies(
     return set(check.requires_modules) <= set(installed_modules)
 
 
-def check_contract_content(
+def _check_target(
     step: ProjectContractStep,
+    target: ContentCheckTarget,
     project_path: Path,
     *,
     package: str | None,
-    installed_modules: Iterable[str] = (),
 ) -> ContentCheckResult:
-    """Evaluate one step's content check against *project_path*.
-
-    A step without a check fails: a manual adoption is only meaningful when
-    its target can be verified.  A check whose ``requires_modules`` are not
-    installed does not apply and is reported as such instead of failing.
-    """
-    check = step.content_check
-    if check is None:
-        return ContentCheckResult(
-            step_id=step.id,
-            path="",
-            outcome=CHECK_FAILED,
-            reason="declares no content/hash check",
-        )
-
-    declared_path = check.path
-    if not check_applies(check, installed_modules):
-        return ContentCheckResult(
-            step_id=step.id,
-            path=declared_path,
-            outcome=CHECK_NOT_APPLICABLE,
-        )
-
-    relative_path = _expand_check_path(check.path, package)
+    """Apply one declared target to the project."""
+    declared_path = target.path
+    relative_path = _expand_check_path(declared_path, package)
     if relative_path is None:
         return ContentCheckResult(
             step_id=step.id,
             path=declared_path,
             outcome=CHECK_FAILED,
             reason="target path cannot be resolved for this project",
+            contains=_expand_contains(target.contains, package),
         )
 
-    target = _safe_project_target(project_path, relative_path)
-    if target is None:
+    resolved = _safe_project_target(project_path, relative_path)
+    if resolved is None:
         return ContentCheckResult(
             step_id=step.id,
             path=declared_path,
             outcome=CHECK_FAILED,
             reason="target path leaves the project",
+            contains=_expand_contains(target.contains, package),
         )
 
+    contains = _expand_contains(target.contains, package)
     try:
-        data = target.read_bytes()
+        data = resolved.read_bytes()
     except FileNotFoundError:
         return ContentCheckResult(
             step_id=step.id,
             path=relative_path,
             outcome=CHECK_FAILED,
             reason="target is missing",
+            contains=contains,
         )
     except OSError as error:
         return ContentCheckResult(
@@ -170,28 +177,30 @@ def check_contract_content(
             path=relative_path,
             outcome=CHECK_FAILED,
             reason=f"target could not be read: {error}",
+            contains=contains,
         )
 
-    if check.sha256 is not None:
+    if target.sha256 is not None:
         digest = hashlib.sha256(data).hexdigest()
-        if digest != check.sha256.lower():
+        if digest != target.sha256.lower():
             return ContentCheckResult(
                 step_id=step.id,
                 path=relative_path,
                 outcome=CHECK_FAILED,
                 reason="target digest does not match the declared sha256",
             )
-    elif check.contains is not None:
-        contains = check.contains
-        if _PACKAGE_PLACEHOLDER in contains:
-            if not isinstance(package, str) or not package:
-                return ContentCheckResult(
-                    step_id=step.id,
-                    path=relative_path,
-                    outcome=CHECK_FAILED,
-                    reason="declared text cannot be resolved for this project",
-                )
-            contains = contains.replace(_PACKAGE_PLACEHOLDER, package)
+        return ContentCheckResult(
+            step_id=step.id, path=relative_path, outcome=CHECK_PASSED
+        )
+
+    if target.contains is not None:
+        if contains is None:
+            return ContentCheckResult(
+                step_id=step.id,
+                path=relative_path,
+                outcome=CHECK_FAILED,
+                reason="declared text cannot be resolved for this project",
+            )
         text = data.decode("utf-8", errors="replace")
         if contains not in text:
             return ContentCheckResult(
@@ -199,9 +208,55 @@ def check_contract_content(
                 path=relative_path,
                 outcome=CHECK_FAILED,
                 reason="target does not contain the declared text",
+                contains=contains,
             )
 
-    return ContentCheckResult(step_id=step.id, path=relative_path, outcome=CHECK_PASSED)
+    return ContentCheckResult(
+        step_id=step.id,
+        path=relative_path,
+        outcome=CHECK_PASSED,
+        contains=contains,
+    )
+
+
+def check_contract_content(
+    step: ProjectContractStep,
+    project_path: Path,
+    *,
+    package: str | None,
+    installed_modules: Iterable[str] = (),
+) -> tuple[ContentCheckResult, ...]:
+    """Evaluate every target of one step's content check against *project_path*.
+
+    Returns one result per declared target, in declaration order, so a
+    multi-target check reports each file that still fails.  A step without a
+    check fails with one result, and a check whose ``requires_modules`` are
+    not installed returns one not-applicable result instead of failing.
+    """
+    check = step.content_check
+    if check is None or not check.targets:
+        return (
+            ContentCheckResult(
+                step_id=step.id,
+                path="",
+                outcome=CHECK_FAILED,
+                reason="declares no content/hash check",
+            ),
+        )
+
+    if not check_applies(check, installed_modules):
+        return (
+            ContentCheckResult(
+                step_id=step.id,
+                path=check.targets[0].path,
+                outcome=CHECK_NOT_APPLICABLE,
+            ),
+        )
+
+    return tuple(
+        _check_target(step, target, project_path, package=package)
+        for target in check.targets
+    )
 
 
 def check_manual_step_contents(
@@ -225,12 +280,7 @@ def check_manual_step_contents(
     """
     adopted = set(adopted_steps)
     return tuple(
-        check_contract_content(
-            step,
-            project_path,
-            package=package,
-            installed_modules=installed_modules,
-        )
+        result
         for step in steps
         if step.step_class == "manual"
         and (
@@ -240,6 +290,12 @@ def check_manual_step_contents(
                 and step.content_check is not None
                 and bool(step.content_check.requires_modules)
             )
+        )
+        for result in check_contract_content(
+            step,
+            project_path,
+            package=package,
+            installed_modules=installed_modules,
         )
     )
 
@@ -263,6 +319,37 @@ def failed_content_checks(
             installed_modules=installed_modules,
             adopted_steps=adopted_steps,
             include_adopted_module_checks=include_adopted_module_checks,
+        )
+        if not result.passed
+    )
+
+
+def recorded_content_check_failures(
+    steps: Iterable[ProjectContractStep],
+    project_path: Path,
+    *,
+    package: str | None,
+    installed_modules: Iterable[str] = (),
+    adopted_steps: Iterable[str] = (),
+) -> tuple[ContentCheckResult, ...]:
+    """Return adopted manual steps whose content check no longer verifies.
+
+    ``quickscale status`` uses this to report a recorded step whose targets
+    changed after its adoption (SA336c1).  The step stays recorded; the
+    report makes the drift visible instead of treating ledger membership as
+    proof.  A check whose ``requires_modules`` are not installed does not
+    apply and is not reported.
+    """
+    adopted = set(adopted_steps)
+    return tuple(
+        result
+        for step in steps
+        if step.step_class == "manual" and step.id in adopted
+        for result in check_contract_content(
+            step,
+            project_path,
+            package=package,
+            installed_modules=installed_modules,
         )
         if not result.passed
     )

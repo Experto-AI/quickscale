@@ -305,7 +305,11 @@ def _display_region_drift(diagnostics: dict) -> None:
             "     Add each missing marker pair, then run "
             "'quickscale apply --confirm-contract-adoption' (or 'quickscale "
             "update' when the project embeds modules) to refresh and record "
-            "the region."
+            "the region. That flag records every pending contract step, "
+            "including manual steps you have not completed; 'quickscale "
+            "status' lists the pending manual steps, so complete them first. "
+            "When a managed/region step is the only pending step, a plain "
+            "'quickscale apply' (or 'quickscale update') records it."
         )
 
 
@@ -403,6 +407,19 @@ def _display_contract_vintage(diagnostics: dict) -> None:
                 click.echo(f"     {entry['title']}")
             for step in entry.get("manual_adoption_steps", []):
                 click.echo(f"     {step}")
+
+    content_failures = cv.get("content_check_failures", [])
+    if content_failures:
+        click.secho(
+            f"\n   Recorded steps failing their content check: "
+            f"{len(content_failures)} ⚠️",
+            fg="yellow",
+        )
+        for entry in content_failures:
+            click.secho(f"     • {entry['id']}", fg="yellow")
+            for target in entry.get("targets", []):
+                target_path = target.get("path") or "<unresolved target>"
+                click.echo(f"       {target_path}: {target.get('reason', '')}")
 
     if module_count == 0:
         click.echo("   Module vintage requirements: none declared")

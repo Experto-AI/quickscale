@@ -234,7 +234,7 @@ coverage:
 items:
   - id: planning-naming-doc-unindexed
     kind: rule-violation
-    status: open
+    status: resolved
     verification: source-confirmed
     aspect: O
     cost: [tax]
@@ -244,7 +244,7 @@ items:
     check: {kind: structural, state: proposed, model: contract-based}
     handoff: []
     first_seen: "2026-11-03"
-    last_verified: "2026-11-03"
+    last_verified: "2026-11-04"
   - id: generated-module-branches
     kind: rule-violation
     status: resolved
@@ -464,16 +464,16 @@ counts.
 
 ## 3. Summary table
 
-Current confirmed open items: **1** (`planning-naming-doc-unindexed`). Prior accepted: **1**
-(`core-cli-module-knowledge`). Prior items source-confirmed resolved: **13**. Additional
-2026-10-16 census IDs: **15** (13 source-confirmed; 2 retain last-known `resolved` with
-`verification: unknown`). Pending candidates/leads: **11** (listed in §5.4); none is counted as an
-item. Open enforcement gaps: **3** (32–34); prior gaps 21, 22, 23, 25, 26, 28, 29, 30, and 31 remain
-closed. Cost-class totals for the open item: `tax` 1; unique confirmed open-item total: **1**.
+Current confirmed open items: **0**. Prior accepted: **1** (`core-cli-module-knowledge`). Prior
+items source-confirmed resolved: **14**. Additional 2026-10-16 census IDs: **15** (13
+source-confirmed; 2 retain last-known `resolved` with `verification: unknown`). Pending
+candidates/leads: **11** (listed in §5.4); none is counted as an item. Open enforcement gaps: **3**
+(32–34); prior gaps 21, 22, 23, 25, 26, 28, 29, 30, and 31 remain closed. Cost-class totals for the
+open items: none; unique confirmed open-item total: **0**.
 
 | ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification / confidence |
 |---|---|---|---|---|---|---|
-| `planning-naming-doc-unindexed` | rule-violation | O / `docs-content` | tax | 1 / 40 docs | open | source-confirmed · high |
+| `planning-naming-doc-unindexed` | rule-violation | O / `docs-content` | tax | 1 / 40 docs | resolved | source-confirmed · high |
 | `webhook-unmatched-event-policy` | drift | H / `inbound-webhooks` | defect, ambiguity | notifications / 2 | resolved | source-confirmed · high |
 | `readonly-admin-computed-fields` | rule-violation | E / `readonly-admin-classes` | defect, tax | notifications / 8 | resolved | source-confirmed · high |
 | `generated-module-branches` | rule-violation | L / `generator-templates` | tax, ambiguity | 4 template groups / all generated projects | resolved | source-confirmed · high |
@@ -489,12 +489,12 @@ closed. Cost-class totals for the open item: `tax` 1; unique confirmed open-item
 | `orgs-invitation-notification-failure` | drift | F / `modules` | defect, ambiguity | 1/2 senders | resolved | source-confirmed · high |
 | `core-cli-module-knowledge` | drift | C / `modules` | tax | 6/12 modules | accepted | source-confirmed · high |
 
-**Leading item.** `planning-naming-doc-unindexed` is first because it is the only confirmed open
-divergence in the current snapshot; it is a one-link fix, but it is the one place where the new
-delta added a tracked document that the documented navigation cannot reach.
+**Leading item.** No confirmed open item remains: the 2026-11-04 index link closed the one
+documentation-navigation divergence. The documentation-governance enforcement gap (gap 34) is still
+open.
 
 **Count boundary.** The 25-ID 2026-10-13 table in §12 is historical: its statuses are last-known and
-are not counted among the 13 source-confirmed current items. One of the 2026-10-16 census's nominal
+are not counted among the 14 source-confirmed current items. One of the 2026-10-16 census's nominal
 41 IDs is not itemized in the retained index and remains unverified; the 40 recovered IDs are
 reconciled in §12.
 
@@ -805,14 +805,14 @@ not executed by this audit.
 | Release stamps in module error strings | 12/12 | none | `*/src/**/*.py`; harness rule 29 | present |
 | Isolation-test narratives describe current state | 6/6 current | CRM and social describe the enforced isolation contract; the shared assertion helper names isolation, not a gap | `*/tests/test_isolation.py`; `tests_shared/isolation.py` | present |
 | Docs links resolve | 12/12 module READMEs; docs tree | no broken link found in the inspected set | relative-link scan | present |
-| Index reachability | 39/40 content docs | every content doc except `docs/planning/naming-conventions.md` is reachable from `docs/index.md`; release notes via the `releases/` directory link; `adaptive.rules.md` is an agent include | `START_HERE.md:28`; `docs/index.md`; `docs/planning/naming-conventions.md` | `planning-naming-doc-unindexed` |
+| Index reachability | 40/40 content docs | every content doc is reachable from `docs/index.md`; release notes via the `releases/` directory link; `adaptive.rules.md` is an agent include | `START_HERE.md:28`; `docs/index.md` | present |
 
 **Already consistent (keep):** README outline, option/command coverage, no versioned headings, no
 ticket ids in shipped source, and rule documents are discoverable from
-`module-extension.md`/`START_HERE.md`. The new naming draft is discoverable by path but not through
-the declared navigation artifact.
+`module-extension.md`/`START_HERE.md`. The naming draft is now reachable through the declared
+navigation artifact.
 
-**Items:** `stale-isolation-narratives` resolved; `planning-naming-doc-unindexed` open.
+**Items:** `stale-isolation-narratives` and `planning-naming-doc-unindexed` resolved.
 
 ### P — Frontend and client
 
@@ -895,45 +895,39 @@ sender follows one post-commit failure policy (`orgs-invitation-notification-fai
 
 ## 5. Coherence items
 
-### 1. `planning-naming-doc-unindexed` — a new planning document is the one content doc the documented index cannot reach
+### 1. `planning-naming-doc-unindexed` — a new planning document was the one content doc the documented index could not reach
 
-- **ID / kind / status:** `planning-naming-doc-unindexed` · `rule-violation` · **open**.
-- **Aspect / population / context:** O · `docs-content` · 40/40 inspected; 1 affected. Context: any
-  contributor or auditor who follows the repository's documented navigation.
+- **ID / kind / status:** `planning-naming-doc-unindexed` · `rule-violation` · **resolved 2026-11-04**.
+- **Aspect / population / context:** O · `docs-content` · 40/40 inspected; 1 was affected. Context:
+  any contributor or auditor who follows the repository's documented navigation.
 - **Table / evidence:** §4 O.1.
   - `START_HERE.md:28` states: “Every document is listed in [docs/index.md].”
-  - `docs/index.md` lists 39 of the 40 content documents (release notes are reachable through the
-    `releases/` directory link; `docs/adaptive.rules.md` is an agent include). It lists
-    `planning/beta-site-migration.md` but has no link to `planning/naming-conventions.md`.
-  - `docs/planning/naming-conventions.md` is tracked, 144 lines, and referenced nowhere else in the
-    repository (`rg` finds it only at its own path).
-- **Difference and cost:** **tax.** A contributor following the documented navigation never finds
+  - `docs/index.md` listed 39 of the 40 content documents (release notes are reachable through the
+    `releases/` directory link; `docs/adaptive.rules.md` is an agent include). It listed
+    `planning/beta-site-migration.md` but had no link to `planning/naming-conventions.md`.
+  - `docs/planning/naming-conventions.md` was tracked, 144 lines, and referenced nowhere else in the
+    repository.
+- **Difference and cost:** **tax.** A contributor following the documented navigation did not find
   the naming census or its open decisions (prefix boundary, `RUNTIME_*` names, the
-  `QUICKSCALE_BACKUP_DATABASE_URL` near-collision); the document is orphaned from the one index the
-  team tells readers to use. The fix is one link; the cost is repeated discovery work and a stale
-  navigation claim.
+  `QUICKSCALE_BACKUP_DATABASE_URL` near-collision); the document was orphaned from the one index the
+  team tells readers to use. The fix was one link.
+- **Resolution:** `docs/index.md` now lists `planning/naming-conventions.md` beside
+  `planning/beta-site-migration.md`, so the navigation claim is true. The document's title, status,
+  and content are unchanged: it remains a draft, not a declared rule.
 - **Declared rule:** `START_HERE.md:28`; `docs/index.md` is the navigation artifact. No approved
   exception for draft planning documents; `planning/beta-site-migration.md` is the indexed peer.
-- **Options:** (1) add a `planning/naming-conventions.md` link under the Operations/Planning section
-  (recommended; keeps the convention and the draft discoverable); (2) declare draft planning docs
-  exempt and update `START_HERE.md` to say so (weakens the navigation guarantee and needs a
-  decision). The first is a compliance choice under the existing rule, not a new convention.
-- **Recommended rule:** every tracked document under `docs/` is reachable from `docs/index.md`
-  directly or through a directory link; `docs/releases/*` are covered by the `releases/` directory
-  link; `docs/index.md` itself and the agent include `docs/adaptive.rules.md` are the only
-  exclusions. Draft status does not exempt a document.
 - **Enforcement:** existing: none for index coverage; `test_doc_phrasing.py` checks only the
   **A**-marked authoritative docs, and `test_roadmap_consistency.py` only checks the roadmap link.
   Proposed: a `test_docs_index_coverage.py` (or an extension of `test_doc_phrasing.py`) discovers
   `docs/**/*.md`, resolves direct and directory links, and fails on an unreachable content doc.
   Rejecting control: a synthetic orphan doc fails; accepting controls: a release note behind the
   `releases/` directory link passes, and the `adaptive.rules.md` include is exempt. Evidence state:
-  `proposed`; no check was added or run by this audit.
-- **Migration / acceptance:** add the one link; the proposed check passes and the navigation claim is
-  true. No data, compatibility, or consumer change. Responsibility: documentation maintainer
-  (existing role); no new team.
+  `proposed`; this resolution adds no check, so coherence gap 34 remains open.
+- **Migration / acceptance:** the one link landed; acceptance met — the link resolves from
+  `docs/index.md` and the navigation claim is true. No data, compatibility, or consumer change.
+  Responsibility: documentation maintainer (existing role); no new team.
 - **Confidence / hand-off:** high (source-only; the exception list is explicit and the missing link
-  is unambiguous). No companion hand-off.
+  was unambiguous). No companion hand-off.
 
 ### 2. Prior resolved items — source recheck
 
@@ -980,12 +974,12 @@ These are paste-ready proposals. Proposals 1–17 from prior reports are settled
 `decisions.md`/`module_conventions.md` and are not re-proposed; proposal 16 is recorded in rule 26
 (inbound webhooks) and proposal 17 in rule 13 (admin registration) on 2026-11-02.
 
-**No new coherence proposal is required for `planning-naming-doc-unindexed`.** The navigation rule already exists:
+**No new coherence proposal was required for `planning-naming-doc-unindexed`.** The navigation rule already exists:
 *Every tracked document under `docs/` is reachable from `docs/index.md` directly or through a
 directory link; `docs/releases/*` are covered by the `releases/` directory link; `docs/index.md`
-itself and the agent include `docs/adaptive.rules.md` are the only exclusions.* The work is
-compliance (add the link) plus the proposed coverage check in §4 O. This is an existing navigation
-contract, not a new team rule.
+itself and the agent include `docs/adaptive.rules.md` are the only exclusions.* The compliance link
+landed 2026-11-04; the proposed coverage check in §4 O remains coherence gap 34. This is an existing
+navigation contract, not a new team rule.
 
 **Settled rules retained (not re-litigated):** rule 9’s shaped gate and 401 anonymous outcome; rule
 11’s complete tenant evidence and restricted test role; rule 13’s NOT NULL tenant relation, admin
@@ -1018,8 +1012,10 @@ structural contract, and the root fix is the arch/tech verification path.
 **Gap 34 (open) — no check discovers documents missing from the index.**
 `test_doc_phrasing.py` checks only the **A**-marked authoritative docs against `docs/index.md`;
 `test_roadmap_consistency.py` checks only the roadmap link. A new content document can be tracked
-without a failing test, which is how `docs/planning/naming-conventions.md` became orphaned.
-Evidence state: `observed-in-source`; linked to `planning-naming-doc-unindexed`. Proposed control in §4 O.
+without a failing test, which is how `docs/planning/naming-conventions.md` was orphaned before the
+2026-11-04 index link. Evidence state: `observed-in-source`; linked to
+`planning-naming-doc-unindexed`, now resolved on the link but not on this guard. Proposed control in
+§4 O.
 
 **Prior gaps closed:** gap 21 (rule 17 computed dispatch) closed 2026-10-25; gap 22 (rule 37
 template scan) closed 2026-10-26; gap 23 (rule 19 mixin shape) closed 2026-10-29; gap 25 (rule 9
@@ -1192,22 +1188,24 @@ population and rule differ from the `docs-content` item.
 
 ## 11. Questions that would change a rule
 
+**Resolved question (2026-11-04).** Draft planning documents are not exempt from the “every
+document is listed” navigation claim: `docs/index.md` links `planning/naming-conventions.md`, so
+`START_HERE.md:28` stands unchanged. Draft status does not exempt a document; the missing
+index-coverage check remains coherence gap 34.
+
 1. **Is `quickscale deploy railway` inside the shared 0/1/2 exit-code contract, or explicitly
    exempt?** Ties to `deploy-cancellation-exit-code` and §4 J.2. If inside, route the five
    `sys.exit(0)` cancellations through one abort path and add a control; if exempt, document the
    exception so operators do not read a cancelled deploy as success.
-2. **Should draft planning documents be exempt from the “every document is listed” navigation
-   claim?** Ties to `planning-naming-doc-unindexed` and O.1. If not exempt, add the link; if exempt,
-   update `START_HERE.md` and the check’s exclusion list.
-3. **Should `QUICKSCALE_BACKUPS_ALLOW_RESTORE` become the typed restore parameter described in
+2. **Should `QUICKSCALE_BACKUPS_ALLOW_RESTORE` become the typed restore parameter described in
    `decisions.md`, or be recorded as an accepted core env gate?** Ties to
    `backups-restore-gate-env-coupling` and C.1. Either answer is decidable; the current state is a
    target/implementation mismatch.
-4. **Should `QUICKSCALE_BACKUP_DATABASE_URL` be renamed or documented as a single core-owned name,
+3. **Should `QUICKSCALE_BACKUP_DATABASE_URL` be renamed or documented as a single core-owned name,
    and are `RUNTIME_DATABASE_URL`/`RUNTIME_DB_ROLE`/`RUNTIME_DB_PASSWORD` accepted core-owned
    exceptions?** Ties to the naming draft G3/G4 and A/B.1. These are operator-facing persisted
    names, so a rename needs a migration/release note.
-5. **Should the new `content_check` be consumed by status/apply now, or is declaration-only
+4. **Should the new `content_check` be consumed by status/apply now, or is declaration-only
    accepted for 0.90.0?** Ties to gap 33 and the arch finding. The answer decides whether the
    `manual` class can be verified or remains a bulk-confirm path.
 
@@ -1289,6 +1287,10 @@ row is `verification: unknown` and excluded from current confirmed counts except
 | `contract-vintage-identity` | resolved (4/4 ids) | unverified (prior status retained) |
 
 **New IDs first seen 2026-11-03:** `planning-naming-doc-unindexed`.
+
+**Resolved in this delta (2026-11-04):** `planning-naming-doc-unindexed` — `docs/index.md` links
+`planning/naming-conventions.md` beside `planning/beta-site-migration.md`; the navigation claim is
+true. No index-coverage check was added, so coherence gap 34 remains open.
 
 **Gap reconciliation:** 21, 22, 23, 25, 26, 28, 29, 30, 31 remain closed; 32–34 are new open guard
 gaps. No resolved item regressed. The prior report's header SHA is stale relative to its own content

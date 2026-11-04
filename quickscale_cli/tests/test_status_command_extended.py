@@ -1131,6 +1131,139 @@ class TestContractVintageInDiagnostics:
         assert cv["modules_behind_count"] == 1
         assert cv["modules_behind"][0]["module"] == "social"
 
+    def test_diagnostics_report_a_recorded_step_whose_check_fails(
+        self, tmp_path, monkeypatch
+    ):
+        """SA336c1: membership is not proof; a recorded failing check is reported."""
+        import quickscale_cli.commands.contract_vintage as _contract_vintage
+        from quickscale_core.manifest.schema import (
+            ContentCheckTarget,
+            ContractContentCheck,
+            ProjectContractStep,
+        )
+
+        step = ProjectContractStep(
+            id="sa336-recorded",
+            minimum="0.89.0",
+            title="Temporary adoption step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the change."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="settings.py", contains="new shape"),)
+            ),
+        )
+        monkeypatch.setattr(
+            _contract_vintage, "load_declared_project_steps", lambda: (step,)
+        )
+        state_dir = tmp_path / ".quickscale"
+        state_dir.mkdir()
+        (state_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n  slug: x\n  package: x\n  theme: showcase_react\n"
+            "  project_contract: '0.89.0'\n"
+            "  adopted_contract_steps: ['sa336-recorded']\n"
+            "modules: {}\n"
+        )
+        (tmp_path / "settings.py").write_text("old shape\n", encoding="utf-8")
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        sm = StateManager(tmp_path)
+        psm = ProjectStateManager(tmp_path)
+        state = sm.load()
+
+        result = _compute_drift_diagnostics(tmp_path, state, psm, sm)
+
+        cv = result["contract_vintage"]
+        assert cv["content_check_failure_count"] == 1
+        assert cv["content_check_failures"] == [
+            {
+                "id": "sa336-recorded",
+                "targets": [
+                    {
+                        "path": "settings.py",
+                        "reason": "target does not contain the declared text",
+                    }
+                ],
+            }
+        ]
+
+    def test_display_names_a_recorded_failing_check(self, capsys):
+        """Text status names each recorded step and target that fails."""
+
+        _status_display._display_contract_vintage(
+            {
+                "contract_vintage": {
+                    "project_step_count": 1,
+                    "project_steps_behind": [],
+                    "module_count": 0,
+                    "content_check_failures": [
+                        {
+                            "id": "sa336-recorded",
+                            "targets": [
+                                {
+                                    "path": "settings.py",
+                                    "reason": "target does not contain the declared text",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            }
+        )
+
+        output = capsys.readouterr().out
+        assert "Recorded steps failing their content check: 1" in output
+        assert "sa336-recorded" in output
+        assert "settings.py: target does not contain the declared text" in output
+
+    def test_diagnostics_report_no_content_failures_when_every_target_verifies(
+        self, tmp_path, monkeypatch
+    ):
+        """A recorded step whose target still verifies is not reported."""
+        import quickscale_cli.commands.contract_vintage as _contract_vintage
+        from quickscale_core.manifest.schema import (
+            ContentCheckTarget,
+            ContractContentCheck,
+            ProjectContractStep,
+        )
+
+        step = ProjectContractStep(
+            id="sa336-recorded",
+            minimum="0.89.0",
+            title="Temporary adoption step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the change."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="settings.py", contains="new shape"),)
+            ),
+        )
+        monkeypatch.setattr(
+            _contract_vintage, "load_declared_project_steps", lambda: (step,)
+        )
+        state_dir = tmp_path / ".quickscale"
+        state_dir.mkdir()
+        (state_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n  slug: x\n  package: x\n  theme: showcase_react\n"
+            "  project_contract: '0.89.0'\n"
+            "  adopted_contract_steps: ['sa336-recorded']\n"
+            "modules: {}\n"
+        )
+        (tmp_path / "settings.py").write_text("new shape\n", encoding="utf-8")
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        sm = StateManager(tmp_path)
+        psm = ProjectStateManager(tmp_path)
+        state = sm.load()
+
+        result = _compute_drift_diagnostics(tmp_path, state, psm, sm)
+
+        cv = result["contract_vintage"]
+        assert cv["content_check_failure_count"] == 0
+        assert cv["content_check_failures"] == []
+
 
 class TestFacadePatchTargets:
     """The facade keeps patch targets effective across the split modules."""

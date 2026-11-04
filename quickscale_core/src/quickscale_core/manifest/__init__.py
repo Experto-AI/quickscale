@@ -93,6 +93,7 @@ from quickscale_core.manifest.schema import (
     MANAGED_FILE_ROOT_PREFIX,
     MECHANICAL_CONTRACT_STEP_CLASSES,
     ConfigOption,
+    ContentCheckTarget,
     ContractContentCheck,
     ContractVintage,
     ManagedFileDeclaration,
@@ -106,6 +107,7 @@ from quickscale_core.manifest.schema import (
 __all__ = [
     "CONTRACT_STEP_CLASSES",
     "ConfigOption",
+    "ContentCheckTarget",
     "ContractContentCheck",
     "ContractVintage",
     "DEFAULT_SOCIAL_EMBED_PROVIDER_ALLOWLIST",

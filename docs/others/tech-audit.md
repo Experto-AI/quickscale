@@ -25,8 +25,8 @@ Docker, PostgreSQL 18 with FORCE RLS through a `NOSUPERUSER`/`NOBYPASSRLS` runti
 toolchain**, run locally and in GitHub Actions against this repository; and (c) **local development
 Compose**, which runs the development server and is not a production path. Repository visibility:
 **public** (`github.com/Experto-AI/quickscale`); no `SECURITY.md`, so the disclosure rule was
-applied, but this pass's one open finding is an operability/contract defect, not a security finding
-requiring the private companion.
+applied, but this pass's one finding is an operability/contract defect (resolved 2026-11-04), not a
+security finding requiring the private companion.
 
 Entry points: module HTTP/DRF views, Stripe and Svix/Resend webhooks, management commands, the CLI,
 the generator, the managed runtime URLconf, the admin surfaces, and the release workflows. Actors:
@@ -108,7 +108,7 @@ review-tracked or housekeeping (docs, changelog, audit/roadmap). Test hunks add 
 weaken it: no test was deleted, no `skip`/`xfail` was added without a guard, and the changed
 assertions either pin the new exit-code contract or the new region/adoption behavior. The
 fix-regression pass re-read the SA333–SA337 closures at their anchors; no regression was found. The
-new region/adoption code contributes one open finding and two watchlist items.
+new region/adoption code contributed one finding (resolved 2026-11-04) and two watchlist items.
 
 ### Coverage and residual risk
 
@@ -164,9 +164,10 @@ new region/adoption code contributes one open finding and two watchlist items.
 - **Variant, sibling, and chain passes:** prior fix patterns were re-read across their sibling
   modules (prompt routing, tenant filters, upload paths, webhook idempotency, admin permissions, CLI
   path handling, unhandled webhook event types). The 23 carried watchlist items were re-evaluated.
-  The new finding chains with the architectural root `generated-contract-adoption-unverified`: the
-  region hint is the operator-facing trigger for the bulk-adoption behavior the architectural audit
-  owns. No pair of open findings composes into a worse outcome beyond that structural chain. The
+  The resolved region-hint finding chained with the architectural root
+  `generated-contract-adoption-unverified`: the region hint was the operator-facing trigger for the
+  bulk-adoption behavior the architectural audit owns. No pair of open findings composes into a worse
+  outcome beyond that structural chain. The
   coherence hand-offs `orgs-invitation-notification-failure` and
   `listings-publish-org-fallback` remain resolved; the coherence audit's hand-offs to this audit
   (`readonly-admin-computed-fields`, `webhook-unmatched-event-policy`) are resolved. The
@@ -183,7 +184,7 @@ new region/adoption code contributes one open finding and two watchlist items.
 schema: tech-audit/v6
 audited: 9b337c332e0548509925ff3e37705691e1f09068
 items:
-  - {id: region-drift-hint-bulk-adopts-manual-steps, status: open, severity: S2, category: VI,
+  - {id: region-drift-hint-bulk-adopts-manual-steps, status: resolved, severity: S2, category: VI,
      title: "The region-drift hint recommends a flag that bulk-records manual contract adoption",
      effort: Small, confidence: High, reality: generated-project,
      anchors: [quickscale_cli/src/quickscale_cli/commands/_status_display.py,
@@ -195,7 +196,7 @@ items:
                  quickscale_cli/tests/test_contract_vintage_enforcement.py,
                  quickscale_cli/tests/test_status_command.py],
      depends_on: [], chain: [generated-contract-adoption-unverified],
-     first_seen: 2026-11-03, last_verified: 2026-11-03}
+     first_seen: 2026-11-03, last_verified: 2026-11-04}
   - {id: contract-content-check-unread, status: watchlist}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist}
@@ -225,117 +226,15 @@ items:
 
 ## Summary table
 
+Rows record audit-time severity; current status is in the machine-readable index above.
+
 | ID | Sev | Cat | Title | Effort | Conf | Since |
 |---|---|---|---|---|---|---|
-| `region-drift-hint-bulk-adopts-manual-steps` | S2 | VI | Region-drift hint recommends a flag that bulk-records manual contract adoption | Small | High | new |
+| — | — | — | No open findings | — | — | — |
 
 ## Findings
 
-### Finding 1: The region-drift hint recommends a flag that bulk-records manual contract adoption
-
-- **ID:** `region-drift-hint-bulk-adopts-manual-steps`
-- **Severity:** S2 · **High × Common** · generated-project reality · oracle: the operator must
-  complete the named manual adoption steps before recording the contract
-  (`docs/technical/migration_upgrade_path.md`, `docs/technical/user_manual.md`); the hint
-  contradicts that rule. No unverified deployment assumption; the only context question is whether
-  a live project has this marker/pending-step combination (Questions).
-- **Category:** VI (operability/error message), secondary I (multi-step rule bypass) and IX (contract
-  record).
-- **Confidence:** High — the hint, the apply/confirm path, the recorder, and the tests were read end
-  to end; a scratch model reproduced the all-step recording.
-- **Location:** `quickscale_cli/src/quickscale_cli/commands/_status_display.py:303-309`,
-  `quickscale_cli/src/quickscale_cli/utils/module_wiring_manager.py:384-392`,
-  `quickscale_cli/src/quickscale_cli/commands/apply_command.py:313-340` (the concurrent-apply
-  message repeats the same advice).
-- **Defect:** The status/apply remediation for a missing managed-region marker pair tells the
-  operator to run `quickscale apply --confirm-contract-adoption` (or `quickscale update`) to
-  "refresh and record the region", without saying that the same flag records **every** pending
-  contract step, including the 55 `manual` and 15 `informational` steps that require the operator's
-  own file edits.
-- **Failure scenario:** A 0.89-era project has `project_contract: "0.89.0"`, 55 unadopted `manual`
-  steps, and a `Makefile` whose region marker pair is missing (for example after a merge that kept
-  the old user-owned file). `quickscale status` prints the hint. The operator adds the marker pair
-  and runs the suggested `quickscale apply --confirm-contract-adoption`. The no-delta adoption
-  branch calls `_record_confirmed_adoption(..., mechanical_only=False)`, which calls
-  `record_contract_adoption`; `apply_contract_adoption` records all 72 declared step ids in
-  `.quickscale/state.yml` and advances the recorded vintage to the highest declared minimum
-  (0.89.0; a project already there keeps that value, but its adopted-step ledger now claims every
-  step). The project now claims the 0.90.0 release's steps while `production.py`, `base.py`, the
-  frontend lock, and the other manual targets still carry the 0.89.0 content; the next apply no
-  longer asks for them. The scratch check recorded 72 steps for one call on a state with an empty
-  adopted set.
-- **Evidence:**
-
-  ```python
-  # _status_display.py:303-309
-  if missing:
-      click.echo(
-          "     Add each missing marker pair, then run "
-          "'quickscale apply --confirm-contract-adoption' (or 'quickscale "
-          "update' when the project embeds modules) to refresh and record "
-          "the region."
-      )
-  ```
-
-  ```python
-  # module_wiring_manager.py:384-392
-  click.secho(
-      "⚠️  Managed region marker pairs are missing and were left "
-      f"untouched: {missing}. Add each pair, then run "
-      "'quickscale apply --confirm-contract-adoption' (or "
-      "'quickscale update' when the project embeds modules) to "
-      "refresh and record the region.",
-      fg="yellow",
-  )
-  ```
-
-  The recorder selects every declared id when no class filter is supplied:
-  `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py:335-400`
-  (`recorded_ids = declared_adoption_step_ids(state.modules)` and
-  `state.project.adopted_contract_steps = adopted`). The early apply branch that reaches it is
-  `quickscale_cli/src/quickscale_cli/commands/apply_command.py:313-340`.
-- **Refutation:** Tried "the flag's docs say it means the manual steps are complete, so a careful
-  operator is safe": the flag's own help is only "Record the generated-project contract adoption in
-  `.quickscale/state.yml` and proceed", and the hint presents the flag as the way to fix a region,
-  not as a bulk manual-adoption confirmation. Tried "a plain apply would refresh the region": with
-  all mechanical steps adopted and no pending region step, `_handle_delta_and_existing_state` raises
-  `NoChangesRequired` before the wiring step, so plain apply is a no-op; the existing
-  `test_status_missing_marker_repair_sequence` uses `--confirm` for that reason. Tried "the tests
-  cover the dangerous case": the repair test starts with every declared step adopted, and the
-  mechanical-adoption tests start with every non-manual step adopted, so no test exercises pending
-  manual steps plus the hint.
-- **Fix:** Word the remediation so the flag's scope is explicit: `--confirm-contract-adoption`
-  records **every** pending contract step, so the operator must complete the manual steps listed by
-  `quickscale status` first; when a managed/region step is the only pending class, plain
-  `quickscale apply`/`quickscale update` records the region. Make the same statement in the
-  `--confirm-contract-adoption` help text and in the concurrent-apply retry message. Keep the flag
-  as the workaround for a region-only no-delta refresh. Update the two pinned tests.
-  **Effort:** Small.
-- **Fix files:** the three source files in the index plus
-  `quickscale_cli/tests/test_contract_vintage_enforcement.py` and
-  `quickscale_cli/tests/test_status_command.py`.
-- **Depends on:** none. **Chain:** `generated-contract-adoption-unverified` (architectural root; the
-  hint is its operator-facing trigger, but the message fix is independently closeable).
-- **Verification:** Add a test that builds a state with pending manual steps and a missing marker,
-  runs `status`, asserts the hint states that `--confirm-contract-adoption` records every pending
-  step (and names `quickscale status` as the place to see the manual steps); then run the hinted
-  command and assert no manual step is recorded unless the state was explicitly confirmed. Also
-  assert the concurrent-apply retry message preserves the original command rather than adding
-  `--confirm`.
-- **Fix risk:** Message-only; no behavior change. A user who relied on the old hint to force a
-  region refresh still has the same command, now with the scope stated. No data shape or state
-  migration. A project already recorded through the old hint is not repaired by the message change;
-  the `content_check` verifier (watchlist) is the durable detector, and a one-off audit of
-  `adopted_contract_steps` against the manual targets is the cleanup step.
-- **Detection signal:** today, a project whose `state.yml` records `sa333-react-theme-advisories` or
-  `sa334-5-generated-email-fallback` while `frontend/package.json` still resolves zod 3 or
-  `production.py` still has the invented-domain block; `quickscale status` cannot see the mismatch
-  because the step is recorded. The future `content_check` verifier (watchlist) is the durable
-  detector.
-- **Deliberate?** No deliberate suppression or comment justifies the unqualified hint; the
-  `--confirm` behavior itself is deliberate, but the region remediation text is new in SA336b and
-  was not updated for the new mechanical path. **Age:** introduced by `9b337c33` (SA336b,
-  2026-11-02), new this pass.
+No open findings.
 
 ## Safeguard matrix
 
@@ -352,34 +251,31 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Webhooks (Stripe, Resend/Svix) | signature over raw body | event-type allowlist/permission | no throttle by declared rule 26 | event-id dedup + advisory/parent lock | verified: untracked Resend events return `200 {"status":"ignored"}` with no state; Stripe already ignores unknown types; pre-signature read watchlist |
 | Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins; change views verified | operator default/notice verified; read-only union verified across all 8 subscribers; non-operators fail-closed |
 | Management commands | operator | `--confirm`/env gate, scheduled-off | dry-run on prune/restore | command-owned transactions | prior fixes re-verified |
-| CLI (plan/apply/update/remove) | local operator | confirmation + advisory lock | module-name/path validation; one `--yes` flag | apply backup/rollback; update journal | non-interactive path verified by tests; destructive/remote defaults are a watchlist item; region hint is the open finding |
-| Contract adoption (apply/update) | operator | step classes + confirmation | `content_check` parsed but not read (watchlist) | mechanical/region write then record | `apply --confirm` records all pending steps; the hint finding is the operator-facing gap |
+| CLI (plan/apply/update/remove) | local operator | confirmation + advisory lock | module-name/path validation; one `--yes` flag | apply backup/rollback; update journal | non-interactive path verified by tests; destructive/remote defaults are a watchlist item; the region hint states the adoption flag's scope |
+| Contract adoption (apply/update) | operator | step classes + confirmation | `content_check` parsed but not read (watchlist) | mechanical/region write then record | `apply --confirm` records the verified pending steps; the hint names the manual steps to complete first |
 | Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage | prior fixes re-verified |
 | Tenant ORM/RLS | n/a | `TenantManager` + FORCE RLS | n/a | GUC per scope | prior fixes re-verified |
 | Caches / throttles | n/a | per-user/anon scopes | DRF rates | shared cache required | Redis client declared; prior fix verified |
 | Release pipeline | GitHub OIDC / tokens | least privilege, SHA pins | n/a | artifact promotion | verified; generated-project automation gate runs in a hosted job and the publish preflight, with the restricted profile provisioned |
 | Dependencies | n/a | lockfiles/pins | n/a | n/a | postcss advisory retired; lock read (zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, minimatch 11.0.3); no fresh audit |
 | Backups | n/a | operator/admin gate | checksum/format/migration identity/media capture | dump+sidecar; restore lease | prior fixes re-verified |
-| Status/drift diagnostics | n/a | read-only | region marker/body hash and managed-file drift | n/a | region drift verified; modified-region remediation is the open finding's context |
+| Status/drift diagnostics | n/a | read-only | region marker/body hash and managed-file drift | n/a | region drift verified; modified-region remediation has no safe refresh path |
 
 ## Fix order and batching
 
-**Batch A — the one open finding (independent):** update the region/apply remediation text and
-`--confirm` help, then update the two pinned tests. No other finding depends on it, and it depends
-on none. Land it before the next generated-project release. Effort Small.
-
-The watchlist items are not batched: `contract-content-check-unread` is scheduled with SA336(c);
+**No open finding.** The region/apply remediation text and the `--confirm` help state the flag's
+scope, and the two pinned tests assert it. No other finding depended on it. The watchlist items are
+not batched: `contract-content-check-unread` is scheduled with SA336(c);
 `apply-yes-auto-confirms-destructive-remote` needs a product decision, not a patch. No conflicts
-between the batch and the watchlist.
+between the closed finding and the watchlist.
 
 ## Per-subsystem verdicts
 
-- **CLI / non-interactive path:** one open finding (`region-drift-hint-bulk-adopts-manual-steps`);
-  the prompt routing, exit codes, cancellation path, and `--yes` option were read and the test suite
-  passed.
-- **Contract adoption / status / regions:** one open finding; the mechanical write/record path,
-  region body hashes, drift diagnostics, and class filtering were read and tested. The `content_check`
-  field is the watchlist gap.
+- **CLI / non-interactive path:** no open finding; the prompt routing, exit codes, cancellation
+  path, `--yes` option, and the region-hint scope were read and the test suite passed.
+- **Contract adoption / status / regions:** no open finding; the mechanical write/record path,
+  region body hashes, drift diagnostics, class filtering, and the remediation text were read and
+  tested. The `content_check` field is the watchlist gap.
 - **Generated runtime/URLconf:** no open finding; shell routes are non-capturing and request-only,
   and `test_runtime_urls.py` resolves every shell path.
 - **Notifications:** no open finding; the untracked-event acknowledgement, signature-over-raw-body,
@@ -410,8 +306,8 @@ between the batch and the watchlist.
 
 - **Region/adoption:** verified the mechanical-only path records only the two `managed` steps, the
   region-without-markers case stays blocking, the region-with-complete-markers case records, the
-  status repair sequence, and the region drift hashes. The open finding is the hint's scope, not the
-  mechanical path.
+  status repair sequence, and the region drift hashes. The region/adoption paths are clean, and the
+  hint's scope finding is resolved.
 - **Non-interactive CLI:** verified `plan`, `apply`, `update`, and `remove` route prompts through
   `interaction.py`; `remove --yes` still requires `--force`; a declined update exits 1; a second
   no-op apply exits 0; an invalid explicit `--package` is a usage error (exit 2). The AST prompt
@@ -457,7 +353,7 @@ between the batch and the watchlist.
 - **Generated-project contracts are adopted by flag, not by content** (arch
   `generated-contract-adoption-unverified`): 70 of 72 steps still accept the bulk flag, the new
   `content_check` declaration has no runtime reader, and the tenant-isolation lane can be recorded
-  absent. The open finding is the operator-facing hint for that root; the root itself is the
+  absent. The operator-facing hint that recommended the flag is resolved; the root itself is the
   architectural audit's rank-1 finding, not a §0 finding here.
 - **Media ownership is partly modeled** (arch `media-ownership-unmodeled`): SA338 (a) makes new
   upload keys carry an org/user segment, but row/tenant deletion still has no cleanup; the
@@ -472,8 +368,6 @@ between the batch and the watchlist.
 
 ## Tooling gaps
 
-- **No test covers pending manual steps plus a region-drift hint.** Add the test in Finding 1; it
-  would prevent the exact regression and pin the flag's scope.
 - **The staged contract gate passes `mapping_changed=False`**, so a staged emission-mapping-only
   change is shape-checked but not class-checked; the CI gate catches it after commit. Add the
   mapping-change derivation to `_vintage_staged` so the pre-commit gate matches the CI gate.
@@ -528,17 +422,10 @@ A finding with no matching accepted entry blocks release.
 
 ## Questions that would change severity
 
-- **Does any supported generated project currently have a managed-region file without its marker
-  pair (or a modified region body) *and* pending manual contract steps?** Yes → the finding stays
-  S2. No live project has the combination, and the hint is only a latent code defect → it drops to
-  the watchlist (the message is still wrong, but the operational consequence is unexercised).
-- **Do operators read `--confirm-contract-adoption` as "I have completed every manual step" (the
-  documented meaning) or as the generic "record adoption" the help text says?** The former lowers
-  the chance of the failure scenario but does not change the fix; the latter confirms the S2.
 - **Is `WEB_CONCURRENCY` greater than one in any live production project?** This affects the carried
-  `single-sync-worker-vendor-calls` watchlist, not the open finding.
+  `single-sync-worker-vendor-calls` watchlist.
 - **Does any live project start real media uploads or have backups enabled?** This affects the
-  carried `media-storage-orphans` and `backups-*` watchlists, not the open finding.
+  carried `media-storage-orphans` and `backups-*` watchlists.
 - **Is a non-superuser staff account used anywhere?** This is the trigger for the carried
   `tenant-admin-org-selector` authority watchlist; the default-org change keeps non-operators
   fail-closed.
@@ -549,8 +436,9 @@ A finding with no matching accepted entry blocks release.
   `webhook-unmatched-event-policy`, `notifications-pre-signature-db-read`,
   `generated-email-fallback-domain`, `tenant-admin-default-org`) are resolved or carried as
   watchlist; no new sibling divergence passed §0 this pass.
-- The new region/CLI finding is not a sibling divergence: `plan`, `apply`, `update`, and `remove`
-  share one prompt contract; the defect is a remediation message inside that shared surface.
+- The region/CLI finding was not a sibling divergence: `plan`, `apply`, `update`, and `remove`
+  share one prompt contract; the defect was a remediation message inside that shared surface. It is
+  resolved.
 - The coherence audit's `tenant-admin-authority` and `notifications-webhook-throttle` dispositions
   remain consistent by design; the tenant default-org change does not reopen the non-superuser
   premise.
@@ -621,3 +509,7 @@ A finding with no matching accepted entry blocks release.
   fixes); prior withdrawn **1**; carried watchlist **23**; prior accepted **0**; regressed **0**;
   superseded **0**; new open **1**; new watchlist **2**; new accepted **0**; retired **0**. Total
   open **1** (S2 1 · S3 0); watchlist **25**.
+- 2026-11-04 — `region-drift-hint-bulk-adopts-manual-steps`: **resolved**. The status/apply
+  remediation and the `--confirm-contract-adoption` help state the flag's scope and name
+  `quickscale status` as the manual-step list; the concurrent-apply retry repeats the original
+  command; both pinned tests assert it. Total open **0**; watchlist **25**.

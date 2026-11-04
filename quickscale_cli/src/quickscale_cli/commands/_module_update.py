@@ -1393,9 +1393,10 @@ def _report_update_outcome(outcome: _UpdateOutcome) -> None:
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Verify each unadopted manual step's content/hash check, record the "
-        "verified generated-project contract adoption in .quickscale/state.yml, "
-        "and proceed."
+        "Record all pending generated-project contract steps in "
+        ".quickscale/state.yml and proceed. Each unadopted manual step's "
+        "content/hash check is verified first; complete the manual steps "
+        "'quickscale status' lists before using this flag."
     ),
 )
 @_interaction.non_interactive_option

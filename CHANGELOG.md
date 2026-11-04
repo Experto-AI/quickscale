@@ -60,10 +60,18 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `quickscale update` rewrite a managed file or marker-paired region and record that contract
     step without `--confirm-contract-adoption`, while `quickscale status` reports a missing
     marker pair or a modified region body as region drift.
-  - **Manual contract steps are verified before adoption.** Every manual step declares a target
-    with text or a SHA-256 digest, and `--confirm-contract-adoption` refuses while an unadopted
-    target is missing or unchanged; the tenant-isolation steps also require the generated CI job
-    when `orgs` is installed and are re-verified on later contract checks.
+  - **Manual contract steps are verified before adoption.** Every manual step declares one or more
+    targets with text or a SHA-256 digest, and `--confirm-contract-adoption` refuses while any
+    applicable target is missing or unchanged; the tenant-isolation step requires the generated
+    tests, Makefile target, CI job, and production serving contract when `orgs` is installed, is
+    re-verified on later contract checks, and `quickscale status` reports any recorded step whose
+    targets no longer verify.
+  - **Region-drift help states the adoption flag's scope.** The `quickscale status` and apply
+    region warnings say `--confirm-contract-adoption` records every pending contract step and name
+    `quickscale status` as the list of manual steps to complete first, and a concurrent-apply retry
+    repeats the original command.
+  - **The docs index links the naming-conventions draft.** Every tracked document under `docs/` is
+    reachable from `docs/index.md`, including the naming census and its open decisions.
   - **Uploaded media is owner-scoped.** New blog, listing, avatar, and Markdown editor uploads are
     stored under an `org/<organization-uuid>/` or `user/<id>/` prefix, and object keys written
     before this change remain readable.

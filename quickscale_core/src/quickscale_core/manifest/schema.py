@@ -135,13 +135,13 @@ class ContractVintage:
 
 
 @dataclass(frozen=True)
-class ContractContentCheck:
-    """A verifiable content or hash check for a manual adoption step (SA336a).
+class ContentCheckTarget:
+    """One project file a manual adoption step's check verifies (SA336c1).
 
-    A ``manual`` step names a user-owned generated file the operator edits;
-    the check says how a later verifier can prove the target carries the
-    change.  Exactly one of ``contains`` and ``sha256`` is declared, so the
-    check has one meaning and never passes on an ambiguous comparison.
+    A check declares one or more targets, and the step is satisfied only
+    while every applicable target carries its declared change.  Exactly one
+    of ``contains`` and ``sha256`` is declared per target, so each target has
+    one meaning and never passes on an ambiguous comparison.
 
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
@@ -149,6 +149,28 @@ class ContractContentCheck:
         contains: Text the target must contain.  ``{package}`` is
             substituted from the project's Python package like the path.
         sha256: Hex SHA-256 digest the target must match.
+    """
+
+    path: str
+    contains: str | None = None
+    sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class ContractContentCheck:
+    """A verifiable content or hash check for a manual adoption step (SA336a).
+
+    A ``manual`` step names one or more user-owned generated files the
+    operator edits; the check says how a later verifier can prove every named
+    target carries the change.  A step is satisfied only while every
+    applicable target verifies, so a check that spans a lane — the orgs
+    tenant-isolation tests, Makefile target, CI job, and production settings
+    (SA336c1) — cannot pass on one file alone.
+
+    Attributes:
+        targets: The project files this check verifies, in declaration order.
+            A check declares at least one target; the loader refuses an empty
+            list.
         requires_modules: Installed modules that make the check applicable.
             Empty means every project is checked.  A check for a
             module-specific surface, such as the orgs tenant-isolation lane,
@@ -158,9 +180,7 @@ class ContractContentCheck:
             absent while the id is present (SA336c).
     """
 
-    path: str
-    contains: str | None = None
-    sha256: str | None = None
+    targets: tuple[ContentCheckTarget, ...]
     requires_modules: tuple[str, ...] = ()
 
 

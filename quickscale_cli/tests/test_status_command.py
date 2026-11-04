@@ -888,7 +888,13 @@ class TestStatusRegionDrift:
     """Status reports managed-region marker and body drift (SA336b)."""
 
     @staticmethod
-    def _write_state(root: Path, managed_regions: list[dict] | None = None) -> None:
+    def _write_state(
+        root: Path,
+        managed_regions: list[dict] | None = None,
+        *,
+        project_contract: str | None = None,
+        adopted_steps: tuple[str, ...] = (),
+    ) -> None:
         os.makedirs(root / ".quickscale", exist_ok=True)
         state = {
             "version": "1",
@@ -901,6 +907,9 @@ class TestStatusRegionDrift:
             },
             "modules": {},
         }
+        if project_contract is not None:
+            state["project"]["project_contract"] = project_contract
+            state["project"]["adopted_contract_steps"] = list(adopted_steps)
         if managed_regions is not None:
             state["managed_regions"] = managed_regions
         (root / ".quickscale" / "state.yml").write_text(yaml.dump(state))
@@ -933,10 +942,10 @@ class TestStatusRegionDrift:
             }
 
     def test_text_reports_a_missing_marker_pair(self):
-        """The text surface names the missing pair and the repair."""
+        """The text surface names the repair and the adoption flag's scope."""
         runner = CliRunner()
         with runner.isolated_filesystem():
-            self._write_state(Path("."))
+            self._write_state(Path("."), project_contract="0.89.0")
             Path("Makefile").write_text(".DEFAULT_GOAL := help\n")
 
             result = runner.invoke(status, [])
@@ -947,6 +956,12 @@ class TestStatusRegionDrift:
                 "Makefile [module make targets]: missing marker pair" in result.output
             )
             assert "Add each missing marker pair" in result.output
+            assert "records every pending contract step" in result.output
+            assert "'quickscale status' lists the pending manual steps" in result.output
+            assert (
+                "When a managed/region step is the only pending step, a plain "
+                "'quickscale apply'" in result.output
+            )
 
     def test_json_reports_a_modified_region_body(self):
         """A body edit is drift; an edit outside the markers is user-owned."""
