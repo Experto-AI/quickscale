@@ -9,6 +9,7 @@ live here. Engine-pure orchestration logic belongs in
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 from datetime import timedelta
@@ -124,11 +125,14 @@ from quickscale_core.runtime import (  # noqa: F401
 )
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone as django_timezone
 
 import quickscale_modules_backups._admin_upload as _admin_upload
 
 from quickscale_modules_backups.models import BackupArtifact, BackupPolicy
+
+logger = logging.getLogger(__name__)
 
 
 def is_enabled() -> bool:
@@ -485,7 +489,21 @@ def dispatch_background_restore(
     *,
     confirmation: str,
 ) -> None:
-    """Persist Status.RESTORING, then dispatch ``quickscale_backups_restore`` via Popen.
+    """Claim *artifact* for restore, then launch the child after commit.
+
+    The Status.RESTORING claim is persisted synchronously so concurrent
+    submissions are excluded immediately.  The destructive
+    ``quickscale_backups_restore`` child is launched from
+    :func:`django.db.transaction.on_commit`: a caller transaction that rolls
+    back discards the callback and starts no child, while the outermost commit
+    launches it exactly once.  This local ordering fix is not a durable
+    cross-process delivery protocol.
+
+    A spawn failure is logged and rolls the claim back to its pre-claim state
+    (when the claim is still the one this call made), preserving prior
+    ``restore_started_at`` / ``restore_error`` metadata, and raises
+    :class:`BackupError`.  The artifact is therefore claimable again and the
+    failure surfaces from the callback or the caller's commit.
 
     Parameters
     ----------
@@ -501,12 +519,15 @@ def dispatch_background_restore(
     BackupRestoreBlocked
         When the artifact cannot be claimed for restore (already claimed
         by another request, or deleted between eligibility check and claim).
+    BackupError
+        When the child cannot be spawned.  In a caller transaction the error
+        surfaces from the commit, after the claim rollback is persisted.
     """
     manage_py = _get_manage_py()
 
-    # Snapshot pre-spawn state so that a spawn failure can
-    # roll back cleanly, preserving prior restore_started_at and
-    # restore_error on retry from FAILED / RESTORED.
+    # Snapshot pre-claim state so a spawn failure can roll the claim back
+    # cleanly, preserving prior restore_started_at and restore_error on retry
+    # from FAILED / RESTORED.
     pre_spawn_status = artifact.status
     pre_spawn_restore_started_at = artifact.restore_started_at
     pre_spawn_restore_error = artifact.restore_error
@@ -524,35 +545,53 @@ def dispatch_background_restore(
             "complete before retrying."
         )
 
-    try:
-        subprocess.Popen(  # noqa: S603 - fixed argv list, shell disabled
-            [
-                sys.executable,
-                manage_py,
-                "quickscale_backups_restore",
-                str(artifact.pk),
-                "--confirm",
-                confirmation,
-                "--local-only",
-            ],
-            close_fds=True,
-        )
-    except Exception as exc:
-        # Rollback: restore pre-spawn status/metadata so a spawn failure
-        # never strands the artifact in Status.RESTORING or loses prior
-        # failure metadata on retry.
-        artifact.status = pre_spawn_status
-        artifact.restore_started_at = pre_spawn_restore_started_at
-        artifact.restore_error = pre_spawn_restore_error
-        artifact.save(
-            update_fields=[
-                "status",
-                "restore_started_at",
-                "restore_error",
-                "updated_at",
-            ]
-        )
-        raise BackupError(f"Failed to dispatch background restore: {exc}") from exc
+    claimed_restore_started_at = artifact.restore_started_at
+
+    def _launch_restore_child() -> None:
+        """Start the restore child after the claim's transaction commits."""
+        try:
+            subprocess.Popen(  # noqa: S603 - fixed argv list, shell disabled
+                [
+                    sys.executable,
+                    manage_py,
+                    "quickscale_backups_restore",
+                    str(artifact.pk),
+                    "--confirm",
+                    confirmation,
+                    "--local-only",
+                ],
+                close_fds=True,
+            )
+        except Exception as exc:
+            logger.exception(
+                "Failed to dispatch background restore for artifact %s",
+                artifact.pk,
+            )
+            # Roll back only the claim this call made; a concurrent terminal
+            # update must win over a late spawn failure.
+            updated = BackupArtifact.objects.filter(
+                pk=artifact.pk,
+                status=BackupArtifact.Status.RESTORING,
+                restore_started_at=claimed_restore_started_at,
+            ).update(
+                status=pre_spawn_status,
+                restore_started_at=pre_spawn_restore_started_at,
+                restore_error=pre_spawn_restore_error,
+                updated_at=django_timezone.now(),
+            )
+            try:
+                artifact.refresh_from_db()
+            except BackupArtifact.DoesNotExist:
+                pass
+            if updated == 0:
+                logger.warning(
+                    "Restore claim for artifact %s changed before the spawn "
+                    "failure could be recorded",
+                    artifact.pk,
+                )
+            raise BackupError(f"Failed to dispatch background restore: {exc}") from exc
+
+    transaction.on_commit(_launch_restore_child)
 
 
 # ---------------------------------------------------------------------------

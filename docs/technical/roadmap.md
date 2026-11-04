@@ -45,7 +45,6 @@ production operations keep their existing gates.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA344 | Dispatch background restore only after commit | 2 | — | Required |
 | SA345 | Restore tenant context through database failures | 2 | — | Required |
 | SA347 | Bind interrupted apply progress to immutable intent | 3 | — | Required |
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
@@ -71,9 +70,8 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA351 | coherence `publish-context-conformance`; gap 36 | 2-full | 1 | — | A |
-| SA344 | tech `dr-restore-dispatch-before-commit` | 2-full | 2 | — | A |
 | SA352 | tech `publish-prepare-overwrites-recovery-backup` | 2-full | 1 | SA351 | B |
-| SA345 | tech `orgs-contextvar-leak-on-db-error` | 2-full | 2 | SA344 | B |
+| SA345 | tech `orgs-contextvar-leak-on-db-error` | 2-full | 2 | — | B |
 | SA353 | tech `optional-blank-form-fields` | 2-full | 1 | SA352 | C |
 | SA348 (a) | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | SA345 | C |
 | SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | SA353 | D |
@@ -95,7 +93,7 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | SA360 | H* |
 | SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1), SA356 (b) | J* |
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2), SA359 | K* |
-| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA344, SA345, SA360 | L* |
+| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA345, SA360 | L* |
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not
@@ -105,7 +103,7 @@ SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrella
 
 Waves A–I are earliest scheduling batches, not estimates of equal duration. Within a wave, different
 tracks can run together once their own predecessors are satisfied; no global wait for unrelated
-tracks is required. For example, A runs SA351 / SA344 concurrently. B runs SA352 / SA345.
+tracks is required. For example, A runs SA351 concurrently. B runs SA352 / SA345.
 An optional `*` wave can overlap required work on other tracks; an unactivated optional item never
 blocks a required item. A failed prerequisite skips only its dependents; continue ready independent
 work. There is one active delivery candidate per track and one serialized merge queue into `v90`.
@@ -115,7 +113,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 | Track | Next task | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA351 | yes | after registry/projection controls | after review and gates |
-| 2 | SA344 | yes | after commit/rollback dispatch controls | after review and gates |
+| 2 | SA345 | yes | after tenant-context cleanup controls | after review and gates |
 | 3 | SA347 (a) | yes | after intent/ledger controls | after review and gates |
 
 ### Ownership and merge coordination
@@ -217,14 +215,7 @@ resolved merely because these tasks pass.
 
 - [x] **SA338 — Give uploaded media an owner and a purge deletion path.**
 
-- [ ] **SA344 — Dispatch background restore only after commit.**
-
-  Own backups `services.py` and dispatch regressions. Use `transaction.on_commit` for the existing
-  authorized restore launch, with explicit callback spawn-failure state/logging; retain claim exclusion
-  and all confirmation/privilege gates. No new durable worker protocol. Acceptance in disposable
-  PostgreSQL: outer or nested-savepoint rollback launches no child; outer commit launches exactly one;
-  spawn failure leaves a recoverable claim and a visible failure. Mock the destructive child; this
-  slice changes dispatch ordering and does not execute a database restore.
+- [x] **SA344 — Dispatch background restore only after commit.**
 
 - [ ] **SA345 — Restore tenant context through database failures.**
 
@@ -381,6 +372,12 @@ resolved merely because these tasks pass.
     provider-state, transaction and post-commit media guards. Acceptance with disposable rows/objects:
     failed write prevents purge, crash/pending intent is resumable, retries do not omit obligations.
     Keep the existing deletion scope and operator gate; no live purge or automatic history backfill.
+    The durable store and purge writer are implemented in this delivery: a core-owned record at
+    `<BASE_DIR>/.quickscale/backups/purge-records/` with provisional/committed state, written inside
+    the purge transaction after the row deletes and before the commit boundary; a failed write,
+    caller-owned outer transaction or disabled autocommit refuses the purge. The pre-delete intent
+    ordering and the (b1)/(b2) boxes stay open until the slice-table prerequisites and the contract
+    review land.
   - [ ] (c1) **Restore refusal barrier and dry-run replay plan (Track 3).** Preflight independent history
     before destructive restore and media sync; refuse missing/unknown/unreconciled authority for an
     affected recovery. Produce a discovered app-obligation replay plan with unrelated-org exclusions.
