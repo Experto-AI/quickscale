@@ -103,15 +103,16 @@ def _execute_apply_steps(
         # recorded here, under the lock, after any provenance repair, so the
         # no-op gate below cannot discard the confirmation (SA207).  The same
         # path runs when the only unadopted steps are managed/region classes
-        # (SA336b): the regeneration is the adoption, so no confirmation flag
-        # is needed.  The managed wiring is regenerated first so the adoption
-        # carries the release's settings schema; a failed regeneration records
-        # nothing.
+        # (SA336b) or a pin-proven package step (SA336c2): the regeneration is
+        # the adoption, so no confirmation flag is needed.  The managed wiring
+        # is regenerated first so the adoption carries the release's settings
+        # schema; a failed regeneration records nothing.
         confirms_adoption = _context._context_confirms_contract_adoption(ctx)
         if (
             (
                 confirms_adoption
                 or _context._context_has_pending_mechanical_adoption(ctx)
+                or _context._context_has_pending_package_adoption(ctx)
             )
             and not ctx.delta.has_changes
             and not ctx.has_pending_post_embed_recovery
@@ -152,9 +153,12 @@ def _execute_apply_steps(
         # Record the confirmed adoption after apply's own final state write,
         # still under the lock, so the outer command never re-acquires it
         # (SA207).  Without a confirmation, record only the managed/region
-        # steps this run deterministically wrote (SA336b).
-        if _context._context_confirms_contract_adoption(ctx) or (
-            _context._context_has_pending_mechanical_adoption(ctx)
+        # steps this run deterministically wrote (SA336b) and any package step
+        # the installed pin proves (SA336c2).
+        if (
+            _context._context_confirms_contract_adoption(ctx)
+            or _context._context_has_pending_mechanical_adoption(ctx)
+            or _context._context_has_pending_package_adoption(ctx)
         ):
             current_state = _project_state_manager.ProjectStateManager(
                 ctx.output_path

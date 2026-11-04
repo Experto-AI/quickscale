@@ -1539,7 +1539,8 @@ _COMPOSE_OUTSIDE_AFTER = "--config.fetch-retries=6"
 _COMPOSE_INSIDE_BEFORE = '{{ module_compose_environment | default("") | indent(6, true) }}'
 _COMPOSE_INSIDE_AFTER = '{{ module_compose_environment | default("cache") | indent(6, true) }}'
 
-_CLASSIFIED_DECLARATION = "step_classes_since: '0.90.0'\nsteps: []\n"
+_CLASSIFIED_DECLARATION = "runtime_watch_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n"
+_RUNTIME_PUBLIC_MODULE = "quickscale_core/src/quickscale_core/runtime/urls.py"
 _CLASSIFIED_GENERATOR = {
     "quickscale_core/src/quickscale_core/__init__.py": "",
     "quickscale_core/src/quickscale_core/generator/__init__.py": (
@@ -1565,10 +1566,12 @@ def _classed_step(
     step_id: str,
     step_class: str,
     content_check: str = "",
+    package_minimum: str = "",
 ) -> str:
     return (
         f"  - id: {step_id}\n"
         f"    class: {step_class}\n"
+        f"{package_minimum}"
         "    minimum: '0.90.0'\n"
         "    title: Adopt the classified change\n"
         "    adoption_steps:\n"
@@ -1809,10 +1812,136 @@ def test_informational_class_cannot_carry_a_user_owned_change(
     assert "the changed files require manual" in result.stderr
 
 
+def test_runtime_only_package_step_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A runtime-only change may declare the package-only class (SA336c2)."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package-only runtime step",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_package_step_without_package_minimum_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A package-only step names the core release that carries it."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package step with no release",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-package", step_class="package"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "declares no package_minimum" in result.stderr
+
+
+def test_project_file_change_cannot_declare_package(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pin cannot prove a project-file change, so it is not package-only."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "misclassify a lockfile change as package-only",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require informational" in result.stderr
+
+
+def test_package_step_with_a_content_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A package step's proof is the installed pin, not a project file."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package step with a content check",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "declares a content/hash check" in result.stderr
+
+
+def test_non_package_step_with_package_minimum_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A project-file step cannot borrow the package proof."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a lockfile step with a package minimum",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-lock-only",
+                step_class="informational",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "declares package_minimum on a informational step" in result.stderr
+
+
 def test_new_step_without_a_class_fails(
     classed_repository: tuple[Path, str],
 ) -> None:
-    """Every new step must declare one of the four classes."""
+    """Every new step must declare one of the declared classes."""
     repo, base = classed_repository
     _commit(
         repo,

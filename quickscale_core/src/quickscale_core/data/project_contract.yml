@@ -7,17 +7,18 @@
 #
 # Each step's `id` is recorded in `.quickscale/state.yml`
 # (`project.adopted_contract_steps`) when a project is generated or when its
-# operator confirms adoption, so a project generated before the step existed
-# cannot pass on a shared package version alone. `minimum` documents the
-# QuickScale version that introduced the contract. `apply` and `update` refuse
-# while an unrecorded `manual` or `informational` step id is missing and name the
-# outstanding steps; they write and record the `managed`/`region` classes
-# themselves, so those steps do not need the confirmation flag. `deploy
-# railway` does not regenerate the project, so it refuses while any step id is
-# missing. Confirming adoption records the verified manual and informational
-# steps and advances the declared minimum only when every project step and
-# module vintage is recorded, so a caught-up project no longer needs the
-# per-invocation acknowledgement flag. A changed contract gets a new step id.
+# operator confirms adoption. A manual or informational step cannot pass on a
+# shared package version alone; `minimum` documents the QuickScale version that
+# introduced the contract. `apply` and `update` refuse while an unrecorded
+# `manual` or `informational` step id is missing and name the outstanding
+# steps; they write and record the `managed`/`region` classes themselves and
+# record a `package` step whose installed pin proves it, so those steps do not
+# need the confirmation flag. `deploy railway` does not regenerate the project,
+# so it refuses while any step id is missing. Confirming adoption records the
+# verified manual and informational steps and advances the declared minimum only
+# when every project step and module vintage is recorded, so a caught-up project
+# no longer needs the per-invocation acknowledgement flag. A changed contract
+# gets a new step id.
 #
 # `scripts/check_project_contract_vintage.py` fails when a commit changes a
 # template the generator emits into a generated project, a generator change
@@ -35,13 +36,14 @@
 # SA336a adds each step's `class`: `managed` (a managed generated file that
 # `quickscale apply`/`update` writes), `region` (a marker-paired region the
 # sync refreshes), `manual` (a user-owned file the operator edits and verifies
-# with a content/hash check), or `informational` (no generated-project file
-# carries the change: tests, docs, CI pins, lockfiles, or a package-only fix).
-# A manual step's `content_check` names the target and either text it must
-# contain or its SHA-256 digest.  The loader refuses a manual step without
-# one.  The vintage gate's new-step class rule applies from
-# `step_classes_since` onward, and it refuses a new manual step that declares
-# no content/hash check.
+# with a content/hash check), `package` (the change reaches the project only
+# through the installed `quickscale-core` lockstep pin, with no project-file
+# edit), or `informational` (no generated-project runtime behavior changes:
+# tests, docs, CI pins, or lockfiles).  A manual step's `content_check` names
+# the target and either text it must contain or its SHA-256 digest.  The
+# loader refuses a manual step without one.  The vintage gate's new-step class
+# rule applies from `step_classes_since` onward, and it refuses a new manual
+# step that declares no content/hash check.
 #
 # SA336b makes the deterministic write the adoption for the `managed` and
 # `region` classes: `quickscale apply`/`update` rewrite that managed file or
@@ -50,6 +52,16 @@
 # that exists without its marker pair is left untouched and reported by the
 # region sync; `quickscale status` reports it as region drift, along with a
 # modified region body.
+#
+# SA336c2 splits the former informational steps by proof.  A `package` step
+# changes no project file, so its `package_minimum` names the release the
+# installed `quickscale-core` lockstep pin must carry; `apply`/`update` record
+# it with no flag once the pin's floor satisfies that release, and an older or
+# unreadable pin leaves it outstanding.  A step that changes a project file
+# (CI, tests, docs, lockfiles) stays `informational`: the pin cannot prove it,
+# so it keeps the confirmation path.  The vintage gate accepts `package` only
+# for a runtime-only change and refuses one without `package_minimum`, so a
+# project-file change cannot be minted as package-only.
 #
 # SA336c verifies a manual step's `content_check` before adoption is recorded:
 # `apply`/`update`/`deploy --confirm-contract-adoption` refuse while an
@@ -770,11 +782,12 @@ steps:
       - "Compare and manually adopt the current frontend/package.json, frontend/pnpm-workspace.yaml, frontend/pnpm-lock.yaml, and frontend/src/components/forms/FormRenderer.tsx: `zod` moves to `^4.6.7` with the form schema ported to the zod 4 API, while the lock resolves `undici` 8.12.x, `postcss-selector-parser` 6.1.5, and `minimatch` 11.0.x through the workspace override. Refresh with `pnpm install --frozen-lockfile`, confirm `pnpm audit` and `pnpm audit --prod` report no known vulnerabilities, and rebuild the frontend (`pnpm build`)."
 
   - id: sa334a-request-only-shell-routes
-    class: informational
+    class: package
+    package_minimum: "0.90.0"
     minimum: "0.89.0"
     title: "Adopt the request-only React shell routes"
     adoption_steps:
-      - "Update the QuickScale dependency to this release: the managed URLconf in `quickscale_core.runtime.urls` renders the profile/settings and org-scoped shell routes with non-capturing groups, so a project-owned `react_shell_view` declared as `def react_shell_view(request)` serves `/settings/` and `/profile/` instead of raising `TypeError`. No project-side file edit is needed for the managed URLconf; a project that copied the old capturing patterns into its own URLconf replaces them with the non-capturing forms."
+      - "Update the QuickScale dependency to this release: the managed URLconf in `quickscale_core.runtime.urls` renders the profile/settings and org-scoped shell routes with non-capturing groups, so a project-owned `react_shell_view` declared as `def react_shell_view(request)` serves `/settings/` and `/profile/` instead of raising `TypeError`. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed for the managed URLconf; a project that copied the old capturing patterns into its own URLconf replaces them with the non-capturing forms."
 
   - id: sa334-5-generated-email-fallback
     class: manual
@@ -787,8 +800,9 @@ steps:
       - "Compare and manually adopt the current settings/production.py email block: DEFAULT_FROM_EMAIL, SERVER_EMAIL, and ADMINS no longer default to noreply@/server@/admin@<project>.com. The block remembers the sender a module projects onto DEFAULT_FROM_EMAIL before installing Django's localhost fallbacks, so error mail follows a configured sender; ADMINS uses that sender or an explicit ADMIN_EMAIL and stays empty when neither exists."
 
   - id: sa334b-read-only-admin-union
-    class: informational
+    class: package
+    package_minimum: "0.90.0"
     minimum: "0.89.0"
     title: "Adopt the read-only admin union"
     adoption_steps:
-      - "Update the QuickScale dependency to this release: the shared `ReadOnlyAdminMixin.get_readonly_fields` returns the union of the model fields, the concrete admin's declared `readonly_fields`, and `_extra_readonly_fields`, so a read-only admin's computed field renders read-only instead of raising `FieldError` on the change view. No project-side file edit is needed; a project that copied the old mixin into its own admin replaces the copy with the runtime mixin."
+      - "Update the QuickScale dependency to this release: the shared `ReadOnlyAdminMixin.get_readonly_fields` returns the union of the model fields, the concrete admin's declared `readonly_fields`, and `_extra_readonly_fields`, so a read-only admin's computed field renders read-only instead of raising `FieldError` on the change view. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a project that copied the old mixin into its own admin replaces the copy with the runtime mixin."

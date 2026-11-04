@@ -42,7 +42,7 @@ Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-t
          Wave A (now)      Wave B              Wave C          Wave D
 Track 1: — (portal deferred)
 Track 2:             ─►  SA339 (b)
-Track 3: SA336 (c2)    ─►  SA336 (c4)      ─►  SA336 (d)   ─►  SA339 (c)
+Track 3: SA336 (c4)    ─►  SA336 (d)      ─►  SA339 (c)
      portal (deferred): SA153 ─► SA154
 ```
 
@@ -57,8 +57,7 @@ Depends on column have merged; a track's queue can still serialize within it.
 
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA336 (c2) informational steps recorded from proof | arch `generated-contract-adoption-unverified` | 2-full | 3 | — | A |
-| SA336 (c4) end bulk adoption; non-bulk region refresh | arch `generated-contract-adoption-unverified`; tech structural smell "region refresh has no non-bulk path" | 2-full | 3 | SA336 (c2) | B |
+| SA336 (c4) end bulk adoption; non-bulk region refresh | arch `generated-contract-adoption-unverified`; tech structural smell "region refresh has no non-bulk path" | 2-full | 3 | — | A |
 | SA339 (b) durable purge record outside the restored database | arch `media-ownership-unmodeled` | 2-full | 2 | — | B |
 | SA336 (d) acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336 (c4) | C |
 | SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (b) | D |
@@ -72,7 +71,7 @@ mints no step. SA339 (c) follows SA336 (d) only because Track 3 is one worktree.
 |---|---|---|---|---|
 | 1 | — (portal deferred) | no | — | yes |
 | 2 | SA339 (b) | yes | yes | yes |
-| 3 | SA336 (c2) | yes | yes | yes |
+| 3 | SA336 (c4) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -111,15 +110,13 @@ suite, and merge only the reviewed delivery through the serialized queue.
 - [ ] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
   Architecture audit rank 1, `generated-contract-adoption-unverified` (M, two-way). Every manual step
-  (55) declares a content/hash check that adoption evaluates before the state write. Package-only
-  steps still need the flag, and the flag still advances the ledger.
+  (55) declares a content/hash check that adoption evaluates before the state write, and a
+  package-only step records from the project's installed `quickscale-core` lockstep pin without the
+  flag. The flag still advances the ledger for the rest, and a no-delta `apply` has no region
+  refresh.
 
   **Slices:**
-  - [ ] (c2) Informational steps (Tier 2-full, Track 3). Record package-only steps from the installed
-    `quickscale-core` lockstep pin, without the flag. Discovery is needed: some of the 15 steps change
-    project files (generated CI pins, tests), which the pin cannot prove, so each is kept, reclassified,
-    or given a check. Acceptance: a package-only fix such as `sa334a-request-only-shell-routes` records
-    without the flag; no project-file step records from the pin alone.
+  - [x] (c2) Informational steps (Tier 2-full, Track 3).
   - [ ] (c4) End bulk adoption (Tier 2-full, Track 3; after (c2)). The flag records only steps whose
     check passes, may proceed for one invocation, and no longer advances the ledger for the rest; it
     names each failing file. Give a no-delta `apply` a region refresh that does not use the flag, and

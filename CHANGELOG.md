@@ -66,6 +66,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     tests, Makefile target, CI job, and production serving contract when `orgs` is installed, is
     re-verified on later contract checks, and `quickscale status` reports any recorded step whose
     targets no longer verify.
+  - **Package-only contract steps record from the installed pin.** A contract step whose change
+    ships entirely inside `quickscale-core` records itself when the project's lockstep
+    `quickscale-core` pin already carries it, with no `--confirm-contract-adoption`; a step that
+    changes a project-owned file still requires the flag.
   - **Region-drift help states the adoption flag's scope.** The `quickscale status` and apply
     region warnings say `--confirm-contract-adoption` records every pending contract step and name
     `quickscale status` as the list of manual steps to complete first, and a concurrent-apply retry

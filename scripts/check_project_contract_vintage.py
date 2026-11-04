@@ -44,11 +44,14 @@ every parent.
 
 SA336a also classifies each new step.  A changed emitted template is mapped to
 the generated destination it produces, and the destination decides the
-acceptable class (managed, region, manual, or informational); a change that
-maps to a user-owned destination requires ``manual``, and a new manual step
-must declare its content/hash check.  Test, docs, CI-pin, and lockfile-only
-changes are ``informational``.  The rule applies from ``step_classes_since``
-onward, so historical commits reviewed under the id-only rule stay exempt.
+acceptable class (managed, region, manual, informational, or package); a
+change that maps to a user-owned destination requires ``manual``, and a new
+manual step must declare its content/hash check.  Test, docs, CI-pin, and
+lockfile-only changes are ``informational``.  SA336c2 admits ``package`` only
+for a runtime-only change and requires its ``package_minimum``, because the
+installed lockstep pin proves that release and nothing about a project file.
+The rule applies from ``step_classes_since`` onward, so historical commits
+reviewed under the id-only rule stay exempt.
 
 The rule applies from the commit that introduces the declaration onward: the
 introduction is a monotonic baseline, so a commit that predates it is exempt

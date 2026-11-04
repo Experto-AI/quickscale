@@ -39,8 +39,11 @@ from quickscale_core.contracts.adoption_checks import (
     check_applies,
     check_contract_content,
     check_manual_step_contents,
+    declared_core_version,
     failed_content_checks,
+    package_step_satisfied,
     recorded_content_check_failures,
+    satisfied_package_step_ids,
 )
 from quickscale_core.contracts.module_options import (
     ANALYTICS_PROVIDER_POSTHOG,
@@ -119,6 +122,9 @@ __all__ = [
     "check_applies",
     "check_contract_content",
     "check_manual_step_contents",
+    "declared_core_version",
     "failed_content_checks",
+    "package_step_satisfied",
     "recorded_content_check_failures",
+    "satisfied_package_step_ids",
 ]
