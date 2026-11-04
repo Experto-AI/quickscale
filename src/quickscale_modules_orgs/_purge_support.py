@@ -31,7 +31,6 @@ from quickscale_core.runtime import (
     PurgeRecordWrite,
     commit_purge_record,
     get_purge_record_directory,
-    remove_canonical_purge_record,
     write_canonical_purge_record,
 )
 from quickscale_modules_orgs._current_org_priming import reset_current_org_id
@@ -277,84 +276,73 @@ class _PurgeSupportMixin:
         confirmation under that lock, establishes the RLS context, runs the
         refusal guards, builds the pre-delete ownership map, deletes the
         tenant plan and the org-level rows, records the tombstone, and writes
-        the provisional durable purge record; a failure rolls all of it back
-        together, including the record.
+        the provisional durable purge record.  A failure rolls the database
+        work back together; a provisional record written before the failure is
+        retained as recovery evidence rather than deleted, so an interruption
+        after the commit can never remove the only external purge record.
         """
         canonical_write: PurgeRecordWrite | None = None
-        try:
-            with transaction.atomic():
-                # This row is the per-organization billing mutation mutex.
-                # Lock it before checking provider state and keep the lock
-                # through deletion so a concurrent billing writer either
-                # commits first and is observed or waits and then fails closed.
-                organization = self._lock_organization(org_id)
-                self._guard_reserved_org(organization)
-                if confirm is None or confirm not in {
-                    organization.slug,
-                    str(organization.pk),
-                }:
-                    raise CommandError(
-                        "--confirm must exactly match the organization's slug or "
-                        f"UUID ({organization.slug!r} or {organization.pk}) before a "
-                        "purge may proceed."
-                    )
+        with transaction.atomic():
+            # This row is the per-organization billing mutation mutex.
+            # Lock it before checking provider state and keep the lock
+            # through deletion so a concurrent billing writer either
+            # commits first and is observed or waits and then fails closed.
+            organization = self._lock_organization(org_id)
+            self._guard_reserved_org(organization)
+            if confirm is None or confirm not in {
+                organization.slug,
+                str(organization.pk),
+            }:
+                raise CommandError(
+                    "--confirm must exactly match the organization's slug or "
+                    f"UUID ({organization.slug!r} or {organization.pk}) before a "
+                    "purge may proceed."
+                )
 
-                # Establish consistent org context for RLS-protected tables
-                # BEFORE checking, counting, or deleting. Under PostgreSQL
-                # FORCE-RLS the runtime role cannot see rows without
-                # app.current_org_id set.
-                set_current_org_for_context(org_id=organization.pk)
-                try:
-                    self._guard_boundary_provider_state(organization)
-                    self._guard_provider_backed_fields(organization)
+            # Establish consistent org context for RLS-protected tables
+            # BEFORE checking, counting, or deleting. Under PostgreSQL
+            # FORCE-RLS the runtime role cannot see rows without
+            # app.current_org_id set.
+            set_current_org_for_context(org_id=organization.pk)
+            try:
+                self._guard_boundary_provider_state(organization)
+                self._guard_provider_backed_fields(organization)
 
-                    # Build the map inside the atomic block so counts match
-                    # the pre-delete snapshot with org context already active.
-                    ownership_map = self._build_ownership_map(organization)
+                # Build the map inside the atomic block so counts match
+                # the pre-delete snapshot with org context already active.
+                ownership_map = self._build_ownership_map(organization)
 
-                    # Cross-module owned rows (FK-safe delete order).
-                    self._delete_owned_rows(organization)
+                # Cross-module owned rows (FK-safe delete order).
+                self._delete_owned_rows(organization)
 
-                    # Org-level rows — use _raw_delete to bypass model delete()
-                    # and signal receivers (notably the pre_delete backstop
-                    # on OrganizationMembership). The purge is intentionally
-                    # destroying the org and all its rows; individual row-level
-                    # protections are irrelevant here.
-                    OrganizationInvitation.objects.filter(
-                        organization=organization
-                    )._raw_delete(OrganizationInvitation.objects.db)
-                    OrganizationMembership.objects.filter(
-                        organization=organization
-                    )._raw_delete(OrganizationMembership.objects.db)
+                # Org-level rows — use _raw_delete to bypass model delete()
+                # and signal receivers (notably the pre_delete backstop
+                # on OrganizationMembership). The purge is intentionally
+                # destroying the org and all its rows; individual row-level
+                # protections are irrelevant here.
+                OrganizationInvitation.objects.filter(
+                    organization=organization
+                )._raw_delete(OrganizationInvitation.objects.db)
+                OrganizationMembership.objects.filter(
+                    organization=organization
+                )._raw_delete(OrganizationMembership.objects.db)
 
-                    # All known FK-referencing rows — the tenant plan, the
-                    # non-tenant organization children, and the org-owned rows
-                    # below — are already deleted, so bypass Django's cascade
-                    # collector for the org row too.
-                    Organization.objects.filter(pk=organization.pk)._raw_delete(
-                        Organization.objects.db
-                    )
+                # All known FK-referencing rows — the tenant plan, the
+                # non-tenant organization children, and the org-owned rows
+                # below — are already deleted, so bypass Django's cascade
+                # collector for the org row too.
+                Organization.objects.filter(pk=organization.pk)._raw_delete(
+                    Organization.objects.db
+                )
 
-                    tombstone = OrganizationTombstone.objects.create(
-                        organization_id=org_id,
-                    )
-                    canonical_write = self._write_canonical_durable_purge_record(
-                        tombstone
-                    )
-                finally:
-                    reset_current_org_id()
-            assert canonical_write is not None  # noqa: S101 - a completed purge writes one
-            return organization, ownership_map, tombstone, canonical_write
-        except BaseException as exc:
-            if canonical_write is not None:
-                try:
-                    remove_canonical_purge_record(canonical_write)
-                except PurgeRecordError as cleanup_error:
-                    exc.add_note(
-                        "Failed to remove the durable purge record "
-                        f"{canonical_write.path}: {cleanup_error}"
-                    )
-            raise
+                tombstone = OrganizationTombstone.objects.create(
+                    organization_id=org_id,
+                )
+                canonical_write = self._write_canonical_durable_purge_record(tombstone)
+            finally:
+                reset_current_org_id()
+        assert canonical_write is not None  # noqa: S101 - a completed purge writes one
+        return organization, ownership_map, tombstone, canonical_write
 
     def _execute_dry_run_transaction(
         self,
