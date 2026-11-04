@@ -89,7 +89,7 @@ for SA336 (d) only because Track 3 is one worktree, not because of its code.
 |---|---|---|---|---|
 | 1 | SA340, SA341 | yes | yes | yes |
 | 2 | SA338 (a) | yes | yes | yes |
-| 3 | SA336 (c1) | yes | yes | yes |
+| 3 | SA336 (c2) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
@@ -182,9 +182,9 @@ suite, and merge only the reviewed delivery through the serialized queue.
   Architecture audit rank 1, `generated-contract-adoption-unverified` (M, two-way). The contract
   ledger moved from ID membership to verified adoption: every manual step (55) declares a
   content/hash check, `record_contract_adoption` evaluates it before the state write, and the
-  tenant-isolation steps are refused without the generated lane. Remaining: multi-target checks and
-  `status` reporting (c1), informational auto-record (c2), and non-blocking bulk adoption (c4). The
-  audit recommends verified per-step adoption (option 1) with option 2's informational auto-record.
+  tenant-isolation steps are refused without the generated lane. Remaining: informational
+  auto-record (c2) and non-blocking bulk adoption (c4). The audit recommends verified per-step
+  adoption (option 1) with option 2's informational auto-record.
 
   **Slices:**
   - [x] (a) Classify steps and extend the gate (Tier 2-full, Track 3).
@@ -194,13 +194,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
   and change adoption for every existing project. It is split so each decision lands alone and the
   flag changes last.
 
-  - [ ] (c1) Verifier and tenant lane (Tier 2-full, Track 3). The verifier, the `sa318`/`sa320c`
-    lane check, adopted-step re-verification, and the deploy-path refusal landed in `02b80146`.
-    Remaining: a multi-target `content_check` (a check names one path today while `sa318` spans the
-    tests, Makefile, CI job, and production settings) and `quickscale status` reporting a recorded
-    step whose check now fails. Steps with no check keep today's behavior. Acceptance: an adopted
-    `sa318` without the lane is rejected; a declared check that fails blocks its step, on the deploy
-    path too.
+  - [x] (c1) Verifier and tenant lane (Tier 2-full, Track 3).
   - [ ] (c2) Informational steps (Tier 2-full, Track 3; after (c1)). Record package-only steps from
     the installed `quickscale-core` lockstep pin, without the flag. Discovery is needed: some of the
     15 steps change project files (generated CI pins, tests), which the pin cannot prove, so each is

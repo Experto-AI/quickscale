@@ -215,13 +215,19 @@ After completing every named manual adoption step, repeat the command with
 `--acknowledge-contract-vintage` to proceed for that invocation only. The confirming option
 verifies every unadopted manual step's declared content/hash check against the project before it
 records anything: a missing target, unchanged text, or wrong digest refuses the command and names
-the step, target, and reason, and records no step. A check that declares `requires_modules`
-applies only while every named module is installed and is re-verified even after its step is
-recorded; the `sa318` and `sa320c` steps name `orgs`, so a project with orgs must carry the
-generated tenant-isolation job in `.github/workflows/ci.yml` before either step is recorded and on
-every later contract check. A manual step that names an embedded module's own source is verified
-after `quickscale update` pulls the module, so the confirming update can install the
-implementation and records only once the new source is in place. The option records the verified
+the step, target, and reason, and records no step. A check may name several targets, and the step
+passes only while every target verifies. A check that declares `requires_modules` applies only
+while every named module is installed and is re-verified even after its step is recorded; the
+`sa318` step names `orgs`, so a project with orgs must carry the whole generated tenant-isolation
+lane — `tests/conftest.py`, `tests/test_tenant_isolation.py`, the `Makefile`
+`test-tenant-isolation` target, the `.github/workflows/ci.yml` tenant-isolation job, and the
+production serving contract in `<package>/settings/production.py` — before it is recorded and on
+every later contract check. The `sa320c` step names `orgs` too and requires the generated CI job.
+A manual step that names an embedded module's own source is verified after `quickscale update`
+pulls the module, so the confirming update can install the implementation and records only once
+the new source is in place. `quickscale status` lists any recorded step whose declared targets no
+longer verify under `Recorded steps failing their content check`, so a target edited after
+adoption stays visible. The option records the verified
 manual steps and the informational steps, plus the managed/region steps the same command wrote;
 `deploy railway` writes no managed file or region, so those steps stay outstanding for the next
 apply or update. It advances

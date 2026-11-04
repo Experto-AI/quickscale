@@ -276,34 +276,57 @@ def acceptable_step_classes(
     return acceptable
 
 
+def _content_check_target_problem(raw_target: object) -> str | None:
+    """Return why one declared check target is invalid, or ``None``."""
+    if not isinstance(raw_target, dict):
+        return "declares a malformed content/hash target (must be a mapping)"
+
+    path = raw_target.get("path")
+    if not isinstance(path, str) or not path:
+        return "declares a content/hash target with no path"
+    contains = raw_target.get("contains")
+    sha256 = raw_target.get("sha256")
+    if (contains is None) == (sha256 is None):
+        return "declares a content/hash target with exactly one of contains/sha256 required"
+    if contains is not None and (not isinstance(contains, str) or not contains):
+        return "declares a content/hash target with an empty contains value"
+    if sha256 is not None and (not isinstance(sha256, str) or not _SHA256_RE.match(sha256)):
+        return "declares a content/hash target with an invalid sha256 digest"
+    return None
+
+
 def content_check_problem(raw_check: object) -> str | None:
     """
     Return why a declared content/hash check is invalid, or ``None``.
 
     Mirrors the packaged declaration loader so the gate and the runtime
-    refuse the same shapes without importing each other.
+    refuse the same shapes without importing each other.  A check declares
+    either one target with ``path`` plus exactly one of ``contains`` and
+    ``sha256``, or a non-empty ``targets`` list of such targets (SA336c1).
     """
     if raw_check is None:
         return "declares no content/hash check"
     if not isinstance(raw_check, dict):
         return "declares a malformed content/hash check (must be a mapping)"
 
-    path = raw_check.get("path")
-    if not isinstance(path, str) or not path:
-        return "declares a content/hash check with no path"
-    contains = raw_check.get("contains")
-    sha256 = raw_check.get("sha256")
-    if (contains is None) == (sha256 is None):
-        return "declares a content/hash check with exactly one of contains/sha256 required"
-    if contains is not None and (not isinstance(contains, str) or not contains):
-        return "declares a content/hash check with an empty contains value"
-    if sha256 is not None and (not isinstance(sha256, str) or not _SHA256_RE.match(sha256)):
-        return "declares a content/hash check with an invalid sha256 digest"
     requires_modules = raw_check.get("requires_modules", [])
     if not isinstance(requires_modules, list) or any(
         not isinstance(module, str) or not module for module in requires_modules
     ):
         return "declares a content/hash check whose requires_modules is not a list of module names"
+
+    if "targets" not in raw_check:
+        return _content_check_target_problem(raw_check)
+
+    if any(key in raw_check for key in ("path", "contains", "sha256")):
+        return "declares a content/hash check that mixes one target with a targets list"
+    raw_targets = raw_check.get("targets")
+    if not isinstance(raw_targets, list) or not raw_targets:
+        return "declares a content/hash check whose targets is not a non-empty list"
+    for raw_target in raw_targets:
+        problem = _content_check_target_problem(raw_target)
+        if problem is not None:
+            return problem
     return None
 
 

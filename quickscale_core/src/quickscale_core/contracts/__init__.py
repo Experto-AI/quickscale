@@ -40,6 +40,7 @@ from quickscale_core.contracts.adoption_checks import (
     check_contract_content,
     check_manual_step_contents,
     failed_content_checks,
+    recorded_content_check_failures,
 )
 from quickscale_core.contracts.module_options import (
     ANALYTICS_PROVIDER_POSTHOG,
@@ -119,4 +120,5 @@ __all__ = [
     "check_contract_content",
     "check_manual_step_contents",
     "failed_content_checks",
+    "recorded_content_check_failures",
 ]

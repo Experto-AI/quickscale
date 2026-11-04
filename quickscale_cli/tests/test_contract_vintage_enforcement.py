@@ -48,6 +48,7 @@ from quickscale_core.contracts.adoption_checks import (
 )
 from quickscale_core.manifest import (
     MECHANICAL_CONTRACT_STEP_CLASSES,
+    ContentCheckTarget,
     ContractContentCheck,
     ContractVintage,
     ModuleManifest,
@@ -111,18 +112,19 @@ def _write_declared_content_checks(
             continue
         if not set(check.requires_modules) <= set(modules):
             continue
-        if check.sha256 is not None:
-            raise AssertionError(
-                f"{step.id} declares a sha256 check; this fixture cannot "
-                "synthesize its target"
-            )
-        target = project / check.path.replace("{package}", package)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        declared = (check.contains or "").replace("{package}", package)
-        prefix = target.read_text(encoding="utf-8") if target.exists() else ""
-        if declared in prefix:
-            continue
-        target.write_text(f"{prefix}{declared}\n", encoding="utf-8")
+        for content_target in check.targets:
+            if content_target.sha256 is not None:
+                raise AssertionError(
+                    f"{step.id} declares a sha256 check; this fixture cannot "
+                    "synthesize its target"
+                )
+            target = project / content_target.path.replace("{package}", package)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            declared = (content_target.contains or "").replace("{package}", package)
+            prefix = target.read_text(encoding="utf-8") if target.exists() else ""
+            if declared in prefix:
+                continue
+            target.write_text(f"{prefix}{declared}\n", encoding="utf-8")
 
 
 def _state(
@@ -825,7 +827,9 @@ def _temporary_step(
         step_class=step_class,
         manual_adoption_steps=["Adopt the change."],
         content_check=(
-            ContractContentCheck(path="settings.py", contains=contains)
+            ContractContentCheck(
+                targets=(ContentCheckTarget(path="settings.py", contains=contains),)
+            )
             if contains is not None
             else None
         ),
@@ -907,7 +911,7 @@ def test_confirmation_rejects_sa318_without_the_tenant_lane(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Acceptance: an adopted sa318 without the tenant-isolation job is rejected."""
+    """Acceptance: an adopted sa318 without the whole lane is rejected."""
     step = next(
         declared_step
         for declared_step in load_project_contract_vintage().steps
@@ -920,9 +924,8 @@ def test_confirmation_rejects_sa318_without_the_tenant_lane(
     )
     project = tmp_path / "example"
     project.mkdir()
-    workflows = project / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    workflow = workflows / "ci.yml"
+    _write_declared_content_checks(project, package="example", modules=("orgs",))
+    workflow = project / ".github" / "workflows" / "ci.yml"
     workflow.write_text("jobs:\n  test:\n    runs-on: ubuntu-24.04\n", encoding="utf-8")
     state = _state("0.89.0", modules=("orgs",))
 
@@ -933,6 +936,22 @@ def test_confirmation_rejects_sa318_without_the_tenant_lane(
     assert "does not contain the declared text" in str(error.value)
     assert state.project.adopted_contract_steps == []
 
+    # Every lane target is verified, not just the CI job (SA336c1).
+    (project / "tests" / "conftest.py").unlink()
+    workflow.write_text(
+        "jobs:\n  tenant-isolation:\n    runs-on: ubuntu-24.04\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(click.ClickException) as missing_tests:
+        record_contract_adoption(state, project)
+    assert "tests/conftest.py" in str(missing_tests.value)
+    assert "target is missing" in str(missing_tests.value)
+
+    (project / "tests" / "conftest.py").write_text(
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"\n',
+        encoding="utf-8",
+    )
+
     # The former bulk confirmation could record the id without the lane.  An
     # already-adopted id is re-verified, so the missing lane is rejected on a
     # later operation too (F-001).
@@ -941,6 +960,7 @@ def test_confirmation_rejects_sa318_without_the_tenant_lane(
         modules=("orgs",),
         adopted_steps=(step.id,),
     )
+    workflow.write_text("jobs: {}\n", encoding="utf-8")
     with pytest.raises(click.ClickException):
         record_contract_adoption(recorded_state, project)
     with pytest.raises(click.ClickException):
@@ -990,9 +1010,8 @@ def test_recorded_tenant_lane_steps_are_reverified(
     state = _state("0.89.0", modules=("orgs",), adopted_steps=(step_id,))
     project = tmp_path / "example"
     project.mkdir()
-    workflows = project / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    workflow = workflows / "ci.yml"
+    _write_declared_content_checks(project, package="example", modules=("orgs",))
+    workflow = project / ".github" / "workflows" / "ci.yml"
     workflow.write_text("jobs: {}\n", encoding="utf-8")
 
     with pytest.raises(click.ClickException):
@@ -1237,6 +1256,43 @@ def test_status_reports_adopted_steps_as_satisfied(
     diagnostics = json.loads(result.output)["drift"]["contract_vintage"]
     assert diagnostics["project_step_count"] == len(_DECLARED_STEP_IDS)
     assert diagnostics["project_steps_behind_count"] == 0
+
+
+def test_status_reports_a_recorded_step_whose_check_now_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """SA336c1: status surfaces drift in an already-recorded manual step."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_declared_content_checks(project, package="example", modules=("orgs",))
+    StateManager(project).save(
+        _state("0.89.0", modules=("orgs",), adopted_steps=_RECORDED_STEP_IDS)
+    )
+    (project / "Makefile").write_text(".DEFAULT_GOAL := help\n", encoding="utf-8")
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(status_command.status, ["--json"])
+
+    assert result.exit_code == 0, result.output
+    diagnostics = json.loads(result.output)["drift"]["contract_vintage"]
+    assert diagnostics["content_check_failure_count"] >= 1
+    assert {
+        "id": "sa318-generated-tenant-isolation-lane",
+        "targets": [
+            {
+                "path": "Makefile",
+                "reason": "target does not contain the declared text",
+            }
+        ],
+    } in diagnostics["content_check_failures"]
+
+    text_result = CliRunner().invoke(status_command.status, [])
+
+    assert text_result.exit_code == 0, text_result.output
+    assert "Recorded steps failing their content check" in text_result.output
+    assert "sa318-generated-tenant-isolation-lane" in text_result.output
+    assert "Makefile" in text_result.output
 
 
 def _adoption_only_apply_context(
@@ -2093,11 +2149,17 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
         step = next(step for step in steps if step.id == failure.step_id)
         parts = failure.path.split("/")
         assert parts[0] == "modules" and len(parts) > 3, failure
-        assert step.content_check is not None
-        assert step.content_check.sha256 is None
+        check = step.content_check
+        assert check is not None
+        target = next(
+            target
+            for target in check.targets
+            if target.path.replace("{package}", "example") == failure.path
+        )
+        assert target.sha256 is None
         source = repository_root / "quickscale_modules" / "/".join(parts[1:])
         assert source.is_file(), failure
-        assert step.content_check.contains in source.read_text(encoding="utf-8")
+        assert target.contains in source.read_text(encoding="utf-8")
 
     unverified = tuple(
         failure for failure in failures if not failure.path.startswith("modules/")
@@ -2114,7 +2176,9 @@ def test_email_fallback_check_distinguishes_the_fixed_block() -> None:
     )
     check = step.content_check
     assert check is not None
-    assert check.contains is not None
+    assert len(check.targets) == 1
+    contains = check.targets[0].contains
+    assert contains is not None
 
     old_block = (
         "# ADMINS - receive error emails\n"
@@ -2129,8 +2193,8 @@ def test_email_fallback_check_distinguishes_the_fixed_block() -> None:
         "project_name/settings/production.py.j2"
     )
 
-    assert check.contains not in old_block
-    assert check.contains in template.read_text(encoding="utf-8")
+    assert contains not in old_block
+    assert contains in template.read_text(encoding="utf-8")
 
 
 def test_manual_checks_tolerate_disabled_modules_and_renamed_credentials(
@@ -2265,8 +2329,26 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
         )
     assert "sa286-managed-ci-environment" in str(error.value)
 
-    # A region check without its marker pair is not deferred: the sync skips
-    # that file, so the preflight must refuse.
+    # The lane's user-owned targets are present; its Makefile and CI job are
+    # the region-owned targets this test defers or refuses (SA336c1).
+    tests_dir = project / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "conftest.py").write_text(
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"\n',
+        encoding="utf-8",
+    )
+    (tests_dir / "test_tenant_isolation.py").write_text(
+        "pytestmark = pytest.mark.tenant_isolation\n", encoding="utf-8"
+    )
+    settings_dir = project / "example" / "settings"
+    settings_dir.mkdir(parents=True)
+    (settings_dir / "production.py").write_text(
+        'allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1"\n',
+        encoding="utf-8",
+    )
+
+    # Neither region check has its marker pair: the sync skips both files, so
+    # the preflight must refuse.
     state = _state("0.89.0", modules=("orgs",))
     with pytest.raises(click.ClickException):
         enforce_shipped_contract_vintage(
@@ -2280,12 +2362,31 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
             writes_managed_files=True,
         )
 
-    # With the marker pair present the sync writes the tenant-isolation job,
-    # so the preflight defers the check.
+    # With only the CI marker pair present, the Makefile target still cannot
+    # be written: one deferred target never masks another.
     (project / ".github" / "workflows" / "ci.yml").write_text(
         "jobs:\n"
         "  # QuickScale module CI jobs (managed)\n"
         "  # End QuickScale module CI jobs\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(click.ClickException):
+        enforce_shipped_contract_vintage(
+            state,
+            ("orgs",),
+            operation="'quickscale apply'",
+            acknowledged=True,
+            project_steps=(steps["sa318-generated-tenant-isolation-lane"],),
+            confirming=True,
+            project_path=project,
+            writes_managed_files=True,
+        )
+
+    # With both marker pairs present the sync can write both regions, so the
+    # preflight defers the two checks.
+    (project / "Makefile").write_text(
+        "# QuickScale module make targets (managed)\n"
+        "# End QuickScale module make targets\n",
         encoding="utf-8",
     )
     enforce_shipped_contract_vintage(
@@ -2341,12 +2442,12 @@ def test_managed_urlconf_check_rejects_the_historical_bucket_import(
     )
     urls.write_text(historical, encoding="utf-8")
 
-    refused = check_contract_content(step, tmp_path, package="example")
+    refused = check_contract_content(step, tmp_path, package="example")[0]
 
     assert refused.outcome == CHECK_FAILED
 
     urls.write_text('path("", include("example.urls_modules")),\n', encoding="utf-8")
-    assert check_contract_content(step, tmp_path, package="example").outcome == (
+    assert check_contract_content(step, tmp_path, package="example")[0].outcome == (
         CHECK_PASSED
     )
 
@@ -2373,7 +2474,7 @@ def test_error_parser_check_rejects_the_historical_parser(tmp_path: Path) -> Non
     )
     hook.write_text(historical, encoding="utf-8")
 
-    assert check_contract_content(step, tmp_path, package="example").outcome == (
+    assert check_contract_content(step, tmp_path, package="example")[0].outcome == (
         CHECK_FAILED
     )
 
@@ -2388,6 +2489,6 @@ def test_error_parser_check_rejects_the_historical_parser(tmp_path: Path) -> Non
         "}\n"
     )
     hook.write_text(current, encoding="utf-8")
-    assert check_contract_content(step, tmp_path, package="example").outcome == (
+    assert check_contract_content(step, tmp_path, package="example")[0].outcome == (
         CHECK_PASSED
     )

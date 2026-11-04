@@ -404,6 +404,19 @@ def _display_contract_vintage(diagnostics: dict) -> None:
             for step in entry.get("manual_adoption_steps", []):
                 click.echo(f"     {step}")
 
+    content_failures = cv.get("content_check_failures", [])
+    if content_failures:
+        click.secho(
+            f"\n   Recorded steps failing their content check: "
+            f"{len(content_failures)} ⚠️",
+            fg="yellow",
+        )
+        for entry in content_failures:
+            click.secho(f"     • {entry['id']}", fg="yellow")
+            for target in entry.get("targets", []):
+                target_path = target.get("path") or "<unresolved target>"
+                click.echo(f"       {target_path}: {target.get('reason', '')}")
+
     if module_count == 0:
         click.echo("   Module vintage requirements: none declared")
     elif behind_count == 0:

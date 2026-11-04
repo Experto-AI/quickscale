@@ -9,11 +9,17 @@ from quickscale_core.contracts.adoption_checks import (
     CHECK_FAILED,
     CHECK_NOT_APPLICABLE,
     CHECK_PASSED,
+    ContentCheckResult,
     check_contract_content,
     check_manual_step_contents,
     failed_content_checks,
+    recorded_content_check_failures,
 )
-from quickscale_core.manifest.schema import ContractContentCheck, ProjectContractStep
+from quickscale_core.manifest.schema import (
+    ContentCheckTarget,
+    ContractContentCheck,
+    ProjectContractStep,
+)
 
 
 def _step(
@@ -32,15 +38,45 @@ def _step(
     )
 
 
+def _check(
+    path: str,
+    *,
+    contains: str | None = None,
+    sha256: str | None = None,
+    requires_modules: tuple[str, ...] = (),
+) -> ContractContentCheck:
+    """Build a single-target check for the verification tests."""
+    return ContractContentCheck(
+        targets=(ContentCheckTarget(path=path, contains=contains, sha256=sha256),),
+        requires_modules=requires_modules,
+    )
+
+
+def _result(
+    step: ProjectContractStep,
+    project_path: Path,
+    *,
+    package: str | None,
+    installed_modules: tuple[str, ...] = (),
+) -> ContentCheckResult:
+    """Return the only result of a single-target check."""
+    results = check_contract_content(
+        step,
+        project_path,
+        package=package,
+        installed_modules=installed_modules,
+    )
+    assert len(results) == 1
+    return results[0]
+
+
 def test_contains_check_passes_when_the_target_carries_the_change(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "settings.py").write_text("REST_FRAMEWORK = compose()\n")
 
-    result = check_contract_content(
-        _step(
-            check=ContractContentCheck(path="settings.py", contains="REST_FRAMEWORK")
-        ),
+    result = _result(
+        _step(check=_check("settings.py", contains="REST_FRAMEWORK")),
         tmp_path,
         package="example",
     )
@@ -48,18 +84,15 @@ def test_contains_check_passes_when_the_target_carries_the_change(
     assert result.outcome == CHECK_PASSED
     assert result.passed
     assert result.reason == ""
+    assert result.contains == "REST_FRAMEWORK"
 
 
 def test_contains_check_fails_on_an_unchanged_target(tmp_path: Path) -> None:
     """The finding's acceptance: an unchanged manual target fails the contract."""
     (tmp_path / "settings.py").write_text("REST_FRAMEWORK = {}\n")
 
-    result = check_contract_content(
-        _step(
-            check=ContractContentCheck(
-                path="settings.py", contains="compose_rest_framework("
-            )
-        ),
+    result = _result(
+        _step(check=_check("settings.py", contains="compose_rest_framework(")),
         tmp_path,
         package="example",
     )
@@ -70,8 +103,8 @@ def test_contains_check_fails_on_an_unchanged_target(tmp_path: Path) -> None:
 
 
 def test_missing_target_fails_closed(tmp_path: Path) -> None:
-    result = check_contract_content(
-        _step(check=ContractContentCheck(path="missing.py", contains="anything")),
+    result = _result(
+        _step(check=_check("missing.py", contains="anything")),
         tmp_path,
         package="example",
     )
@@ -85,13 +118,13 @@ def test_sha256_check_matches_the_target_bytes(tmp_path: Path) -> None:
     (tmp_path / "file.txt").write_bytes(content)
     digest = hashlib.sha256(content).hexdigest()
 
-    passing = check_contract_content(
-        _step(check=ContractContentCheck(path="file.txt", sha256=digest)),
+    passing = _result(
+        _step(check=_check("file.txt", sha256=digest)),
         tmp_path,
         package="example",
     )
-    failing = check_contract_content(
-        _step(check=ContractContentCheck(path="file.txt", sha256="0" * 64)),
+    failing = _result(
+        _step(check=_check("file.txt", sha256="0" * 64)),
         tmp_path,
         package="example",
     )
@@ -106,12 +139,8 @@ def test_package_placeholder_resolves_from_project_state(tmp_path: Path) -> None
     package_dir.mkdir()
     (package_dir / "settings.py").write_text("MODULE_SETTINGS_SCHEMA\n")
 
-    result = check_contract_content(
-        _step(
-            check=ContractContentCheck(
-                path="{package}/settings.py", contains="MODULE_SETTINGS_SCHEMA"
-            )
-        ),
+    result = _result(
+        _step(check=_check("{package}/settings.py", contains="MODULE_SETTINGS_SCHEMA")),
         tmp_path,
         package="example",
     )
@@ -121,12 +150,8 @@ def test_package_placeholder_resolves_from_project_state(tmp_path: Path) -> None
 
 
 def test_package_placeholder_without_a_package_fails(tmp_path: Path) -> None:
-    result = check_contract_content(
-        _step(
-            check=ContractContentCheck(
-                path="{package}/settings.py", contains="MODULE_SETTINGS_SCHEMA"
-            )
-        ),
+    result = _result(
+        _step(check=_check("{package}/settings.py", contains="MODULE_SETTINGS_SCHEMA")),
         tmp_path,
         package=None,
     )
@@ -141,13 +166,13 @@ def test_target_may_not_leave_the_project(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
 
-    escaping = check_contract_content(
-        _step(check=ContractContentCheck(path="../outside.txt", contains="REST")),
+    escaping = _result(
+        _step(check=_check("../outside.txt", contains="REST")),
         project,
         package="example",
     )
-    absolute = check_contract_content(
-        _step(check=ContractContentCheck(path=str(outside), contains="REST_FRAMEWORK")),
+    absolute = _result(
+        _step(check=_check(str(outside), contains="REST_FRAMEWORK")),
         project,
         package="example",
     )
@@ -161,10 +186,10 @@ def test_requires_modules_skips_the_check_when_the_module_is_absent(
     tmp_path: Path,
 ) -> None:
     """A project without orgs is not asked to carry the tenant lane."""
-    result = check_contract_content(
+    result = _result(
         _step(
-            check=ContractContentCheck(
-                path=".github/workflows/ci.yml",
+            check=_check(
+                ".github/workflows/ci.yml",
                 contains="tenant-isolation:",
                 requires_modules=("orgs",),
             )
@@ -189,10 +214,10 @@ def test_requires_modules_check_fails_when_the_lane_is_missing(
         "jobs:\n  test:\n    runs-on: ubuntu-24.04\n"
     )
 
-    result = check_contract_content(
+    result = _result(
         _step(
-            check=ContractContentCheck(
-                path=".github/workflows/ci.yml",
+            check=_check(
+                ".github/workflows/ci.yml",
                 contains="tenant-isolation:",
                 requires_modules=("orgs",),
             )
@@ -207,7 +232,7 @@ def test_requires_modules_check_fails_when_the_lane_is_missing(
 
 
 def test_a_manual_step_without_a_check_fails(tmp_path: Path) -> None:
-    result = check_contract_content(_step(), tmp_path, package="example")
+    result = _result(_step(), tmp_path, package="example")
 
     assert result.outcome == CHECK_FAILED
     assert result.reason == "declares no content/hash check"
@@ -215,14 +240,8 @@ def test_a_manual_step_without_a_check_fails(tmp_path: Path) -> None:
 
 def test_adopted_steps_are_not_rechecked(tmp_path: Path) -> None:
     steps = (
-        _step(
-            step_id="sa336-kept",
-            check=ContractContentCheck(path="kept.py", contains="kept"),
-        ),
-        _step(
-            step_id="sa336-adopted",
-            check=ContractContentCheck(path="missing.py", contains="adopted"),
-        ),
+        _step(step_id="sa336-kept", check=_check("kept.py", contains="kept")),
+        _step(step_id="sa336-adopted", check=_check("missing.py", contains="adopted")),
     )
 
     results = check_manual_step_contents(
@@ -249,7 +268,7 @@ def test_informational_steps_are_not_content_checked(tmp_path: Path) -> None:
         _step(
             step_id="sa336-informational",
             step_class="informational",
-            check=ContractContentCheck(path="missing.py", contains="x"),
+            check=_check("missing.py", contains="x"),
         ),
     )
 
@@ -260,8 +279,8 @@ def test_an_adopted_module_scoped_check_is_reverified(tmp_path: Path) -> None:
     """An adopted safety check cannot hide a missing tenant lane (F-001)."""
     step = _step(
         step_id="sa318-generated-tenant-isolation-lane",
-        check=ContractContentCheck(
-            path=".github/workflows/ci.yml",
+        check=_check(
+            ".github/workflows/ci.yml",
             contains="tenant-isolation:",
             requires_modules=("orgs",),
         ),
@@ -269,7 +288,7 @@ def test_an_adopted_module_scoped_check_is_reverified(tmp_path: Path) -> None:
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "workflows").mkdir()
     (tmp_path / ".github" / "workflows" / "ci.yml").write_text(
-        "jobs: {}\\n", encoding="utf-8"
+        "jobs: {}\n", encoding="utf-8"
     )
 
     results = failed_content_checks(
@@ -292,10 +311,10 @@ def test_contains_placeholder_resolves_from_project_state(tmp_path: Path) -> Non
         'path("", include("example.urls_modules")),\n', encoding="utf-8"
     )
 
-    result = check_contract_content(
+    result = _result(
         _step(
-            check=ContractContentCheck(
-                path="{package}/urls.py",
+            check=_check(
+                "{package}/urls.py",
                 contains='include("{package}.urls_modules")',
             )
         ),
@@ -304,3 +323,145 @@ def test_contains_placeholder_resolves_from_project_state(tmp_path: Path) -> Non
     )
 
     assert result.outcome == CHECK_PASSED
+
+
+def test_a_multi_target_check_passes_only_when_every_target_verifies(
+    tmp_path: Path,
+) -> None:
+    """A lane check proves each file, not one representative file (SA336c1)."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "conftest.py").write_text(
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "Makefile").write_text(
+        "test-tenant-isolation: ## Run the isolation test\n",
+        encoding="utf-8",
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="tests/conftest.py",
+                contains=(
+                    "TENANT_ISOLATION_REQUIRED_ENV_VAR = "
+                    '"QUICKSCALE_REQUIRE_TENANT_ISOLATION"'
+                ),
+            ),
+            ContentCheckTarget(path="Makefile", contains="test-tenant-isolation:"),
+        ),
+        requires_modules=("orgs",),
+    )
+
+    passing = check_contract_content(
+        _step(check=check),
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+    )
+
+    assert [result.outcome for result in passing] == [CHECK_PASSED, CHECK_PASSED]
+
+    (tmp_path / "Makefile").write_text("test: ## Changed target\n", encoding="utf-8")
+    failing = check_contract_content(
+        _step(check=check),
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+    )
+
+    assert failing[0].outcome == CHECK_PASSED
+    assert failing[1].outcome == CHECK_FAILED
+
+
+def test_a_multi_target_check_names_each_failing_target(tmp_path: Path) -> None:
+    """Every failing target is reported with its own path and reason."""
+    (tmp_path / "first.py").write_text("old shape\n", encoding="utf-8")
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="first.py", contains="new shape"),
+            ContentCheckTarget(path="missing.py", contains="new shape"),
+        )
+    )
+
+    results = failed_content_checks(
+        (_step(check=check),),
+        tmp_path,
+        package="example",
+    )
+
+    assert [(result.path, result.reason) for result in results] == [
+        ("first.py", "target does not contain the declared text"),
+        ("missing.py", "target is missing"),
+    ]
+
+
+def test_a_multi_target_check_applies_as_one_module_scope(tmp_path: Path) -> None:
+    """requires_modules governs the whole check, not one target."""
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="tests/conftest.py", contains="lane"),
+            ContentCheckTarget(path="Makefile", contains="test-tenant-isolation:"),
+        ),
+        requires_modules=("orgs",),
+    )
+
+    results = check_contract_content(
+        _step(check=check),
+        tmp_path,
+        package="example",
+        installed_modules=(),
+    )
+
+    assert len(results) == 1
+    assert results[0].outcome == CHECK_NOT_APPLICABLE
+    assert results[0].passed
+
+
+def test_recorded_failures_report_only_adopted_manual_steps(tmp_path: Path) -> None:
+    """Status reports a recorded step whose target regressed (SA336c1)."""
+    (tmp_path / "recorded.py").write_text("old shape\n", encoding="utf-8")
+    (tmp_path / "behind.py").write_text("old shape\n", encoding="utf-8")
+    steps = (
+        _step(step_id="sa336-recorded", check=_check("recorded.py", contains="new")),
+        _step(step_id="sa336-behind", check=_check("behind.py", contains="new")),
+        _step(
+            step_id="sa336-informational",
+            step_class="informational",
+            check=_check("missing.py", contains="x"),
+        ),
+        _step(
+            step_id="sa336-other-module",
+            check=_check("missing.py", contains="x", requires_modules=("billing",)),
+        ),
+    )
+
+    failures = recorded_content_check_failures(
+        steps,
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+        adopted_steps=("sa336-recorded", "sa336-informational", "sa336-other-module"),
+    )
+
+    assert [(failure.step_id, failure.path) for failure in failures] == [
+        ("sa336-recorded", "recorded.py")
+    ]
+
+
+def test_recorded_failures_are_empty_when_every_target_still_verifies(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "recorded.py").write_text("new shape\n", encoding="utf-8")
+    steps = (
+        _step(step_id="sa336-recorded", check=_check("recorded.py", contains="new")),
+    )
+
+    assert (
+        recorded_content_check_failures(
+            steps,
+            tmp_path,
+            package="example",
+            adopted_steps=("sa336-recorded",),
+        )
+        == ()
+    )

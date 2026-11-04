@@ -233,6 +233,8 @@ def _compute_drift_diagnostics(
     * ``module_content_drift`` — embedded module edits against each module's
       recorded ``commit_sha`` tree.
     * ``version_drift`` — version disagreements between state and config.
+    * ``contract_vintage.content_check_failures`` — recorded manual steps
+      whose declared content/hash check no longer verifies.
     """
     state_dir = project_path / ".quickscale"
     consolidated_on_disk = _state_file_has_consolidated_sections(state_dir)
@@ -280,14 +282,28 @@ def _compute_drift_diagnostics(
     vintage_manifests = (
         contract_manifests if contract_manifests is not None else manifests
     )
+    declared_steps = _contract_vintage.load_declared_project_steps()
     contract_vintage = _contract_vintage.check_contract_vintage(
         project_contract,
         vintage_manifests,
-        project_steps=_contract_vintage.load_declared_project_steps(),
+        project_steps=declared_steps,
         adopted_steps=(
             state.project.adopted_contract_steps if state is not None else None
         ),
     )
+    content_check_failures = _contract_vintage.recorded_step_content_failures(
+        state, project_path
+    )
+    failures_by_step: dict[str, list[dict[str, str]]] = {}
+    for failure in content_check_failures:
+        failures_by_step.setdefault(failure.step_id, []).append(
+            {"path": failure.path, "reason": failure.reason}
+        )
+    contract_vintage["content_check_failures"] = [
+        {"id": step_id, "targets": targets}
+        for step_id, targets in failures_by_step.items()
+    ]
+    contract_vintage["content_check_failure_count"] = len(failures_by_step)
     contract_vintage["has_state"] = state is not None
 
     return {

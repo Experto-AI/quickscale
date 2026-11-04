@@ -54,12 +54,17 @@
 # SA336c verifies a manual step's `content_check` before adoption is recorded:
 # `apply`/`update`/`deploy --confirm-contract-adoption` refuse while an
 # unrecorded manual target is missing or does not carry the declared text or
-# digest, and record only the steps that verify.  `requires_modules` limits a
-# check to projects that install every named module, so the orgs
-# tenant-isolation steps require the generated lane only where orgs is
-# installed.  A module-scoped check is re-verified even after its id is
-# recorded, because a safety contract can be absent while the id is present.
-# Every manual step declares a check; the loader refuses one that does not.
+# digest, and record only the steps that verify.  A check names either one
+# target or a non-empty `targets` list, and the step passes only while every
+# applicable target verifies, so the orgs tenant-isolation lane covers its
+# tests, Makefile target, CI job, and production settings together.
+# `requires_modules` limits a check to projects that install every named
+# module, so the orgs tenant-isolation steps require the generated lane only
+# where orgs is installed.  A module-scoped check is re-verified even after
+# its id is recorded, because a safety contract can be absent while the id is
+# present, and `quickscale status` reports any recorded step whose check no
+# longer verifies.  Every manual step declares a check; the loader refuses one
+# that does not.
 runtime_watch_since: "0.89.0"
 step_classes_since: "0.90.0"
 
@@ -665,9 +670,18 @@ steps:
   - id: sa318-generated-tenant-isolation-lane
     class: manual
     content_check:
-      path: ".github/workflows/ci.yml"
-      contains: "tenant-isolation:"
       requires_modules: [orgs]
+      targets:
+        - path: "tests/conftest.py"
+          contains: 'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"'
+        - path: "tests/test_tenant_isolation.py"
+          contains: "pytestmark = pytest.mark.tenant_isolation"
+        - path: "Makefile"
+          contains: "test-tenant-isolation:"
+        - path: ".github/workflows/ci.yml"
+          contains: "tenant-isolation:"
+        - path: "{package}/settings/production.py"
+          contains: 'allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1"'
     minimum: "0.89.0"
     title: "Adopt the generated tenant-isolation lane and the serving bypass refusal"
     adoption_steps:

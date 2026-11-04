@@ -26,6 +26,7 @@ from quickscale_core.advisory_lock import (
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     failed_content_checks,
+    recorded_content_check_failures as _recorded_content_check_failures,
 )
 from quickscale_core.contracts.adoption_verification import (
     manual_content_failures as _manual_content_failures,
@@ -156,6 +157,28 @@ def load_shipped_contract_manifests(
                 f"{error}"
             ) from error
     return manifests
+
+
+def recorded_step_content_failures(
+    state: QuickScaleState | None,
+    project_path: Path,
+) -> tuple[ContentCheckResult, ...]:
+    """Return recorded manual steps whose declared check no longer verifies.
+
+    ``quickscale status`` calls this to report a step whose id is recorded
+    while one of its declared targets is missing or no longer carries the
+    change (SA336c1).  The report is read-only: the ledger keeps the id and
+    the operator decides whether to restore the file or re-run the adoption.
+    """
+    if state is None:
+        return ()
+    return _recorded_content_check_failures(
+        load_declared_project_steps(),
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=state.project.adopted_contract_steps or (),
+    )
 
 
 def _format_content_check_failures(

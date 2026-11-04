@@ -72,7 +72,6 @@ def present_region_markers(project_path: Path) -> frozenset[tuple[str, str]]:
 
 def check_is_deterministically_written(
     failure: ContentCheckResult,
-    step: ProjectContractStep,
     *,
     managed_paths: frozenset[str],
     rendered_regions: Mapping[tuple[str, str], str],
@@ -81,23 +80,24 @@ def check_is_deterministically_written(
     """Return whether the pending apply/update write can satisfy *failure*.
 
     An embedded module's source is installed by the update, a managed file is
-    rewritten wholesale, and a region check is deferred only while its text
-    falls inside a region body whose marker pair exists and the sync therefore
-    refreshes.  A check on the user-owned lines around a region, or on a
-    region whose markers are absent, is not deferred: the pending write cannot
-    install it, so the preflight must refuse before mutation.
+    rewritten wholesale, and a region target is deferred only while its
+    declared text falls inside a region body whose marker pair exists and the
+    sync therefore refreshes.  A check on the user-owned lines around a
+    region, or on a region whose markers are absent, is not deferred: the
+    pending write cannot install it, so the preflight must refuse before
+    mutation.  Each target is decided on its own, so a deferred target never
+    masks another that the write cannot satisfy.
     """
     if failure.path.startswith("modules/"):
         return True
     if failure.path in managed_paths:
         return True
-    check = step.content_check
-    if check is None or check.contains is None:
+    if failure.contains is None:
         return False
     return any(
         region.relative_path == failure.path
         and (region.relative_path, region.title) in present_regions
-        and check.contains in rendered_regions[(region.relative_path, region.title)]
+        and failure.contains in rendered_regions[(region.relative_path, region.title)]
         for region in REGIONS
     )
 
@@ -141,7 +141,6 @@ def manual_content_failures(
     if not include_unadopted:
         failures = tuple(failure for failure in failures if failure.step_id in adopted)
     if writes_managed_files and failures:
-        steps_by_id = {step.id: step for step in steps}
         managed_paths = frozenset(
             resolve_managed_file_paths(state.project.package, project_path)
         )
@@ -155,7 +154,6 @@ def manual_content_failures(
                 failure.step_id in adopted
                 or not check_is_deterministically_written(
                     failure,
-                    steps_by_id[failure.step_id],
                     managed_paths=managed_paths,
                     rendered_regions=rendered_regions,
                     present_regions=present_regions,

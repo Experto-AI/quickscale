@@ -22,6 +22,7 @@ from quickscale_core.manifest.schema import (
     CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
     ConfigOption,
+    ContentCheckTarget,
     ContractContentCheck,
     ContractVintage,
     ManagedFileDeclaration,
@@ -619,42 +620,47 @@ def _parse_contract_step_class(raw_class: Any, label: str) -> str:
     return raw_class
 
 
+def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckTarget:
+    """Parse one content/hash check target, refusing an ambiguous shape."""
+    if not isinstance(raw_target, dict):
+        raise ManifestError(f"'{label}' must be a mapping")
+
+    path = raw_target.get("path")
+    if not isinstance(path, str) or not path:
+        raise ManifestError(f"'{label}.path' must be a non-empty string")
+
+    contains = raw_target.get("contains")
+    sha256 = raw_target.get("sha256")
+    if (contains is None) == (sha256 is None):
+        raise ManifestError(
+            f"'{label}' must declare exactly one of 'contains' or 'sha256'"
+        )
+    if contains is not None and (not isinstance(contains, str) or not contains):
+        raise ManifestError(f"'{label}.contains' must be a non-empty string")
+    if sha256 is not None and (
+        not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
+    ):
+        raise ManifestError(f"'{label}.sha256' must be a 64-character hex digest")
+    return ContentCheckTarget(path=path, contains=contains, sha256=sha256)
+
+
 def _parse_contract_content_check(
     raw_check: Any, label: str
 ) -> ContractContentCheck | None:
     """Parse a step's optional content/hash check.
 
-    Exactly one of ``contains`` and ``sha256`` is required, so a check has
-    one meaning.  A malformed check fails closed instead of being dropped.
-    ``requires_modules`` optionally limits the check to projects that install
-    every named module.
+    A check declares either one target with ``path`` plus exactly one of
+    ``contains`` and ``sha256`` (the original form), or a non-empty
+    ``targets`` list of such targets (SA336c1).  The forms are mutually
+    exclusive, so a check never mixes a single path with a target list.  A
+    malformed check fails closed instead of being dropped.
+    ``requires_modules`` optionally limits the whole check to projects that
+    install every named module.
     """
     if raw_check is None:
         return None
     if not isinstance(raw_check, dict):
         raise ManifestError(f"'{label}.content_check' must be a mapping")
-
-    path = raw_check.get("path")
-    if not isinstance(path, str) or not path:
-        raise ManifestError(f"'{label}.content_check.path' must be a non-empty string")
-
-    contains = raw_check.get("contains")
-    sha256 = raw_check.get("sha256")
-    if (contains is None) == (sha256 is None):
-        raise ManifestError(
-            f"'{label}.content_check' must declare exactly one of "
-            "'contains' or 'sha256'"
-        )
-    if contains is not None and (not isinstance(contains, str) or not contains):
-        raise ManifestError(
-            f"'{label}.content_check.contains' must be a non-empty string"
-        )
-    if sha256 is not None and (
-        not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
-    ):
-        raise ManifestError(
-            f"'{label}.content_check.sha256' must be a 64-character hex digest"
-        )
 
     requires_modules = raw_check.get("requires_modules", [])
     if not isinstance(requires_modules, list) or any(
@@ -664,10 +670,39 @@ def _parse_contract_content_check(
             f"'{label}.content_check.requires_modules' must be a list of "
             "non-empty module names"
         )
+
+    if "targets" in raw_check:
+        if any(key in raw_check for key in ("path", "contains", "sha256")):
+            raise ManifestError(
+                f"'{label}.content_check' must declare either one target "
+                "with 'path' or a 'targets' list, not both"
+            )
+        raw_targets = raw_check.get("targets")
+        if not isinstance(raw_targets, list) or not raw_targets:
+            raise ManifestError(
+                f"'{label}.content_check.targets' must be a non-empty list"
+            )
+        return ContractContentCheck(
+            targets=tuple(
+                _parse_contract_content_target(
+                    raw_target, f"{label}.content_check.targets[{index}]"
+                )
+                for index, raw_target in enumerate(raw_targets)
+            ),
+            requires_modules=tuple(requires_modules),
+        )
+
     return ContractContentCheck(
-        path=path,
-        contains=contains,
-        sha256=sha256,
+        targets=(
+            _parse_contract_content_target(
+                {
+                    "path": raw_check.get("path"),
+                    "contains": raw_check.get("contains"),
+                    "sha256": raw_check.get("sha256"),
+                },
+                f"{label}.content_check",
+            ),
+        ),
         requires_modules=tuple(requires_modules),
     )
 

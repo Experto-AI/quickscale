@@ -1670,6 +1670,71 @@ def test_new_manual_step_with_a_check_passes(
     assert result.returncode == 0, result.stderr
 
 
+def test_new_manual_step_with_a_multi_target_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A check may declare one target per file a lane spans (SA336c1)."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a multi-target manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "<package>/settings/base.py"\n'
+                    '          contains: "REST_FRAMEWORK"\n'
+                    '        - path: "Makefile"\n'
+                    '          contains: "test-tenant-isolation:"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_a_mixed_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A single path and a targets list cannot be mixed in one check."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a mixed manual check",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "<package>/settings/base.py"\n'
+                    '      contains: "REST_FRAMEWORK"\n'
+                    "      targets:\n"
+                    '        - path: "Makefile"\n'
+                    '          contains: "test-tenant-isolation:"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "mixes one target with a targets list" in result.stderr
+
+
 def test_new_manual_step_with_a_malformed_requires_modules_fails(
     classed_repository: tuple[Path, str],
 ) -> None:
