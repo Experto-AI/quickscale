@@ -103,7 +103,7 @@ def test_shared_guard_reads_the_declared_provider_field(
     )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_refuses_a_populated_declared_provider_field(
     declared_project_obligation: None,
 ) -> None:
@@ -154,7 +154,7 @@ def test_purge_refuses_a_populated_declared_provider_field(
     assert OrganizationTombstone.objects.filter(organization_id=org_id).count() == 0
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_deletes_rows_with_an_empty_declared_provider_field(
     declared_project_obligation: None,
 ) -> None:
@@ -215,7 +215,7 @@ def test_declared_customer_field_passes_both_system_checks(
     assert check_removal_obligation_discharge(app_configs=None) == []
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_refuses_a_populated_declared_customer_field(
     declared_customer_obligation: None,
 ) -> None:
@@ -259,7 +259,7 @@ def test_purge_refuses_a_populated_declared_customer_field(
     assert OrganizationTombstone.objects.filter(organization_id=org_id).count() == 0
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_deletes_without_a_declared_customer_field(
     declared_customer_obligation: None,
 ) -> None:
@@ -306,7 +306,7 @@ def declared_unscoped_obligation(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_fails_closed_on_an_uninspectable_declared_field(
     declared_unscoped_obligation: None,
 ) -> None:
@@ -364,7 +364,7 @@ def declared_cache_hook(monkeypatch: pytest.MonkeyPatch) -> list:
     return calls
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_runs_a_declared_cache_hook(declared_cache_hook: list) -> None:
     """An app-owned INVALIDATE obligation runs the app's own hook."""
     org = Organization.objects.create(
@@ -413,7 +413,7 @@ def one_shot_cache_hook(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_refuses_a_one_shot_hook_declaration_before_deleting(
     one_shot_cache_hook: None,
 ) -> None:
@@ -476,7 +476,7 @@ def test_unknown_declared_label_fails_the_provider_check(
     assert any("not installed" in message.msg for message in messages)
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_fails_closed_on_an_unknown_declared_label(
     declared_unknown_label_obligation: None,
 ) -> None:
@@ -591,7 +591,7 @@ def declared_guarded_unknown_label(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_resolves_boundary_guarded_labels_too(
     declared_guarded_unknown_label: None,
 ) -> None:
@@ -641,7 +641,7 @@ def declared_undischargeable_obligation(monkeypatch: pytest.MonkeyPatch) -> None
     )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_rejects_an_undischargeable_declaration_before_deleting(
     declared_undischargeable_obligation: None,
 ) -> None:

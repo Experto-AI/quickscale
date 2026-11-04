@@ -146,16 +146,16 @@ def test_failed_media_delete_is_retried_by_the_tombstone_path(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_outer_transaction_rollback_keeps_the_media(tmp_path: Path) -> None:
-    """A rollback cannot leave committed rows without their objects."""
+def test_nested_purge_is_refused_and_keeps_the_media(tmp_path: Path) -> None:
+    """A caller-owned outer transaction is refused before any deletion."""
     organization = Organization.objects.create(
-        name="Media Rollback",
-        slug="media-rollback",
+        name="Media Nested Refusal",
+        slug="media-nested-refusal",
     )
     blog_file = _write_media(tmp_path, organization, "blog/uploads/2026/03/a.png")
 
     with override_settings(STORAGES=_local_storage(tmp_path)):
-        with pytest.raises(RuntimeError, match="outer rollback"):
+        with pytest.raises(CommandError, match="outer transaction"):
             with transaction.atomic():
                 call_command(
                     "quickscale_orgs_purge_organization",
@@ -165,44 +165,9 @@ def test_outer_transaction_rollback_keeps_the_media(tmp_path: Path) -> None:
                     stderr=StringIO(),
                     verbosity=0,
                 )
-                raise RuntimeError("outer rollback")
 
     assert blog_file.exists()
     assert Organization.objects.filter(pk=organization.pk).exists()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_tombstone_retry_inside_an_outer_transaction_keeps_the_media(
-    tmp_path: Path,
-) -> None:
-    """An uncommitted tombstone cannot let a retry delete before commit."""
-    organization = Organization.objects.create(
-        name="Media Retry Rollback",
-        slug="media-retry-rollback",
-    )
-    blog_file = _write_media(tmp_path, organization, "blog/uploads/2026/03/a.png")
-
-    with override_settings(STORAGES=_local_storage(tmp_path)):
-        with pytest.raises(RuntimeError, match="outer rollback"):
-            with transaction.atomic():
-                call_command(
-                    "quickscale_orgs_purge_organization",
-                    organization_id=str(organization.pk),
-                    confirm=str(organization.pk),
-                    stdout=StringIO(),
-                    stderr=StringIO(),
-                    verbosity=0,
-                )
-                with pytest.raises(CommandError, match="already purged"):
-                    call_command(
-                        "quickscale_orgs_purge_organization",
-                        organization_id=str(organization.pk),
-                        confirm=str(organization.pk),
-                        stdout=StringIO(),
-                        stderr=StringIO(),
-                        verbosity=0,
-                    )
-                raise RuntimeError("outer rollback")
-
-    assert blog_file.exists()
-    assert Organization.objects.filter(pk=organization.pk).exists()
+    assert not OrganizationTombstone.objects.filter(
+        organization_id=organization.pk
+    ).exists()
