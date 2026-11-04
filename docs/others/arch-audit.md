@@ -90,7 +90,7 @@ templates):**
 | module `frontend_resources` → managed `quickscaleSeam.hooks.ts` → theme pages | build | manifest + emission mapping | generated hook; closed-world test |
 | generated boot → `predeploy.sh` → `start.sh` → gunicorn | call / privilege | runtime settings facade + launchers | four fail-closed declarations, gated by `test_privileged_command_contract.py` |
 | generated request → `ClientIdentityMiddleware` → RLS GUC → module views | call / trust boundary | orgs + runtime settings | RLS only under runtime role; the generated lane is the evidence |
-| upload fields → storage backend (local/S3) → media inventory → snapshot | shared state / external effect | modules + `dr_engine` | owner-segmented keys; purge deletes them; restore reconciliation absent |
+| upload fields → storage backend (local/S3) → media inventory → snapshot | shared state / external effect | modules + `dr_engine` | owner-segmented keys; read-only inventory; purge deletes declared media; restore reconciliation absent |
 | org purge → tenant rows + removal obligations → media objects, cache, provider IDs | shared state / external effect | `orgs` removal coordinator | media is an app-declared obligation |
 | `quickscale update` → journal → split pulls → one `state.yml` write | call / VCS | CLI + `module_update_journal` | journal pending blocks apply/deploy |
 | `quickscale --yes` → `interaction.confirm/prompt_value` → command outcome | call | CLI interaction helper | four commands; deploy still calls Click directly |
@@ -183,7 +183,7 @@ adopted-step state. The report's silence does not clear those.
 | Tenant RLS on shipped tables | FORCE RLS migrations, boot guard, restricted-role integration gate | structural in modules | 22/22 enrolled |
 | Generated-project tenant isolation evidence | generated two-organization lane under the restricted role | gated in fresh projects; convention in upgrades | **still weakened**: `sa318` is manual; the lane can be recorded absent |
 | Tenant removal obligations | app-declared `removal_obligations`; coordinator | convention | 5 of 12 apps declare; org media is covered by the purge |
-| Media ownership/deletion | new keys carry an `org/`/`user/` segment via storage's builder; the org purge deletes each module's declared prefix | convention (partial) | **partial, improved**: SA338(a) owner-aware keys and SA338(b) purge deletion; row deletion, inventory, and restore absent |
+| Media ownership/deletion | new keys carry an `org/`/`user/` segment via storage's builder; a read-only inventory joins backend keys with rows; the org purge deletes each module's declared prefix | convention (partial) | **partial, improved**: SA338(a) owner-aware keys, SA338(b) purge deletion, and SA339(a) inventory report; row deletion, durable record, and restore absent |
 | Module version lockstep | manifest assertion + `version_tool.sh` | gated | stable |
 | Embedded module content identity | tag at embed; sealed-tag tree verified at update | gated | stable |
 | Module migrations frozen | migration-content identity in update/restore | gated | stable |
@@ -315,7 +315,8 @@ items:
     the purge (`_purge_support.py`) deletes each module's owner prefix after the row transaction
     commits. Row deletion outside the purge, inventory, and restore still have no media path.
   - The backup captures everything: `_sidecar.py` walks every file under `MEDIA_ROOT`; `_media.py`
-    copies every inventoried object; `storage/_helpers.py` lists S3 objects with no database join.
+    copies every inventoried object; `storage/_helpers.py` lists local/S3 objects, and the new
+    inventory report joins them with the database rows.
   - `OrganizationTombstone` lives in the database, so a pre-purge restore erases the purge record.
   - `decisions.md` claims a "GDPR-capable" teardown but names no media cleanup. Only the avatar has a
     row/owner deletion path.
@@ -325,9 +326,9 @@ items:
   resurrects deleted media.
 - **Correct shape:** row/tenant deletion has one cleanup path, the purge discharges it, and a restore
   re-applies recorded purges.
-- **Recommendation:** the purge `DELETE_FILE` action for blog and listings is landed (SA338 b); the
-  remaining work is an inventory report, a durable purge record, and restore re-application (SA339).
-  **Size:** M.
+- **Recommendation:** the purge `DELETE_FILE` action for blog and listings (SA338 b) and the
+  read-only inventory report (SA339 a) have landed; the remaining work is a durable purge record
+  and restore re-application (SA339 b, c). **Size:** M.
   **Reversibility:** two-way door. **Guard:** a conformance test that every tenant model with media
   declares a purge obligation. **Acceptance check:** an org purge leaves no object under its prefix; a
   backup/restore plus purge re-deletes; an inventory shows no orphan for a purged org. A live S3 drill
@@ -545,8 +546,11 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
   declare a `DELETE_FILE` purge obligation and delete their owner-scoped objects after the row
   transaction commits; a failed object delete fails the command and is retried through the purge
   tombstone, and a conformance gate fails a tenant media model whose app declares no obligation.
-  Still open: row/tenant deletion outside the purge, SA339 inventory, durable purge record, and
-  restore.
+  Still open: row/tenant deletion outside the purge, SA339 durable purge record, and restore.
+- 2026-11-04 — `media-ownership-unmodeled`: **partially resolved** (SA339 a). The read-only
+  `quickscale_storage_media_inventory` report lists local and S3-compatible keys with no file-field
+  or text-field reference and pre-owner keys; it deletes nothing. Still open: SA339 (b) durable
+  purge record and SA339 (c) restore re-application.
 - 2026-11-03 — `production-local-media-flag`: **carried** (revocation trigger not fired; no real
   uploads; no second media-bearing project).
 - 2026-11-03 — watchlist: all 15 prior items carried with trigger evaluations; new

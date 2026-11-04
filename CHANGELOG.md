@@ -78,6 +78,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **An organization purge deletes its media.** Blog post images, blog media assets, and listing
     images are removed from storage under the organization's owner prefix after the purge's row
     transaction commits, and a failed object delete is retried by re-running the purge.
+  - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
+    configured local or S3-compatible backend's keys that no installed model's file field or text
+    content references and keys written before owner-scoped uploads, and deletes nothing; `--json`
+    emits the structured report.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
