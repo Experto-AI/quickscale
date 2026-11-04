@@ -38,22 +38,20 @@ Sessions measure state instead of trusting this text.
 | SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | — | Required |
 | SA338 | Give uploaded media an owner and a purge deletion path | 2 | — | Optional |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
-| SA341 | Link the naming-conventions draft from the docs index | 1 | — | Required |
 
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
          Wave A (now)      Wave B              Wave C              Wave D
-Track 1: SA341          ─►  SA339 (a)
+Track 1:                                       SA339 (a)
 Track 2: SA338 (a)     ─►  SA338 (b)       ─►  SA339 (b)
 Track 3: SA336 (c1)    ─►  SA336 (c2)      ─►  SA336 (c4)      ─►  SA336 (d) ─► SA339 (c)
      portal (deferred): SA153 ─► SA154
 ```
 
 Arrows are queue order; table dependencies gate ticket completion. Each wave runs its tracks at the
-same time. SA341 is independent of the other Track 1 work. Module migration history is
-frozen: a module schema change ships as a new migration, and SA153's tables live in the
-project-owned extension as `0002+` migrations.
+same time. Module migration history is frozen: a module schema change ships as a new migration, and
+SA153's tables live in the project-owned extension as `0002+` migrations.
 
 ### Audit integration — tiering, tracks and batches
 
@@ -62,7 +60,6 @@ predecessors in the Depends on column have merged; a track's queue can still ser
 
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA341 docs index link | coherence `planning-naming-doc-unindexed` | 1 | 1 | — | A |
 | SA336 (c1) content-check verifier and tenant lane | arch `generated-contract-adoption-unverified` (rank 1); tech `contract-content-check-unread`; coherence gap 33 | 2-full | 3 | — | A |
 | SA338 (a) owner-aware media keys and migration | arch `media-ownership-unmodeled` (rank 2) | 2-full | 2 | — | A |
 | SA336 (c2) informational steps recorded from proof | arch `generated-contract-adoption-unverified` | 2-full | 3 | SA336 (c1) | B |
@@ -85,15 +82,15 @@ for SA336 (d) only because Track 3 is one worktree, not because of its code.
 
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA341 | yes | yes | yes |
+| 1 | SA339 (a) (after SA338 (a)) | no | yes | yes |
 | 2 | SA338 (a) | yes | yes | yes |
 | 3 | SA336 (c2) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
 - Track 1: generated-project templates, the theme and managed hooks, release workflows, and
-  the deferred portal. Audit work: the docs link (SA341), the manual
-  step checks (SA336 c3), and the read-only media inventory (SA339 a).
+  the deferred portal. Audit work: the manual step checks (SA336 c3) and the read-only media
+  inventory (SA339 a).
 - Track 2: dependency manifests, locks and advisory disposition; module runtime code and tests in
   billing, CRM, orgs, auth, storage, forms, listings and notifications; media ownership keys and
   purge (SA338), and the durable purge record (SA339 b).
@@ -122,13 +119,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 - [x] **SA340 — State the scope of `--confirm-contract-adoption` in the region-drift remediation.**
 
-- [ ] **SA341 — Link the naming-conventions draft from the docs index.**
-
-  Coherence audit `planning-naming-doc-unindexed`. `START_HERE.md` says every document is listed in
-  `docs/index.md`; `docs/planning/naming-conventions.md` is not. Add the link beside
-  `planning/beta-site-migration.md`.
-
-  **Acceptance:** the link resolves from `docs/index.md`. **Tier 1, Track 1.**
+- [x] **SA341 — Link the naming-conventions draft from the docs index.**
 
 ### Track 2
 

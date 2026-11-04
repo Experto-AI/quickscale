@@ -70,6 +70,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     region warnings say `--confirm-contract-adoption` records every pending contract step and name
     `quickscale status` as the list of manual steps to complete first, and a concurrent-apply retry
     repeats the original command.
+  - **The docs index links the naming-conventions draft.** Every tracked document under `docs/` is
+    reachable from `docs/index.md`, including the naming census and its open decisions.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
