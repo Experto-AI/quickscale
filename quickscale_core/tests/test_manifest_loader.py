@@ -3727,6 +3727,7 @@ class TestLoadProjectContractVintage:
         assert by_id["release-2026-10-29-action-pins"] == "informational"
         assert by_id["sa334a-request-only-shell-routes"] == "package"
         assert by_id["sa334b-read-only-admin-union"] == "package"
+        assert by_id["sa339a-operator-read-scope-capability"] == "package"
         package_minimums = {
             step.id: step.package_minimum
             for step in declaration.steps
@@ -3735,6 +3736,7 @@ class TestLoadProjectContractVintage:
         assert package_minimums == {
             "sa334a-request-only-shell-routes": "0.90.0",
             "sa334b-read-only-admin-union": "0.90.0",
+            "sa339a-operator-read-scope-capability": "0.90.0",
         }
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:

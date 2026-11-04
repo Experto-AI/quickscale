@@ -141,9 +141,10 @@ other new upload.
   lists the local `MEDIA_ROOT` files or S3-compatible bucket objects that no installed model's
   file field or text content references ("orphaned keys") and the keys written before
   owner-scoped uploads (anything outside `org/<id>/` or `user/<id>/`). It deletes nothing and writes
-  no state. When the `orgs` module is installed, the report reads its row references under orgs'
-  audited cross-tenant SELECT scope; the installed module must be switched on, or the command fails
-  closed. Text matching is conservative: a key that appears anywhere in a model's text counts as
+  no state. When a module supplies the audited cross-tenant SELECT read scope (the `orgs` module
+  does through the `operator_read_scope_providers` capability), the report reads its row references
+  under that scope; a supplying module that is installed but switched off fails the command closed.
+  Text matching is conservative: a key that appears anywhere in a model's text counts as
   referenced, so an unrelated URL carrying the same path can hide an orphan. `--json` emits the
   structured report for automation.
 

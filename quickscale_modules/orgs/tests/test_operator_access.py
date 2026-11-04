@@ -22,8 +22,12 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
 import pytest
+from django.apps import apps
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.core.management.base import CommandError
+from django.test import override_settings
 
+from quickscale_core.runtime import collect_capabilities
 from quickscale_modules_orgs.tenancy import (
     TenantTableStatus,
     apply_force_rls,
@@ -398,6 +402,70 @@ class TestOperatorAccessForCommand:
         with pytest.raises(TypeError):
             with operator_access_for_command(command="quickscale_demo_seed"):  # type: ignore[call-arg]
                 pass  # pragma: no cover
+
+
+class TestOperatorReadScopeCapability:
+    """Orgs supplies its audited command scope through the rule 4 capability."""
+
+    def test_orgs_declares_the_provider(self) -> None:
+        """The installed app config is the collected provider."""
+        config = apps.get_app_config("quickscale_orgs")
+
+        assert config in collect_capabilities("operator_read_scope_providers")
+
+    def test_hook_enters_the_audited_command_scope(self) -> None:
+        """The hook sets the GUC and records the command and reason."""
+        config = apps.get_app_config("quickscale_orgs")
+        mock_conn = MagicMock()
+        mock_conn.vendor = "postgresql"
+        mock_conn.in_atomic_block = True
+        mock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (
+            "",
+        )
+
+        with (
+            patch("django.db.connection", mock_conn),
+            patch("quickscale_modules_orgs.current_org.logger") as mock_logger,
+            override_settings(QUICKSCALE_ORGS_ENABLED=True),
+        ):
+            cursor = mock_conn.cursor.return_value.__enter__.return_value
+            with config.command_operator_read_scope(
+                command="quickscale_storage_media_inventory",
+                reason="media inventory: read database row references",
+            ):
+                cursor.execute.assert_any_call(
+                    "SET LOCAL app.operator_access = %s",
+                    ["on"],
+                )
+            cursor.execute.assert_called_with(
+                "SET LOCAL app.operator_access = %s",
+                [""],
+            )
+
+        expected_extra = {
+            "reason": "media inventory: read database row references",
+            "command": "quickscale_storage_media_inventory",
+        }
+        mock_logger.info.assert_any_call(
+            "operator_access activated",
+            extra=expected_extra,
+        )
+        mock_logger.info.assert_any_call(
+            "operator_access deactivated",
+            extra=expected_extra,
+        )
+
+    def test_hook_refuses_while_orgs_is_switched_off(self) -> None:
+        """A switched-off module refuses the scope instead of reading hidden rows."""
+        config = apps.get_app_config("quickscale_orgs")
+
+        with override_settings(QUICKSCALE_ORGS_ENABLED=False):
+            with pytest.raises(CommandError, match="switched off"):
+                with config.command_operator_read_scope(
+                    command="quickscale_storage_media_inventory",
+                    reason="media inventory: read database row references",
+                ):
+                    pass  # pragma: no cover
 
 
 # =========================================================================

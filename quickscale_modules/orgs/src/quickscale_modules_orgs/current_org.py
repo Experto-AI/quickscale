@@ -633,6 +633,23 @@ def operator_access(*, user: object, reason: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def _command_audited_read_scope(*, command: str, reason: str) -> Iterator[None]:
+    """Activate the audited cross-tenant read scope for a command caller.
+
+    The one body behind :func:`operator_access_for_command` and orgs'
+    ``command_operator_read_scope`` capability hook, so both record the same
+    ``command`` and ``reason`` audit fields.  It stays private: the public
+    command-only entry remains the one rule 44 allows outside
+    ``management/commands/``.
+    """
+    with _audited_cross_tenant_read(
+        reason=reason,
+        audit_extra={"command": command},
+    ):
+        yield
+
+
+@contextlib.contextmanager
 def operator_access_for_command(*, command: str, reason: str) -> Iterator[None]:
     """Command-only variant of :func:`operator_access` for management commands.
 
@@ -669,10 +686,7 @@ def operator_access_for_command(*, command: str, reason: str) -> Iterator[None]:
     Yields:
         None
     """
-    with _audited_cross_tenant_read(
-        reason=reason,
-        audit_extra={"command": command},
-    ):
+    with _command_audited_read_scope(command=command, reason=reason):
         yield
 
 
