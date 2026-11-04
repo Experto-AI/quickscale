@@ -111,6 +111,7 @@ _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
 #: purges an organization never imports the durable purge-record helpers.
 _LAZY_PURGE_RECORD_SYMBOLS: frozenset[str] = frozenset(
     {
+        "PURGE_RECORD_SCHEMA_VERSION",
         "PurgeRecord",
         "PurgeRecordError",
         "PurgeRecordWrite",
@@ -257,6 +258,7 @@ __all__ = [
     "redact_names",
     "replace_address",
     # Durable purge-record surface (from purge_records)
+    "PURGE_RECORD_SCHEMA_VERSION",
     "PurgeRecord",
     "PurgeRecordError",
     "PurgeRecordWrite",

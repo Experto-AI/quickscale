@@ -137,18 +137,16 @@ Each interaction uses the mechanism that fits it:
 - ❌ A capability collector other than `collect_capabilities`, or a `collect_capabilities`
   call naming a capability outside `CAPABILITIES`.
 - ✅ Every cross-app hook lookup goes through `collect_capabilities`: a module that needs a hook
-  from every installed app declares it as a listed capability on the providing app's `AppConfig`
-  and collects it, so no module walks the installed app configs reading a hook with
-  `getattr(app_config, ...)`. Core is the one place that reads an app config's attribute by name.
+  declares it as a listed capability on the providing app's `AppConfig` and collects it, so no module
+  walks the installed app configs reading a hook with `getattr(...)`. Core alone reads an app config attribute by name.
+- ✅ An installed app that hides tenant rows behind row-level security declares the
+  `operator_read_scope_providers` capability: its `AppConfig` supplies `command_operator_read_scope(command=…, reason=…)`; no provider reads directly, and a provider that cannot enter its scope fails the consumer closed.
 - ❌ `getattr(app_config, ...)` over `apps.get_app_configs()` (or a direct `apps.get_app_config`)
-  outside `quickscale_core`. The one recorded seam is auth's undeclared-reconcile fallback
-  (technical audit `account-deletion-hook-exception-text`), which retires when that watch item's
-  trigger fires.
+  outside `quickscale_core`, except auth's recorded undeclared-reconcile fallback (technical audit
+  `account-deletion-hook-exception-text`), which retires when that watch item's trigger fires.
 - This narrows the "no service registries" prohibition: `AppConfig`-declared capabilities collected
-  by one helper, and the listed core ports (rule 10), are allowed; a general registry,
-  lookup-by-name, or DI container stays forbidden.
-- How a *project* extends a module is unchanged and stays governed by
-  [module-extension.md](module-extension.md); this rule covers module-to-module use only.
+  by one helper and the listed core ports (rule 10) are allowed; a general registry stays forbidden.
+- Project extension stays governed by [module-extension.md](module-extension.md); this rule covers module-to-module use only.
 
 **5. Dependency direction.** A module may import only from its own layer or lower ones, and its
 `required_modules` includes every module it imports (it may list more, such as a module whose
@@ -930,8 +928,9 @@ mapping that mirrors this section.
   calls it instead of reading `is_superuser`.
 - ✅ Cross-tenant elevation enters through orgs' `operator_access(user=…, reason=…)`, which
   verifies the operator itself and refuses a non-operator (audit-logged, before the elevation),
-  or — for management commands, which have no request user — through its command-only
-  `operator_access_for_command(command=…, reason=…)`, which records the command in the audit log.
+  or — for management commands — through its command-only `operator_access_for_command(...)`,
+  which records the command in the audit log; a consumer module enters the same scope through the
+  `operator_read_scope_providers` capability's `command_operator_read_scope` hook.
 - ❌ An `OrganizationMembership` query outside orgs whose `role=` keyword spells the role as a
   string literal. The query spelling stays open-world beyond that and is a review rule.
 - ❌ A module-private superuser predicate, or any raw `is_superuser` read in module source outside

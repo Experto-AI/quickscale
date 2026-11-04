@@ -134,9 +134,12 @@ and `get_tenant_models()`. The module also installs the always-on RLS boot guard
   `RemovalCoordinator`, `OrganizationRemovalObligation`, and `ExternalProviderField`, with the
   declaration helpers each owning app uses.
 - `apps.py` declares orgs' own capabilities (Module Conventions rule 4): the organization-aware
-  post-login and post-signup redirect hooks auth's allauth adapter collects, and the
+  post-login and post-signup redirect hooks auth's allauth adapter collects, the
   `quickscale_orgs:cache-state` obligation executor, which clears the organization-scoped cache
-  keys installed modules declare through `organization_cache_keys`.
+  keys installed modules declare through `organization_cache_keys`, and the
+  `operator_read_scope_providers` provider a management command enters through
+  `command_operator_read_scope` when it must read every tenant's rows; a switched-off module
+  refuses the scope.
 - `services.py` re-exports `OrgsError` and `CurrentOrgError`, the module's error surface
   (Module Conventions rules 4 and 23); the org lifecycle operations stay in the module's own
   views and forms.

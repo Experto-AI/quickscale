@@ -158,6 +158,7 @@ class TestRuntimeAllExport:
             "PersistedBackupPolicy",
             "PersistedBackupSnapshot",
             "PlainListPagination",
+            "PURGE_RECORD_SCHEMA_VERSION",
             "PurgeRecord",
             "PurgeRecordError",
             "PurgeRecordWrite",

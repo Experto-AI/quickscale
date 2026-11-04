@@ -207,6 +207,7 @@ CAPABILITIES: Mapping[str, CapabilityShape] = MappingProxyType(
         "account_deletion_handlers": CapabilityShape.ITERABLE,
         "anonymize_handlers": CapabilityShape.ITERABLE,
         "notification_templates": CapabilityShape.MAPPING,
+        "operator_read_scope_providers": CapabilityShape.ITERABLE,
         "organization_cache_invalidation_hooks": CapabilityShape.ITERABLE,
         "organization_cache_keys": CapabilityShape.ITERABLE,
         "organization_pricing_url_hooks": CapabilityShape.ITERABLE,

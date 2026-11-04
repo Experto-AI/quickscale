@@ -69,9 +69,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `quickscale status` reports any recorded step whose targets no longer verify.
   - **Package-only contract steps record from the installed pin.** A contract step whose change
     ships entirely inside `quickscale-core` records itself when the project's lockstep
-    `quickscale-core` pin already carries it, with no `--confirm-contract-adoption`; a step that
-    changes a project-owned file is `informational` when it has no runtime behavior or `manual` with
-    a content check, never `package`.
+    `quickscale-core` pin already carries it, with no `--confirm-contract-adoption`; the
+    request-only shell-route step is the end-to-end case, so a plain `quickscale update` on an
+    existing project serves those routes from the installed package with no project edit, while an
+    unchanged manual target still blocks adoption and stays unrecorded; a step that changes a
+    project-owned file is `informational` when it has no runtime behavior or `manual` with a
+    content check, never `package`.
   - **Informational steps record automatically.** A contract step that changes no generated-project
     runtime behavior records itself on the next `quickscale apply` or `quickscale update` with no
     confirmation flag.

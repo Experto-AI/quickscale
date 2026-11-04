@@ -3,7 +3,8 @@
 One JSON record per purged organization lives under the project's private
 ``.quickscale/backups/purge-records/`` directory.  That directory sits outside
 both the database dump and ``MEDIA_ROOT``, so restoring a pre-purge dump does
-not erase the record; the restore re-application step reads it back.
+not erase the record; the future restore re-application step is intended to
+read it back.
 
 The path is fixed rather than read from the optional backups module's policy:
 the record must exist when that module is not installed, and the generated
@@ -15,9 +16,10 @@ A purge writes the record inside its own database transaction as
 **provisional**, then marks it **committed** at the commit boundary.  A
 provisional record is never returned as a completed purge, so a failed write,
 an aborted transaction, or an interruption before the mark cannot silently
-record a purge that did not happen.  A mark that wrote the committed byte but
-failed its fsync may already be visible as committed; the command fails, and
-the tombstone retry fsyncs the state file again before reporting success.  An
+record a purge that did not happen.  A mark that replaced the state but failed
+its directory fsync may already be visible as committed; the command fails,
+and the tombstone retry rewrites and fsyncs the state before reporting
+success.  An
 unmarked record remains recoverable through
 :func:`read_provisional_purge_records`.  Destructive purges must be top-level;
 the orgs boundary refuses a caller-owned outer transaction or disabled
@@ -200,9 +202,10 @@ def write_canonical_purge_record(
     the current attempt's payload so the recorded timestamp matches the purge
     that actually commits.  A temporary plain-record file is published with a
     hard link and removed on failure.  If publication succeeds but a later
-    durability step fails, this attempt's newly published record and state
-    file are removed before the error propagates, so a rolled-back purge
-    leaves no completed record.
+    durability step fails, the complete provisional record is retained as
+    recovery evidence and only the temporary file is removed; a rolled-back
+    purge therefore never has a committed record, and a retry can reuse or
+    replace the provisional one instead of losing the only external evidence.
     """
     if not isinstance(record, PurgeRecord):
         raise PurgeRecordError(
@@ -218,20 +221,14 @@ def write_canonical_purge_record(
         replaced_temp = resolved_directory / (
             f".{record.organization_id}.{secrets.token_hex(8)}.canonical"
         )
-        created = False
         try:
             _write_canonical_record_file(record, replaced_temp)
             os.replace(replaced_temp, target)
-            created = True
             _fsync_directory(resolved_directory)
             return PurgeRecordWrite(path=target, created=True)
         except PurgeRecordError:
-            if created:
-                _remove_record_and_state(target)
             raise
         except OSError as exc:
-            if created:
-                _remove_record_and_state(target)
             raise PurgeRecordError(
                 f"Could not replace durable purge record {target}: {exc}"
             ) from exc
@@ -241,7 +238,6 @@ def write_canonical_purge_record(
     canonical_temp = resolved_directory / (
         f".{record.organization_id}.{secrets.token_hex(8)}.canonical"
     )
-    created = False
     try:
         _write_canonical_record_file(record, canonical_temp)
         try:
@@ -249,17 +245,12 @@ def write_canonical_purge_record(
         except FileExistsError:
             _read_record_file(target)
             return PurgeRecordWrite(path=target, created=False)
-        created = True
         _write_record_state(target, _STATE_PROVISIONAL)
         _fsync_directory(resolved_directory)
         return PurgeRecordWrite(path=target, created=True)
     except PurgeRecordError:
-        if created:
-            _remove_record_and_state(target)
         raise
     except OSError as exc:
-        if created:
-            _remove_record_and_state(target)
         raise PurgeRecordError(
             f"Could not write durable purge record {target}: {exc}"
         ) from exc
@@ -271,10 +262,9 @@ def commit_purge_record(write: PurgeRecordWrite) -> None:
     """Mark one provisional record committed at the real commit boundary.
 
     An already committed record is re-fsynced rather than treated as a no-op,
-    so a retry heals a previous failed state fsync.  A missing record fails.
-    A state write failure may leave the record visible as committed but not
-    durably flushed; the provisional reader is the recovery path when the
-    committed byte was not written.
+    so a retry heals a previous failed state or directory fsync.  A missing
+    record fails.  A state write failure leaves the previous state published,
+    so the record stays provisional and the reader can recover it.
     """
     if not isinstance(write, PurgeRecordWrite):
         raise PurgeRecordError(
@@ -437,7 +427,10 @@ def _read_record_state(record_path: Path) -> int:
         raise PurgeRecordError(
             f"Durable purge record state {_state_path(record_path)} is unreadable: {exc}"
         ) from exc
-    if value == b"0":
+    if value in {b"", b"0"}:
+        # An empty sidecar is an interrupted initial publication; treating it
+        # as provisional keeps the record recoverable and lets a retry rewrite
+        # the state atomically instead of requiring manual filesystem repair.
         return _STATE_PROVISIONAL
     if value == b"1":
         return _STATE_COMMITTED
@@ -447,49 +440,37 @@ def _read_record_state(record_path: Path) -> int:
 
 
 def _write_record_state(record_path: Path, state: int) -> None:
-    """Write one record's state sidecar, creating it when absent."""
+    """Write one record's state sidecar atomically.
+
+    The complete state is fsynced to a temporary file and published with
+    ``os.replace``, so an interruption can never expose an empty canonical
+    sidecar that both readers and retries reject as malformed.
+    """
     state_path = _state_path(record_path)
     if state not in {_STATE_PROVISIONAL, _STATE_COMMITTED}:
         raise PurgeRecordError(f"Unsupported purge-record state {state!r}")
     payload = b"1" if state == _STATE_COMMITTED else b"0"
+    temp_path = state_path.with_name(f".{state_path.name}.{secrets.token_hex(8)}.state")
     try:
-        try:
-            descriptor = os.open(
-                state_path,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                _PRIVATE_FILE_MODE,
-            )
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(state_path, _PRIVATE_FILE_MODE)
-            return
-        except FileExistsError:
-            descriptor = os.open(
-                state_path,
-                os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
-            )
-            with os.fdopen(descriptor, "r+b") as handle:
-                current = handle.read(1)
-                if current not in {b"0", b"1"}:
-                    raise PurgeRecordError(
-                        f"Durable purge record state {state_path} is malformed"
-                    )
-                if current != payload:
-                    handle.seek(0)
-                    handle.write(payload)
-                # A retry must fsync even when the visible byte already
-                # matches; a previous attempt may have written the byte and
-                # failed before its fsync completed.
-                handle.flush()
-                os.fsync(handle.fileno())
+        descriptor = os.open(
+            temp_path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            _PRIVATE_FILE_MODE,
+        )
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temp_path, _PRIVATE_FILE_MODE)
+        os.replace(temp_path, state_path)
     except PurgeRecordError:
         raise
     except OSError as exc:
         raise PurgeRecordError(
             f"Could not write durable purge record state {state_path}: {exc}"
         ) from exc
+    finally:
+        _unlink_if_present(temp_path)
 
 
 def _remove_record_and_state(record_path: Path) -> None:

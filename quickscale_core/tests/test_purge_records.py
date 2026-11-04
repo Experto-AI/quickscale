@@ -15,6 +15,7 @@ from quickscale_core.purge_records import (
     PURGE_RECORD_SCHEMA_VERSION,
     PurgeRecord,
     PurgeRecordError,
+    PurgeRecordWrite,
     commit_purge_record,
     get_purge_record_directory,
     read_provisional_purge_records,
@@ -116,28 +117,45 @@ def test_provisional_record_is_replaced_with_the_current_attempt(
     assert read_purge_records(directory=directory) == (current,)
 
 
-def test_commit_retry_fsyncs_a_matching_state_byte(
+def test_failed_replacement_keeps_the_new_provisional_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     directory = get_purge_record_directory(tmp_path)
-    write = write_canonical_purge_record(_record(), directory=directory)
+    earlier = _record(purged_at=datetime(2026, 11, 3, 9, 0, tzinfo=timezone.utc))
+    current = _record(
+        organization_id=earlier.organization_id,
+        purged_at=datetime(2026, 11, 4, 10, 0, tzinfo=timezone.utc),
+    )
+    write_canonical_purge_record(earlier, directory=directory)
+
+    def fail_fsync(path: Path) -> None:
+        if path == directory:
+            raise OSError("directory sync failed")
+
+    monkeypatch.setattr(purge_records, "_fsync_directory", fail_fsync)
+
+    with pytest.raises(PurgeRecordError, match="Could not replace"):
+        write_canonical_purge_record(current, directory=directory)
+
+    assert read_purge_records(directory=directory) == ()
+    assert read_provisional_purge_records(directory=directory) == (current,)
+    assert list(directory.glob("*.canonical")) == []
+
+
+def test_failed_state_fsync_keeps_the_previous_state_and_retry_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = get_purge_record_directory(tmp_path)
+    record = _record()
+    write = write_canonical_purge_record(record, directory=directory)
     state_path = _state_path(write.path)
-    state_stat = state_path.stat()
     real_fsync = purge_records.os.fsync
     fail_state = {"value": True}
-    fsynced_state: list[bool] = []
 
     def flaky_fsync(descriptor: int) -> None:
-        stat_result = purge_records.os.fstat(descriptor)
-        is_state = (stat_result.st_dev, stat_result.st_ino) == (
-            state_stat.st_dev,
-            state_stat.st_ino,
-        )
-        if is_state:
-            fsynced_state.append(True)
-            if fail_state["value"]:
-                fail_state["value"] = False
-                raise OSError("state fsync failed")
+        if fail_state["value"]:
+            fail_state["value"] = False
+            raise OSError("state fsync failed")
         real_fsync(descriptor)
 
     monkeypatch.setattr(purge_records.os, "fsync", flaky_fsync)
@@ -147,12 +165,12 @@ def test_commit_retry_fsyncs_a_matching_state_byte(
     ):
         commit_purge_record(write)
 
-    assert state_path.read_bytes() == b"1"
-    assert fsynced_state
+    assert state_path.read_bytes() == b"0"
+    assert read_purge_records(directory=directory) == ()
 
-    fsynced_state.clear()
     commit_purge_record(write)
-    assert fsynced_state
+    assert state_path.read_bytes() == b"1"
+    assert read_purge_records(directory=directory) == (record,)
 
 
 def test_existing_committed_record_wins(tmp_path: Path) -> None:
@@ -176,6 +194,19 @@ def test_missing_state_file_is_provisional(tmp_path: Path) -> None:
     record = _record()
     write = write_canonical_purge_record(record, directory=directory)
     _state_path(write.path).unlink()
+
+    assert read_purge_records(directory=directory) == ()
+    assert read_provisional_purge_records(directory=directory) == (record,)
+
+    commit_purge_record(write)
+    assert read_purge_records(directory=directory) == (record,)
+
+
+def test_empty_state_file_is_provisional_and_rewritable(tmp_path: Path) -> None:
+    directory = get_purge_record_directory(tmp_path)
+    record = _record()
+    write = write_canonical_purge_record(record, directory=directory)
+    _state_path(write.path).write_bytes(b"")
 
     assert read_purge_records(directory=directory) == ()
     assert read_provisional_purge_records(directory=directory) == (record,)
@@ -328,11 +359,12 @@ def test_record_rejects_a_non_datetime_timestamp() -> None:
         PurgeRecord(organization_id=uuid.uuid4(), purged_at="not-a-datetime")  # type: ignore[arg-type]
 
 
-def test_write_failure_after_link_removes_the_record(
+def test_write_failure_after_link_keeps_provisional_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     directory = get_purge_record_directory(tmp_path)
     directory.mkdir(parents=True)
+    record = _record()
 
     def fail_fsync(path: Path) -> None:
         if path == directory:
@@ -341,11 +373,15 @@ def test_write_failure_after_link_removes_the_record(
     monkeypatch.setattr(purge_records, "_fsync_directory", fail_fsync)
 
     with pytest.raises(PurgeRecordError, match="Could not write"):
-        write_canonical_purge_record(_record(), directory=directory)
+        write_canonical_purge_record(record, directory=directory)
 
-    assert list(directory.glob("*.json")) == []
-    assert list(directory.glob("*.state")) == []
+    assert [path.name for path in directory.glob("*.json")] == [
+        f"{record.organization_id}.json"
+    ]
+    assert list(directory.glob("*.state"))
     assert list(directory.glob("*.canonical")) == []
+    assert read_purge_records(directory=directory) == ()
+    assert read_provisional_purge_records(directory=directory) == (record,)
 
 
 def test_commit_failure_leaves_provisional_evidence(
@@ -487,10 +523,13 @@ def test_existing_directory_ancestors_are_fsynced_on_retry(
 def test_facade_exposes_the_purge_record_surface() -> None:
     from quickscale_core import runtime
 
+    assert runtime.PURGE_RECORD_SCHEMA_VERSION is PURGE_RECORD_SCHEMA_VERSION
     assert runtime.PurgeRecord is PurgeRecord
     assert runtime.PurgeRecordError is PurgeRecordError
+    assert runtime.PurgeRecordWrite is PurgeRecordWrite
     assert runtime.commit_purge_record is commit_purge_record
     assert runtime.get_purge_record_directory is get_purge_record_directory
     assert runtime.read_provisional_purge_records is read_provisional_purge_records
     assert runtime.read_purge_records is read_purge_records
+    assert runtime.remove_canonical_purge_record is remove_canonical_purge_record
     assert runtime.write_canonical_purge_record is write_canonical_purge_record

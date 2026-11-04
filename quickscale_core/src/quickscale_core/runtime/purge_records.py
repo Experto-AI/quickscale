@@ -1,8 +1,9 @@
 """Public durable purge-record surface for the QuickScale runtime facade.
 
 ``orgs`` writes a provisional record inside its organization-purge
-transaction and marks it committed at the commit boundary; the restore
-re-application step reads the committed and provisional records back.  The
+transaction and marks it committed at the commit boundary; the future restore
+re-application step is intended to read the committed and provisional records
+back.  The
 implementation lives in :mod:`quickscale_core.purge_records`; module code
 imports these names through ``quickscale_core.runtime`` so it never names a
 ``dr_engine`` internal.

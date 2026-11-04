@@ -249,6 +249,37 @@ def test_failed_mark_leaves_provisional_evidence(
 
 
 @pytest.mark.django_db(transaction=True)
+def test_interruption_after_the_record_write_keeps_provisional_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An interruption after the write must not delete the only external evidence."""
+    organization = Organization.objects.create(
+        name="Durable Write Interruption",
+        slug="durable-write-interruption",
+    )
+    real_write = _purge_support._PurgeSupportMixin._write_canonical_durable_purge_record
+
+    def write_then_interrupt(self: Any, tombstone: OrganizationTombstone) -> Any:
+        real_write(self, tombstone)
+        raise KeyboardInterrupt("interrupted after the record write")
+
+    monkeypatch.setattr(
+        _purge_support._PurgeSupportMixin,
+        "_write_canonical_durable_purge_record",
+        write_then_interrupt,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        _purge(organization, base_dir=tmp_path)
+
+    assert Organization.objects.filter(pk=organization.pk).exists()
+    assert read_purge_records(directory=_record_directory(tmp_path)) == ()
+    records = read_provisional_purge_records(directory=_record_directory(tmp_path))
+    assert [record.organization_id for record in records] == [organization.pk]
+
+
+@pytest.mark.django_db(transaction=True)
 def test_dry_run_writes_no_record(tmp_path: Path) -> None:
     organization = Organization.objects.create(
         name="Durable Dry Run",

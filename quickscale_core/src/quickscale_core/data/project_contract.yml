@@ -817,6 +817,14 @@ steps:
     adoption_steps:
       - "Update the QuickScale dependency to this release: the shared `ReadOnlyAdminMixin.get_readonly_fields` returns the union of the model fields, the concrete admin's declared `readonly_fields`, and `_extra_readonly_fields`, so a read-only admin's computed field renders read-only instead of raising `FieldError` on the change view. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a project that copied the old mixin into its own admin replaces the copy with the runtime mixin."
 
+  - id: sa339a-operator-read-scope-capability
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.89.0"
+    title: "Adopt the operator read-scope capability"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.CAPABILITIES` lists the `operator_read_scope_providers` capability, so a management command that must read every tenant's rows collects the installed provider's audited `command_operator_read_scope(command=…, reason=…)` scope through `collect_capabilities` instead of naming another module's package. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
   - id: sa339b-durable-purge-record
     class: package
     package_minimum: "0.90.0"
@@ -824,3 +832,11 @@ steps:
     title: "Adopt the durable organization-purge record"
     adoption_steps:
       - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exposes the durable purge-record surface (`PurgeRecord`, `write_canonical_purge_record`, `commit_purge_record`, `read_purge_records`, `read_provisional_purge_records`, and `remove_canonical_purge_record`), and `quickscale_orgs_purge_organization` writes a provisional record inside its transaction and marks it committed at the commit boundary. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a caller that wrapped the purge command in its own transaction or disabled autocommit must now run it as a top-level transaction, because the command refuses to delete without a record it can commit."
+
+  - id: sa339b-durable-purge-record-surface
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.89.0"
+    title: "Adopt the completed durable purge-record surface"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` also exposes `PURGE_RECORD_SCHEMA_VERSION`, and the purge-record state sidecar is published atomically, so an interruption can no longer leave an empty canonical state file that readers and retries reject. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."

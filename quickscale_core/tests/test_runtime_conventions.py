@@ -337,6 +337,7 @@ class TestCollectCapabilities:
             "account_deletion_handlers",
             "anonymize_handlers",
             "notification_templates",
+            "operator_read_scope_providers",
             "organization_cache_invalidation_hooks",
             "organization_cache_keys",
             "organization_pricing_url_hooks",
