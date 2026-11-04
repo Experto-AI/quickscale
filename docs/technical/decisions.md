@@ -389,13 +389,13 @@ manifest; it and the dump's capture metadata record `manifest_version`, module `
 and `project_migration_hashes`. The media manifest records each captured file's snapshot-relative
 path and SHA-256 checksum, or an explicit empty capture when the project has no media root.
 
-A format change MUST bump `manifest_version`. Version 1 artifacts remain restorable as database-only
-recovery points and MUST warn that they carry no captured media. Restore MUST refuse a missing or
-unknown version, a manifest without project identity, any recorded migration file that is absent or
-changed, and a newer installed migration unless the caller completes the forward migration after
-restore. A restore MUST hold an advisory lock for its whole run. Media sync MUST copy the captured
-set and MUST refuse a damaged capture; only a version 1 snapshot may read live media and MUST name
-that source. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
+A format change MUST bump `manifest_version`. Version 1 artifacts stay database-only and MUST warn
+they carry no media. Capture MUST refuse while the database has an unapplied migration, so the
+recorded identity matches the dump. Restore MUST refuse a missing or unknown version, a manifest
+without project identity, any recorded migration file absent or changed, and a newer installed
+migration unless the caller completes the forward migration, and MUST hold a restore lock for its
+whole run. Media sync MUST copy the captured set, refuse a damaged capture, and name version 1 live
+reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
 
 ---
 

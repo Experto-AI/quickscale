@@ -139,6 +139,8 @@ files.
   `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated backup role is configured,
   otherwise `DATABASE_URL` — never the restricted runtime role; the engine refuses
   a `NOBYPASSRLS` role
+- ✅ Capture MUST refuse while the database has an unapplied migration, so the
+  recorded module and project migration identity describes the dumped schema
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`

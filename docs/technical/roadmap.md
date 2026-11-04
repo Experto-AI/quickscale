@@ -45,7 +45,6 @@ production operations keep their existing gates.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA342 | Make backup migration identity describe the captured schema | 3 | — | Required |
 | SA343 | Use the privileged migration launcher after forward restore | 3 | — | Required |
 | SA344 | Dispatch background restore only after commit | 2 | — | Required |
 | SA345 | Restore tenant context through database failures | 2 | — | Required |
@@ -75,10 +74,9 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 |---|---|---|---|---|---|
 | SA351 | coherence `publish-context-conformance`; gap 36 | 2-full | 1 | — | A |
 | SA344 | tech `dr-restore-dispatch-before-commit` | 2-full | 2 | — | A |
-| SA342 | tech `dr-capture-records-unapplied-migrations` | 2-full | 3 | — | A |
 | SA352 | tech `publish-prepare-overwrites-recovery-backup` | 2-full | 1 | SA351 | B |
 | SA345 | tech `orgs-contextvar-leak-on-db-error` | 2-full | 2 | SA344 | B |
-| SA343 | tech `dr-forward-migrate-restricted-role` | 2-full | 3 | SA342 | B |
+| SA343 | tech `dr-forward-migrate-restricted-role` | 2-full | 3 | — | B |
 | SA353 | tech `optional-blank-form-fields` | 2-full | 1 | SA352 | C |
 | SA348 (a) | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | SA345 | C |
 | SA346 | tech `cli-remove-leaves-path-dependency` | 2-full | 3 | SA343 | C |
@@ -101,7 +99,7 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | SA360 | H* |
 | SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1), SA356 (b) | J* |
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2), SA359 | K* |
-| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA342, SA343, SA344, SA345, SA360 | L* |
+| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA343, SA344, SA345, SA360 | L* |
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not
@@ -111,8 +109,8 @@ SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrella
 
 Waves A–I are earliest scheduling batches, not estimates of equal duration. Within a wave, different
 tracks can run together once their own predecessors are satisfied; no global wait for unrelated
-tracks is required. For example, A runs SA351 / SA344 / SA342 concurrently. B runs SA352 / SA345 /
-SA343, with the two DR identity/role changes serialized on track 3 to protect shared fixtures.
+tracks is required. For example, A runs SA351 / SA344 concurrently. B runs SA352 / SA345 /
+SA343, with DR identity/role changes serialized on track 3 to protect shared fixtures.
 An optional `*` wave can overlap required work on other tracks; an unactivated optional item never
 blocks a required item. A failed prerequisite skips only its dependents; continue ready independent
 work. There is one active delivery candidate per track and one serialized merge queue into `v90`.
@@ -123,7 +121,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 |---|---|---|---|---|
 | 1 | SA351 | yes | after registry/projection controls | after review and gates |
 | 2 | SA344 | yes | after commit/rollback dispatch controls | after review and gates |
-| 3 | SA342 | yes | after applied-schema capture controls | after review and gates |
+| 3 | SA343 | yes | after forward-restore launcher controls | after review and gates |
 
 ### Ownership and merge coordination
 
@@ -308,15 +306,7 @@ resolved merely because these tasks pass.
 
 - [x] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
-- [ ] **SA342 — Make backup migration identity describe the captured schema.**
-
-  Own DR `_metadata.py`, `_capture.py` and capture/compatibility tests. Prefer the bounded fail-closed
-  pending-migration preflight over changing artifact identity semantics unless discovery proves it
-  inadequate; cover module and host-owned apps, replacement/squashed migrations and the dump boundary.
-  Acceptance on a scratch PostgreSQL project: installed/unapplied `0002` cannot produce an artifact
-  falsely labeled as current schema; direct restore compatibility never accepts that mismatch. A
-  fully migrated capture still works. Preserve existing artifacts/readers; no production restore or
-  historical backup rewrite. Explain any newly refused pre-migration workflow to operators.
+- [x] **SA342 — Make backup migration identity describe the captured schema.**
 
 - [ ] **SA343 — Use the privileged migration launcher after forward restore.**
 

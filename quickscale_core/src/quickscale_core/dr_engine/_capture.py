@@ -317,7 +317,11 @@ def _resume_new_artifact(
     now: datetime,
     backup_connection: _connection.ResolvedBackupConnection,
 ) -> tuple[Any, Path]:
-    """Build the dump artifact for one found on disk or captured during resume."""
+    """Build a new dump artifact during resume.
+
+    A dump left on disk without a recorded artifact is refused because its
+    capture-time migration identity cannot be proven.
+    """
     candidate_dump_files = sorted(
         path for path in database_directory.iterdir() if path.is_file()
     )
@@ -326,44 +330,30 @@ def _resume_new_artifact(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because multiple database dump candidates were found."
         )
 
-    database_server_version: str | None = None
-    database_server_major: int | None = None
-    dump_client_version: str | None = None
-    dump_client_major: int | None = None
-
     if candidate_dump_files:
-        local_path = candidate_dump_files[0]
-        _primitives._ensure_private_file(local_path)
-        backup_format = _recovery._detect_restore_file_format(local_path)
-        if backup_format == "pg_dump_custom":
-            (
-                database_server_version,
-                database_server_major,
-                dump_client_version,
-                dump_client_major,
-            ) = _metadata._require_postgresql_18_contract(
-                database_engine=engine,
-                executable="pg_dump",
-                operation="backup capture resume",
-            )
-    else:
-        (
-            local_path,
-            backup_format,
-            filename,
-            database_server_version,
-            database_server_major,
-            dump_client_version,
-            dump_client_major,
-        ) = _metadata._create_database_dump(
-            engine,
-            resolved_policy,
-            shell_runner=shell_runner,
-            now=now,
-            database_directory=database_directory,
-            operation="backup capture resume",
-            backup_connection=backup_connection,
+        raise _primitives.BackupError(
+            f"Cannot resume snapshot '{snapshot.snapshot_id}' because its existing "
+            "database dump was created before its migration identity was recorded; "
+            "capture a new snapshot instead."
         )
+
+    (
+        local_path,
+        backup_format,
+        filename,
+        database_server_version,
+        database_server_major,
+        dump_client_version,
+        dump_client_major,
+    ) = _metadata._create_database_dump(
+        engine,
+        resolved_policy,
+        shell_runner=shell_runner,
+        now=now,
+        database_directory=database_directory,
+        operation="backup capture resume",
+        backup_connection=backup_connection,
+    )
 
     checksum = _primitives._compute_sha256(local_path)
     size_bytes = local_path.stat().st_size
