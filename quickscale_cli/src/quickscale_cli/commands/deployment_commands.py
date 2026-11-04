@@ -80,9 +80,10 @@ def deploy() -> None:
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Verify each unadopted manual step's content/hash check, record the "
-        "verified generated-project contract adoption in .quickscale/state.yml, "
-        "and proceed."
+        "Record the verified manual and informational generated-project "
+        "contract steps in .quickscale/state.yml and proceed; deploy rewrites "
+        "no managed file or region, so those steps stay pending for apply or "
+        "update. Complete the manual steps 'quickscale status' lists first."
     ),
 )
 def railway(

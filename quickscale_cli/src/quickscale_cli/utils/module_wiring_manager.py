@@ -387,7 +387,12 @@ def _write_wiring_files(
                 f"untouched: {missing}. Add each pair, then run "
                 "'quickscale apply --confirm-contract-adoption' (or "
                 "'quickscale update' when the project embeds modules) to "
-                "refresh and record the region.",
+                "refresh and record the region. That flag records every "
+                "pending contract step, including manual steps you have not "
+                "completed; 'quickscale status' lists the pending manual "
+                "steps, so complete them first. When a managed/region step "
+                "is the only pending step, a plain 'quickscale apply' (or "
+                "'quickscale update') records it.",
                 fg="yellow",
             )
     except Exception as error:

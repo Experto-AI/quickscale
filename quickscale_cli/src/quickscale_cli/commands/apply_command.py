@@ -9,7 +9,6 @@ resolves collaborators through the sibling modules that define them
 
 from __future__ import annotations
 
-import shlex as shlex
 from pathlib import (
     Path as Path,
 )
@@ -216,9 +215,10 @@ import quickscale_cli.commands._steps as _steps
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Verify each unadopted manual step's content/hash check, record the "
-        "verified generated-project contract adoption in .quickscale/state.yml, "
-        "and proceed."
+        "Record all pending generated-project contract steps in "
+        ".quickscale/state.yml and proceed. Each unadopted manual step's "
+        "content/hash check is verified first; complete the manual steps "
+        "'quickscale status' lists before using this flag."
     ),
 )
 @_interaction.non_interactive_option
@@ -331,14 +331,15 @@ def apply(
         if adopted is None:
             # A concurrent apply landed between the pre-lock read and the
             # lock.  The desired configuration in memory may be stale, so do
-            # not act on it: ask the operator to re-run against the current
-            # state instead of applying a stale desired snapshot.
+            # not act on it: ask the operator to re-run their actual command
+            # against the current state.  Do not print a rebuilt command here:
+            # it would drop the operator's other options, and adding the
+            # confirmation flag would widen a mechanical retry into a full
+            # manual adoption.
             click.secho(
                 "\n⚠️  The project configuration changed while waiting for "
-                "the state lock. Re-run the same command "
-                f"(quickscale apply {shlex.quote(str(config))} "
-                "--confirm-contract-adoption) to "
-                "apply the current configuration.",
+                "the state lock. Re-run the original command to apply the "
+                "current configuration.",
                 fg="yellow",
                 err=True,
             )

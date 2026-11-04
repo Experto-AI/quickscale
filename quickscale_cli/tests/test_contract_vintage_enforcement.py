@@ -20,7 +20,6 @@ import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands.apply_support as _apply_support
 
 import json
-import shlex
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -1167,6 +1166,23 @@ def test_deploy_confirm_contract_adoption_records(
     assert reloaded.project.project_contract == "0.87.0"
 
 
+def test_confirmation_flag_help_states_each_command_scope() -> None:
+    """The flag help names the pending steps each command records."""
+    for command in (apply_command.apply, _module_update.update):
+        result = CliRunner().invoke(command, ["--help"])
+        assert result.exit_code == 0, result.output
+        help_text = " ".join(result.output.split())
+        assert "Record all pending generated-project contract steps" in help_text
+        assert "'quickscale status' lists" in help_text
+
+    deploy = CliRunner().invoke(deployment_commands.railway, ["--help"])
+    assert deploy.exit_code == 0, deploy.output
+    deploy_help = " ".join(deploy.output.split())
+    assert "manual and informational generated-project contract steps" in deploy_help
+    assert "deploy rewrites no managed file or region" in deploy_help
+    assert "apply or update" in deploy_help
+
+
 def test_apply_refuses_before_normalizing_config(tmp_path: Path) -> None:
     project = tmp_path / "example"
     project.mkdir()
@@ -1373,11 +1389,52 @@ def test_apply_adoption_aborts_when_configuration_changes_under_lock(
     assert result.exit_code != 0
     assert execute.call_count == 0
     regenerate.assert_not_called()
-    assert shlex.quote(str(config_path)) in result.output
-    assert "--confirm-contract-adoption" in result.output
+    assert "Re-run the original command" in result.output
+    assert "--confirm-contract-adoption" not in result.output
     reloaded = ProjectStateManager(tmp_path).load_state()
     assert reloaded is not None
     assert reloaded.project.adopted_contract_steps == []
+
+
+def test_apply_mechanical_retry_does_not_add_the_confirmation_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A mechanical-only retry repeats the original command without the flag."""
+    non_mechanical = tuple(
+        step.id
+        for step in load_project_contract_vintage().steps
+        if step.step_class not in MECHANICAL_CONTRACT_STEP_CLASSES
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=non_mechanical)
+    StateManager(tmp_path).save(state)
+    context = SimpleNamespace(
+        existing_state=state,
+        qs_config=SimpleNamespace(
+            modules={}, project=SimpleNamespace(package="example")
+        ),
+        delta=SimpleNamespace(has_changes=False),
+        output_path=tmp_path,
+        has_pending_post_embed_recovery=False,
+    )
+    _patch_apply_preflight(monkeypatch, tmp_path, context)
+
+    def _refresh(ctx: object) -> None:
+        ctx.delta = SimpleNamespace(has_changes=True)
+
+    monkeypatch.setattr(_context, "_refresh_context_after_lock", _refresh)
+
+    result = CliRunner().invoke(
+        apply_command.apply,
+        [str(tmp_path / "quickscale.yml")],
+    )
+
+    assert result.exit_code != 0
+    assert "Re-run the original command" in result.output
+    assert "--confirm-contract-adoption" not in result.output
+    reloaded = ProjectStateManager(tmp_path).load_state()
+    assert reloaded is not None
+    assert reloaded.project.adopted_contract_steps == list(non_mechanical)
 
 
 def test_adoption_records_hashes_without_dropping_legacy_module_tracking(
@@ -2004,6 +2061,8 @@ def test_status_missing_marker_repair_sequence(
     assert before.exit_code == 0, before.output
     assert "Makefile [module make targets]: missing marker pair" in before.output
     assert "quickscale apply --confirm-contract-adoption" in before.output
+    assert "records every pending contract step" in before.output
+    assert "'quickscale status' lists the pending manual steps" in before.output
 
     makefile.write_text(
         ".DEFAULT_GOAL := help\n"
