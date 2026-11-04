@@ -101,6 +101,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A capture refuses unapplied migrations.** Backup capture stops before writing a dump while
     the database has an unapplied migration, so the recorded migration identity always describes
     the captured schema; a fully migrated capture is unchanged.
+  - **Forward restore migrates under the privileged role.** A DR snapshot restore runs its forward
+    migration in a fresh privileged command bound to the restored target, so a backup behind the
+    installed modules applies its schema while the serving connection stays restricted.
   - **A rolled-back restore request launches no child.** The backups restore dispatch registers its
     `quickscale_backups_restore` child with `transaction.on_commit`, so a caller transaction that
     rolls back starts no restore; the claim is still persisted immediately, the outermost commit

@@ -68,26 +68,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       ]
     },
     {
-      "id": "dr-forward-migrate-restricted-role",
-      "severity": "S2",
-      "category": "VI",
-      "title": "Forward restore migrates using the restricted serving role",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_core/src/quickscale_core/dr_engine/adapter.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04",
-      "fix_files": [
-        "quickscale_core/src/quickscale_core/dr_engine/adapter.py",
-        "quickscale_core/tests/test_dr_engine_adapter.py"
-      ]
-    },
-    {
       "id": "cli-remove-leaves-path-dependency",
       "severity": "S2",
       "category": "I",
@@ -418,12 +398,11 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); two prior watchlist IDs promoted. No accepted items.
+Open: **S1 0 · S2 4 · S3 9 · S4 0**. Eleven new IDs; two prior watchlist IDs promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-capture-records-unapplied-migrations` | S2 | IX | Backup metadata claims installed migrations were applied | Small | High | new |
-| `dr-forward-migrate-restricted-role` | S2 | VI | Forward restore migrates using the restricted serving role | Small | High | new |
 | `cli-remove-leaves-path-dependency` | S2 | I | Module removal leaves a dependency on its deleted directory | Small | High | new |
 | `spa-org-selection-session-stale` | S2 | I | Workspace navigation leaves the server using the previous organization | Small | High | new |
 | `orgs-contextvar-leak-on-db-error` | S2 | III | Organization scope cleanup can leave tenant context active | Small | High | carried (promoted) |
@@ -459,26 +438,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 - **Deliberate?** No justification found; directory hashing is deliberate, its equivalence to applied state is not. Long-standing collector behavior.
 
 
-### Finding 2: Forward restore migrates using the restricted serving role
-
-**ID:** `dr-forward-migrate-restricted-role` · **Status:** open
-
-- **Severity:** S2 · High × Common; zero unverified preconditions · standard generated Docker/Railway database-role separation and supported forward restore · violates the post-restore migrate/check promise.
-- **Category / Confidence:** VI · High: CLI bridge, settings, privileged child connection and migration caller traced; independent cold verification. Database failure is a paper replay using verified PostgreSQL 18 ownership semantics.
-- **Location:** `dr_engine/adapter.py:305–326`, `execute_database_restore`; `_connection.py:65–102`; generated `settings/local.py.j2:144–155` and runtime database selector.
-- **Defect:** `pg_restore` receives a separately resolved privileged connection; subsequent in-process Django `migrate` retains the restricted default connection.
-- **Failure scenario:** Restore an accepted `0001` snapshot with additive `0002` installed, using generated defaults with privileged `DATABASE_URL` and restricted `RUNTIME_DATABASE_URL`. Restore commits `0001`; migration then attempts an ALTER under the runtime role and fails, leaving the app behind its installed schema. Paper replay.
-- **Evidence:** Adapter passes `allow_forward=True`, then calls `call_command("migrate", "--noinput", stdout=migrate_buffer)`. `_connection` explicitly keeps privileged credentials out of Django `DATABASES`. The CLI invokes the adapter bridge without the privileged migrate environment.
-- **Refutation:** The ordinary `up` migration helper and `predeploy.sh` correctly elevate sanctioned migration commands, but neither wraps this bridge. The bridge directly calls the registered adapter function; success tests mock `call_command`. A same-schema restore needing no DDL masks the defect only in that configuration cell.
-- **Fix:** Run the post-restore migration through a fresh, target-bound privileged command process using the existing role-selection mechanism, then run checks under the intended role; propagate failures. **Effort:** Small.
-- **Fix files:** `dr_engine/adapter.py`, adapter tests; reuse the existing privileged launcher rather than weakening the serving-role guard. **Depends on:** none.
-- **Verification:** On disposable PostgreSQL 18, restore `0001`, apply additive `0002`, assert migrated schema and successful check while the serving connection remains restricted.
-- **Fix risk:** Preserve target identity, output/error handling and explicit restore gates. Do not globally switch the running Django process to the owner role.
-- **Detection signal:** Restore child succeeds, then adapter raises permission denied / must be owner during `migrate`; application missing-column errors follow.
-- **Deliberate?** No intentional exception found. In-process migration originated in `f5da1b36b`; the later privileged pg-tool fix did not cover this step.
-
-
-### Finding 3: Module removal leaves a dependency on its deleted directory
+### Finding 2: Module removal leaves a dependency on its deleted directory
 
 **ID:** `cli-remove-leaves-path-dependency` · **Status:** open
 
@@ -497,7 +457,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 - **Deliberate?** No documentation requiring manual dependency removal found. Removal transaction is long-standing (`91beb064f`).
 
 
-### Finding 4: Workspace navigation leaves the server using the previous organization
+### Finding 3: Workspace navigation leaves the server using the previous organization
 
 **ID:** `spa-org-selection-session-stale` · **Status:** open
 
@@ -516,7 +476,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 - **Deliberate?** No justification for session/UI mismatch. The document view explicitly explains its session write. Existing route-only test masks the failure.
 
 
-### Finding 5: Organization scope cleanup can leave tenant context active
+### Finding 4: Organization scope cleanup can leave tenant context active
 
 **ID:** `orgs-contextvar-leak-on-db-error` · **Status:** open
 
@@ -534,7 +494,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 - **Deliberate?** No sound suppression found; the public helper promises restoration. Long-standing (`7a690a950`). Prior watchlist promoted because its library-context liveness gate was too narrow, rather than because new source or a production incident was discovered. Chain details: held in the private companion.
 
 
-### Finding 7: CRM list serialization performs per-row database lookups
+### Finding 5: CRM list serialization performs per-row database lookups
 
 **ID:** `crm-list-n-plus-one` · **Status:** open
 
@@ -543,7 +503,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Annotate scoped counts/membership and prefetch scoped tags to cached attributes; preserve prefetches when scoping. Assert query count stays bounded from 1 to 50 rows and retain cross-tenant redaction assertions. **Effort:** Small. **Confidence:** High for query multiplicity, static end-to-end trace. **Depends on:** none. Long-standing; no intentional performance trade-off found.
 
 
-### Finding 8: Concurrent notes can move contact recency backwards
+### Finding 6: Concurrent notes can move contact recency backwards
 
 **ID:** `crm-contact-timestamp-regresses` · **Status:** open
 
@@ -552,7 +512,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Conditional atomic update only when timestamp is null or older; replay the A/B interleaving and assert max(t1,t2). **Effort:** Small. **Confidence:** High, paper interleaving; no runtime race executed. **Depends on:** none. Fix risk: preserve existing behavior when editing an old note (currently no update). Introduced in `f5af17719`.
 
 
-### Finding 9: Blank optional fields prevent form submission
+### Finding 7: Blank optional fields prevent form submission
 
 **ID:** `optional-blank-form-fields` · **Status:** open
 
@@ -561,7 +521,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Permit empty strings for non-required fields or normalize before typed validation; test blank optional email/URL/constrained text still submits while nonempty invalid values fail. **Effort:** Small. **Confidence:** High. **Depends on:** none. Preserve server string payload shape; long-standing since `c0dea7237`.
 
 
-### Finding 10: Incremental Docker apply rejects its own running backend
+### Finding 8: Incremental Docker apply rejects its own running backend
 
 **ID:** `cli-up-rejects-own-running-port` · **Status:** open
 
@@ -570,7 +530,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Recognize the same project's existing port owner or delegate publication conflict detection to Compose; test running-own-backend succeeds and unrelated process conflict remains clear. **Effort:** Small. **Confidence:** High, source/paper trace; no Docker execution. **Depends on:** none. Long-standing port check (`3483bac43`).
 
 
-### Finding 11: Publish endpoints turn overlong fields into HTTP 500
+### Finding 9: Publish endpoints turn overlong fields into HTTP 500
 
 **ID:** `publication-model-bounds` · **Status:** open
 
@@ -579,7 +539,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Validate constrained scalar fields and generated slugs before persistence, returning shaped400 field errors; assert boundary200/201 and tag50/51. **Effort:** Small. **Confidence:** High, paper trace. **Depends on:** none. Do not change valid duplicate-slug409 handling. Full class locations: blog services/model fields above; listings services/model fields above.
 
 
-### Finding 12: Publish retry overwrites the original dependency backup
+### Finding 10: Publish retry overwrites the original dependency backup
 
 **ID:** `publish-prepare-overwrites-recovery-backup` · **Status:** open
 
@@ -588,7 +548,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Preserve/refuse an outstanding backup and add failure/interrupt cleanup to shell publication. Assert repeated prepare plus restore returns byte-identical original. **Effort:** Small. **Confidence:** High, reproduced. **Depends on:** none. Comment's “most recent unedited copy” rationale is stale on retry: the second copy is already edited. Long-standing `d95eda065`.
 
 
-### Finding 13: Admin bulk deletion leaves deleted social content cached
+### Finding 11: Admin bulk deletion leaves deleted social content cached
 
 **ID:** `social-cache-bulk-invalidation` · **Status:** open
 
@@ -597,7 +557,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
 
 
-### Finding 14: Partial social URL saves retain stale public destinations
+### Finding 12: Partial social URL saves retain stale public destinations
 
 **ID:** `social-save-update-fields-derived-state` · **Status:** open
 
@@ -606,7 +566,7 @@ Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); t
 **Fix / verification:** Include derived fields when their inputs are partially saved, respecting empty update_fields no-op; reload then assert public link/embed payload reflects the new URL. **Effort:** Small. **Confidence:** High, end-to-end source plus Django6.0 update_fields semantics. **Depends on:** none. Fix risk: avoid accidentally persisting unrelated in-memory edits.
 
 
-### Finding 15: Backup subprocess changes valid database passwords
+### Finding 13: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -634,7 +594,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | Social public/admin/model | V public System-org payload and org cache keys; operator admin policy | V URL/provider/model validation, safe payload; V admin CSRF | V configured TTL; N/A public list remote fetch | `social-save-update-fields-derived-state`, `social-cache-bulk-invalidation`; V ordinary save/delete on_commit cache invalidation |
 | Analytics | V viewer dashboard; anonymous-ID configuration; no tenant data query | V startup config, JSON HTML escaping; N/A safe read CSRF | U vendor shutdown/aggregate deadline | N/A once-only: explicitly best effort; V initialization/capture failure log |
 | Storage/inventory | V staff-only Markdownx; owner keys; inventory single capability + command-only audited scope | V safe paths/formats/size/dimensions/symlink checks; N/A web CSRF on local command | V streaming/spooling; U live cloud IAM/limits | V partial provider-delete errors fail; V report-only inventory; U row-level media lifecycle |
-| Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`, `dr-forward-migrate-restricted-role`; V metadata relink errors visible |
+| Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`; V metadata relink errors visible |
 | CLI apply/update/remove/up/generator | N/A remote request auth; local operator; V config/module/path checks | V explicit argv, no shell in traced paths; V prompts/locks | V subprocess deadlines; U every Git/network subprocess deadline | V apply staging/update journal; `cli-remove-leaves-path-dependency`, `cli-up-rejects-own-running-port`; V failure exit paths |
 | Maintainer migration | N/A request auth; operator-controlled source/destination | V distinct roots, disposable-recipient/stage checks, static launcher grammar | V verification subprocess timeout | V clean-tree guard, partial-report failure; U hard-crash recovery outside staged regeneration |
 | CI / publish | V read token default; publish OIDC/job env; U external protections | V SHA-pinned actions, fixed-scope artifact; N/A browser CSRF | U full workflow total deadline; V scanner timeouts/checksums | V same-run build→artifact→publish; `publish-prepare-overwrites-recovery-backup`; V gates fail; U external publisher policy |
@@ -643,7 +603,7 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 
 ## Fix order and batching
 
-1. Fix backup migration identity and forward migration role in separate PRs/tests, coordinating shared DR tests. Neither depends on the other; both are needed for trustworthy recovery.
+1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
 2. Fix tenant-scope cleanup with its PostgreSQL regression. This has no dependency on DR or UI work. Security details are in the private companion.
 3. Remove dependency pruning/rollback is one CLI PR; busy-own-port handling is a separate independent PR. Coordinate any shared lifecycle fixture edits.
 4. Workspace navigation is one frontend PR across both selectors. Blank optional fields is independent form code.
@@ -663,7 +623,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - **Forms:** backend paths clean at inspected validation/CSV/retention safeguards; frontend optional blank defect.
 - **Notifications/analytics:** no new qualifying defect in fully read views/services and delivery/webhook/settings paths; provider runtime/retention remains partial/unverified.
 - **Social:** model/admin/public paths read; partial-save and bulk-delete invalidation findings.
-- **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity, forward role and password findings; large report/admin portions partial.
+- **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity and password findings; large report/admin portions partial.
 - **CLI/core generator:** removal and own-port findings; recovery/adoption mechanisms inspected, several internals sampled.
 - **Maintainer/release:** repeated-prepare recovery finding; workflow trust checks clean for inspected source; external policy unverified.
 - **Frontend/devtools:** traced org/form paths produce findings; remaining UI/AST rewrites sampled, no whole-subsystem clean claim.
@@ -694,7 +654,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 
 ## Tooling gaps
 
-- Real PostgreSQL role-separated recovery fixture should test installed-versus-applied migration identity and forward restore (`dr-capture-records-unapplied-migrations`, `dr-forward-migrate-restricted-role`). Current mocked migration success cannot catch the role mismatch.
+- Real PostgreSQL role-separated recovery fixture coverage: applied migration identity and forward restore are now exercised in `quickscale_modules/backups/tests/test_restore_drill.py`.
 - A shared context-scope failure regression should assert restoration after setup/body/cleanup errors, including None/nesting (`orgs-contextvar-leak-on-db-error`).
 - Installed/applied removal fixture should check no dependency points at deleted module paths and rollback includes lock files (`cli-remove-leaves-path-dependency`); same-project running-container fixture covers `cli-up-rejects-own-running-port`.
 - Browser/session test must cross SPA selection and flat backend content (`spa-org-selection-session-stale`); route-only assertions miss it. Table-driven blank/required/typed fields catch `optional-blank-form-fields`.
@@ -728,7 +688,7 @@ Twenty-two carried watchlist IDs; **no team-accepted current items**. “Not fir
 | `auth-email-verification-none` | the auth module ships `ACCOUNT_EMAIL_VERIFICATION="none"` with open registration | a capability is granted on an unverified email match | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
 | `auth-account-deletion-no-reauth` | the account-delete POST needs only session + CSRF | a threat model requires elevation for irreversible self-service deletion | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
 | `notifications-pre-signature-db-read` | Webhook settings lookup precedes signature verification; mirror-present path does existence plus row lookup and may synchronize fields. | sustained unauthenticated traffic to the webhook endpoint | **not fired / traffic unknown**: source verified; corrects prior “one exists()” claim. Deliberate no throttle by convention26. |
-| `media-storage-orphans` | deleting a blog/listing media row directly leaves its object behind; the org purge now deletes declared media and leaves a durable purge record, but row-level cleanup has no storage path | an erasure/retention obligation covers media objects | **not fired / obligation unknown**: org purge now deletes owner prefixes with tombstone retry and writes a durable record outside the restored database; direct row replacement/deletion and restore continuity remain broader lifecycle concerns. |
+| `media-storage-orphans` | deleting a blog/listing media row directly leaves its object behind; the org purge now deletes declared media, but row-level cleanup has no storage path | an erasure/retention obligation covers media objects | **not fired / obligation unknown**: org purge now deletes owner prefixes with tombstone retry; direct row replacement/deletion and restore continuity remain broader lifecycle concerns. |
 | `backups-artifact-path-trust` | download/restore/purge treat a restored row's paths as authoritative | a crafted/restored DB row reaches the backup admin | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
 
 
@@ -843,7 +803,6 @@ No new team answers were supplied. Historical “no delegated staff/no live uplo
 
 The previous log above is preserved verbatim. Current index contains only open/watchlist/accepted items; resolved historical IDs live here. Prior header snapshot was used only after independent enumeration.
 
-- 2026-11-04 — `dr-restore-dispatch-before-commit`: **resolved** (SA344). The background restore launch is registered with `transaction.on_commit` after the atomic claim: outer and nested-savepoint rollbacks launch no child, the outermost commit launches exactly one, and a spawn failure logs and rolls the claim back to its prior recoverable state. Disposable-PostgreSQL dispatch regressions cover the four cases with the destructive child mocked; this local ordering fix is not a durable cross-process delivery protocol.
 - 2026-11-04 — `region-drift-hint-bulk-adopts-manual-steps`: resolved (fix retained; current proof/hint code re-read; no regression in delta).
 - 2026-11-04 — `contract-content-check-unread`: resolved (fix retained; current proof/hint code re-read; no regression in delta).
 - 2026-11-04 — `apply-yes-auto-confirms-destructive-remote`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
@@ -868,7 +827,6 @@ The previous log above is preserved verbatim. Current index contains only open/w
 - 2026-11-04 — `auth-account-deletion-no-reauth`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
 - 2026-11-04 — `notifications-pre-signature-db-read`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
 - 2026-11-04 — `media-storage-orphans`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `media-storage-orphans`: **carried** (SA339 b groundwork). The org purge writes a durable record provisionally inside its top-level transaction and marks it committed at the commit boundary, so a failed write rolls the purge back and an aborted purge is never read as committed; a caller-owned outer transaction or disabled autocommit is refused before deletion. Row-level media deletion and restore re-application remain uncovered; arch `media-ownership-unmodeled` stays open for SA339 (c). Watchlist **22**.
 - 2026-11-04 — `backups-artifact-path-trust`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
 - 2026-11-04 — `social-cache-bulk-invalidation`: promoted (current reachable public API/action; prior liveness gate was too narrow; source not newly introduced).
 - 2026-11-04 — `allow-bypassrls-serving-undetected`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
@@ -940,3 +898,7 @@ The previous log above is preserved verbatim. Current index contains only open/w
 - 2026-11-04 — `dr-password-whitespace-stripped`: new open (S3; independent fresh sweep, confirmed/rechecked).
 
 Reconciliation counts against the previous current index: prior open0; still-open0; newly resolved0 (two already-resolved IDs reverified); regressed0; withdrawn0; watchlist promoted2; watchlist carried22; new open13; retired0 current watch items; total open15. Historical resolved/withdrawn/retired dispositions above remain in the log. Concurrent source drift was rechecked and fingerprinted in snapshot-final.json before this deliverable was written.
+
+Post-delivery reconciliation: `dr-forward-migrate-restricted-role` **resolved** by SA343 — the DR snapshot restore runs its forward migration in a fresh privileged child bound to the restored target, and a role-separated PostgreSQL drill asserts the actual post-restore check runs as the restricted role. Current open **14** (S1 0 · S2 5 · S3 9 · S4 0).
+
+Post-delivery reconciliation: `dr-restore-dispatch-before-commit` **resolved** by SA344 — the backups restore dispatch registers its child with `transaction.on_commit` after the atomic claim; outer and nested-savepoint rollbacks launch no child, the outermost commit launches exactly one, and a spawn failure logs and rolls the claim back to its prior recoverable state. Disposable-PostgreSQL dispatch regressions cover the four cases with the destructive child mocked; this local ordering fix is not a durable cross-process delivery protocol. Current open **13** (S1 0 · S2 4 · S3 9 · S4 0).

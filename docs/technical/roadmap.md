@@ -6,7 +6,7 @@
 
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
 owner-aware media deletion (SA338), and the read-only media inventory (SA339 a) are complete.
-The current implementation queue integrates the two open architecture findings, fifteen technical
+The current implementation queue integrates the two open architecture findings, thirteen technical
 findings, seven coherence items and nine open enforcement gaps from the three audits.
 Required tickets below close the unconditional findings for 0.90.0. SA339 remains optional until
 the first real upload or erasure; its production activation has a separate safety boundary below.
@@ -45,7 +45,6 @@ production operations keep their existing gates.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA343 | Use the privileged migration launcher after forward restore | 3 | — | Required |
 | SA345 | Restore tenant context through database failures | 2 | — | Required |
 | SA346 | Remove embedded dependencies with rollback | 3 | — | Required |
 | SA347 | Bind interrupted apply progress to immutable intent | 3 | — | Required |
@@ -74,10 +73,9 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA351 | coherence `publish-context-conformance`; gap 36 | 2-full | 1 | — | A |
 | SA352 | tech `publish-prepare-overwrites-recovery-backup` | 2-full | 1 | SA351 | B |
 | SA345 | tech `orgs-contextvar-leak-on-db-error` | 2-full | 2 | — | B |
-| SA343 | tech `dr-forward-migrate-restricted-role` | 2-full | 3 | — | B |
 | SA353 | tech `optional-blank-form-fields` | 2-full | 1 | SA352 | C |
 | SA348 (a) | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | SA345 | C |
-| SA346 | tech `cli-remove-leaves-path-dependency` | 2-full | 3 | SA343 | C |
+| SA346 | tech `cli-remove-leaves-path-dependency` | 2-full | 3 | — | C |
 | SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | SA353 | D |
 | SA348 (b) | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
 | SA347 (a) | arch `apply-resume-unbound-intent` — intent value and ledger | 2-full | 3 | SA346 | D |
@@ -87,7 +85,7 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
 | SA354 (b) | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
 | SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | SA347 (b) | F |
-| SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349, SA343 | G |
+| SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
 | SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
 | SA356 (a) | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
@@ -97,7 +95,7 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | SA360 | H* |
 | SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1), SA356 (b) | J* |
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2), SA359 | K* |
-| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA343, SA345, SA360 | L* |
+| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA345, SA360 | L* |
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not
@@ -107,8 +105,7 @@ SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrella
 
 Waves A–I are earliest scheduling batches, not estimates of equal duration. Within a wave, different
 tracks can run together once their own predecessors are satisfied; no global wait for unrelated
-tracks is required. For example, A runs SA351 concurrently. B runs SA352 / SA345 /
-SA343, with DR identity/role changes serialized on track 3 to protect shared fixtures.
+tracks is required. For example, A runs SA351 concurrently. B runs SA352 / SA345.
 An optional `*` wave can overlap required work on other tracks; an unactivated optional item never
 blocks a required item. A failed prerequisite skips only its dependents; continue ready independent
 work. There is one active delivery candidate per track and one serialized merge queue into `v90`.
@@ -119,7 +116,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 |---|---|---|---|---|
 | 1 | SA351 | yes | after registry/projection controls | after review and gates |
 | 2 | SA345 | yes | after tenant-context cleanup controls | after review and gates |
-| 3 | SA343 | yes | after forward-restore launcher controls | after review and gates |
+| 3 | SA346 | yes | after remove/dependency rollback controls | after review and gates |
 
 ### Ownership and merge coordination
 
@@ -299,14 +296,7 @@ resolved merely because these tasks pass.
 
 - [x] **SA342 — Make backup migration identity describe the captured schema.**
 
-- [ ] **SA343 — Use the privileged migration launcher after forward restore.**
-
-  Own `dr_engine/adapter.py`, launcher integration and adapter/role-separated recovery tests. Run
-  forward migration in a fresh target-bound privileged command using the existing role selector,
-  then check under the intended serving role. Never elevate Django's long-lived serving connection.
-  Acceptance on disposable PostgreSQL: restore `0001`, apply additive `0002`, verify schema/checks
-  and restricted serving role; child/migrate/check failures propagate with target identity and output
-  preserved. Preserve all existing restore gates and lock handling; no production database operation.
+- [x] **SA343 — Use the privileged migration launcher after forward restore.**
 
 - [ ] **SA346 — Remove embedded dependencies with rollback.**
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 from quickscale_core.dr_engine.primitives import BackupError
@@ -275,6 +278,120 @@ def build_database_plan(
 # ---------------------------------------------------------------------------
 
 
+def _combined_command_output(stdout: str, stderr: str) -> str:
+    """Join the two captured streams, dropping empty ones."""
+    return "\n".join(part.strip() for part in (stdout, stderr) if part and part.strip())
+
+
+def _resolve_post_restore_target() -> Any:
+    """Resolve the connection the restore used for the post-restore steps.
+
+    The backup connection carries the privileged credentials the destructive
+    tool needs; the default Django connection stays the restricted serving
+    role.  Resolving it again here keeps the migration bound to the same
+    database target the restore wrote.
+    """
+    from django.db import connections
+
+    import quickscale_core.dr_engine._connection as _connection
+
+    return _connection._resolve_backup_connection(connections["default"].settings_dict)
+
+
+def _restore_target_identity(connection: Any) -> str:
+    """Describe a restore target without exposing its credentials."""
+    settings_dict = connection.settings
+    engine = str(settings_dict.get("ENGINE") or "unknown engine").strip()
+    host = str(settings_dict.get("HOST") or "").strip() or "local"
+    port = str(settings_dict.get("PORT") or "").strip()
+    name = str(settings_dict.get("NAME") or "").strip() or "default database"
+    location = f"{host}:{port}" if port else host
+    return f"{engine} {location}/{name}"
+
+
+def _run_post_restore_migration(
+    connection: Any,
+    *,
+    target_identity: str,
+) -> str:
+    """Run the post-restore forward migration in a fresh child process.
+
+    The child is bound to the same restore target.  When the backup
+    connection resolved a privileged URL, the launcher command mode
+    (``QUICKSCALE_PRIVILEGED_COMMAND=migrate`` and an explicitly blank
+    ``RUNTIME_DATABASE_URL``) selects it.  A project that configures its
+    already-privileged default connection directly inherits the same settings
+    and connection configuration in the child instead.  Django's long-lived
+    serving connection is never elevated or switched.
+    """
+    environment = os.environ.copy()
+    environment.pop("QUICKSCALE_NON_DB_COMMAND", None)
+    database_url = str(connection.url or "").strip()
+    if database_url:
+        environment.update(
+            {
+                "QUICKSCALE_PRIVILEGED_COMMAND": "migrate",
+                "RUNTIME_DATABASE_URL": "",
+                "DATABASE_URL": database_url,
+            }
+        )
+    else:
+        # The project's own settings already define this privileged default
+        # target; inherit them unchanged rather than inventing a URL.
+        environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
+
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [sys.executable, "-m", "django", "migrate", "--noinput"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environment,
+        )
+    except OSError as exc:
+        raise BackupError(
+            f"Unable to launch the post-restore forward migration for target "
+            f"{target_identity}: {exc}"
+        ) from exc
+
+    output = _combined_command_output(completed.stdout, completed.stderr)
+    if completed.returncode != 0:
+        raise BackupError(
+            f"Post-restore forward migration failed for target {target_identity} "
+            f"(exit {completed.returncode}). Output:\n{output or '<no output>'}"
+        )
+    return output
+
+
+def _run_post_restore_check(*, target_identity: str) -> str:
+    """Run Django's system checks under the serving connection and return output."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    check_stdout = StringIO()
+    check_stderr = StringIO()
+    try:
+        call_command(
+            "check",
+            stdout=check_stdout,
+            stderr=check_stderr,
+        )
+    except Exception as exc:
+        output = _combined_command_output(
+            check_stdout.getvalue(),
+            check_stderr.getvalue(),
+        )
+        raise BackupError(
+            f"Post-restore system check failed for target {target_identity}: {exc}"
+            + (f"\nOutput:\n{output}" if output else "")
+        ) from exc
+    return _combined_command_output(
+        check_stdout.getvalue(),
+        check_stderr.getvalue(),
+    )
+
+
 @_register
 def execute_database_restore(
     snapshot_report: dict[str, Any],
@@ -283,10 +400,11 @@ def execute_database_restore(
 ) -> dict[str, Any]:
     """Execute a guarded database restore, then run migrate and check.
 
-    Returns a dict with restore/migrate/check status messages.
+    The forward migration runs in a fresh privileged command process bound to
+    the restored target; the system check runs in the serving process under the
+    restricted runtime role.  Returns a dict with restore/migrate/check status
+    messages.
     """
-    from django.core.management import call_command
-
     from quickscale_core.dr_engine.orchestration import restore_backup_source
 
     authoritative_dump = snapshot_report.get("authoritative_dump") or {}
@@ -315,16 +433,15 @@ def execute_database_restore(
         allow_forward=True,
     )
 
-    # Run post-restore migration and health check.
-    from io import StringIO
-
-    migrate_buffer = StringIO()
-    call_command("migrate", "--noinput", stdout=migrate_buffer)
-    migrate_message = migrate_buffer.getvalue().strip()
-
-    check_buffer = StringIO()
-    call_command("check", stdout=check_buffer)
-    check_message = check_buffer.getvalue().strip()
+    # Run the post-restore migration under the privileged role and the health
+    # check under the intended serving role.
+    target_connection = _resolve_post_restore_target()
+    target_identity = _restore_target_identity(target_connection)
+    migrate_message = _run_post_restore_migration(
+        target_connection,
+        target_identity=target_identity,
+    )
+    check_message = _run_post_restore_check(target_identity=target_identity)
 
     return {
         "status": "completed",
