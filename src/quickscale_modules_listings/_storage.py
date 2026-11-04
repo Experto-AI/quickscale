@@ -3,7 +3,8 @@
 Listings declares ``storage`` in ``required_modules`` (rule 5), so the required
 module is imported directly and asked only ``is_enabled()`` (rule 43); call
 sites keep their own local fallback while storage is switched off, and never
-read a storage setting.
+read a storage setting.  The deletion seam is separate because a purge has to
+delete the owner-scoped objects whether storage's public surface is on or off.
 """
 
 from __future__ import annotations
@@ -23,4 +24,17 @@ def storage_services() -> Any | None:
 
     if not services.is_enabled():
         return None
+    return services
+
+
+def deletion_services() -> Any:
+    """Return storage's public service module for post-removal media cleanup.
+
+    Unlike the read and upload paths, cleanup is not a public-URL question:
+    the owner-scoped objects exist whether the module is switched on or off,
+    and storage's service deletes from the project's default media storage or
+    its selected cloud backend.  The import stays lazy like the seam above.
+    """
+    import quickscale_modules_storage.services as services
+
     return services
