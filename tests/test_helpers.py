@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import os
+
 from datetime import datetime, timezone
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from PIL import Image
 
 from quickscale_modules_storage._helpers import (
     build_public_media_url,
     build_upload_path,
     build_user_upload_path,
+    delete_organization_media,
     list_s3_compatible_media_inventory,
     make_cache_friendly_name,
     sanitize_relative_media_path,
@@ -403,6 +408,301 @@ class TestUploadPathAndNaming:
 
         assert path.endswith(".bin")
         assert not path.endswith(".html")
+
+
+class TestDeleteOrganizationMedia:
+    def test_local_backend_deletes_only_the_organization_module_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        organization_id = uuid4()
+        other_id = uuid4()
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            owned = (
+                tmp_path
+                / "org"
+                / organization_id.hex
+                / "blog"
+                / "uploads"
+                / "2026"
+                / "03"
+            )
+            owned.mkdir(parents=True)
+            (owned / "hero.png").write_bytes(b"hero")
+            (owned / "other.png").write_bytes(b"other")
+            sibling = tmp_path / "org" / other_id.hex / "blog" / "uploads"
+            sibling.mkdir(parents=True)
+            (sibling / "keep.png").write_bytes(b"keep")
+            legacy = tmp_path / "blog" / "uploads"
+            legacy.mkdir(parents=True)
+            (legacy / "old.png").write_bytes(b"legacy")
+
+            deleted = delete_organization_media(
+                organization_id,
+                module_name="blog",
+                settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+            )
+
+            assert deleted == 2
+            assert not (tmp_path / "org" / organization_id.hex).exists()
+            assert (sibling / "keep.png").exists()
+            assert (legacy / "old.png").exists()
+
+    def test_local_backend_without_a_module_deletes_the_whole_owner_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        organization_id = uuid4()
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            for module in ("blog", "listings"):
+                target = tmp_path / "org" / organization_id.hex / module
+                target.mkdir(parents=True)
+                (target / "asset.png").write_bytes(b"asset")
+
+            deleted = delete_organization_media(
+                organization_id,
+                settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+            )
+
+            assert deleted == 2
+            assert not (tmp_path / "org" / organization_id.hex).exists()
+
+    def test_local_backend_returns_zero_for_an_absent_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            assert (
+                delete_organization_media(
+                    uuid4(),
+                    module_name="blog",
+                    settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                )
+                == 0
+            )
+
+    @pytest.mark.skipif(
+        os.name != "posix" or os.geteuid() == 0,
+        reason="permission checks need a non-root POSIX user",
+    )
+    def test_local_backend_fails_when_the_owner_prefix_is_inaccessible(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """An unreadable prefix fails the purge instead of reading as absent."""
+        organization_id = uuid4()
+        owner = tmp_path / "org" / organization_id.hex
+        owned = owner / "blog"
+        owned.mkdir(parents=True)
+        (owned / "a.png").write_bytes(b"a")
+
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            os.chmod(owner, 0)
+            try:
+                with pytest.raises(StorageError, match="Failed to inspect"):
+                    delete_organization_media(
+                        organization_id,
+                        module_name="blog",
+                        settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                    )
+            finally:
+                os.chmod(owner, 0o700)
+
+        assert (owned / "a.png").exists()
+
+    def test_local_backend_refuses_a_symlinked_organization_directory(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A symlinked ancestor cannot redirect the prune outside MEDIA_ROOT."""
+        organization_id = uuid4()
+        outside = tmp_path / "outside"
+        (outside / "blog").mkdir(parents=True)
+        (outside / "blog" / "keep.png").write_bytes(b"keep")
+        (tmp_path / "org").mkdir()
+        (tmp_path / "org" / organization_id.hex).symlink_to(
+            outside,
+            target_is_directory=True,
+        )
+
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            with pytest.raises(StorageError, match="symbolic link"):
+                delete_organization_media(
+                    organization_id,
+                    module_name="blog",
+                    settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                )
+
+        assert (outside / "blog" / "keep.png").exists()
+
+    def test_local_backend_refuses_a_symlinked_owner_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A symlinked prefix cannot redirect the prune outside MEDIA_ROOT."""
+        organization_id = uuid4()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "keep.png").write_bytes(b"keep")
+        owner = tmp_path / "org" / organization_id.hex
+        owner.mkdir(parents=True)
+        (owner / "blog").symlink_to(outside, target_is_directory=True)
+
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            with pytest.raises(StorageError, match="symbolic link"):
+                delete_organization_media(
+                    organization_id,
+                    module_name="blog",
+                    settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                )
+
+        assert (outside / "keep.png").exists()
+
+    def test_missing_backend_setting_fails_loudly(self) -> None:
+        with pytest.raises(
+            ImproperlyConfigured,
+            match="QUICKSCALE_STORAGE_BACKEND",
+        ):
+            delete_organization_media(uuid4(), settings_obj={})
+
+    def test_s3_backend_lists_and_batch_deletes_the_owner_prefix(self) -> None:
+        organization_id = uuid4()
+        deleted_batches: list[dict[str, object]] = []
+        paginate_calls: list[dict[str, object]] = []
+        keys = [
+            f"media/org/{organization_id.hex}/blog/uploads/2026/03/a.png",
+            f"media/org/{organization_id.hex}/blog/uploads/2026/03/b.png",
+        ]
+
+        class FakePaginator:
+            def paginate(self, **kwargs: object) -> list[dict[str, object]]:
+                paginate_calls.append(kwargs)
+                return [{"Contents": [{"Key": key} for key in keys]}]
+
+        class FakeClient:
+            def get_paginator(self, name: str) -> FakePaginator:
+                assert name == "list_objects_v2"
+                return FakePaginator()
+
+            def delete_objects(self, **kwargs: object) -> dict[str, object]:
+                deleted_batches.append(kwargs)
+                return {}
+
+        class FakeStorage:
+            def __init__(self, **kwargs: object) -> None:
+                assert kwargs["bucket_name"] == "media-bucket"
+                self.location = "media"
+                self.connection = SimpleNamespace(
+                    meta=SimpleNamespace(client=FakeClient())
+                )
+
+        deleted = delete_organization_media(
+            organization_id,
+            module_name="blog",
+            settings_obj=_storage_settings(
+                QUICKSCALE_STORAGE_BACKEND="s3",
+                AWS_STORAGE_BUCKET_NAME="media-bucket",
+            ),
+            storage_factory=FakeStorage,
+        )
+
+        assert deleted == 2
+        assert paginate_calls == [
+            {
+                "Bucket": "media-bucket",
+                "Prefix": f"media/org/{organization_id.hex}/blog/",
+            }
+        ]
+        assert deleted_batches == [
+            {
+                "Bucket": "media-bucket",
+                "Delete": {
+                    "Objects": [{"Key": key} for key in keys],
+                    "Quiet": True,
+                },
+            }
+        ]
+
+    def test_s3_backend_reports_a_partial_delete_failure(self) -> None:
+        "A per-object provider error fails the service instead of reporting success."
+
+        class FakePaginator:
+            def paginate(self, **_kwargs: object) -> list[dict[str, object]]:
+                return [{"Contents": [{"Key": "media/org/abc/blog/a.png"}]}]
+
+        class FakeClient:
+            def get_paginator(self, _name: str) -> FakePaginator:
+                return FakePaginator()
+
+            def delete_objects(self, **_kwargs: object) -> dict[str, object]:
+                return {"Errors": [{"Key": "media/org/abc/blog/a.png"}]}
+
+        class FakeStorage:
+            def __init__(self, **_kwargs: object) -> None:
+                self.location = "media"
+                self.connection = SimpleNamespace(
+                    meta=SimpleNamespace(client=FakeClient())
+                )
+
+        with pytest.raises(StorageError, match="Failed to delete"):
+            delete_organization_media(
+                uuid4(),
+                module_name="blog",
+                settings_obj=_storage_settings(
+                    QUICKSCALE_STORAGE_BACKEND="s3",
+                    AWS_STORAGE_BUCKET_NAME="media-bucket",
+                ),
+                storage_factory=FakeStorage,
+            )
+
+    def test_s3_backend_without_a_bucket_fails_loudly(self) -> None:
+        with pytest.raises(ValueError, match="AWS_STORAGE_BUCKET_NAME"):
+            delete_organization_media(
+                uuid4(),
+                settings_obj=_storage_settings(QUICKSCALE_STORAGE_BACKEND="s3"),
+            )
 
 
 class TestPublicUrlHelpers:

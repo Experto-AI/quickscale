@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import posixpath
 import re
+import stat
 from dataclasses import dataclass
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -402,6 +404,203 @@ def build_user_upload_path(
     )
 
 
+def _checked_media_prefix(media_root: Path, prefix: str) -> Path | None:
+    """Return *prefix* below *media_root*, refusing a symlinked component.
+
+    Only components below the trusted media root are inspected: the root
+    itself may legitimately be a mount symlink, while an ``org``, owner, or
+    module directory that is a symlink could redirect the deletion outside
+    the media root.  An absent prefix returns ``None``; an unreadable
+    component raises :class:`StorageError` instead of reading as absent.
+    """
+    current = media_root
+    for part in Path(prefix).parts:
+        current = current / part
+        try:
+            mode = current.lstat().st_mode
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise StorageError(
+                f"Failed to inspect local media under {prefix!r}: {exc}"
+            ) from exc
+        if stat.S_ISLNK(mode):
+            raise StorageError(
+                f"Refusing to delete local media through the symbolic link {prefix!r}."
+            )
+    return current
+
+
+def _raise_walk_error(error: OSError) -> None:
+    """Surface a directory-listing failure instead of silently skipping it.
+
+    ``os.walk`` ignores an unreadable directory when no ``onerror`` is given,
+    which would make the prune report success while objects remain.
+    """
+    raise error
+
+
+def _delete_local_media_prefix(prefix: str) -> int:
+    """Delete every file under *prefix* in the project's default media storage.
+
+    The upload path builder's layout and Django's default storage are one
+    contract: the field saves the returned name through the project's default
+    storage, so the deletions walk the same relative prefix there.  An
+    unreadable path or a symlinked prefix fails loudly instead of being read
+    as absent, because a purge must never discharge an unfinished deletion.
+    """
+    from django.core.files.storage import default_storage
+
+    location = getattr(default_storage, "location", None)
+    if not isinstance(location, (str, os.PathLike)):
+        raise StorageError(
+            "The project's default media storage has no filesystem location; "
+            f"cannot delete {prefix!r}."
+        )
+    media_root = Path(location)
+    target = _checked_media_prefix(media_root, prefix)
+    if target is None:
+        return 0
+    try:
+        target_stat = target.lstat()
+    except FileNotFoundError:
+        return 0
+    except OSError as exc:
+        raise StorageError(
+            f"Failed to inspect local media under {prefix!r}: {exc}"
+        ) from exc
+    try:
+        if stat.S_ISLNK(target_stat.st_mode):
+            raise StorageError(
+                f"Refusing to delete local media through the symbolic link {prefix!r}."
+            )
+        if stat.S_ISREG(target_stat.st_mode):
+            target.unlink()
+            return 1
+        if not stat.S_ISDIR(target_stat.st_mode):
+            raise StorageError(
+                f"Local media path {prefix!r} is not a regular file or directory."
+            )
+        deleted = 0
+        for directory, subdirectories, filenames in os.walk(
+            target,
+            topdown=False,
+            onerror=_raise_walk_error,
+        ):
+            directory_path = Path(directory)
+            for filename in filenames:
+                (directory_path / filename).unlink()
+                deleted += 1
+            for subdirectory in subdirectories:
+                (directory_path / subdirectory).rmdir()
+        target.rmdir()
+        _prune_empty_media_ancestors(target.parent, media_root)
+    except StorageError:
+        raise
+    except OSError as exc:
+        raise StorageError(
+            f"Failed to delete local media under {prefix!r}: {exc}"
+        ) from exc
+    return deleted
+
+
+def _prune_empty_media_ancestors(directory: Path, root: Path) -> None:
+    """Remove the empty owner directories a deleted module prefix leaves.
+
+    Walks up from the deleted prefix while each directory is empty, stopping
+    at the media root and at the shared ``org`` directory so a sibling
+    module's objects keep their owner directory.  An ancestor holding another
+    module's objects fails ``rmdir`` and ends the walk, so no content is ever
+    removed here.
+    """
+    while directory != root and directory.name != "org":
+        try:
+            directory.rmdir()
+        except OSError:
+            return
+        directory = directory.parent
+
+
+def _delete_s3_media_prefix(
+    selection: StorageBackendSelection,
+    prefix: str,
+    *,
+    storage_factory: type[Any] | None = None,
+) -> int:
+    """Delete every object under *prefix* from the s3-compatible bucket."""
+    bucket_name = str(selection.options.get("bucket_name", "")).strip()
+    if not bucket_name:
+        raise ValueError(
+            "Deleting s3-compatible media requires AWS_STORAGE_BUCKET_NAME"
+        )
+
+    resolved_storage_factory = storage_factory
+    if resolved_storage_factory is None:
+        from quickscale_modules_storage._backends import UniqueKeyS3Storage
+
+        resolved_storage_factory = UniqueKeyS3Storage
+
+    storage = resolved_storage_factory(**_build_s3_storage_kwargs(selection))
+    location_prefix = str(getattr(storage, "location", "") or "").strip().strip("/")
+    key_prefix = f"{location_prefix}/{prefix}".strip("/") + "/"
+    client = storage.connection.meta.client
+    paginator = client.get_paginator("list_objects_v2")
+
+    deleted = 0
+    for page in paginator.paginate(Bucket=bucket_name, Prefix=key_prefix):
+        keys = [
+            str(entry["Key"]) for entry in page.get("Contents", []) if entry.get("Key")
+        ]
+        if not keys:
+            continue
+        response = client.delete_objects(
+            Bucket=bucket_name,
+            Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True},
+        )
+        errors = list(response.get("Errors", []))
+        if errors:
+            names = ", ".join(str(error.get("Key")) for error in errors)
+            raise StorageError(f"Failed to delete s3-compatible media objects: {names}")
+        deleted += len(keys)
+    return deleted
+
+
+def delete_organization_media(
+    organization: Any,
+    *,
+    module_name: str | None = None,
+    settings_obj: Any | Mapping[str, Any],
+    storage_factory: type[Any] | None = None,
+) -> int:
+    """Delete every stored object under one organization's owner prefix.
+
+    The key is ``org/<uuid-hex>/`` plus the module segment when
+    *module_name* is given, matching the layout :func:`build_upload_path`
+    allocates.  A local backend walks the project's default media storage; an
+    ``s3``/``r2`` backend lists and batch-deletes the bucket objects, so the
+    caller deletes exactly the objects the builder wrote and never a
+    pre-owner key.  The function deletes files only: it never removes rows.
+
+    Returns:
+        The number of deleted files or objects.
+
+    Raises:
+        StorageError: when a local unlink fails.
+    """
+    prefix = _owner_segment("org", organization)
+    if module_name:
+        prefix = f"{prefix}/{slugify(module_name) or 'module'}"
+
+    selection = select_storage_backend(settings_obj)
+    if not selection.use_s3_compatible:
+        return _delete_local_media_prefix(prefix)
+    return _delete_s3_media_prefix(
+        selection,
+        prefix,
+        storage_factory=storage_factory,
+    )
+
+
 def build_public_media_url(
     stored_reference: str,
     *,
@@ -523,6 +722,7 @@ __all__ = [
     "build_public_media_url",
     "build_upload_path",
     "build_user_upload_path",
+    "delete_organization_media",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
     "sanitize_relative_media_path",
