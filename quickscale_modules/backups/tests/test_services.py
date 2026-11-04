@@ -4686,6 +4686,7 @@ class TestGetManagePy:
     def test_dispatch_background_restore_translates_spawn_failure(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        django_capture_on_commit_callbacks: Any,
     ) -> None:
         """A spawn failure rolls the claim back and answers through BackupError."""
         with (
@@ -4700,14 +4701,18 @@ class TestGetManagePy:
                 side_effect=OSError("spawn failed"),
             ),
         ):
-            with pytest.raises(BackupError, match="spawn failed"):
+            with django_capture_on_commit_callbacks() as callbacks:
                 backup_services.dispatch_background_restore(
                     postgresql_backup_artifact,
                     confirmation=postgresql_backup_artifact.filename,
                 )
+            with pytest.raises(BackupError, match="spawn failed"):
+                for callback in callbacks:
+                    callback()
 
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_error == ""
 
     def test_dispatch_background_create_fails_hard_when_unresolvable(
         self,

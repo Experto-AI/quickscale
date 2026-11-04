@@ -101,6 +101,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A capture refuses unapplied migrations.** Backup capture stops before writing a dump while
     the database has an unapplied migration, so the recorded migration identity always describes
     the captured schema; a fully migrated capture is unchanged.
+  - **A rolled-back restore request launches no child.** The backups restore dispatch registers its
+    `quickscale_backups_restore` child with `transaction.on_commit`, so a caller transaction that
+    rolls back starts no restore; the claim is still persisted immediately, the outermost commit
+    launches exactly one child, and a spawn failure is logged and rolls the claim back to its prior
+    recoverable state.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

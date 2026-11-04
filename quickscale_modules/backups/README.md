@@ -261,7 +261,9 @@ Guardrails:
   row-backed eligible artifact already present on disk or a staff-uploaded PostgreSQL custom
   dump that first resolves through quarantined trusted-match validation; it never materializes
   remote-only artifacts and requires exact filename confirmation plus the existing environment
-  gate.
+  gate. The background launch is bound to the caller's database commit: a rolled-back request
+  starts no restore child, the outermost commit launches exactly one, and a spawn failure is
+  logged and rolls the claim back to its prior recoverable state.
 - A PostgreSQL restore runs as one `pg_restore --single-transaction`; stop application writes
   for the maintenance window before executing it. A successful restore re-records the restored
   backup's artifact and snapshot rows in the restored database, and a metadata failure fails the
