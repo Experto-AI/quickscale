@@ -12,7 +12,8 @@ from quickscale_modules_billing.apps import (
     BILLING_PERSONAL_DATA,
     BILLING_PROVIDER_STATE,
 )
-from quickscale_modules_blog.apps import BLOG_PERSONAL_DATA
+from quickscale_modules_blog.apps import BLOG_ORGANIZATION_MEDIA, BLOG_PERSONAL_DATA
+from quickscale_modules_listings.apps import LISTINGS_ORGANIZATION_MEDIA
 from quickscale_modules_orgs import removal
 from quickscale_modules_orgs.models import (
     Organization,
@@ -262,7 +263,14 @@ def test_each_installed_app_declares_its_own_obligations() -> None:
     auth_obligations = _declared(apps.get_app_config("quickscale_auth"))
     assert [obligation.name for obligation in auth_obligations] == [AUTH_PERSONAL_DATA]
     blog_obligations = _declared(apps.get_app_config("quickscale_blog"))
-    assert [obligation.name for obligation in blog_obligations] == [BLOG_PERSONAL_DATA]
+    assert [obligation.name for obligation in blog_obligations] == [
+        BLOG_PERSONAL_DATA,
+        BLOG_ORGANIZATION_MEDIA,
+    ]
+    listings_obligations = _declared(apps.get_app_config("quickscale_listings"))
+    assert [obligation.name for obligation in listings_obligations] == [
+        LISTINGS_ORGANIZATION_MEDIA
+    ]
     orgs_obligations = _declared(apps.get_app_config("quickscale_orgs"))
     assert [obligation.name for obligation in orgs_obligations] == [
         OWNED_TENANT_ROWS,
@@ -280,7 +288,9 @@ def test_discovered_aggregate_is_the_declared_set() -> None:
         AUTH_PERSONAL_DATA,
         BILLING_PERSONAL_DATA,
         BILLING_PROVIDER_STATE,
+        BLOG_ORGANIZATION_MEDIA,
         BLOG_PERSONAL_DATA,
+        LISTINGS_ORGANIZATION_MEDIA,
         OWNED_PERSONAL_DATA,
         OWNED_TENANT_ROWS,
         CACHE_STATE,
@@ -418,6 +428,44 @@ def test_declared_obligations_require_the_declared_invalidation_hook() -> None:
     )
 
     with pytest.raises(ValueError, match="organization_cache_invalidation_hooks"):
+        _declared(config)
+
+
+def test_declared_obligations_accept_a_delete_file_stage_with_its_executor() -> None:
+    """A DELETE_FILE obligation carrying its executor is accepted."""
+
+    def delete_organization_media(organization_id: object) -> None:
+        del organization_id
+
+    obligation = OrganizationRemovalObligation(
+        name="acme-organization-media",
+        purge_action=RemovalAction.DELETE_FILE,
+        anonymize_action=RemovalAction.SKIP,
+        anonymize_skip_reason="Retained.",
+        purge_executor=delete_organization_media,
+    )
+    config = SimpleNamespace(
+        label="acme_app",
+        removal_obligations=(obligation,),
+    )
+
+    assert _declared(config) == (obligation,)
+
+
+def test_declared_obligations_require_the_delete_file_executor() -> None:
+    """A DELETE_FILE obligation without its executor is refused."""
+    obligation = OrganizationRemovalObligation(
+        name="acme-organization-media",
+        purge_action=RemovalAction.DELETE_FILE,
+        anonymize_action=RemovalAction.SKIP,
+        anonymize_skip_reason="Retained.",
+    )
+    config = SimpleNamespace(
+        label="acme_app",
+        removal_obligations=(obligation,),
+    )
+
+    with pytest.raises(ValueError, match="purge_executor"):
         _declared(config)
 
 
@@ -684,6 +732,7 @@ def test_coordinator_discharge_and_finish_are_idempotent() -> None:
     for action in (
         RemovalAction.REFUSE,
         RemovalAction.DELETE,
+        RemovalAction.DELETE_FILE,
         RemovalAction.INVALIDATE,
         RemovalAction.RECORD,
     ):
@@ -694,6 +743,8 @@ def test_coordinator_discharge_and_finish_are_idempotent() -> None:
 
     assert {obligation.name for obligation in discharged} == {
         BILLING_PROVIDER_STATE,
+        BLOG_ORGANIZATION_MEDIA,
+        LISTINGS_ORGANIZATION_MEDIA,
         OWNED_PERSONAL_DATA,
         OWNED_TENANT_ROWS,
         CACHE_STATE,
@@ -715,6 +766,8 @@ def test_coordinator_records_skips_without_discharging_them() -> None:
     skipped = coordinator.skipped()
 
     assert {obligation.name for obligation in skipped} == {
+        BLOG_ORGANIZATION_MEDIA,
+        LISTINGS_ORGANIZATION_MEDIA,
         OWNED_TENANT_ROWS,
         CACHE_STATE,
         PURGE_TOMBSTONE,

@@ -1,4 +1,4 @@
-"""Media-ownership conformance gate.
+"""Media-ownership conformance gates.
 
 Every installed ``FileField``/``ImageField`` owned by a QuickScale module must
 use an owner-aware upload path: a callable that, given an owner-bearing
@@ -6,16 +6,29 @@ instance, returns a key whose first segment is ``org/<id>`` or ``user/<id>``.
 A fixed ``upload_to`` prefix, a callable that drops the owner, or a callable
 that cannot resolve the instance's owner fails the gate, so a new media field
 cannot ship unowned.
+
+A tenant media model must also be covered by a ``DELETE_FILE`` purge
+obligation declared by its app.  The owner prefix makes objects deletable;
+the obligation is what makes the purge actually delete them, so a new
+tenant-owned upload cannot ship with no deletion path.
 """
 
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from django.apps import apps
 from django.db import models
+
+from quickscale_core.runtime import collect_capabilities
+from quickscale_modules_orgs.removal import (
+    OrganizationRemovalObligation,
+    RemovalAction,
+    RemovalBoundary,
+)
+from quickscale_modules_orgs.tenancy import has_organization_id_field
 
 QS_APP_PREFIX = "quickscale_"
 
@@ -166,3 +179,80 @@ def test_gate_accepts_an_owner_aware_callable() -> None:
     field = _OwnedUploadField()
 
     assert _owner_aware_violations([("FakeModel.image", field)], owner_instance) == []
+
+
+def _declared_delete_file_apps() -> set[str]:
+    """Return the app labels declaring a ``DELETE_FILE`` purge obligation."""
+    declared: set[str] = set()
+
+    def _observe(app_config: Any, entries: tuple[object, ...]) -> None:
+        for entry in entries:
+            obligation = cast(OrganizationRemovalObligation, entry)
+            if (
+                obligation.action_for(RemovalBoundary.PURGE)
+                is RemovalAction.DELETE_FILE
+            ):
+                declared.add(app_config.label)
+
+    collect_capabilities("removal_obligations", on_declared=_observe)
+    return declared
+
+
+def _tenant_media_fields() -> list[tuple[str, str]]:
+    """Return each shipped tenant media field's label and declaring app label.
+
+    The gate covers QuickScale module apps.  A project app may extend a
+    module's abstract model (a project listing inheriting ``AbstractListing``);
+    that model's upload path still carries the module's segment, so the
+    module's obligation already deletes its objects and the project app must
+    not be asked for a second prefix it does not own.
+    """
+    fields: list[tuple[str, str]] = []
+    for model in apps.get_models(include_auto_created=True):
+        if not model._meta.app_label.startswith(QS_APP_PREFIX):
+            continue
+        if model._meta.abstract or model._meta.proxy:
+            continue
+        if not has_organization_id_field(model):
+            continue
+        for field in model._meta.get_fields():
+            if isinstance(field, models.FileField):
+                fields.append(
+                    (f"{model._meta.label}.{field.name}", model._meta.app_label)
+                )
+    return fields
+
+
+def _uncovered_tenant_media(
+    fields: list[tuple[str, str]],
+    covered_apps: set[str],
+) -> list[str]:
+    """Return the tenant media fields whose app declares no purge obligation."""
+    return [label for label, app_label in fields if app_label not in covered_apps]
+
+
+def test_every_tenant_media_model_declares_a_delete_file_obligation() -> None:
+    """The closed-world gate: no tenant-owned media ships without a purge path."""
+    fields = _tenant_media_fields()
+    assert fields, "the gate must see at least one tenant media field"
+
+    assert _uncovered_tenant_media(fields, _declared_delete_file_apps()) == []
+
+
+def test_gate_flags_a_tenant_media_model_with_no_obligation() -> None:
+    """An app with no ``DELETE_FILE`` declaration leaves its media uncovered."""
+    assert _uncovered_tenant_media(
+        [("DemoTenant.image", "quickscale_demo")],
+        set(),
+    ) == ["DemoTenant.image"]
+
+
+def test_gate_accepts_a_tenant_media_model_whose_app_declares_the_obligation() -> None:
+    """A declaring app covers every tenant media field it owns."""
+    assert (
+        _uncovered_tenant_media(
+            [("DemoTenant.image", "quickscale_demo")],
+            {"quickscale_demo"},
+        )
+        == []
+    )

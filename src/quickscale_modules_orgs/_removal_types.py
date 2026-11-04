@@ -7,6 +7,7 @@ the provider-ID conformance walks in ``_removal_provider_ids``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
@@ -24,6 +25,7 @@ class RemovalAction(Enum):
     REFUSE = "refuse"
     RECONCILE = "reconcile"
     DELETE = "delete"
+    DELETE_FILE = "delete-file"
     INVALIDATE = "invalidate"
     RECORD = "record"
     ANONYMIZE = "anonymize"
@@ -77,6 +79,12 @@ class OrganizationRemovalObligation:
     anonymize_skip_reason: str = ""
     external_provider_fields: tuple[ExternalProviderField, ...] = ()
     boundary_guarded_hooks: BoundaryGuardedHooks | None = None
+    #: The declaring app's executor for an app-owned purge stage whose work
+    #: needs the app's own vocabulary (``DELETE_FILE`` today).  The callable
+    #: travels inside the collected ``removal_obligations`` capability, so the
+    #: purge runs exactly the executor the declaring app published instead of
+    #: reading a hook attribute off every app config (rule 4).
+    purge_executor: Callable[[object], None] | None = None
 
     def action_for(self, boundary: RemovalBoundary) -> RemovalAction:
         """Return the action declared for *boundary*."""
@@ -124,6 +132,7 @@ COORDINATOR_DISCHARGE_ACTIONS: dict[RemovalBoundary, frozenset[RemovalAction]] =
         {
             RemovalAction.REFUSE,
             RemovalAction.DELETE,
+            RemovalAction.DELETE_FILE,
             RemovalAction.INVALIDATE,
             RemovalAction.RECORD,
         }
@@ -138,7 +147,10 @@ COORDINATOR_DISCHARGE_ACTIONS: dict[RemovalBoundary, frozenset[RemovalAction]] =
 #: whose hook is missing has nothing to run and the declaration is rejected.
 #: ``REFUSE``, ``DELETE``, and ``RECORD`` are boundary-owned stages over
 #: app-agnostic state (declared provider fields, tenant rows, the tombstone),
-#: so they need no hook.
+#: so they need no hook.  ``DELETE_FILE`` carries its executor on the
+#: obligation's ``purge_executor`` field instead, because it deletes the
+#: declaring module's owner-scoped objects and names exactly the prefix it
+#: owns.
 STAGE_EXECUTOR_HOOKS: dict[RemovalAction, str] = {
     RemovalAction.INVALIDATE: "invalidate_organization_cache",
     RemovalAction.RECONCILE: "reconcile_account_deletion_provider_state",
