@@ -14,10 +14,15 @@ Covers:
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.adapter import (
     ADAPTER_FUNCTIONS,
     _register,
@@ -334,11 +339,65 @@ class TestBuildDatabasePlan:
 
 
 class TestExecuteDatabaseRestore:
-    """execute_database_restore — metadata validation error paths.
+    """execute_database_restore — role-separated forward migration and checks."""
 
-    The success path requires Django (call_command, migrate, check) which
-    is beyond the scope of these unit tests.
-    """
+    _SNAPSHOT_REPORT = {
+        "snapshot_id": "snap-001",
+        "authoritative_dump": {
+            "local_path": "/tmp/dumps/snap-001.dump",
+        },
+        "confirmation_value": "snap-001",
+    }
+    _PRIVILEGED_URL = "postgresql://backup:secret@db.example:5432/appdb"
+    _TARGET = ResolvedBackupConnection(
+        settings={
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": "appdb",
+            "USER": "backup",
+            "PASSWORD": "secret",
+            "HOST": "db.example",
+            "PORT": "5432",
+        },
+        url=_PRIVILEGED_URL,
+        source="DATABASE_URL",
+    )
+
+    @staticmethod
+    def _completed(
+        returncode: int,
+        stdout: str = "",
+        stderr: str = "",
+    ) -> object:
+        return subprocess.CompletedProcess(
+            args=["django"],
+            returncode=returncode,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+    def _patch_target(self) -> Any:
+        return patch(
+            "quickscale_core.dr_engine.adapter._resolve_post_restore_target",
+            return_value=self._TARGET,
+        )
+
+    def _execute(self) -> dict[str, object]:
+        mock_orch = MagicMock()
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True,
+            dry_run=False,
+            message="done",
+        )
+        with patch.dict(
+            "sys.modules",
+            {
+                "quickscale_core.dr_engine.orchestration": mock_orch,
+                "quickscale_core.dr_engine.persistence": MagicMock(),
+                "quickscale_modules_backups": MagicMock(),
+                "quickscale_modules_backups.models": MagicMock(),
+            },
+        ):
+            return execute_database_restore(dict(self._SNAPSHOT_REPORT))
 
     @pytest.mark.parametrize(
         ("report", "desc"),
@@ -383,16 +442,15 @@ class TestExecuteDatabaseRestore:
             ),
         )
 
-        with patch("django.core.management.call_command"):
-            result = execute_database_restore(
-                {
-                    "snapshot_id": "snap-001",
-                    "authoritative_dump": {
-                        "local_path": "/tmp/dumps/snap-001.dump",
-                    },
-                    "confirmation_value": "snap-001",
-                }
-            )
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
 
         assert result["warnings"] == [
             {
@@ -401,6 +459,122 @@ class TestExecuteDatabaseRestore:
                 "details": None,
             }
         ]
+
+    def test_execute_migrates_in_a_privileged_child_bound_to_the_restore_target(
+        self,
+    ) -> None:
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(
+                    0,
+                    stdout="Migrations applied",
+                ),
+            ) as run,
+            patch("django.core.management.call_command") as call_command,
+        ):
+            result = self._execute()
+
+        command = run.call_args.args[0]
+        assert command[0] == sys.executable
+        assert command[-2:] == ["migrate", "--noinput"]
+        environment = run.call_args.kwargs["env"]
+        assert environment["QUICKSCALE_PRIVILEGED_COMMAND"] == "migrate"
+        assert environment["RUNTIME_DATABASE_URL"] == ""
+        assert environment["DATABASE_URL"] == self._PRIVILEGED_URL
+        call_command.assert_called_once()
+        assert call_command.call_args.args[0] == "check"
+        assert result["migrate_message"] == "Migrations applied"
+
+    def test_child_migration_failure_preserves_target_identity_and_output(self) -> None:
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(
+                    1,
+                    stdout="migration stdout detail",
+                    stderr="permission denied for schema public",
+                ),
+            ),
+            patch("django.core.management.call_command") as call_command,
+            pytest.raises(BackupError) as exc_info,
+        ):
+            self._execute()
+
+        message = str(exc_info.value)
+        assert "Post-restore forward migration failed" in message
+        assert "db.example:5432/appdb" in message
+        assert "permission denied for schema public" in message
+        assert "migration stdout detail" in message
+        assert "secret" not in message
+        call_command.assert_not_called()
+
+    def test_check_failure_preserves_target_identity_and_output(self) -> None:
+        def _failing_check(*args: object, **kwargs: object) -> None:
+            stdout = kwargs.get("stdout")
+            if stdout is not None:
+                stdout.write("system check output detail")  # type: ignore[attr-defined]
+            raise RuntimeError("system check exploded")
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command", side_effect=_failing_check),
+            pytest.raises(BackupError) as exc_info,
+        ):
+            self._execute()
+
+        message = str(exc_info.value)
+        assert "Post-restore system check failed" in message
+        assert "db.example:5432/appdb" in message
+        assert "system check exploded" in message
+        assert "system check output detail" in message
+        assert "secret" not in message
+
+    def test_no_privileged_url_launches_a_fresh_child_with_inherited_settings(
+        self,
+    ) -> None:
+        default_target = ResolvedBackupConnection(
+            settings={
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "appdb",
+                "USER": "postgres",
+                "PASSWORD": "",
+                "HOST": "db.example",
+                "PORT": "5432",
+            },
+            url=None,
+            source="default",
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine.adapter._resolve_post_restore_target",
+                return_value=default_target,
+            ),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated in child"),
+            ) as run,
+            patch("django.core.management.call_command") as call_command,
+            patch.dict("os.environ", {"PATH": os.environ.get("PATH", "")}, clear=True),
+        ):
+            result = self._execute()
+
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        assert command[0] == sys.executable
+        assert command[-2:] == ["migrate", "--noinput"]
+        environment = run.call_args.kwargs["env"]
+        assert "DATABASE_URL" not in environment
+        assert "QUICKSCALE_PRIVILEGED_COMMAND" not in environment
+        call_command.assert_called_once()
+        assert call_command.call_args.args[0] == "check"
+        assert result["migrate_message"] == "migrated in child"
 
 
 # ===================================================================

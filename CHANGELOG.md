@@ -97,6 +97,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A capture refuses unapplied migrations.** Backup capture stops before writing a dump while
     the database has an unapplied migration, so the recorded migration identity always describes
     the captured schema; a fully migrated capture is unchanged.
+  - **Forward restore migrates under the privileged role.** A DR snapshot restore runs its forward
+    migration in a fresh privileged command bound to the restored target, so a backup behind the
+    installed modules applies its schema while the serving connection stays restricted.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

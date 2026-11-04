@@ -14,8 +14,10 @@ Resolution order for a PostgreSQL project:
 3. Django's default connection — accepted for SQLite and for a PostgreSQL role
    that is already privileged.
 
-The resolved URL never enters Django's ``DATABASES`` and is never exported: it
-reaches only the ``pg_dump``/``pg_restore`` child process.
+The resolved URL never enters the serving process's Django ``DATABASES`` and is
+never exported to serving workers: it reaches only child processes — the
+``pg_dump``/``pg_restore`` command and, after a DR snapshot restore, the fresh
+privileged migration child bound to the same target.
 """
 
 from __future__ import annotations

@@ -95,6 +95,7 @@ quickscale dr execute \
 - DR commands drive Django work through `manage.py` inside the local backend container
 - Railway variables are fetched per service and injected as route-specific runtime overrides
 - Database restore, media sync, and env-var sync are separate surfaces; choose them explicitly during `execute`
+- A DR snapshot restore runs its forward migration as a fresh privileged command bound to the restored target; the post-restore system check stays on the restricted serving connection
 - Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path
 - Environment-variable sync is conservative: only portable variables are copied automatically, while provider-owned, target-owned, and sensitive keys are reported as manual actions
 - `quickscale dr execute --resume` uses the latest stored execute record for the same route and `snapshot_id` to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
