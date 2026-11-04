@@ -655,6 +655,7 @@ quickscale apply
 **Database note**:
 - `quickscale remove <module>` accepts only a bare module slug whose directory resolves inside `modules/`; `.`, `..`, path separators, and symlinks escaping that directory are rejected before any state read or deletion.
 - `quickscale remove` removes module code and state references, but does not automatically drop module tables.
+- It also removes the module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`; if the lock refresh fails, the removal rolls back the module tree and project files. A same-named user replacement that points somewhere else is left untouched.
 - If you need full data removal, run reverse migrations before/after removal as appropriate for your module.
 
 **Quick decision guide**:

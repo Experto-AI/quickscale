@@ -104,6 +104,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Forward restore migrates under the privileged role.** A DR snapshot restore runs its forward
     migration in a fresh privileged command bound to the restored target, so a backup behind the
     installed modules applies its schema while the serving connection stays restricted.
+  - **Removing a module removes its dependency entry.** `quickscale remove <module>` deletes the
+    module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`, and restores the
+    module tree and project files if the lock refresh fails; a same-named user replacement from
+    another path is left untouched.
   - **A rolled-back restore request launches no child.** The backups restore dispatch registers its
     `quickscale_backups_restore` child with `transaction.on_commit`, so a caller transaction that
     rolls back starts no restore; the claim is still persisted immediately, the outermost commit

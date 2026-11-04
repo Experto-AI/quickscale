@@ -46,7 +46,6 @@ production operations keep their existing gates.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA345 | Restore tenant context through database failures | 2 | — | Required |
-| SA346 | Remove embedded dependencies with rollback | 3 | — | Required |
 | SA347 | Bind interrupted apply progress to immutable intent | 3 | — | Required |
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
@@ -75,10 +74,9 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA345 | tech `orgs-contextvar-leak-on-db-error` | 2-full | 2 | — | B |
 | SA353 | tech `optional-blank-form-fields` | 2-full | 1 | SA352 | C |
 | SA348 (a) | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | SA345 | C |
-| SA346 | tech `cli-remove-leaves-path-dependency` | 2-full | 3 | — | C |
 | SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | SA353 | D |
 | SA348 (b) | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
-| SA347 (a) | arch `apply-resume-unbound-intent` — intent value and ledger | 2-full | 3 | SA346 | D |
+| SA347 (a) | arch `apply-resume-unbound-intent` — intent value and ledger | 2-full | 3 | — | D |
 | SA348 (c) | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
 | SA354 (a) | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
 | SA347 (b) | arch `apply-resume-unbound-intent` — pre-effect enforcement and recovery | 2-full | 3 | SA347 (a) | E |
@@ -116,7 +114,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 |---|---|---|---|---|
 | 1 | SA351 | yes | after registry/projection controls | after review and gates |
 | 2 | SA345 | yes | after tenant-context cleanup controls | after review and gates |
-| 3 | SA346 | yes | after remove/dependency rollback controls | after review and gates |
+| 3 | SA347 (a) | yes | after intent/ledger controls | after review and gates |
 
 ### Ownership and merge coordination
 
@@ -298,14 +296,7 @@ resolved merely because these tasks pass.
 
 - [x] **SA343 — Use the privileged migration launcher after forward restore.**
 
-- [ ] **SA346 — Remove embedded dependencies with rollback.**
-
-  Own remove/dependency helpers and realistic applied-project tests. Resolve the module's package
-  and managed path before deletion, snapshot pyproject/lock with the existing removal state, prune
-  only the matching managed dependency and refresh the lock inside rollback handling. Acceptance:
-  removed module has no dangling dependency, the remaining project resolves/builds, and injected lock
-  failure restores config, applied state, dependency bytes and directory. Preserve required modules
-  and user replacements pointing elsewhere. No general dependency reconciliation redesign.
+- [x] **SA346 — Remove embedded dependencies with rollback.**
 
 - [ ] **SA347 — Bind interrupted apply progress to immutable intent.**
 

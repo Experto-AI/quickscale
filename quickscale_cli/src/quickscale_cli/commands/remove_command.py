@@ -39,6 +39,7 @@ from quickscale_cli.commands.remove_output import (
     _show_removal_warning,
     _show_success_message,
 )
+import quickscale_cli.commands._remove_dependency as _remove_dependency
 import quickscale_cli.commands.interaction as _interaction
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.utils.theme_validation import (
@@ -70,6 +71,7 @@ class RemovalPlan:
     legacy_tracking_needs_update: bool
     project_package: str
     remaining_modules: list[str]
+    managed_dependency: _remove_dependency.ManagedModuleDependency | None
 
 
 def _load_quickscale_config(project_path: Path) -> QuickScaleConfig | None:
@@ -317,6 +319,9 @@ def _record_mutation_snapshots(
             (f"module-region-{index}", project_path / relative)
             for index, relative in enumerate(managed_region_paths())
         ),
+        ("pyproject-toml", project_path / "pyproject.toml"),
+        ("poetry-lock", project_path / "poetry.lock"),
+        ("dotenv", project_path / ".env"),
     ]
 
     if plan.config_needs_update:
@@ -486,6 +491,9 @@ def _build_removal_plan(
         updated_state,
         module_name,
     )
+    managed_dependency = _remove_dependency._resolve_managed_module_dependency(
+        project_path, module_name
+    )
 
     return RemovalPlan(
         state=state,
@@ -497,6 +505,7 @@ def _build_removal_plan(
         legacy_tracking_needs_update=module_name in legacy_modules,
         project_package=project_package,
         remaining_modules=remaining_modules,
+        managed_dependency=managed_dependency,
     )
 
 
@@ -533,6 +542,7 @@ def _perform_removal_steps(
             Path(temp_dir),
         )
 
+        dependency_removed = False
         try:
             if plan.config_needs_update:
                 _update_quickscale_yml(project_path, plan.updated_qs_config)
@@ -541,6 +551,20 @@ def _perform_removal_steps(
             if plan.state_needs_update:
                 _update_state_for_removal(plan.updated_state, state_manager)
                 _log_step_result(True, "Updated .quickscale/state.yml", is_error=True)
+
+            if plan.managed_dependency is not None:
+                dependency_removed = (
+                    _remove_dependency._remove_managed_module_dependency(
+                        project_path,
+                        plan.managed_dependency,
+                    )
+                )
+                if dependency_removed:
+                    _log_step_result(
+                        True,
+                        "Removed the module's managed dependency from pyproject.toml",
+                        is_error=True,
+                    )
 
             success, message = _remove_module_directory(project_path, module_name)
             if not success:
@@ -562,6 +586,13 @@ def _perform_removal_steps(
                 "Recorded regenerated managed file hashes",
                 is_error=True,
             )
+
+            if dependency_removed and not _remove_dependency._refresh_poetry_lock(
+                project_path
+            ):
+                raise RuntimeError(
+                    "Failed to refresh poetry.lock after removing the module dependency"
+                )
         except Exception as error:
             raise _rollback_failed_removal(snapshots, error) from error
 
@@ -592,9 +623,11 @@ def remove(
     \b
     This command will:
       1. Remove the module directory from modules/
-      2. Update .quickscale/state.yml
-      3. Update quickscale.yml (if exists)
-      4. Regenerate managed module wiring files
+      2. Remove the module's managed path dependency from pyproject.toml
+      3. Refresh poetry.lock
+      4. Update .quickscale/state.yml
+      5. Update quickscale.yml (if exists)
+      6. Regenerate managed module wiring files
 
     \b
     ⚠️  WARNING: This may cause data loss!

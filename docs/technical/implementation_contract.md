@@ -109,7 +109,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 | CLI module management commands (`update`, `push`) | IN | Module update and push via split branches. Module embedding now happens through `quickscale apply`. |
 | Module configuration (plan/apply + declarative options) | IN | Modules are configured through `quickscale plan` and `quickscale.yml`, then materialized by `quickscale apply`. See [Module Configuration Strategy](#module-configuration-strategy). |
 | Module manifests (`module.yml`) with mutable/immutable config | IN | Each module includes `module.yml` declaring mutable and immutable config. See [Module Manifest Contract](module_architecture.md#module-manifest-architecture). |
-| `quickscale remove <module>` command | IN | Removes embedded modules with cleanup and explicit data-loss guidance. |
+| `quickscale remove <module>` command | IN | Removes embedded modules with cleanup (module tree, managed path dependency, refreshed lockfile and wiring) and explicit data-loss guidance. |
 | Settings inheritance from `quickscale_core` into generated project | OPTIONAL | Default generated project uses standalone `settings.py`. If the user explicitly embeds `quickscale_core`, manual settings inheritance may be documented separately. |
 | **PRODUCTION-READY FOUNDATIONS** |
 | Docker setup (Dockerfile + docker-compose.yml) | IN | Production-ready multi-stage Dockerfile plus local dev docker-compose with PostgreSQL and Redis services. |
@@ -183,7 +183,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 **Module Management Commands:**
 - `quickscale status` - Show project and module status.
 - `quickscale update` - Update installed modules; refuse local edits under `modules/<name>/` and unverifiable recorded trees unless `--allow-local-changes` is passed. It verifies each module's sealed release tag and split-branch tree before the first pull, journals the set, writes `.quickscale/state.yml` once, commits the set once, and refreshes `poetry.lock` after the set's dependency entries change; the next run resumes an interrupted set without re-pulling an already merged target.
-- `quickscale remove <module>` - Remove an embedded module; `--force` skips the confirmation and `--yes` takes its declared (declining) default.
+- `quickscale remove <module>` - Remove an embedded module, its managed `pyproject.toml` path dependency and its wiring, and refresh `poetry.lock`; a failed lock refresh rolls the removal back. `--force` skips the confirmation and `--yes` takes its declared (declining) default.
 - `quickscale push --module <name>` - Contribute module improvements.
 
 **Not currently shipped:**
