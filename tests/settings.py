@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "markdownx",
     "quickscale_modules_storage",
+    "tests.media_app.apps.MediaAppConfig",
 ]
 
 MIDDLEWARE = [

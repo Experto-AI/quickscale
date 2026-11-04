@@ -137,7 +137,15 @@ other new upload.
 
 ## Management commands
 
-This module ships no management commands.
+- `quickscale_storage_media_inventory` — read-only report over the configured media backend. It
+  lists the local `MEDIA_ROOT` files or S3-compatible bucket objects that no installed model's
+  file field or text content references ("orphaned keys") and the keys written before
+  owner-scoped uploads (anything outside `org/<id>/` or `user/<id>/`). It deletes nothing and writes
+  no state. When the `orgs` module is installed, the report reads its row references under orgs'
+  audited cross-tenant SELECT scope; the installed module must be switched on, or the command fails
+  closed. Text matching is conservative: a key that appears anywhere in a model's text counts as
+  referenced, so an unrelated URL carrying the same path can hide an orphan. `--json` emits the
+  structured report for automation.
 
 ## Operations
 
