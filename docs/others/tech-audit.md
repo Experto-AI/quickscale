@@ -136,7 +136,8 @@ new region/adoption code contributed one finding (resolved 2026-11-04) and two w
   `check_gate_parity.py` both report current generated gate wiring. No `pip-audit`/`pnpm audit` was
   run; the delta's lock resolves zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, and
   minimatch 11.0.3.
-- **Empirical checks:** (1) `pytest quickscale_cli/tests/test_cli_non_interactive.py` — 18 passed;
+- **Empirical checks:** (0) `pytest quickscale_cli/tests/test_contract_adoption_acceptance_probe.py` —
+  3 passed (SA336 d); (1) `pytest quickscale_cli/tests/test_cli_non_interactive.py` — 18 passed;
   (2) `pytest quickscale_cli/tests/test_contract_vintage_enforcement.py` — 65 passed;
   (3) `pytest scripts/test_check_project_contract_vintage.py` — 100 passed;
   (4) `pytest scripts/test_gate_parity.py scripts/test_gate_registry_split_parity.py` — 248 passed;
@@ -253,7 +254,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins; change views verified | operator default/notice verified; read-only union verified across all 8 subscribers; non-operators fail-closed |
 | Management commands | operator | `--confirm`/env gate, scheduled-off | dry-run on prune/restore | command-owned transactions | prior fixes re-verified |
 | CLI (plan/apply/update/remove) | local operator | confirmation + advisory lock | module-name/path validation; one `--yes` flag | apply backup/rollback; update journal | non-interactive path verified by tests; destructive/remote defaults are a watchlist item; the region hint states the adoption flag's scope |
-| Contract adoption (apply/update) | operator | step classes + confirmation | 55/55 manual `content_check` values evaluated at adoption | verified manual, informational, package, and written managed/region steps record with no flag | `apply`/`update` record only passing proofs; `--confirm` proceeds while naming each failing target; the end-to-end probe remains (SA336 d) |
+| Contract adoption (apply/update) | operator | step classes + confirmation | 55/55 manual `content_check` values evaluated at adoption | verified manual, informational, package, and written managed/region steps record with no flag | `apply`/`update` record only passing proofs; `--confirm` proceeds while naming each failing target; the end-to-end probe passes (SA336 d) |
 | Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage; org purge deletes declared media | prior fixes re-verified |
 | Tenant ORM/RLS | n/a | `TenantManager` + FORCE RLS | n/a | GUC per scope | prior fixes re-verified |
 | Caches / throttles | n/a | per-user/anon scopes | DRF rates | shared cache required | Redis client declared; prior fix verified |
@@ -275,7 +276,8 @@ between the closed finding and the watchlist.
   path, `--yes` option, and the region-hint scope were read and the test suite passed.
 - **Contract adoption / status / regions:** no open finding; the verified per-step record path,
   region body hashes, drift diagnostics, class filtering, and the plain-command remediation text
-  were read and tested. The end-to-end acceptance probe (SA336 d) remains.
+  were read and tested. The end-to-end acceptance probe (SA336 d) passes: an existing project records
+  the package step from the pin and serves the request-only shell routes with no hand edit.
 - **Generated runtime/URLconf:** no open finding; shell routes are non-capturing and request-only,
   and `test_runtime_urls.py` resolves every shell path.
 - **Notifications:** no open finding; the untracked-event acknowledgement, signature-over-raw-body,
@@ -512,5 +514,10 @@ A finding with no matching accepted entry blocks release.
   step only when its proof passes: verified manual targets and informational steps record with no
   flag, the confirmation records only passing steps and proceeds for one invocation, and a
   no-delta `apply` refreshes a present managed region whose body drifted or has no recorded hash.
-  The flag-based adoption and region-refresh smells are removed; only the end-to-end probe (SA336
-  d) remains with arch `generated-contract-adoption-unverified`. Watchlist **24**.
+  The flag-based adoption and region-refresh smells are removed.
+- 2026-11-04 — `generated-contract-adoption-unverified`: **resolved** (SA336 d). The acceptance
+  probe runs the real `update` path against an existing 0.90.0-pinned project with no
+  `--confirm-contract-adoption`; it records `sa334a` from the pin, leaves the managed URLconf and
+  user-owned views unchanged, and resolves the request-only shell routes from the installed package.
+  The retired capturing pattern is the control, and an unchanged manual target still blocks a plain
+  run unrecorded. The live two-version update remains unexercised. Watchlist **24**.

@@ -4,9 +4,9 @@
 
 ## Goal and finish line
 
-0.89.0 is live and published; the tree is at 0.90.0. The one remaining 0.90.0 requirement is
-content-verified contract adoption (SA336). Owner-aware media deletion (SA338) is complete;
-restore-aware media reconciliation (SA339) is optional for 0.90.0, triggered by the first real upload
+0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336) and
+owner-aware media deletion (SA338) are complete. Restore-aware media reconciliation (SA339) is
+optional for 0.90.0, triggered by the first real upload
 or erasure. The property portal stays
 [deferred](#deferred-property-portal).
 
@@ -33,7 +33,6 @@ Sessions measure state instead of trusting this text.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | — | Required |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | — | Optional |
 
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
@@ -42,7 +41,7 @@ Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-t
          Wave A (now)      Wave B              Wave C          Wave D
 Track 1: — (portal deferred)
 Track 2:             ─►  SA339 (b)
-Track 3:             ─►  SA336 (d)      ─►  SA339 (c)
+Track 3:             ─►  SA339 (c)
      portal (deferred): SA153 ─► SA154
 ```
 
@@ -58,11 +57,10 @@ Depends on column have merged; a track's queue can still serialize within it.
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA339 (b) durable purge record outside the restored database | arch `media-ownership-unmodeled` | 2-full | 2 | — | B |
-| SA336 (d) acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336 (c4) | C |
-| SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (b) | D |
+| SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (b) | C |
 
 SA338 changes module code, not an emitted template or public runtime module, so the vintage gate
-mints no step. SA339 (c) follows SA336 (d) only because Track 3 is one worktree.
+mints no step.
 
 ### Track states
 
@@ -70,7 +68,7 @@ mints no step. SA339 (c) follows SA336 (d) only because Track 3 is one worktree.
 |---|---|---|---|---|
 | 1 | — (portal deferred) | no | — | yes |
 | 2 | SA339 (b) | yes | yes | yes |
-| 3 | SA336 (d) | yes | yes | yes |
+| 3 | SA339 (c) | no: waits for SA339 (b) | — | yes |
 
 ### Ownership and merge coordination
 
@@ -82,7 +80,7 @@ mints no step. SA339 (c) follows SA336 (d) only because Track 3 is one worktree.
 - Track 3: `website_migration/`, apply/update state and CLI commands, the contract-vintage gate,
   backups and `dr_engine`, module manifests/READMEs, repository gates, supported-version
   fixtures, versioned upgrade prompt, and upgrade decision/operator guidance. Audit work:
-  contract-adoption verification (SA336) and restore reconciliation (SA339 c).
+  contract-adoption verification (SA336, complete) and restore reconciliation (SA339 c).
 - One delivery candidate per track; serialize merges into `v90`.
 - **Conflict surface:** this roadmap, CHANGELOG, the three audits, `project_contract.yml`,
   `decisions.md`, `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, and
@@ -106,25 +104,11 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 ### Track 3
 
-- [ ] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
-
-  Architecture audit rank 1, `generated-contract-adoption-unverified` (M, two-way). Every manual step
-  (55) declares a content/hash check that adoption evaluates before the state write, a package-only
-  step records from the project's installed `quickscale-core` lockstep pin, informational steps
-  record automatically, and `--confirm-contract-adoption` records only the steps whose check passes
-  and names each failing file. A no-delta `apply` refreshes a drifted managed region with no flag.
-
-  **Slices:**
-  - [x] (c2) Informational steps (Tier 2-full, Track 3).
-  - [x] (c4) End bulk adoption (Tier 2-full, Track 3; after (c2)).
-  - [ ] (d) Acceptance probe (Tier 2-fast, Track 3; after (c4)). Use the request-only shell-route
-    change as the one-line runtime probe: it reaches an existing project through apply/update with no
-    hand edit, or the manual step fails when the file is unchanged. A live two-version update remains
-    an isolated experiment.
+- [x] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
 - [ ] **SA339 — Reconcile the media inventory with backup and restore.**
 
-  Architecture audit rank 2, second half. The version 2 snapshot walks every file under `MEDIA_ROOT`
+  Architecture audit rank 1, second half. The version 2 snapshot walks every file under `MEDIA_ROOT`
   and the restore re-materializes the captured set, so a purge can be undone by a restore.
   `OrganizationTombstone` lives in the database, so restoring a pre-purge backup also erases the
   record that the purge happened; the row and the media both return. Generic orphan removal is out of

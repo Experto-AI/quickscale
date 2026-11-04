@@ -28,14 +28,14 @@ development). Data handled includes personal data (emails, IP/user agent), tenan
 Stripe identifiers, and private backup artifacts; `decisions.md` claims a "GDPR-capable"
 organization purge. One maintainer authored essentially all changes (`git shortlog -sn HEAD` reports
 one author); 3,916 non-merge commits landed in the last twelve months (the history includes
-synthetic subtree-split replays, so per-file churn is inflated). Growth direction (roadmap): 0.90.0
-owes the last of contract-adoption verification: the acceptance probe (SA336 d), after the end of
-bulk adoption and the non-bulk region refresh (SA336 c4, landed); package-only steps record from the
-installed pin (SA336 c2, landed). SA339 (DR
-inventory reconciliation) is optional and gated on the first real upload or erasure. The property
-portal is deferred. Stated-vs-actual gaps are the subject of the findings: the contract ledger's
-target is zero while it is **72 steps**; per-step adoption is verified but the end-to-end probe has
-not run; and media has an org-purge
+synthetic subtree-split replays, so per-file churn is inflated). Growth direction (roadmap): 0.90.0's
+contract-adoption verification is complete — the acceptance probe (SA336 d) now runs the
+request-only shell-route change through a plain `update` against an existing project and records the
+package step with no hand edit. SA339 (DR inventory reconciliation) is optional and gated on the
+first real upload or erasure. The property portal is deferred. Stated-vs-actual gaps are the subject
+of the finding: the contract ledger's target is zero while it is **72 steps**, and the adoption
+mechanism is verified end to end in the CLI suite while a live two-version update remains an
+isolated experiment; media has an org-purge
 deletion path but no row-level or restore-reconciled path.
 
 **Declared architecture (from `docs/technical/decisions.md`, `migration_upgrade_path.md`,
@@ -76,7 +76,7 @@ templates):**
 
 | # | Stimulus · conditions | Affected boundary | Required response | Measure / source | Competing quality |
 |---|---|---|---|---|---|
-| Q1 | SA336 changes an emitted template or public runtime module while a project is live | generator → existing project | the project reaches the new contract without a hand-edit, or a content-verified manual step | steps per release (target zero; **72 today; 70 non-mechanical**) and the tenant-lane check; source: `migration_upgrade_path.md` § Count to watch | template freedom vs upgradability |
+| Q1 | SA336 changes an emitted template or public runtime module while a project is live | generator → existing project | the project reaches the new contract without a hand-edit, or a content-verified manual step | steps per release (target zero; **72 today; 70 non-mechanical**), the tenant-lane check, and the request-only runtime probe; source: `migration_upgrade_path.md` § Count to watch | template freedom vs upgradability |
 | Q2 | `quickscale update` runs while a split branch has moved and the process dies between pulls | split branch → project git/state | project remains buildable and state matches content | recovery time and drift after crash; no declared target; source: update-journal design | update freshness vs reproducibility |
 | Q3 | A project-owned tenant view or endpoint ships | generated CI → tenant data | the generated suite catches a missing org filter under the runtime role | isolation regressions caught by the two-organization lane; source: `decisions.md` § Multi-tenant SaaS Architecture | starter simplicity vs isolation proof |
 | Q4 | An organization is purged, or a media-bearing tenant is restored from backup | media store → PostgreSQL, S3/local, backup | the purge removes the tenant's media; a restore does not resurrect it | orphan count and restore re-application; no SLO; source: `decisions.md` § Backup artifact and the media finding | deletion completeness vs retention |
@@ -87,8 +87,8 @@ templates):**
 
 | Component / store | Edge kind | Owner of the invariant | Version / failure assumption |
 |---|---|---|---|
-| `project_contract.yml` → `contract_vintage.py` → `state.yml.adopted_contract_steps` | call / shared state | CLI contract vintage | a step is membership + class; `content_check` is not read |
-| `content_check` declaration → loader/gate only | declaration | `_vintage_classes.py` | shape-only; no project content is consulted |
+| `project_contract.yml` → `contract_vintage.py` → `state.yml.adopted_contract_steps` | call / shared state | CLI contract vintage | a step is membership + class; a manual check is evaluated, and a package step is proven by the installed pin |
+| `content_check` declaration → adoption recorder | declaration | `adoption_checks.py` + `_vintage_classes.py` | shape-checked by the gate and evaluated against project content at adoption |
 | `project_blocks` → module `module.yml` → marker regions in Makefile/CI/Compose | build / shared state | `project_blocks.py` + manifest | missing markers leave the file untouched and only warn |
 | managed/region write → `applied_mechanical_step_classes` → `record_*_adoption` | call / shared state | `contract_vintage.py` | only 2 managed steps exist; no `region` step is declared |
 | module `frontend_resources` → managed `quickscaleSeam.hooks.ts` → theme pages | build | manifest + emission mapping | generated hook; closed-world test |
@@ -105,13 +105,15 @@ templates):**
 
 *Contract adoption path.* `quickscale apply` loads `state.yml`, enforces the declared step ids with
 `allow_mechanical_steps=True`, then regenerates managed wiring and the project-block regions; the
-mechanical classes (managed/region) are recorded after the write. A confirmed run instead records
-every declared id. The failure branch is the point: the region sync writes only marker regions that
-already exist, and an existing file without a pair keeps its bytes (`project_blocks.py:631-682`);
-`module_wiring_manager.py:379-390` warns. A confirmed apply/update/deploy then records the ids it did
-not apply (`contract_vintage.py:322-358`, `:428-457`, `:483-500`). A kill after adoption but before the
-next write leaves state ahead of the files. The tenant lane is a manual step; a bulk confirmation can
-record `sa318`/`sa320c` with no lane.
+mechanical classes (managed/region) are recorded after the write. A confirmed or automatic run
+records only the proofs it carries: verified manual checks, informational steps, a pin-proven package
+step, and the mechanical classes the write applied; a failing manual target stays unrecorded. The
+failure branch is the point: the region sync writes only marker regions that already exist, and an
+existing file without a pair keeps its bytes (`project_blocks.py:631-682`);
+`module_wiring_manager.py:379-390` warns. A kill after adoption but before the next write leaves
+state ahead of the files. The tenant lane is a manual step whose check covers the generated tests,
+Makefile target, CI job, and production-serving contract; it records only while every target
+verifies, and `--confirm-contract-adoption` cannot record it absent.
 
 *Lifecycle transition.* A 0.89.0 → 0.90.0 update stamps the version-bearing files, publishes the
 split tags, updates the module set under the journal, regenerates managed wiring, and records the
@@ -121,9 +123,11 @@ older CLI, and the adopted-step union preserves ids an older CLI does not declar
 generated requests during a rolling deploy see `predeploy.sh` migrate first; queued work is external
 cron. Restore is the other branch: the version 2 snapshot captures media, the restore holds the
 host-local lease, and the purge deletes the declaring modules' media objects, but a restore can
-still resurrect them. No
-claim of a safe two-version upgrade or a real media purge rests on a tested exercise; both are
-residual risk.
+still resurrect them. The contract half now has a tested exercise:
+`test_contract_adoption_acceptance_probe.py` runs a plain `update` against an existing project
+pinned to the release, records `sa334a` from the pin, and resolves the request-only shell routes
+from the installed package with no project edit. A live two-version update and a real media purge
+remain untested residual risk.
 
 **Measurements** (filter: `--since="12 months ago"`, no merges, commits touching ≤30 files,
 excluding `vendor/`, `node_modules/`, `dist/`, `build/`, `generated/`, `htmlcov/`, `.venv/`, lockfiles,
@@ -147,7 +151,8 @@ generated project `README.md` (294), `docs/technical/decisions.md` (255), genera
 `docs/others/arch-audit.md` (194), `docs/others/tech-audit.md` (186), and
 `quickscale_cli/.../apply_command.py` (74). Delta co-change is dominated by docs/tests and
 src/tests pairs; no hidden cross-module pair reached the ≥5-shared / ≥0.5-degree threshold.
-Ownership is a single author; the load-bearing seams have no second reader.
+Ownership is a single author; the load-bearing seams have no second reader. The acceptance probe
+adds three CLI tests and mints no step, so the step count and class census are unchanged.
 
 **Correction to the prior count.** The prior report's 68 steps / 131 sub-steps and
 `migration_upgrade_path.md`'s 72 steps / 135 sub-steps do not match the declaration. A direct count
@@ -163,8 +168,8 @@ class/derivation gate, `contract_vintage.py`, apply/update/deploy adoption paths
 tests, the E2E and publish workflows, the gate registry/parity projections, and the media
 storage/blog/listings/orgs/purge/backup anchors. Sampled: all twelve module surfaces, the theme,
 release scripts, and the deploy prompt sites. Skipped: full test bodies, live Railway configuration,
-actual media inventory, the `deploy railway` internals beyond its prompts, and the untested live
-two-version update. Lens activation: `active: I, II, III, IV, V, VI, VII, VIII, IX, X, XI, XII, XIII,
+actual media inventory, the `deploy railway` internals beyond its prompts, and the live
+two-version update (the CLI probe is the isolated exercise). Lens activation: `active: I, II, III, IV, V, VI, VII, VIII, IX, X, XI, XII, XIII,
 XV, XVI, XVII, XVIII, XIX, XX, XXI · inert: XIV (no growing hot path with a structural volume
 assumption beyond the media finding) · unassessed: none (runtime and out-of-repo facts are named
 below) · archetypes: code generator, CLI, library, plugin host, and the generated service`. Findings
@@ -172,7 +177,7 @@ produced by I, II, IV, V, VII, XV, XVI, XVIII, XIX, XX, XXI. Out-of-repo and unv
 actual media inventory, its Railway volume/backup settings, whether any automation other than the
 E2E and release path depends on the CLI prompt order, whether any unattended job runs
 `quickscale deploy railway`, and whether real uploads exist. Runtime confirmation is needed for: a
-two-version update, an org purge with media, a cross-host restore, and the live project's actual
+live two-version update, an org purge with media, a cross-host restore, and the live project's actual
 adopted-step state. The report's silence does not clear those.
 
 ## Enforcement census
@@ -181,13 +186,13 @@ adopted-step state. The report's silence does not clear those.
 |---|---|---|---|
 | Module wiring only in managed files | `test_emission_closed_world.py` over `get_generator_emission_mapping` | gated, closed-world | stable |
 | Generated-file change declares a new step id | `check_project_contract_vintage.py` over emitted templates and public runtime | gated, closed-world for a new id | **strengthened** (SA336a class derivation) |
-| Project actually adopted a declared step | `state.yml.adopted_contract_steps` membership; verified content checks on the automatic path; installed lockstep pin for a package step | gated for manual and package steps; informational records without a check | **strengthened, probe open**: 55 manual checks evaluated; 2 package steps record from the pin; 13 informational steps and every verified manual step record with no flag; the end-to-end probe remains (SA336 d) |
+| Project actually adopted a declared step | `state.yml.adopted_contract_steps` membership; verified content checks on the automatic path; installed lockstep pin for a package step; the acceptance probe drives a plain update end to end | gated for manual and package steps; informational records without a check | **closed**: 55 manual checks evaluated; 2 package steps record from the pin; 13 informational steps and every verified manual step record with no flag; `sa334a` records on an existing project with no hand edit (SA336 d) |
 | Step class matches the changed destination | `_vintage_classes.py` derives `managed`/`region`/`manual`/`informational` from the emission mapping | gated, closed-world for new steps | **new**; approximations are test-pinned |
 | Manual step declares a content/hash check | `_step_class_violations` shape check | gated, evaluated at adoption | **closed**: 55/55 manual steps declare a check; adoption evaluates it |
 | Managed-file drift | `project_state_hashes.py` resolves `quickscale_managed/*`, seam, CI env, operations page | structural | stable |
 | Managed-region drift | `detect_managed_region_drift`; body hash record in `state.yml` | structural/gated | **strengthened** (SA336b); missing markers are diagnostic, not fatal |
 | Tenant RLS on shipped tables | FORCE RLS migrations, boot guard, restricted-role integration gate | structural in modules | 22/22 enrolled |
-| Generated-project tenant isolation evidence | generated two-organization lane under the restricted role | gated in fresh projects; convention in upgrades | **still weakened**: `sa318` is manual; the lane can be recorded absent |
+| Generated-project tenant isolation evidence | generated two-organization lane under the restricted role | gated in fresh projects; manual in upgrades | **weakened, bounded**: `sa318` records only while the generated tests, Makefile target, CI job, and production settings verify; `--acknowledge-contract-vintage` can run one invocation without the lane but cannot record it |
 | Tenant removal obligations | app-declared `removal_obligations`; coordinator | convention | 5 of 12 apps declare; org media is covered by the purge |
 | Media ownership/deletion | new keys carry an `org/`/`user/` segment via storage's builder; a read-only inventory joins backend keys with rows; the org purge deletes each module's declared prefix | convention (partial) | **partial, improved**: SA338(a) owner-aware keys, SA338(b) purge deletion, and SA339(a) inventory report; row deletion, durable record, and restore absent |
 | Module version lockstep | manifest assertion + `version_tool.sh` | gated | stable |
@@ -208,8 +213,7 @@ adopted-step state. The report's silence does not clear those.
 
 | Rank | ID | Title | Horizon | Conf. | Size | Rev. | Problem |
 |---|---|---|---|---|---|---|---|
-| 1 | `generated-contract-adoption-unverified` | Per-step adoption is verified, but no live probe proves a runtime-only change end to end | now | High | M | two-way | Manual checks are evaluated at adoption, package-only steps record from the installed pin, informational steps record automatically, the flag records only passing steps, and a no-delta `apply` refreshes a drifted region; the request-only runtime probe has not been run against an existing project. |
-| 2 | `media-ownership-unmodeled` | Uploaded media has no general deletion path | 6–18 months | High | M | two-way | The org purge deletes declared media; row/tenant deletion outside the purge still has no cleanup, pre-owner keys remain unowned, and a restore undoes a purge. |
+| 1 | `media-ownership-unmodeled` | Uploaded media has no general deletion path | 6–18 months | High | M | two-way | The org purge deletes declared media; row/tenant deletion outside the purge still has no cleanup, pre-owner keys remain unowned, and a restore undoes a purge. |
 
 ## Machine-readable index
 
@@ -218,22 +222,10 @@ schema: arch-audit/v11
 audited: 9b337c332e0548509925ff3e37705691e1f09068
 snapshot_basis: "9b337c33 (v90), clean worktree at audit start; no uncommitted or untracked inputs read; only post-snapshot change is this deliverable; prior audited 1edc5293"
 items:
-  - {id: generated-contract-adoption-unverified, status: open, rank: 1,
-     title: "Per-step adoption is verified, but no live probe proves a runtime-only change end to end",
-     lenses: [V, VII, XV, XIX, XX], horizon: now, confidence: High, size: M,
-     reversibility: two-way door, depends_on: [], amplifies: [media-ownership-unmodeled],
-     anchors: [quickscale_core/src/quickscale_core/data/project_contract.yml,
-               quickscale_cli/src/quickscale_cli/commands/contract_vintage.py,
-               quickscale_cli/src/quickscale_cli/commands/deployment_commands.py,
-               quickscale_cli/src/quickscale_cli/commands/_context.py,
-               quickscale_core/src/quickscale_core/generator/project_blocks.py,
-               scripts/_vintage_classes.py,
-               quickscale_modules/orgs/module.yml],
-     first_seen: 2026-11-02, last_verified: 2026-11-03}
-  - {id: media-ownership-unmodeled, status: open, rank: 2,
+  - {id: media-ownership-unmodeled, status: open, rank: 1,
      title: "Uploaded media has no general deletion path",
      lenses: [I, IV, XVI, XVIII, XXI], horizon: 6-18 months, confidence: High, size: M,
-     reversibility: two-way door, depends_on: [generated-contract-adoption-unverified], amplifies: [],
+     reversibility: two-way door, depends_on: [], amplifies: [],
      anchors: [quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py,
                quickscale_modules/blog/src/quickscale_modules_blog/models.py,
                quickscale_modules/listings/src/quickscale_modules_listings/models.py,
@@ -266,44 +258,7 @@ items:
 
 ## Ranked findings
 
-### Finding 1: Per-step adoption is verified, but no live probe proves a runtime-only change end to end
-
-- **ID:** `generated-contract-adoption-unverified`
-- **Rank rationale:** High × High. It crosses the generator ↔ project upgrade boundary, and the step
-  count (72) stands against a declared target of zero.
-- **Horizon & trigger:** `now` — the next project upgrade, or the next release that adds an
-  informational step.
-- **Confidence:** High; the recorder, its class handling, and the declaration census were re-read
-  2026-11-04.
-- **Context dependence:** `wrong-for-now` (dimension: number of live generated projects). Lives in
-  deployment reality (B); the live project is freshly generated, so the cost is operator-side today.
-- **Problem:** Per-step adoption is now verified — the flag records only passing steps and may
-  proceed for one invocation, informational steps record automatically, and a no-delta `apply`
-  refreshes a drifted managed region. The remaining gap is evidential: no probe has run a
-  runtime-only change through `apply`/`update` against an existing project end to end.
-- **Evidence:**
-  - `project_contract.yml` declares 72 steps: 55 `manual` (all with `content_check`), 2 `package`,
-    13 `informational`, 2 `managed`, 0 `region`.
-  - `contract_vintage.py` records every verified manual step and every informational step on the
-    automatic path, records a pin-proven package step, and the confirmation records only passing
-    steps and names each failing target (SA336 c4).
-  - `_context.py` takes the adoption/refresh path on a no-delta `apply` when a region's present body
-    differs from its recorded hash or has no record yet, and `status` reports the repair without the
-    flag.
-  - The request-only runtime probe (`sa334a`) is declared `package` and records from the pin, but
-    no live two-version update has exercised it.
-- **Do-nothing cost:** the mechanism is in place but unproven end to end; a future runtime-only
-  change could regress between the package and the project without a test noticing.
-- **Correct shape:** a recorded step is a claim verified at adoption. Package-only steps record from
-  the lockstep pin or are not minted; a bulk acknowledgement may proceed for one invocation but must
-  not advance the ledger for a step whose check fails.
-- **Recommendation:** run the acceptance probe (SA336 d).
-  **Size:** M. **Reversibility:** two-way door. **Guard:** a CLI test that the flag leaves an unchanged
-  target unrecorded. **Acceptance check:** a one-line runtime change (the request-only shell route)
-  reaches an existing project through apply/update with no manual edit, or a manual step fails when
-  the file is unchanged (SA336 d). A live two-version update remains an isolated experiment.
-
-### Finding 2: Uploaded media has no general deletion path
+### Finding 1: Uploaded media has no general deletion path
 
 - **ID:** `media-ownership-unmodeled`
 - **Rank rationale:** Medium × Medium, steep. It crosses the tenant/org deletion boundary and the
@@ -352,7 +307,9 @@ step, and the step was `informational`, so an existing project still needed
 `--confirm-contract-adoption` even though the fix is inside the package. SA336 c2 later reclassified
 the step as `package`, so the installed pin records it without the flag. Verdict at the snapshot:
 **finding evidence for `generated-contract-adoption-unverified`** — a package-only fix minted a
-flag-recorded step instead of reaching the project deterministically.
+flag-recorded step instead of reaching the project deterministically. SA336 (d) closes the loop: the
+acceptance probe records the step from the pin and resolves the shell routes from the installed
+package with no project edit.
 
 **Probe B — SA334.5's generated error-mail fallback (landed in the delta).** Stations:
 `settings/production.py.j2` (user-owned), `project_contract.yml` (new step
@@ -375,26 +332,23 @@ literal duplication is carried on the watchlist).
 
 ## Fix order and interactions
 
-- **`generated-contract-adoption-unverified` first (M).** It is the gate for every other generated
-  project change: SA336 (c2) landed package-only pin recording and SA336 (c4) landed verified
-  per-step adoption and the non-bulk region refresh; SA336 (d) proves the one-line runtime change
-  end to end. It does not depend on the media work.
-- **`media-ownership-unmodeled` is independent of the contract fix (M).** The remaining inventory,
-  durable-record, and restore work changes module code and mints no contract step.
+- **`media-ownership-unmodeled` is the remaining open finding (M).** The durable-record and restore
+  work changes module code and mints no contract step.
 - The accepted `production-local-media-flag` is independent of the media-ownership fix: it covers
   durability, not deletion. The first real upload fires its revocation trigger and raises the media
   finding.
-- The contract and media fixes both touch the tenant boundary and the backup; coordinate the purge
-  obligation with the DR media capture so a restore does not resurrect deleted objects.
-- The resolved `cli-headless-gap` is a prerequisite that already landed; its new watchlist items
-  (`cli-prompt-guard-hand-list`, `postgres-image-pin-duplication`) are independent.
+- The media fix touches the tenant boundary and the backup; coordinate the purge obligation with the
+  DR media capture so a restore does not resurrect deleted objects.
+- The resolved `cli-headless-gap` and `generated-contract-adoption-unverified` are prerequisites that
+  already landed; the watchlist items (`cli-prompt-guard-hand-list`,
+  `postgres-image-pin-duplication`) are independent.
 
 ## Sound load-bearing decisions
 
 1. **Closed-world emission mapping and vintage gate.** `get_generator_emission_mapping` derives the
    watched template set, and `check_project_contract_vintage.py` fails a missing step. SA336a extends
-   this with class derivation; the gate is right; this finding is about what adoption *means*, not
-   about removing the gate. Keep the derivation and the closed-world property.
+   this with class derivation, and SA336 (d) proves the adoption mechanism end to end; the gate is
+   right. Keep the derivation and the closed-world property.
 2. **Tag-pinned module embed and the journaled update transaction.** Embed resolves an immutable
    `splits/<module>-module/<version>` tag; update proves the branch tree equals the seal before the
    first pull, records the module set in `.quickscale/update-journal.yml`, writes state once, and
@@ -417,8 +371,8 @@ literal duplication is carried on the watchlist).
 
 - **`production-local-media-flag`** — `bap-web` production stores media on local disk
   (`QUICKSCALE_ALLOW_LOCAL_MEDIA=1`; ephemeral across redeploys; no documented real uploads). The team
-  recorded the operator decision in `roadmap.md:127-128` ("stays in force until the first real
-  upload"). Containment: the
+  recorded the operator decision in `roadmap.md` § Goal and finish line ("stays in force until the
+  first real upload"). Containment: the
   generated production serving guard refuses local media without the explicit flag; the storage module
   can be configured with S3. Revocation trigger: the first real upload, or a second project with
   media. This pass: **not fired** (no real uploads documented). This does not cover
@@ -440,7 +394,7 @@ literal duplication is carried on the watchlist).
 | `subscription-status-single-writer` | One module writes subscription status | second provider or an outside writer | not fired: Stripe-only; writes remain in billing. |
 | `release-gate-version-blind` | `version_tool.sh check` omits the two `_version.py`; TestPyPI is `continue-on-error` | the next release where `_version.py` and `VERSION` diverge, or a TestPyPI-only failure | not fired: `VERSION` and both `_version.py` are `0.90.0`; `publish.yml` still has `continue-on-error` at `:244`/`:357`. |
 | `node-pin-duplication` | Node/pnpm literals in six generated files | the next bump edits fewer than all six | not fired: the six stations still agree on Node 24.22.1 / pnpm 11.18.0. |
-| `tenant-removal-coverage` | Purge/removal does not cover every store | first erasure/export request or a compliance commitment | not fired: five apps declare; notifications anonymizes without an org obligation; billing covers webhook payloads; no erasure request. The org-media portion of Finding 2 is landed; row-level cleanup and the remaining stores stay here. |
+| `tenant-removal-coverage` | Purge/removal does not cover every store | first erasure/export request or a compliance commitment | not fired: five apps declare; notifications anonymizes without an org obligation; billing covers webhook payloads; no erasure request. The org-media portion of Finding 1 is landed; row-level cleanup and the remaining stores stay here. |
 | `admin-tenant-authority` | `TenantModelAdmin` takes a request-supplied org selector; staff can edit memberships | any non-superuser staff account | not fired: docs still require superusers; no such account. The tenant-admin default-org fix landed; the authority premise is unchanged. |
 | `seam-unversioned` | `window.__QUICKSCALE__` has no version; the validator is user-owned | first frontend/core skew failure | not fired: no version key; no skew incident recorded. |
 | `generator-autoescape-off` | The generator's Jinja `Environment` disables autoescape for every template, including HTML | a generated template renders an unvalidated user or module field into HTML | not fired: no live injection sink; project-name/package values are validated; module fields are first-party. |
@@ -468,7 +422,7 @@ literal duplication is carried on the watchlist).
   enforcement.
 - **`managed-regions-not-hash-tracked`** — **no longer a candidate** (SA336b added the region hash):
   `record_managed_region_hashes` records the marker-delimited body and `status` reports drift. The
-  adoption-verification gap that survives is Finding 1, not a region-hash gap.
+  adoption-verification gap that was Finding 1 is also resolved by SA336 (c4, d).
 - **`module-update-transaction-god`** — killed: a coherent journaled transaction with private
   guard/io/journal/seal helpers and tests; the prior `module-upgrade-no-reconciler` is resolved.
 - **`tenant-admin-default-org`** — fixed 2026-11-02: a platform operator with no resolved organization
@@ -479,8 +433,9 @@ literal duplication is carried on the watchlist).
 - **`media-local-production`** — accepted commitment, not a finding: the team recorded the ephemeral
   local-media exception and its revocation trigger.
 - **`contract-step-gate-overbroad` / `tenant-isolation-lane-skip`** — manifestations of
-  `generated-contract-adoption-unverified`, not separate roots. `managed-regions-not-hash-tracked` was
-  folded here and is now fixed; the tenant-lane skip remains the sharp edge of Finding 1.
+  `generated-contract-adoption-unverified`, not separate roots. The contract gate and region hash are
+  fixed, and the tenant-lane step is manual with a content check; the acceptance probe does not
+  exercise it, so the live two-version update remains the residual risk.
 - **`cli-exit-code-inconsistency`** — resolved by SA335 (shared `--yes`/exit-code contract); the
   remaining prompt-guard hand list is the watchlist item above.
 - **`deploy-railway-prompt-bound`** — rejected for now: `deploy railway` still has seven direct
@@ -501,10 +456,10 @@ literal duplication is carried on the watchlist).
 ## Questions that would change the ranking
 
 - **Will a second long-lived generated project be supported before 1.0?** Yes → Finding 1's operator
-  cost doubles and the one-fresh-project containment is gone; Finding 2 rises with a second
-  media-bearing project. No → both keep their current horizon.
-- **Will SA336 (c4, d) land in 0.90.0?** Yes → Finding 1 resolves; no → it stays rank 1.
-- **Will real uploads start in `bap-web` or another project before the media fix?** Yes → Finding 2
+  cost doubles and the one-fresh-project containment is gone. No → it keeps its current horizon.
+- **Will a live two-version update run before 1.0?** Yes → the probe's isolated exercise gains live
+  evidence; no → the deployment path stays unverified at runtime.
+- **Will real uploads start in `bap-web` or another project before the media fix?** Yes → Finding 1
   moves to `now` and the local-media accepted commitment is revoked; no → it stays at 6–18 months.
 
 ## Red flags (out of scope — fix now)
@@ -536,8 +491,7 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
   classes and deterministic managed/region writes landed, but 70/72 steps remain non-mechanical, 0
   steps declare a `content_check`, no runtime reads it, and `sa318`/`sa320c` remain bulk-confirmable.
   The fix relocated the compounding into the `content_check` declaration (shape-only) and the
-  `applied_mechanical_step_classes` gate; the new station is cited in Finding 1. Step count 68 → 72;
-  classes 55/15/2/0.
+  `applied_mechanical_step_classes` gate. Step count 68 → 72; classes 55/15/2/0.
 - 2026-11-04 — `generated-contract-adoption-unverified`: **partially resolved** (SA336 c1, c3). All 55
   manual steps declare a check that adoption evaluates, and the tenant lane is refused when absent.
   Still open: informational auto-record, per-step flag behavior, region refresh, and the probe.
@@ -552,6 +506,15 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
   failing target; a no-delta `apply` refreshes a present managed region whose body drifted or has no
   recorded hash. The status and apply region warnings now name the plain command. Remaining: the
   acceptance probe (SA336 d).
+- 2026-11-04 — `generated-contract-adoption-unverified`: **resolved** (SA336 d). The acceptance probe
+  in `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py` runs the real `quickscale
+  update` path with no `--confirm-contract-adoption` against an existing project pinned to 0.90.0:
+  it records `sa334a-request-only-shell-routes` from the pin, leaves the managed URLconf and the
+  user-owned views byte-identical, and resolves `/settings/`, `/profile/`, and the org-scoped shell
+  paths through a project-owned request-only view. The control shows the retired 0.89.0 capturing
+  pattern raises `TypeError`, and an unchanged manual target still blocks a plain run unrecorded. A
+  live two-version update remains an isolated experiment; the step count and class census are
+  unchanged. Finding count **1**; roadmap rank for the media finding is now **1**.
 - 2026-11-03 — `cli-headless-gap`: **resolved** (SA335). One shared `--yes`/`--non-interactive`
   option, one `interaction` helper and 0/1/2 exit-code contract, E2E uses `--yes`, and the AST prompt
   guard covers the four commands. Fix-regression audit: mechanism removed, interactive default and
@@ -581,9 +544,9 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
   slice; no real uploads; the backups engine is not installed on the live project (bap-web uses
   Railway recovery and local media); no erasure/export obligation is recorded.
 - 2026-11-03 — prior `Red flags`: none existed; none found now.
-- 2026-11-03 — roadmap rank labels: `roadmap.md:124,180` still call `media-ownership-unmodeled`
-  "rank 3"; with `cli-headless-gap` resolved this pass, the current rank is **2**. The roadmap should
-  update the label when it next reconciles the audits.
+- 2026-11-03 — roadmap rank labels: the roadmap still called `media-ownership-unmodeled` "rank 3";
+  with `cli-headless-gap` resolved this pass, the rank was **2**. The 2026-11-04 log entry below
+  records the next re-rank to **1** after the contract finding resolved.
 - 2026-11-03 — **count correction**: the prior audit's 68/131 and `migration_upgrade_path.md`'s 72/135
   are not reproducible from `project_contract.yml`; the measured HEAD count is **72 steps / 124
   nested adoption entries**. The step trend is unchanged; the docs should correct the nested count or
