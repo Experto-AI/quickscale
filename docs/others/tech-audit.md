@@ -92,26 +92,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       ]
     },
     {
-      "id": "orgs-contextvar-leak-on-db-error",
-      "severity": "S2",
-      "category": "III",
-      "title": "Organization scope cleanup can leave tenant context active",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-03",
-      "last_verified": "2026-11-04",
-      "fix_files": [
-        "quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py",
-        "quickscale_modules/orgs/tests/test_guc_priming.py"
-      ]
-    },
-    {
       "id": "crm-list-n-plus-one",
       "severity": "S3",
       "category": "V",
@@ -376,13 +356,12 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs promoted. No accepted items.
+Open: **S1 0 · S2 2 · S3 9 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-capture-records-unapplied-migrations` | S2 | IX | Backup metadata claims installed migrations were applied | Small | High | new |
 | `spa-org-selection-session-stale` | S2 | I | Workspace navigation leaves the server using the previous organization | Small | High | new |
-| `orgs-contextvar-leak-on-db-error` | S2 | III | Organization scope cleanup can leave tenant context active | Small | High | carried (promoted) |
 | `crm-list-n-plus-one` | S3 | V | CRM list serialization performs per-row database lookups | Small | High | new |
 | `crm-contact-timestamp-regresses` | S3 | II | Concurrent notes can move contact recency backwards | Small | High | new |
 | `optional-blank-form-fields` | S3 | I | Blank optional fields prevent form submission | Small | High | new |
@@ -434,25 +413,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 - **Deliberate?** No justification for session/UI mismatch. The document view explicitly explains its session write. Existing route-only test masks the failure.
 
 
-### Finding 3: Organization scope cleanup can leave tenant context active
-
-**ID:** `orgs-contextvar-leak-on-db-error` · **Status:** open
-
-- **Severity:** S2 · Critical × Rare: baseline Common plus one unverified caller-controlled host error-recovery context · exported orgs library API in generated projects. Shipped HTTP middleware separately clears context; no direct HTTP cross-request exploit is claimed.
-- **Category / Confidence:** III · High: scope, managers, priming wrapper and installed Django 6.0.8 source traced; independent cold verification.
-- **Location:** `current_org.py:314–352`, `org_scope`; related setup/cleanup helpers at `83–133`.
-- **Failure scenario:** held in the private companion.
-- **Evidence:** held in the private companion.
-- **Refutation:** held in the private companion.
-- **Fix:** Restore the Python tenant context in an outer `finally` covering setup, body, database cleanup and transaction exit; restore database state only after failed savepoint rollback or while the transaction remains usable. Preserve nested-scope semantics and original errors. **Effort:** Small.
-- **Fix files:** `current_org.py`, org context regression tests. **Depends on:** none.
-- **Verification:** Disposable PostgreSQL database-error regression: prior context must be restored, original error preserved, and subsequent no-context query must remain fail-closed.
-- **Fix risk:** Nested transactions and the explicit `None` scope need separate assertions; cleanup must not damage a valid outer transaction.
-- **Detection signal:** Cleanup-related transaction errors followed by unexpected tenant scope in a reused host execution context.
-- **Deliberate?** No sound suppression found; the public helper promises restoration. Long-standing (`7a690a950`). Prior watchlist promoted because its library-context liveness gate was too narrow, rather than because new source or a production incident was discovered. Chain details: held in the private companion.
-
-
-### Finding 4: CRM list serialization performs per-row database lookups
+### Finding 3: CRM list serialization performs per-row database lookups
 
 **ID:** `crm-list-n-plus-one` · **Status:** open
 
@@ -461,7 +422,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Annotate scoped counts/membership and prefetch scoped tags to cached attributes; preserve prefetches when scoping. Assert query count stays bounded from 1 to 50 rows and retain cross-tenant redaction assertions. **Effort:** Small. **Confidence:** High for query multiplicity, static end-to-end trace. **Depends on:** none. Long-standing; no intentional performance trade-off found.
 
 
-### Finding 5: Concurrent notes can move contact recency backwards
+### Finding 4: Concurrent notes can move contact recency backwards
 
 **ID:** `crm-contact-timestamp-regresses` · **Status:** open
 
@@ -470,7 +431,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Conditional atomic update only when timestamp is null or older; replay the A/B interleaving and assert max(t1,t2). **Effort:** Small. **Confidence:** High, paper interleaving; no runtime race executed. **Depends on:** none. Fix risk: preserve existing behavior when editing an old note (currently no update). Introduced in `f5af17719`.
 
 
-### Finding 6: Blank optional fields prevent form submission
+### Finding 5: Blank optional fields prevent form submission
 
 **ID:** `optional-blank-form-fields` · **Status:** open
 
@@ -479,7 +440,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Permit empty strings for non-required fields or normalize before typed validation; test blank optional email/URL/constrained text still submits while nonempty invalid values fail. **Effort:** Small. **Confidence:** High. **Depends on:** none. Preserve server string payload shape; long-standing since `c0dea7237`.
 
 
-### Finding 7: Incremental Docker apply rejects its own running backend
+### Finding 6: Incremental Docker apply rejects its own running backend
 
 **ID:** `cli-up-rejects-own-running-port` · **Status:** open
 
@@ -488,7 +449,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Recognize the same project's existing port owner or delegate publication conflict detection to Compose; test running-own-backend succeeds and unrelated process conflict remains clear. **Effort:** Small. **Confidence:** High, source/paper trace; no Docker execution. **Depends on:** none. Long-standing port check (`3483bac43`).
 
 
-### Finding 8: Publish endpoints turn overlong fields into HTTP 500
+### Finding 7: Publish endpoints turn overlong fields into HTTP 500
 
 **ID:** `publication-model-bounds` · **Status:** open
 
@@ -497,7 +458,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Validate constrained scalar fields and generated slugs before persistence, returning shaped400 field errors; assert boundary200/201 and tag50/51. **Effort:** Small. **Confidence:** High, paper trace. **Depends on:** none. Do not change valid duplicate-slug409 handling. Full class locations: blog services/model fields above; listings services/model fields above.
 
 
-### Finding 9: Publish retry overwrites the original dependency backup
+### Finding 8: Publish retry overwrites the original dependency backup
 
 **ID:** `publish-prepare-overwrites-recovery-backup` · **Status:** open
 
@@ -506,7 +467,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Preserve/refuse an outstanding backup and add failure/interrupt cleanup to shell publication. Assert repeated prepare plus restore returns byte-identical original. **Effort:** Small. **Confidence:** High, reproduced. **Depends on:** none. Comment's “most recent unedited copy” rationale is stale on retry: the second copy is already edited. Long-standing `d95eda065`.
 
 
-### Finding 10: Admin bulk deletion leaves deleted social content cached
+### Finding 9: Admin bulk deletion leaves deleted social content cached
 
 **ID:** `social-cache-bulk-invalidation` · **Status:** open
 
@@ -515,7 +476,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
 
 
-### Finding 11: Partial social URL saves retain stale public destinations
+### Finding 10: Partial social URL saves retain stale public destinations
 
 **ID:** `social-save-update-fields-derived-state` · **Status:** open
 
@@ -524,7 +485,7 @@ Open: **S1 0 · S2 3 · S3 9 · S4 0**. Ten new IDs; two prior watchlist IDs pro
 **Fix / verification:** Include derived fields when their inputs are partially saved, respecting empty update_fields no-op; reload then assert public link/embed payload reflects the new URL. **Effort:** Small. **Confidence:** High, end-to-end source plus Django6.0 update_fields semantics. **Depends on:** none. Fix risk: avoid accidentally persisting unrelated in-memory edits.
 
 
-### Finding 12: Backup subprocess changes valid database passwords
+### Finding 11: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -540,7 +501,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | Population | Authentication / authorization / object scope | Input / output / CSRF | Resource controls | Atomicity / audit / exceptions |
 |---|---|---|---|---|
 | Org HTML/JSON management | V LoginRequired/session auth; OrgRoleMixin/API base; member/invite identifiers constrained to org | V Mapping/forms/allowlists; template encoding; session CSRF | V invite user/org throttles; U gateway/global limits | V org/invite locks; once-only acceptance; U comprehensive write audit; `spa-org-selection-session-stale` session binding |
-| Tenant scopes / scoped query consumers | V manager ContextVar + FORCE-RLS; current session membership rechecked; operator explicit | N/A transport checks on internal helper; V caller-role checks on request entry | N/A no outbound work in scope primitive | `orgs-contextvar-leak-on-db-error`; V HTTP finally resets; U host caller context |
+| Tenant scopes / scoped query consumers | V manager ContextVar + FORCE-RLS; current session membership rechecked; operator explicit | N/A transport checks on internal helper; V caller-role checks on request entry | N/A no outbound work in scope primitive | V HTTP finally resets; U host caller context |
 | Auth profile/delete | V self-object + login; deletion owner/provider guards | V profile allowlist, allauth email route, CSRF; deliberate reauth watch | U external allauth/proxy throttles not re-proven; provider deadlines sampled | V deletion coordination/owner locks; U full retention/provider policy |
 | Billing APIs | V session + owner permission; organization-filtered reads/writes | V explicit payload handling, CSRF; N/A caller price authority (plan loaded server-side) | V pagination; U complete SDK/proxy total deadlines | V credit/org locks, reference uniqueness, checkout reservations/provider keys; event history |
 | Stripe / Resend webhook | V raw-byte signature; no ambient session authority | V signature TTL/constant-time where local; malformed payload handling; N/A CSRF for signed transport | V generated Django body default; deliberate no webhook throttle; U external ingress limits | V event ID uniqueness + locks, forward-only status; V event history; pre-signature settings watch |
@@ -562,18 +523,17 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 ## Fix order and batching
 
 1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
-2. Fix tenant-scope cleanup with its PostgreSQL regression. This has no dependency on DR or UI work. Security details are in the private companion.
-3. Busy-own-port handling is one independent CLI PR after removal dependency pruning/rollback landed with its applied-project regression.
-4. Workspace navigation is one frontend PR across both selectors. Blank optional fields is independent form code.
-5. Batch CRM query serialization/queryset changes, with a constant-query-count check; timestamp conditional update can land separately.
-6. Batch blog/listings publication bounds as one class fix. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
-7. Publish backup preservation and failure/interrupt cleanup land together with repeated-prepare regression. Password preservation is the Trivial quick win.
+2. Busy-own-port handling is one independent CLI PR after removal dependency pruning/rollback landed with its applied-project regression.
+3. Workspace navigation is one frontend PR across both selectors. Blank optional fields is independent form code.
+4. Batch CRM query serialization/queryset changes, with a constant-query-count check; timestamp conditional update can land separately.
+5. Batch blog/listings publication bounds as one class fix. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
+6. Publish backup preservation and failure/interrupt cleanup land together with repeated-prepare regression. Password preservation is the Trivial quick win.
 
 No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
 
 ## Per-subsystem verdicts
 
-- **Org/tenant core:** exposed scope/permission/middleware/control-plane files read fully; `orgs-contextvar-leak-on-db-error`, UI session-binding defect. Deletion internals only partially read.
+- **Org/tenant core:** exposed scope/permission/middleware/control-plane files read fully; UI session-binding defect. Deletion internals only partially read.
 - **Auth:** profile/deletion entry paths clean for inspected invariants; underlying provider cleanup sampled, no blanket whole-module verdict.
 - **Billing:** no new closeable defect in fully read credits/locks/webhook/view paths; provider transformations/retries partially read.
 - **Blog/listings:** exposed production files read; `publication-model-bounds`; updated media ownership/purge delta has no new confirmed defect.
@@ -613,7 +573,6 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 ## Tooling gaps
 
 - Real PostgreSQL role-separated recovery fixture coverage: applied migration identity and forward restore are now exercised in `quickscale_modules/backups/tests/test_restore_drill.py`.
-- A shared context-scope failure regression should assert restoration after setup/body/cleanup errors, including None/nesting (`orgs-contextvar-leak-on-db-error`).
 - Same-project running-container fixture covers `cli-up-rejects-own-running-port`.
 - Browser/session test must cross SPA selection and flat backend content (`spa-org-selection-session-stale`); route-only assertions miss it. Table-driven blank/required/typed fields catch `optional-blank-form-fields`.
 - Constant query-count checks plus timestamp interleaving assertion catch the two CRM findings. Boundary-field tests cover the collapsed publication class.
@@ -653,10 +612,9 @@ Twenty-two carried watchlist IDs; **no team-accepted current items**. “Not fir
 ## Questions that would change severity
 
 1. Are non-superuser staff granted tenant-admin or backup-policy change permission while restore is enabled? This promotes `tenant-admin-org-selector` / `backups-upload-restore-by-model-permission`; current operator-only policy is testimony, not an enforced selector check.
-2. Do deployed host workers catch database errors around `org_scope`? This removes the single unverified caller precondition for `orgs-contextvar-leak-on-db-error` and can raise S2→S1.
-3. Do any deployments use multiple restore hosts, pooling modes, or independently enforced target/restore routing? This changes operational exposure of the DR structural smells and lock assumptions; a target safeguard outside this repository must be identified.
-4. Have real erasure/media retention obligations or sustained unsigned-webhook/vendor-latency incidents begun? This can promote `media-storage-orphans`, billing-retention/provider-erasure, `notifications-pre-signature-db-read` or `single-sync-worker-vendor-calls` after workload/policy verification.
-5. Has an older Railway settings override or the root500/Poetry fresh-cache symptom recurred with logs? This settles the corresponding carried deploy/E2E watchlists.
+2. Do any deployments use multiple restore hosts, pooling modes, or independently enforced target/restore routing? This changes operational exposure of the DR structural smells and lock assumptions; a target safeguard outside this repository must be identified.
+3. Have real erasure/media retention obligations or sustained unsigned-webhook/vendor-latency incidents begun? This can promote `media-storage-orphans`, billing-retention/provider-erasure, `notifications-pre-signature-db-read` or `single-sync-worker-vendor-calls` after workload/policy verification.
+4. Has an older Railway settings override or the root500/Poetry fresh-cache symptom recurred with logs? This settles the corresponding carried deploy/E2E watchlists.
 
 No new team answers were supplied. Historical “no delegated staff/no live uploads” statements were not treated as current verified answers; the two promoted watches were settled by current source/API reachability, not deployment testimony.
 
@@ -862,3 +820,5 @@ Post-delivery reconciliation: `dr-forward-migrate-restricted-role` **resolved** 
 Post-delivery reconciliation: `dr-restore-dispatch-before-commit` **resolved** by SA344 — the backups restore dispatch registers its child with `transaction.on_commit` after the atomic claim; outer and nested-savepoint rollbacks launch no child, the outermost commit launches exactly one, and a spawn failure logs and rolls the claim back to its prior recoverable state. Disposable-PostgreSQL dispatch regressions cover the four cases with the destructive child mocked; this local ordering fix is not a durable cross-process delivery protocol. Current open **13** (S1 0 · S2 4 · S3 9 · S4 0).
 
 Post-delivery reconciliation: `cli-remove-leaves-path-dependency` **resolved** by SA346 — module removal resolves the embedded package and install path before deletion, prunes only that managed path dependency, refreshes `poetry.lock`, and restores the dependency files, config, applied state, module tree and a seeded `.env` when the lock refresh fails; realistic applied-project tests cover the prune, user-replacement preservation and rollback. Current open **12** (S1 0 · S2 3 · S3 9 · S4 0).
+
+Post-delivery reconciliation: `orgs-contextvar-leak-on-db-error` **resolved** by SA345 — `org_scope` restores the Python ContextVar in an outer `finally`, activates the tenant inside the savepoint, and restores the prior GUC after rollback or while the transaction remains usable; setup, body and cleanup failures preserve the original error, prior/None/nested contexts and a usable outer transaction, and a later no-context query stays fail-closed. Disposable-PostgreSQL regressions cover the failure paths. Current open **11** (S1 0 · S2 2 · S3 9 · S4 0).

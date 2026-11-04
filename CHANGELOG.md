@@ -113,6 +113,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     rolls back starts no restore; the claim is still persisted immediately, the outermost commit
     launches exactly one child, and a spawn failure is logged and rolls the claim back to its prior
     recoverable state.
+  - **Tenant scope cleanup keeps the prior context.** `org_scope()` restores the prior organization
+    ContextVar and PostgreSQL tenant setting when setup, body, or cleanup fails, and a later
+    no-context query fails closed instead of retaining the departed organization.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
