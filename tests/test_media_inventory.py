@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import sys
-import types
 from io import StringIO
 from pathlib import Path
 from unittest import mock
@@ -245,61 +243,99 @@ def test_owner_scoped_classification(relative_path: str, expected: bool) -> None
     assert is_owner_scoped_media_key(relative_path) is expected
 
 
+class _FakeReadScopeProvider:
+    """Stand-in provider declaring the operator read-scope capability."""
+
+    def __init__(self, *, off: bool = False) -> None:
+        self.off = off
+        self.calls: list[tuple[str, str]] = []
+
+    @contextlib.contextmanager
+    def command_operator_read_scope(self, *, command: str, reason: str):
+        if self.off:
+            raise CommandError("The read-scope provider is switched off.")
+        self.calls.append((command, reason))
+        yield
+
+
 class TestOperatorReadScope:
-    def test_uses_orgs_command_scope_when_orgs_is_installed(
+    def test_reads_directly_when_no_provider_is_installed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(
+            command_module,
+            "collect_capabilities",
+            lambda capability: (),
+        )
+        _write(tmp_path, "org/abc123/blog/uploads/keep.png")
+
+        with override_settings(
+            MEDIA_ROOT=str(tmp_path),
+            QUICKSCALE_STORAGE_BACKEND="local",
+        ):
+            report = _run_json()
+
+        assert report["total_key_count"] == 1
+
+    def test_uses_the_supplied_scope_with_the_command_name_and_reason(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        calls: list[tuple[str, str]] = []
+        provider = _FakeReadScopeProvider()
+        requested: list[str] = []
 
-        @contextlib.contextmanager
-        def fake_scope(*, command: str, reason: str):
-            calls.append((command, reason))
-            yield
+        def fake_collect(capability: str) -> tuple[_FakeReadScopeProvider, ...]:
+            requested.append(capability)
+            return (provider,)
 
-        fake_services = types.ModuleType("quickscale_modules_orgs.services")
-        fake_services.is_enabled = lambda: True
-        fake_package = types.ModuleType("quickscale_modules_orgs")
-        fake_package.services = fake_services
-        fake_current_org = types.ModuleType("quickscale_modules_orgs.current_org")
-        fake_current_org.operator_access_for_command = fake_scope
-        monkeypatch.setitem(sys.modules, "quickscale_modules_orgs", fake_package)
-        monkeypatch.setitem(
-            sys.modules,
-            "quickscale_modules_orgs.services",
-            fake_services,
-        )
-        monkeypatch.setitem(
-            sys.modules,
-            "quickscale_modules_orgs.current_org",
-            fake_current_org,
-        )
-        monkeypatch.setattr(command_module.apps, "is_installed", lambda name: True)
+        monkeypatch.setattr(command_module, "collect_capabilities", fake_collect)
 
         with command_module._operator_read_scope():
             pass
 
-        assert calls == [
-            (
-                command_module._COMMAND_NAME,
-                "media inventory: read database row references",
-            )
+        assert requested == [command_module._OPERATOR_READ_SCOPE_CAPABILITY]
+        assert provider.calls == [
+            (command_module._COMMAND_NAME, command_module._SCOPE_REASON)
         ]
 
-    def test_fails_closed_when_installed_orgs_is_switched_off(
+    def test_fails_closed_when_the_provider_is_switched_off(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        provider = _FakeReadScopeProvider(off=True)
+        monkeypatch.setattr(
+            command_module,
+            "collect_capabilities",
+            lambda capability: (provider,),
+        )
+
+        with override_settings(
+            MEDIA_ROOT=str(tmp_path),
+            QUICKSCALE_STORAGE_BACKEND="local",
+        ):
+            with pytest.raises(CommandError, match="switched off"):
+                _run_json()
+
+    def test_fails_closed_when_more_than_one_provider_declares_the_scope(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_services = types.ModuleType("quickscale_modules_orgs.services")
-        fake_services.is_enabled = lambda: False
-        fake_package = types.ModuleType("quickscale_modules_orgs")
-        fake_package.services = fake_services
-        monkeypatch.setitem(sys.modules, "quickscale_modules_orgs", fake_package)
-        monkeypatch.setitem(
-            sys.modules,
-            "quickscale_modules_orgs.services",
-            fake_services,
+        monkeypatch.setattr(
+            command_module,
+            "collect_capabilities",
+            lambda capability: (_FakeReadScopeProvider(), _FakeReadScopeProvider()),
         )
-        monkeypatch.setattr(command_module.apps, "is_installed", lambda name: True)
 
-        with pytest.raises(CommandError, match="switched off"):
+        with pytest.raises(CommandError, match="Exactly one"):
+            with command_module._operator_read_scope():
+                pass
+
+    def test_fails_closed_when_a_provider_exposes_no_scope_hook(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            command_module,
+            "collect_capabilities",
+            lambda capability: (object(),),
+        )
+
+        with pytest.raises(CommandError, match="command_operator_read_scope"):
             with command_module._operator_read_scope():
                 pass
