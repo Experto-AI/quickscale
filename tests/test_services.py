@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -15,6 +17,7 @@ SERVICE_SURFACE = [
     "ValidatedUpload",
     "build_public_media_url",
     "build_upload_path",
+    "build_user_upload_path",
     "is_enabled",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
@@ -34,6 +37,7 @@ def test_services_publishes_exactly_the_declared_surface() -> None:
 def test_services_reexports_the_helper_implementations() -> None:
     """The public surface stays one implementation, not a parallel copy."""
     assert services.build_upload_path is _helpers.build_upload_path
+    assert services.build_user_upload_path is _helpers.build_user_upload_path
     assert services.select_storage_backend is _helpers.select_storage_backend
     assert services.make_cache_friendly_name is _helpers.make_cache_friendly_name
     assert (
@@ -45,6 +49,26 @@ def test_build_upload_path_takes_its_asset_arguments_keyword_only() -> None:
     """Rule 23: at most one leading subject; the rest stay keyword-only."""
     with pytest.raises(TypeError):
         services.build_upload_path("blog", "uploads", "hero.png")  # type: ignore[call-arg]
+
+
+def test_public_builders_raise_storage_error_for_an_unsaved_owner() -> None:
+    """Rule 23: the public builders raise the module's one error base."""
+    unsaved_owner = SimpleNamespace(pk=None)
+
+    with pytest.raises(services.StorageError, match="saved primary key"):
+        services.build_upload_path(
+            "blog",
+            asset_kind="uploads",
+            filename="hero.png",
+            organization=unsaved_owner,
+        )
+    with pytest.raises(services.StorageError, match="saved primary key"):
+        services.build_user_upload_path(
+            "markdownx",
+            asset_kind="uploads",
+            filename="editor.png",
+            user=unsaved_owner,
+        )
 
 
 class TestBuildPublicMediaUrl:

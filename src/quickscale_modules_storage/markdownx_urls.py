@@ -21,9 +21,11 @@ client's claims.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, NamedTuple
 
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
 from django.urls import path
 
 from markdownx.forms import ImageForm
@@ -33,6 +35,7 @@ from markdownx.views import ImageUploadView, MarkdownifyView
 from quickscale_modules_storage._helpers import (
     _image_content_type_for_format,
     _image_extension_for_format,
+    build_user_upload_path,
     validate_file_upload,
 )
 
@@ -41,6 +44,13 @@ from quickscale_modules_storage._helpers import (
 #: upload is stored only once Pillow decoded it as one of them.  SVG is an
 #: active document on the site's origin and is never an accepted upload.
 _ALLOWED_UPLOAD_FORMATS = frozenset({"JPEG", "PNG", "GIF"})
+
+
+class _UploadedImage(NamedTuple):
+    """The path and prepared image the vendor form returns before commit."""
+
+    path: str
+    image: Any
 
 
 class _DecodedImageForm(ImageForm):
@@ -52,7 +62,16 @@ class _DecodedImageForm(ImageForm):
     stored name's extension and the stored content type are re-derived from
     the decoded format, so a mislabelled filename or ``Content-Type`` cannot
     choose either.
+
+    ``_save`` allocates the stored key through storage's owner-aware builder:
+    every editor upload carries the staff uploader's ``user/<id>/`` segment,
+    so an editor upload is never an unowned object.
     """
+
+    def __init__(self, *args: Any, user: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._media_owner = user
+        self._validated_format: str | None = None
 
     def clean(self):
         """Refuse undecodable uploads and re-derive the stored identity."""
@@ -66,16 +85,39 @@ class _DecodedImageForm(ImageForm):
         except ValueError as error:
             raise ValidationError(str(error)) from error
 
+        self._validated_format = validated.format
         extension = _image_extension_for_format(validated.format)
         upload.name = f"{Path(upload.name).stem}{extension}"
         upload.content_type = _image_content_type_for_format(validated.format)
         return upload
+
+    def _save(self, image: Any, file_name: str, commit: bool) -> Any:
+        """Store the decoded upload under its owner-scoped key."""
+        full_path = build_user_upload_path(
+            "markdownx",
+            asset_kind="uploads",
+            filename=file_name,
+            image_format=self._validated_format,
+            user=self._media_owner,
+        )
+
+        if commit:
+            saved_name = default_storage.save(full_path, image)
+            return default_storage.url(saved_name)
+
+        return _UploadedImage(path=full_path, image=image)
 
 
 class _DecodedImageUploadView(ImageUploadView):
     """The vendor upload view serving the module's decoded-image form."""
 
     form_class = _DecodedImageForm
+
+    def get_form_kwargs(self) -> dict[str, Any]:
+        """Pass the authenticated staff uploader as the media owner."""
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
 
 
 urlpatterns = [

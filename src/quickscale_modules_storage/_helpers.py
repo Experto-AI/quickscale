@@ -10,13 +10,15 @@ from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlparse
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 from django.utils.text import slugify
 from PIL import Image, UnidentifiedImageError
+
+from quickscale_modules_storage.exceptions import StorageError
 
 
 IMAGE_BOMB_VALIDATION_ERROR = "Image exceeds safe pixel limit"
@@ -29,6 +31,8 @@ _IMAGE_EXTENSION_BY_FORMAT: dict[str, str] = {
     "PNG": ".png",
     "WEBP": ".webp",
     "GIF": ".gif",
+    "BMP": ".bmp",
+    "TIFF": ".tif",
 }
 
 
@@ -274,29 +278,128 @@ def make_cache_friendly_name(
     return f"{stem}-{digest}"
 
 
-def build_upload_path(
+def _owner_identifier(owner: Any) -> str:
+    """Return a path-safe identity for an owner instance or its primary key.
+
+    An organization contributes its UUID's compact hex form, so an object key
+    stays short at Django's default media length.  Any other saved owner (the
+    default integer user key) contributes its decimal form.  An unsaved model
+    instance is refused even when its primary key was preallocated (an
+    ``Organization`` receives its UUID in ``__init__``); a caller may still
+    pass a bare primary key, which the caller is responsible for having saved.
+    """
+    owner_state = getattr(owner, "_state", None)
+    if owner_state is not None and getattr(owner_state, "adding", False):
+        raise StorageError("A media owner must be saved before media is stored")
+
+    identifier = getattr(owner, "pk", owner)
+    if identifier is None:
+        raise StorageError("A media owner requires a saved primary key")
+
+    if isinstance(identifier, UUID):
+        return identifier.hex
+
+    text = str(identifier).strip()
+    try:
+        return UUID(text).hex
+    except AttributeError, ValueError:
+        pass
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", text):
+        raise StorageError("A media owner identifier must be path-safe")
+    return text
+
+
+def _owner_segment(owner_kind: str, owner: Any) -> str:
+    """Return the leading ``org/<id>`` or ``user/<id>`` key segment."""
+    return f"{owner_kind}/{_owner_identifier(owner)}"
+
+
+def _build_upload_path(
     module_name: str,
     *,
     asset_kind: str,
     filename: str,
-    image_format: str | None = None,
-    now: datetime | None = None,
-    content: bytes | None = None,
-    version: str | None = None,
+    owner_segment: str,
+    image_format: str | None,
+    now: datetime | None,
+    content: bytes | None,
+    version: str | None,
 ) -> str:
-    """Build a cache-friendly upload path segmented by module and year/month.
-
-    Rule 23: keyword-only after the one leading subject, so a new parameter
-    never reorders a caller's positional arguments. The stored
-    extension is the fixed mapping of the validated ``image_format``
-    (``validate_file_upload``'s return), never the client-supplied filename.
-    """
+    """Build one owner-scoped, cache-friendly upload path."""
     timestamp = now or timezone.now()
     module_segment = slugify(module_name) or "module"
     kind_segment = slugify(asset_kind) or "asset"
     extension = _image_extension_for_format(image_format)
     name = make_cache_friendly_name(filename, content=content, version=version)
-    return f"{module_segment}/{kind_segment}/{timestamp:%Y/%m}/{name}{extension}"
+    return (
+        f"{owner_segment}/{module_segment}/{kind_segment}/"
+        f"{timestamp:%Y/%m}/{name}{extension}"
+    )
+
+
+def build_upload_path(
+    module_name: str,
+    *,
+    asset_kind: str,
+    filename: str,
+    organization: Any,
+    image_format: str | None = None,
+    now: datetime | None = None,
+    content: bytes | None = None,
+    version: str | None = None,
+) -> str:
+    """Build an organization-owned, cache-friendly upload path.
+
+    Rule 23: keyword-only after the one leading subject and ``organization``
+    required, so the service writes exactly the organization it is given.  The
+    key carries its owner first — ``org/<uuid-hex>/`` — so an organization
+    purge can scope its objects by prefix and an inventory can tell a
+    pre-owner key from an owned one.  An unsaved owner is refused with
+    :class:`StorageError` rather than stored unowned.  The stored extension is
+    the fixed mapping of the validated ``image_format``
+    (``validate_file_upload``'s return), never the client-supplied filename.
+    """
+    return _build_upload_path(
+        module_name,
+        asset_kind=asset_kind,
+        filename=filename,
+        owner_segment=_owner_segment("org", organization),
+        image_format=image_format,
+        now=now,
+        content=content,
+        version=version,
+    )
+
+
+def build_user_upload_path(
+    module_name: str,
+    *,
+    asset_kind: str,
+    filename: str,
+    user: Any,
+    image_format: str | None = None,
+    now: datetime | None = None,
+    content: bytes | None = None,
+    version: str | None = None,
+) -> str:
+    """Build a user-owned, cache-friendly upload path.
+
+    The user counterpart of :func:`build_upload_path`: the key carries the
+    saved user's ``user/<id>/`` segment, for media with no organization owner
+    (an author avatar or an editor upload).  An unsaved user is refused with
+    :class:`StorageError`.
+    """
+    return _build_upload_path(
+        module_name,
+        asset_kind=asset_kind,
+        filename=filename,
+        owner_segment=_owner_segment("user", user),
+        image_format=image_format,
+        now=now,
+        content=content,
+        version=version,
+    )
 
 
 def build_public_media_url(
@@ -419,6 +522,7 @@ __all__ = [
     "ValidatedUpload",
     "build_public_media_url",
     "build_upload_path",
+    "build_user_upload_path",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
     "sanitize_relative_media_path",

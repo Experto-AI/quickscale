@@ -32,11 +32,11 @@ def _cloud_storage_settings(resolved: ResolvedOptions) -> dict[str, Any]:
     }
     storage_options: dict[str, Any] = {
         "querystring_auth": querystring_auth,
-        # Never replace an existing object: fixed upload_to prefixes are shared
-        # across organizations, so an overwrite would substitute another
-        # tenant's media.  The module-owned backend also gives every save a
-        # fresh key, closing the check-then-write race that file_overwrite
-        # alone leaves open between concurrent uploads.
+        # Never replace an existing object: two saves can still race to the
+        # same owner-scoped key, so an overwrite would substitute existing
+        # media.  The module-owned backend also gives every save a fresh key,
+        # closing the check-then-write race that file_overwrite alone leaves
+        # open between concurrent uploads.
         "file_overwrite": False,
         **optional_options,
     }
@@ -85,10 +85,11 @@ def _storage_post_hook(
 
     # Rule 41: storage owns the one shared Markdownx editor mount, so its
     # global settings live here and no consumer module writes them.  The
-    # upload path is the vendor's neutral default and does not depend on
-    # which modules are installed.  The accepted upload types are the
-    # vendor's minus SVG: the shared upload decodes every file, and an SVG
-    # is an active document on the site's origin.
+    # media path stays the vendor's neutral default for any vendor form; the
+    # shared staff upload allocates its owner-scoped key through storage's
+    # builder.  The accepted upload types are the vendor's minus SVG: the
+    # shared upload decodes every file, and an SVG is an active document on
+    # the site's origin.
     settings["MARKDOWNX_MARKDOWN_EXTENSIONS"] = [
         "markdown.extensions.fenced_code",
         "markdown.extensions.tables",

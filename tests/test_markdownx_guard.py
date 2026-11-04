@@ -14,6 +14,8 @@ from __future__ import annotations
 import base64
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -43,12 +45,17 @@ _GUARD_TEST_MIDDLEWARE = [
 ]
 
 
-def _staff_client() -> Client:
+def _staff_client_with_user() -> tuple[Client, Any]:
     user = get_user_model().objects.create_user(
         "storage-markdownx-staff", password="pw", is_staff=True
     )
     client = Client()
     client.force_login(user)
+    return client, user
+
+
+def _staff_client() -> Client:
+    client, _user = _staff_client_with_user()
     return client
 
 
@@ -62,11 +69,12 @@ def _upload(client: Client, name: str, body: bytes, content_type: str) -> HttpRe
 
 
 def _stored_upload_names(media_root: Path) -> list[str]:
-    """Return the file names the shared endpoint stored under ``markdownx/``."""
-    upload_dir = media_root / "markdownx"
-    if not upload_dir.is_dir():
-        return []
-    return sorted(path.name for path in upload_dir.iterdir())
+    """Return every stored file's media-relative path."""
+    return sorted(
+        path.relative_to(media_root).as_posix()
+        for path in media_root.rglob("*")
+        if path.is_file()
+    )
 
 
 def _jpeg_bytes() -> bytes:
@@ -113,6 +121,19 @@ class TestSharedMarkdownxGuard:
         )
         assert response.status_code == 200
         assert "image_code" in response.json()
+
+    def test_staff_upload_key_carries_the_uploader(self, settings, tmp_path) -> None:
+        """The stored key starts with the staff uploader's ``user/<id>/`` segment."""
+        settings.MEDIA_ROOT = tmp_path
+        client, user = _staff_client_with_user()
+
+        response = _upload(client, "dot.png", _ONE_PIXEL_PNG, "image/png")
+
+        assert response.status_code == 200
+        stored = _stored_upload_names(tmp_path)
+        assert len(stored) == 1
+        assert stored[0].startswith(f"user/{user.pk}/markdownx/uploads/")
+        assert stored[0] in response.json()["image_code"]
 
 
 @pytest.mark.django_db
@@ -200,10 +221,12 @@ class TestDecodedUploadIdentity:
                     "photo.png", _jpeg_bytes(), content_type="image/png"
                 )
             },
+            user=SimpleNamespace(pk=7),
         )
 
         assert form.is_valid(), form.errors
         saved = form.save(commit=False)
 
+        assert saved.path.startswith("user/7/markdownx/uploads/")
         assert saved.path.endswith(".jpg")
         assert saved.image.content_type == "image/jpeg"

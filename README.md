@@ -64,6 +64,13 @@ tenant's media. It keeps `file_overwrite: False` (equivalent to
 are unaffected. A field whose own `max_length` leaves no room for the token keeps Django's stock
 allocation; the generated media fields use Django's default limit and always have room.
 
+Every new object key is owner-scoped. `build_upload_path()` requires an `organization` and
+prefixes the key with `org/<organization-uuid-hex>/`; `build_user_upload_path()` requires a `user`
+and prefixes it with `user/<user-id>/`. Both then add the module, kind, and year/month segments, so
+an organization's media shares one deletable prefix and a pre-owner key (anything without the
+prefix) is distinguishable without a database lookup. An unsaved owner is refused rather than
+stored unowned.
+
 The same desired state in `quickscale.yml`:
 
 ```yaml
@@ -100,7 +107,9 @@ provider-specific URL behavior. Use `quickscale_modules_storage.services`:
 
 - `build_public_media_url()` for canonical public URLs; it resolves storage's own
   `public_base_url` and `media_url` settings, so callers read none of them.
-- `build_upload_path()` for cache-friendly object keys.
+- `build_upload_path()` for organization-owned, cache-friendly object keys; `organization` is
+  required.
+- `build_user_upload_path()` for user-owned object keys; `user` is required.
 - `validate_file_upload()` for shared validation rules.
 - `make_cache_friendly_name()` for immutable-style asset naming.
 - `select_storage_backend()` when backend-aware branching is required.
@@ -120,7 +129,9 @@ uses it (Module Conventions rule 41). The mount's global settings
 location no matter which modules are installed. Every upload is decoded through the module's
 shared image validation before it is stored: the stored name's extension and the stored content
 type come from the decoded format, never from the client-supplied filename or media type, and a
-document that is not a decodable image (an HTML file named `.png`, or an SVG) is refused.
+document that is not a decodable image (an HTML file named `.png`, or an SVG) is refused. The
+stored key carries the staff uploader's `user/<id>/` segment, so editor media is owned like every
+other new upload.
 
 ## Management commands
 
@@ -217,11 +228,11 @@ than accepted as an inert switch.
 
 ### Structured extension points
 
-The services `build_public_media_url()`, `build_upload_path()`, `validate_file_upload()`,
-`make_cache_friendly_name()`, `select_storage_backend()`, and the `StorageError` base are the
-documented surface. A project stores relative media keys and lets the service-backed URL
-resolution turn them into final public URLs; `public_base_url` is the one supported public
-media host setting.
+The services `build_public_media_url()`, `build_upload_path()`, `build_user_upload_path()`,
+`validate_file_upload()`, `make_cache_friendly_name()`, `select_storage_backend()`, and the
+`StorageError` base are the documented surface. A project stores relative media keys and lets the
+service-backed URL resolution turn them into final public URLs; `public_base_url` is the one
+supported public media host setting.
 
 ### Upgrade expectations
 
