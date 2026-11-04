@@ -7,6 +7,7 @@ from datetime import datetime
 from datetime import timezone
 from django.apps import apps
 from django.core.management import call_command
+from django.db.migrations.executor import MigrationExecutor
 from io import StringIO
 from pathlib import Path
 from quickscale_core.dr_engine._types import _StorageHelpersModule
@@ -232,6 +233,50 @@ def _build_release_metadata(*, captured_at: datetime) -> dict[str, Any]:
     }
 
 
+def _pending_migration_labels(connection: Any) -> list[str]:
+    """Return the migrations the database has not applied, in plan order.
+
+    Django's own graph resolution answers this, so a squashed or replaced
+    migration is judged at its graph position rather than by its file name.
+    """
+    executor = MigrationExecutor(connection)
+    plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    return [
+        f"{migration.app_label}.{migration.name}"
+        for migration, backwards in plan
+        if not backwards
+    ]
+
+
+def _ensure_capture_migrations_applied(*, operation: str) -> None:
+    """Refuse a capture while the project's database has unapplied migrations.
+
+    Artifact metadata records the content identity of every installed
+    migration file, so a dump taken before ``migrate`` would claim a schema it
+    never captured.  The check reads the running project's default database;
+    the privileged backup URL selects the role for the dump, not a different
+    database.  Any failure to prove the state refuses the capture rather than
+    recording a weaker identity.
+    """
+    connection = django.db.connections["default"]
+    try:
+        pending = _pending_migration_labels(connection)
+    except Exception as exc:  # noqa: BLE001 - fail closed when state cannot be proven
+        raise _primitives.BackupConfigurationError(
+            f"Backup capture refused during {operation}: the database migration "
+            f"state could not be verified: {exc}"
+        ) from exc
+
+    if pending:
+        raise _primitives.BackupConfigurationError(
+            f"Backup capture refused during {operation}: the database has "
+            "unapplied migrations: "
+            + ", ".join(pending)
+            + ". Run 'quickscale manage migrate' locally or './predeploy.sh' "
+            "on a deployment, then capture again."
+        )
+
+
 def _create_database_dump(
     engine: str,
     resolved_policy: BackupPolicySnapshot,
@@ -248,8 +293,12 @@ def _create_database_dump(
     database_server_major, dump_client_version, dump_client_major).
 
     A PostgreSQL dump runs under the resolved privileged backup connection,
-    never under Django's restricted serving role.
+    never under Django's restricted serving role.  The pending-migration
+    preflight runs immediately before the dump, so no dump file or artifact
+    can carry an installed migration identity its schema never applied.
     """
+    _ensure_capture_migrations_applied(operation=operation)
+
     database_server_version: str | None = None
     database_server_major: int | None = None
     dump_client_version: str | None = None

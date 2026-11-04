@@ -34,6 +34,10 @@ metadata carries the same fields. `media-sync-manifest.json` records the capture
 each file's snapshot-relative path and SHA-256 checksum, and `capture.status` (`captured` or
 `empty`). An empty capture is explicit: the project has no media root to freeze.
 
+Capture refuses while the database has an unapplied migration, so the recorded identity always
+describes the dump; run `quickscale manage migrate` locally or `./predeploy.sh` on a deployment,
+then capture again. The refusal runs before the dump, so it creates no artifact.
+
 Media capture copies every inventoried object into the snapshot before the snapshot is marked
 ready, verifies the recorded checksum, and fails the capture when an object is unreadable or
 changed. Private-remote target mode uploads the captured media next to the dump and sidecars.
@@ -271,13 +275,19 @@ Guardrails:
 - A resume never replaces a recorded captured media set: a damaged capture is refused with
   guidance to capture a new snapshot, while an interrupted capture that never recorded a
   completed set remains resumable.
+- A resume continues a snapshot only after its authoritative dump artifact was recorded. A
+  dump left by an interrupted pre-artifact capture is refused with guidance to capture a new
+  snapshot, because its captured migration identity cannot be proven.
+- A capture refuses while any installed migration is unapplied: run
+  `quickscale manage migrate` locally or `./predeploy.sh` on a deployment, then capture again.
+  The refusal happens before the dump, so no artifact is created.
 - Restore compatibility uses the recorded migration content identity, not a version label:
   every capture records the SHA-256 hashes of each installed module's applied migration files,
   and a restore refuses a backup whose recorded migration file is missing or has changed
   content — naming each differing module migration — before `pg_restore` runs, as well as a
   source that records no identity at all. A backup whose recorded files are still installed
-  byte-identical restores; one that is behind the installed modules (newer installed
-  migrations) restores and migrates forward through the DR snapshot route, while the direct
+  byte-identical restores; a fully migrated capture that later falls behind newer installed
+  migrations restores and migrates forward through the DR snapshot route, while the direct
   restore surfaces refuse it because they do not run migrations. The DR snapshot route compares
   the identity recorded with the snapshot's authoritative dump, so a resumed snapshot is judged
   by the dump it restores rather than by recaptured sidecars.

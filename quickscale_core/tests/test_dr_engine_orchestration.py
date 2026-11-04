@@ -376,6 +376,9 @@ class TestMetadataOrchestration:
                 return_value="backup.json",
             ),
             patch("quickscale_core.dr_engine._metadata._dump_database_as_json") as dump,
+            patch(
+                "quickscale_core.dr_engine._metadata._ensure_capture_migrations_applied"
+            ) as preflight,
         ):
             result = _metadata._create_database_dump(
                 "django.db.backends.sqlite3",
@@ -395,6 +398,7 @@ class TestMetadataOrchestration:
             None,
         )
         dump.assert_called_once_with(tmp_path / "backup.json")
+        preflight.assert_called_once_with(operation="backup creation")
 
     @pytest.mark.parametrize(
         ("overrides", "message"),
@@ -409,6 +413,142 @@ class TestMetadataOrchestration:
     ) -> None:
         issues = _policy_2._validate_policy_snapshot_internal(_policy(**overrides))
         assert any(message in issue for issue in issues)
+
+
+class TestCaptureMigrationPreflight:
+    def test_pending_module_and_project_migrations_refuse_capture(self) -> None:
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata.django.db",
+                SimpleNamespace(connections={"default": MagicMock()}),
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._pending_migration_labels",
+                return_value=[
+                    "quickscale_modules_backups.0002_add_column",
+                    "projectapp.0002_add_column",
+                ],
+            ),
+        ):
+            with pytest.raises(
+                BackupConfigurationError,
+                match=(
+                    "quickscale_modules_backups\\.0002_add_column.*"
+                    "projectapp\\.0002_add_column"
+                ),
+            ):
+                _metadata._ensure_capture_migrations_applied(
+                    operation="backup creation",
+                )
+
+    def test_fully_applied_database_allows_capture(self) -> None:
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata.django.db",
+                SimpleNamespace(connections={"default": MagicMock()}),
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._pending_migration_labels",
+                return_value=[],
+            ),
+        ):
+            _metadata._ensure_capture_migrations_applied(
+                operation="backup creation",
+            )
+
+    def test_unreadable_migration_state_refuses_capture(self) -> None:
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata.django.db",
+                SimpleNamespace(connections={"default": MagicMock()}),
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._pending_migration_labels",
+                side_effect=RuntimeError("database offline"),
+            ),
+        ):
+            with pytest.raises(
+                BackupConfigurationError,
+                match="could not be verified: database offline",
+            ):
+                _metadata._ensure_capture_migrations_applied(
+                    operation="backup creation",
+                )
+
+    def test_preflight_reads_the_default_connection(self) -> None:
+        connection = MagicMock()
+        fake_database = SimpleNamespace(connections={"default": connection})
+        executor = MagicMock()
+        executor.migration_plan.return_value = []
+        with (
+            patch("quickscale_core.dr_engine._metadata.django.db", fake_database),
+            patch(
+                "quickscale_core.dr_engine._metadata.MigrationExecutor",
+                return_value=executor,
+            ) as executor_class,
+        ):
+            _metadata._ensure_capture_migrations_applied(
+                operation="backup creation",
+            )
+
+        executor_class.assert_called_once_with(connection)
+        executor.migration_plan.assert_called_once_with(
+            executor.loader.graph.leaf_nodes.return_value
+        )
+
+    def test_pending_migrations_refuse_before_the_dump(self, tmp_path: Path) -> None:
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata._ensure_capture_migrations_applied",
+                side_effect=BackupConfigurationError(
+                    "unapplied migrations: projectapp.0002_add_column"
+                ),
+            ) as preflight,
+            patch("quickscale_core.dr_engine._metadata._dump_database_as_json") as dump,
+        ):
+            with pytest.raises(BackupConfigurationError, match="projectapp.0002"):
+                _metadata._create_database_dump(
+                    "django.db.backends.sqlite3",
+                    _policy(),
+                    shell_runner=None,
+                    now=_NOW,
+                    database_directory=tmp_path,
+                )
+
+        preflight.assert_called_once_with(operation="backup creation")
+        dump.assert_not_called()
+
+    def test_resume_reusing_an_unidentified_dump_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(
+            snapshot_id="snap-001",
+            local_root_path=str(tmp_path / "snap"),
+        )
+        database_directory = tmp_path / "snap" / "database"
+        database_directory.mkdir(parents=True)
+        (database_directory / "dump.dump").write_bytes(b"dump")
+        with patch(
+            "quickscale_core.dr_engine.persistence.create_artifact"
+        ) as create_artifact:
+            with pytest.raises(
+                BackupError,
+                match="migration identity was recorded",
+            ):
+                _capture._resume_new_artifact(
+                    snapshot,
+                    database_directory,
+                    engine="django.db.backends.postgresql",
+                    database_name="db",
+                    resolved_policy=_policy(),
+                    shell_runner=None,
+                    initiated_by=None,
+                    trigger="manual",
+                    now=_NOW,
+                    backup_connection=MagicMock(),
+                )
+
+        create_artifact.assert_not_called()
 
 
 class TestCaptureResumeOrchestration:

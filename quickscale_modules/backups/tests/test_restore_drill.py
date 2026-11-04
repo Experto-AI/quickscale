@@ -40,6 +40,7 @@ _PROJECT_APP = {
         "from django.db import models\n\n\n"
         "class ProjectNote(models.Model):\n"
         "    title = models.CharField(max_length=100)\n"
+        "    body = models.CharField(max_length=200, blank=True, null=True)\n"
     ),
     "migrations/__init__.py": "",
     "migrations/0001_initial.py": (
@@ -58,7 +59,83 @@ _PROJECT_APP = {
         "        ),\n"
         "    ]\n"
     ),
+    "migrations/0002_projectnote_body.py": (
+        "from django.db import migrations, models\n\n\n"
+        "class Migration(migrations.Migration):\n"
+        '    dependencies = [("projectapp", "0001_initial")]\n\n'
+        "    operations = [\n"
+        "        migrations.AddField(\n"
+        '            model_name="projectnote",\n'
+        '            name="body",\n'
+        "            field=models.CharField(blank=True, max_length=200, null=True),\n"
+        "        ),\n"
+        "    ]\n"
+    ),
 }
+
+_SQUASH_APP = {
+    "__init__.py": "",
+    "apps.py": (
+        "from django.apps import AppConfig\n\n\n"
+        "class SquashAppConfig(AppConfig):\n"
+        '    name = "squashapp"\n'
+    ),
+    "models.py": (
+        "from django.db import models\n\n\n"
+        "class SquashNote(models.Model):\n"
+        "    title = models.CharField(max_length=100)\n"
+        "    body = models.CharField(max_length=200, blank=True, null=True)\n"
+    ),
+    "migrations/__init__.py": "",
+    "migrations/0001_initial.py": (
+        "from django.db import migrations, models\n\n\n"
+        "class Migration(migrations.Migration):\n"
+        "    initial = True\n\n"
+        "    dependencies = []\n\n"
+        "    operations = [\n"
+        "        migrations.CreateModel(\n"
+        '            name="SquashNote",\n'
+        "            fields=[\n"
+        '                ("id", models.BigAutoField(auto_created=True, '
+        'primary_key=True, serialize=False, verbose_name="ID")),\n'
+        '                ("title", models.CharField(max_length=100)),\n'
+        "            ],\n"
+        "        ),\n"
+        "    ]\n"
+    ),
+    "migrations/0002_add_body.py": (
+        "from django.db import migrations, models\n\n\n"
+        "class Migration(migrations.Migration):\n"
+        '    dependencies = [("squashapp", "0001_initial")]\n\n'
+        "    operations = [\n"
+        "        migrations.AddField(\n"
+        '            model_name="squashnote",\n'
+        '            name="body",\n'
+        "            field=models.CharField(blank=True, max_length=200, null=True),\n"
+        "        ),\n"
+        "    ]\n"
+    ),
+}
+
+_SQUASH_MIGRATION = (
+    "from django.db import migrations, models\n\n\n"
+    "class Migration(migrations.Migration):\n"
+    "    replaces = [\n"
+    '        ("squashapp", "0001_initial"),\n'
+    '        ("squashapp", "0002_add_body"),\n'
+    "    ]\n\n"
+    "    operations = [\n"
+    "        migrations.CreateModel(\n"
+    '            name="SquashNote",\n'
+    "            fields=[\n"
+    '                ("id", models.BigAutoField(auto_created=True, '
+    'primary_key=True, serialize=False, verbose_name="ID")),\n'
+    '                ("title", models.CharField(max_length=100)),\n'
+    '                ("body", models.CharField(blank=True, max_length=200, null=True)),\n'
+    "            ],\n"
+    "        ),\n"
+    "    ]\n"
+)
 
 _DRILL_SETTINGS = '''"""Production-shaped settings for the restore drill."""
 
@@ -72,7 +149,7 @@ DEBUG = False
 BASE_DIR = os.environ["QS_DRILL_BASE_DIR"]
 MEDIA_ROOT = os.environ["QS_DRILL_MEDIA_ROOT"]
 QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["QS_DRILL_BACKUP_DIRECTORY"]
-INSTALLED_APPS = [*INSTALLED_APPS, "projectapp"]
+INSTALLED_APPS = [*INSTALLED_APPS, "projectapp", "squashapp"]
 DATABASES = {
     "default": dj_database_url.parse(
         os.environ["QS_DRILL_DATABASE_URL"],
@@ -157,10 +234,14 @@ def drill_environment(
         base_dir.mkdir()
         media_root.mkdir()
         settings_directory.mkdir()
-        for relative_path, content in _PROJECT_APP.items():
-            target = base_dir / "projectapp" / relative_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+        for app_name, app_files in (
+            ("projectapp", _PROJECT_APP),
+            ("squashapp", _SQUASH_APP),
+        ):
+            for relative_path, content in app_files.items():
+                target = base_dir / app_name / relative_path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
         (settings_directory / "production_drill_settings.py").write_text(
             _DRILL_SETTINGS,
             encoding="utf-8",
@@ -305,6 +386,19 @@ def _table_exists(database_url: str, table: str) -> bool:
         connection.close()
 
 
+def _migration_recorded(database_url: str, app: str, name: str) -> bool:
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM django_migrations WHERE app = %s AND name = %s",
+                (app, name),
+            )
+            return cursor.fetchone() is not None
+    finally:
+        connection.close()
+
+
 def _write_media_files(media_root: Path) -> dict[str, bytes]:
     files = {
         "blog/uploads/hero.png": b"hero-bytes",
@@ -400,6 +494,100 @@ def test_drill_restores_database_media_and_project_schema(
     assert sync_report["copied_count"] == len(captured_files)
     for relative_path, content in captured_files.items():
         assert (media_root / relative_path).read_bytes() == content
+
+
+def test_capture_refuses_an_unapplied_project_migration(
+    drill_environment: dict[str, Any],
+) -> None:
+    """An installed but unapplied migration blocks capture before the dump."""
+    environment = drill_environment["environment"]
+
+    unapplied = _run_django(
+        ["migrate", "projectapp", "0001"],
+        environment=environment,
+    )
+    assert unapplied.returncode == 0, unapplied.stdout + unapplied.stderr
+
+    refused = _run_django(
+        ["quickscale_backups_create", "--json"],
+        environment=environment,
+    )
+    assert refused.returncode != 0
+    refusal_output = refused.stdout + refused.stderr
+    assert "unapplied migrations" in refusal_output
+    assert "projectapp.0002_projectnote_body" in refusal_output
+    assert "quickscale manage migrate" in refusal_output
+    snapshots_directory = drill_environment["backup_directory"] / "snapshots"
+    assert not snapshots_directory.exists() or not any(snapshots_directory.iterdir())
+
+    applied = _run_django(
+        ["migrate", "projectapp", "0002"],
+        environment=environment,
+    )
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+
+    created = _run_django(
+        ["quickscale_backups_create", "--json"],
+        environment=environment,
+    )
+    report = _read_snapshot_report(created)
+    assert report["status"] == "ready"
+
+
+def test_capture_resolves_a_squashed_replacement_migration(
+    drill_environment: dict[str, Any],
+) -> None:
+    """A squash is judged at its graph position, not by its file name."""
+    environment = drill_environment["environment"]
+    squash_migration = (
+        drill_environment["base_dir"]
+        / "squashapp"
+        / "migrations"
+        / "0003_squashed_0001_0002.py"
+    )
+
+    unapplied = _run_django(
+        ["migrate", "squashapp", "0001"],
+        environment=environment,
+    )
+    assert unapplied.returncode == 0, unapplied.stdout + unapplied.stderr
+    squash_migration.write_text(_SQUASH_MIGRATION, encoding="utf-8")
+
+    refused = _run_django(
+        ["quickscale_backups_create", "--json"],
+        environment=environment,
+    )
+    assert refused.returncode != 0
+    refusal_output = refused.stdout + refused.stderr
+    assert "unapplied migrations" in refusal_output
+    assert "squashapp.0002_add_body" in refusal_output
+
+    # Reapply the replaced migration without the squash file so the recorder
+    # cannot learn about the squash, then install the squash and capture.  The
+    # real loader marks an unrecorded squash applied when every replaced
+    # migration is already applied.
+    squash_migration.unlink()
+    applied = _run_django(
+        ["migrate", "squashapp", "0002"],
+        environment=environment,
+    )
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    squash_migration.write_text(_SQUASH_MIGRATION, encoding="utf-8")
+    assert (
+        _migration_recorded(
+            drill_environment["database_url"],
+            "squashapp",
+            "0003_squashed_0001_0002",
+        )
+        is False
+    )
+
+    created = _run_django(
+        ["quickscale_backups_create", "--json"],
+        environment=environment,
+    )
+    report = _read_snapshot_report(created)
+    assert report["status"] == "ready"
 
 
 def test_aborted_restore_leaves_the_target_database_unchanged(

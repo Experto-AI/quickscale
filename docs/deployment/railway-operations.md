@@ -8,6 +8,7 @@
 - JSON artifacts are export-only; do not treat them as a restore surface for Railway PostgreSQL deployments.
 - Admin download and validate stay local-file-only.
 - The BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk; exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and CLI restore keeps its existing syntax.
+- Capture refuses while the database has an unapplied migration; run `./predeploy.sh` on a deployment (or `quickscale manage migrate` locally), then capture again. The refusal happens before the dump, so no artifact is created.
 - `quickscale apply` does not rewrite user-owned Docker, CI, or E2E files in already-generated projects. Older projects adopt the PostgreSQL 18 tooling from the current Docker, CI and E2E templates manually.
 
 ## Disaster Recovery and Environment Promotion Workflows
@@ -50,6 +51,8 @@ quickscale dr capture \
   --source-service myapp-develop \
   --resume <snapshot_id>
 ```
+
+A resume continues a snapshot whose authoritative dump artifact was already recorded; a dump left by an interrupted pre-artifact capture is refused, so capture a new snapshot.
 
 Example plan from Railway develop into Railway production:
 
