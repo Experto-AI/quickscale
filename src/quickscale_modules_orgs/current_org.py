@@ -43,6 +43,8 @@ from quickscale_modules_orgs._current_org_priming import (
 )
 from quickscale_modules_orgs.exceptions import CurrentOrgError
 
+logger = logging.getLogger(__name__)
+
 
 def set_current_org(request: Any, org: Any) -> None:
     """Attach *org* to *request* as the active org for this cycle."""
@@ -285,6 +287,18 @@ def _tenant_context(org_id: uuid.UUID | None) -> Iterator[None]:
 # ---------------------------------------------------------------------------
 
 
+def _scope_transaction_usable() -> bool:
+    """Return whether the live transaction can accept tenant cleanup SQL."""
+    from django.db import connection
+
+    return (
+        connection.vendor == "postgresql"
+        and connection.in_atomic_block
+        and not connection.needs_rollback
+        and not connection.closed_in_transaction
+    )
+
+
 @contextlib.contextmanager
 def org_scope(organization: Any) -> Iterator[None]:
     """Set ContextVar + DB ``app.current_org_id`` for the active execution context.
@@ -300,6 +314,11 @@ def org_scope(organization: Any) -> Iterator[None]:
     boundaries, even under nested ``org_scope`` use (fail-closed
     contract).
 
+    Cleanup is failure-safe: the Python ContextVar reset lives in an outer
+    ``finally`` covering setup, the body, cleanup and transaction exit.
+    Activation follows savepoint creation and cleanup clears the ContextVar
+    first, so rollback cannot re-establish the departing tenant.
+
     Parameters
     ----------
     organization : object or None
@@ -312,44 +331,41 @@ def org_scope(organization: Any) -> Iterator[None]:
     None
     """
     prior = get_current_org_id()
-    if organization is None:
-        # Reset both ContextVar and DB so that RLS fail-closed behavior
-        # is enforced even under a nested scope.
-        set_current_org_id(None)
-        from django.db import transaction
-
-        with transaction.atomic():
-            reset_db_current_org_id()
-            try:
-                yield
-            finally:
-                # Restore DB side first, then ContextVar — both inside the
-                # atomic so SET LOCAL takes effect in the same transaction.
-                if prior is None:
-                    reset_db_current_org_id()
-                else:
-                    set_db_current_org_id(prior)
-                set_current_org_id(prior)
-        return
-
-    # DB-backed path: set both ContextVar and DB inside an atomic block,
-    # and restore both before the atomic exits so that nested scopes do
-    # not leave the DB side desynchronized.
-    set_current_org_id(organization.pk)
     from django.db import transaction
 
-    with transaction.atomic():
-        set_db_current_org_id(organization.pk)
+    try:
         try:
-            yield
-        finally:
-            # Restore DB side first, then ContextVar — both inside the
-            # atomic so SET LOCAL takes effect in the same transaction.
-            if prior is None:
-                reset_db_current_org_id()
-            else:
-                set_db_current_org_id(prior)
-            set_current_org_id(prior)
+            with transaction.atomic():
+                # Activate inside the savepoint so rollback restores the prior GUC.
+                set_current_org_id(None if organization is None else organization.pk)
+                try:
+                    if organization is None:
+                        reset_db_current_org_id()
+                    else:
+                        _set_db_current_org_id(organization.pk)
+                    yield
+                finally:
+                    # Clear the context before cleanup SQL so the priming
+                    # wrapper cannot re-establish the departing tenant.
+                    set_current_org_id(None)
+                _restore_current_org_id(prior)
+                set_current_org_id(prior)
+        except BaseException:
+            # The inner atomic has rolled back, so a usable outer transaction
+            # can accept cleanup again; the savepoint protects it if cleanup
+            # fails, and a failing cleanup must never replace the error.
+            if _scope_transaction_usable():
+                try:
+                    with transaction.atomic():
+                        _restore_current_org_id(prior)
+                except Exception:
+                    logger.warning(
+                        "Tenant context database restore failed after an org "
+                        "scope error; the original error is preserved."
+                    )
+            raise
+    finally:
+        set_current_org_id(prior)
 
 
 # ---------------------------------------------------------------------------
@@ -460,8 +476,6 @@ class ClientIPThrottleMixin:
 # Temporarily sets the PostgreSQL GUC ``app.operator_access`` to ``'on'``
 # so FORCE RLS policies allow queries matching any ``organization_id``.
 # ---------------------------------------------------------------------------
-
-logger = logging.getLogger(__name__)
 
 _OPERATOR_ACCESS_GUC = "app.operator_access"
 """PostgreSQL GUC that signals operator-access mode to RLS policies."""
