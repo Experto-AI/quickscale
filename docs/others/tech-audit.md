@@ -253,7 +253,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Management commands | operator | `--confirm`/env gate, scheduled-off | dry-run on prune/restore | command-owned transactions | prior fixes re-verified |
 | CLI (plan/apply/update/remove) | local operator | confirmation + advisory lock | module-name/path validation; one `--yes` flag | apply backup/rollback; update journal | non-interactive path verified by tests; destructive/remote defaults are a watchlist item; the region hint states the adoption flag's scope |
 | Contract adoption (apply/update) | operator | step classes + confirmation | `content_check` parsed but not read (watchlist) | mechanical/region write then record | `apply --confirm` records the verified pending steps; the hint names the manual steps to complete first |
-| Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage | prior fixes re-verified |
+| Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage; org purge deletes declared media | prior fixes re-verified |
 | Tenant ORM/RLS | n/a | `TenantManager` + FORCE RLS | n/a | GUC per scope | prior fixes re-verified |
 | Caches / throttles | n/a | per-user/anon scopes | DRF rates | shared cache required | Redis client declared; prior fix verified |
 | Release pipeline | GitHub OIDC / tokens | least privilege, SHA pins | n/a | artifact promotion | verified; generated-project automation gate runs in a hosted job and the publish preflight, with the restricted profile provisioned |
@@ -354,8 +354,9 @@ between the closed finding and the watchlist.
   steps record only through the flag, which is all-or-nothing. The root is the architectural audit's
   rank-1 finding, not a §0 finding here.
 - **Media ownership is partly modeled** (arch `media-ownership-unmodeled`): SA338 (a) makes new
-  upload keys carry an org/user segment, but row/tenant deletion still has no cleanup; the
-  technical watchlist `media-storage-orphans` records the concrete orphan path.
+  upload keys carry an org/user segment and SA338 (b) makes the org purge delete each module's
+  declared media prefix; row/tenant deletion outside the purge and restore reconciliation still
+  have no media path, and the technical watchlist `media-storage-orphans` records the remainder.
 - **Region refresh has no non-bulk path** (new, points at the same adoption model): `status` reports
   a missing or modified region, but a no-delta `apply` is a no-op unless a mechanical step is
   pending; the only current force is the bulk-confirm flag. A dedicated safe refresh (or treating
@@ -406,7 +407,7 @@ reads this list.
 | `auth-email-verification-none` | the auth module ships `ACCOUNT_EMAIL_VERIFICATION="none"` with open registration | a capability is granted on an unverified email match | not fired: explicit default; invites need the token |
 | `auth-account-deletion-no-reauth` | the account-delete POST needs only session + CSRF | a threat model requires elevation for irreversible self-service deletion | not fired: confirmation page is deliberate |
 | `notifications-pre-signature-db-read` | `ingest_webhook_event` loads the settings snapshot before verifying the Svix signature | sustained unauthenticated traffic to the webhook endpoint | not fired: one cheap `exists()` per request; no throttle by rule 26 |
-| `media-storage-orphans` | blog/listing media and avatars are deleted with the row only; no storage cleanup | an erasure/retention obligation covers media objects | not fired: arch has the structural `media-ownership-unmodeled` finding open |
+| `media-storage-orphans` | deleting a blog/listing media row directly leaves its object behind; the org purge now deletes declared media, but row-level cleanup has no storage path | an erasure/retention obligation covers media objects | not fired: the org purge path landed; row-level cleanup and restore reconciliation remain with the arch finding |
 | `backups-artifact-path-trust` | download/restore/purge treat a restored row's paths as authoritative | a crafted/restored DB row reaches the backup admin | not fired: trusted-match upload path remains the boundary |
 | `social-cache-bulk-invalidation` | Django admin bulk delete does not invalidate the social public payload cache | a bulk delete is used on published social links | not fired: no documented bulk-delete workflow |
 
@@ -509,3 +510,7 @@ A finding with no matching accepted entry blocks release.
   command; both pinned tests assert it. Total open **0**; watchlist **25**.
 - 2026-11-04 — `contract-content-check-unread`: **resolved**. Adoption evaluates each manual step's
   check before the state write, and all 55 manual steps declare one. Watchlist **24**.
+- 2026-11-04 — `media-storage-orphans`: **carried**. The org purge now deletes blog and listing
+  objects under the organization's owner prefix after the row transaction commits, and a failed
+  delete is retried through the tombstone. Row-level media deletion and restore reconciliation
+  remain uncovered; arch `media-ownership-unmodeled` stays open for SA339. Watchlist **24**.

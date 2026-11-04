@@ -110,6 +110,8 @@ provider-specific URL behavior. Use `quickscale_modules_storage.services`:
 - `build_upload_path()` for organization-owned, cache-friendly object keys; `organization` is
   required.
 - `build_user_upload_path()` for user-owned object keys; `user` is required.
+- `delete_organization_media()` for a purge boundary deleting an organization's owner prefix,
+  optionally narrowed by module; it deletes files only and never touches rows.
 - `validate_file_upload()` for shared validation rules.
 - `make_cache_friendly_name()` for immutable-style asset naming.
 - `select_storage_backend()` when backend-aware branching is required.
@@ -229,10 +231,10 @@ than accepted as an inert switch.
 ### Structured extension points
 
 The services `build_public_media_url()`, `build_upload_path()`, `build_user_upload_path()`,
-`validate_file_upload()`, `make_cache_friendly_name()`, `select_storage_backend()`, and the
-`StorageError` base are the documented surface. A project stores relative media keys and lets the
-service-backed URL resolution turn them into final public URLs; `public_base_url` is the one
-supported public media host setting.
+`delete_organization_media()`, `validate_file_upload()`, `make_cache_friendly_name()`,
+`select_storage_backend()`, and the `StorageError` base are the documented surface. A project
+stores relative media keys and lets the service-backed URL resolution turn them into final public
+URLs; `public_base_url` is the one supported public media host setting.
 
 ### Upgrade expectations
 

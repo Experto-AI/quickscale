@@ -913,13 +913,13 @@ mapping that mirrors this section.
 **43. Senders guard per `required_modules`.**
 - ✅ A module in `required_modules` is imported directly and asked only that module's
   `services.is_enabled()`.
+- ✅ Listed exception: the required storage module's `delete_organization_media()` runs without
+  `is_enabled()` because the owner-scoped objects exist either way; cleanup is not a URL question.
 - ✅ A module not in `required_modules` is guarded with `apps.is_installed(...)` and that
   module's `services.is_enabled()`.
 - ✅ A sender catches only that module's `<Module>Error` where its failure is tolerable.
-- ❌ `getattr(<module services>, <name>, <default>)`; an `apps.is_installed` guard on a module
-  the manifest requires.
-- ❌ Reading another module's settings object; `except Exception` around another module's service
-  call (rule 23's listed analytics best-effort exception aside).
+- ❌ `getattr(<module services>, <name>, <default>)`; an `apps.is_installed` guard on a module the manifest requires.
+- ❌ Reading another module's settings object; `except Exception` around another module's service call (rule 23's listed analytics best-effort exception aside).
 
 **44. One role check.**
 - ✅ Every org-role decision, in a view or a service, calls orgs' `user_has_org_role` (or a helper

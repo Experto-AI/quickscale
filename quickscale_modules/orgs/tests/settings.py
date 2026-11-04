@@ -10,6 +10,7 @@ Uses PostgreSQL unconditionally.  Configure the connection via env vars:
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 from quickscale_core.testing.settings import (
@@ -189,8 +190,12 @@ QUICKSCALE_LISTINGS_API_RATE_LIMIT = "5/hour"
 QUICKSCALE_BLOG_ENABLED = True
 # blog requires storage (rule 5); its seam asks the required module's
 # is_enabled() directly, so the switch is defined here even though this suite
-# never wires storage's app or URLs.
+# never wires storage's app or URLs.  The backend selection is still declared
+# because the purge's media deletion asks storage's service where the uploads
+# were written.
 QUICKSCALE_STORAGE_ENABLED = False
+QUICKSCALE_STORAGE_BACKEND = "local"
+MEDIA_ROOT = Path(tempfile.mkdtemp(prefix="qs_orgs_test_media_"))
 QUICKSCALE_BLOG_RSS_ENABLED = True
 QUICKSCALE_BLOG_API_RATE_LIMIT = "5/hour"
 QUICKSCALE_BLOG_POSTS_PER_PAGE = 10

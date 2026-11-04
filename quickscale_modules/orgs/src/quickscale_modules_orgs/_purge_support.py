@@ -64,6 +64,13 @@ class _PurgeSupportMixin:
 
         def _guard_provider_backed_fields(self, organization: Organization) -> None: ...
 
+        def _delete_organization_media(
+            self,
+            org_id: uuid.UUID,
+            *,
+            coordinator: RemovalCoordinator,
+        ) -> None: ...
+
         def _invalidate_organization_caches(
             self,
             org_id: uuid.UUID,
@@ -103,16 +110,30 @@ class _PurgeSupportMixin:
         self,
         org_id: uuid.UUID,
         *,
-        heal_social_cache: bool,
+        heal_post_commit_effects: bool,
         coordinator: RemovalCoordinator,
     ) -> None:
-        """Check for a tombstone when the org does not exist."""
+        """Report a recorded purge, retrying its post-commit effects.
+
+        The row transaction commits before media deletion and cache
+        invalidation run, so either can fail after the organization is gone.
+        The tombstone records the purge; a re-run reaches this method and
+        re-attempts both effects, so a transient provider failure heals
+        without repeating the destructive work.  A dry run passes ``False``
+        because it never performed a purge.
+        """
         try:
             tombstone = OrganizationTombstone.objects.get(organization_id=org_id)
         except OrganizationTombstone.DoesNotExist:
             return
 
-        if heal_social_cache:
+        if heal_post_commit_effects:
+            # A retry may see a tombstone written in an enclosing transaction
+            # that has not committed; deleting now would lose the objects to
+            # its rollback.  Cache invalidation is safe to run immediately.
+            transaction.on_commit(
+                lambda: self._delete_organization_media(org_id, coordinator=coordinator)
+            )
             self._invalidate_organization_caches(org_id, coordinator=coordinator)
 
         self.stdout.write(

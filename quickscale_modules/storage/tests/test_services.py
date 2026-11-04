@@ -18,6 +18,7 @@ SERVICE_SURFACE = [
     "build_public_media_url",
     "build_upload_path",
     "build_user_upload_path",
+    "delete_organization_media",
     "is_enabled",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
@@ -43,6 +44,27 @@ def test_services_reexports_the_helper_implementations() -> None:
     assert (
         services.sanitize_relative_media_path is _helpers.sanitize_relative_media_path
     )
+
+
+def test_delete_organization_media_passes_the_project_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public service resolves storage's declared settings once (rule 3)."""
+    calls: list[tuple[object, str | None, object]] = []
+
+    def fake_delete(
+        organization: object,
+        *,
+        module_name: str | None,
+        settings_obj: object,
+    ) -> int:
+        calls.append((organization, module_name, settings_obj))
+        return 4
+
+    monkeypatch.setattr(services, "_delete_organization_media", fake_delete)
+
+    assert services.delete_organization_media("org-id", module_name="blog") == 4
+    assert calls == [("org-id", "blog", services.settings)]
 
 
 def test_build_upload_path_takes_its_asset_arguments_keyword_only() -> None:
@@ -183,6 +205,27 @@ class TestServiceErrors:
                 settings_map,
                 storage_factory=_FailingStorage,
             )
+
+        assert isinstance(error.value.__cause__, exceptions.ClientError)
+
+    def test_delete_organization_media_wraps_provider_failures(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A provider deletion failure reaches callers as the module's error."""
+        exceptions = pytest.importorskip("botocore.exceptions")
+        provider_error = exceptions.ClientError(
+            {"Error": {"Code": "AccessDenied", "Message": "denied"}},
+            "DeleteObjects",
+        )
+
+        def fail_delete(*_args: object, **_kwargs: object) -> int:
+            raise provider_error
+
+        monkeypatch.setattr(services, "_delete_organization_media", fail_delete)
+
+        with pytest.raises(services.StorageError) as error:
+            services.delete_organization_media("org-id")
 
         assert isinstance(error.value.__cause__, exceptions.ClientError)
 

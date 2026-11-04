@@ -207,9 +207,10 @@ class PropertiesConfig(AppConfig):
 
 Both removal boundaries discharge the discovered set through one shared
 coordinator. `purge_organization` discharges one stage at a time — its refusal
-guards (`REFUSE`), the marker-derived row deletion (`DELETE`), the purge
-tombstone (`RECORD`), and organization-scoped cache invalidation
-(`INVALIDATE`) — while the anonymize boundary discharges provider reconciliation
+guards (`REFUSE`), the marker-derived row deletion (`DELETE`), each declaring
+module's file deletion (`DELETE_FILE`), the purge tombstone (`RECORD`), and
+organization-scoped cache invalidation (`INVALIDATE`) — while the anonymize
+boundary discharges provider reconciliation
 (`RECONCILE`) and runs each installed app's account anonymization
 (`ANONYMIZE`); `SKIP` records an obligation a boundary deliberately does not
 execute. A declared provider field refuses the purge while it carries a value;
@@ -225,10 +226,13 @@ their executor: an
 `invalidate_organization_cache` hook declared through the
 `organization_cache_invalidation_hooks` capability the purge collects; a
 `RECONCILE` declaration needs its `reconcile_account_deletion_provider_state`
-hook, and an `ANONYMIZE` declaration needs its `anonymize_account` hook, so
-the boundary runs the
-declaring app's own work instead of marking a declaration discharged for
-nothing. An `ANONYMIZE` declaration must also declare the `anonymize_handlers`
+hook, an `ANONYMIZE` declaration needs its `anonymize_account` hook, and a
+`DELETE_FILE` declaration carries the declaring app's
+`delete_organization_media` callable in the obligation's `purge_executor`
+field, so the boundary runs the declaring app's own work instead of marking a
+declaration discharged for nothing. The purge runs `DELETE_FILE` executors
+after the row transaction commits, so a failed object delete fails the command
+and a re-run repeats it through the tombstone. An `ANONYMIZE` declaration must also declare the `anonymize_handlers`
 capability (a method returning `(self,)`, the app's own config) so auth's
 anonymize boundary runs that executor; the boundary fails the deletion
 closed when a declared obligation's owner contributes no handler. A module may
@@ -240,8 +244,8 @@ refuses a declaration whose shipping app is not installed. A
 removal that finishes while a declared obligation was not discharged
 fails closed, and the orgs system check (`quickscale_modules_orgs.E002`) fails
 a declaration whose action no boundary performs, a declaration without its
-executor hook, a boundary that stops routing its stages through the
-coordinator, and reconciliation at the anonymize boundary of provider fields no
+executor (a hook or the `purge_executor` callable), a boundary that stops
+routing its stages through the coordinator, and reconciliation at the anonymize boundary of provider fields no
 boundary guard covers — so `manage.py check` and `migrate` refuse them.
 
 A project app (or a module) also declares the personal-data treatment of each of

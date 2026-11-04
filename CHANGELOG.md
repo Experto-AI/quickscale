@@ -75,6 +75,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Uploaded media is owner-scoped.** New blog, listing, avatar, and Markdown editor uploads are
     stored under an `org/<organization-uuid>/` or `user/<id>/` prefix, and object keys written
     before this change remain readable.
+  - **An organization purge deletes its media.** Blog post images, blog media assets, and listing
+    images are removed from storage under the organization's owner prefix after the purge's row
+    transaction commits, and a failed object delete is retried by re-running the purge.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

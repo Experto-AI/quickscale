@@ -21,6 +21,7 @@ from quickscale_modules_storage._helpers import (
     build_public_media_url as _build_public_media_url,
     build_upload_path,
     build_user_upload_path,
+    delete_organization_media as _delete_organization_media,
     list_s3_compatible_media_inventory as _list_s3_compatible_media_inventory,
     make_cache_friendly_name,
     sanitize_relative_media_path,
@@ -45,6 +46,7 @@ __all__ = [
     "build_public_media_url",
     "build_upload_path",
     "build_user_upload_path",
+    "delete_organization_media",
     "is_enabled",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
@@ -70,6 +72,36 @@ def build_public_media_url(
         public_base_url=str(settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL),
         media_url=str(settings.MEDIA_URL),
     )
+
+
+def delete_organization_media(
+    organization: Any,
+    *,
+    module_name: str | None = None,
+) -> int:
+    """Delete every stored object under one organization's owner prefix.
+
+    Purge boundaries call this after their own row transaction commits, so the
+    owner-scoped keys :func:`build_upload_path` allocated are removed from the
+    backend that stored them.  *module_name* narrows the deletion to one
+    module's segment; omit it to delete the whole organization prefix.  The
+    function deletes files only and never touches rows.
+
+    Raises:
+        StorageError: when the backend cannot be selected or a provider request
+            fails (rule 23).  Configuration failures keep their rule-3
+            ``ImproperlyConfigured`` shape and are not converted.
+    """
+    try:
+        return _delete_organization_media(
+            organization,
+            module_name=module_name,
+            settings_obj=settings,
+        )
+    except ValueError as exc:
+        raise StorageError(str(exc)) from exc
+    except _provider_error_classes() as exc:
+        raise StorageError(str(exc)) from exc
 
 
 def _provider_error_classes() -> tuple[type[BaseException], ...]:

@@ -5,8 +5,9 @@
 ## Goal and finish line
 
 0.89.0 is live and published; the tree is at 0.90.0. The one remaining 0.90.0 requirement is
-content-verified contract adoption (SA336). Owner-aware media deletion (SA338, SA339) is optional for
-0.90.0: its trigger is the first real upload or erasure. The property portal stays
+content-verified contract adoption (SA336). Owner-aware media deletion (SA338) is complete;
+restore-aware media reconciliation (SA339) is optional for 0.90.0, triggered by the first real upload
+or erasure. The property portal stays
 [deferred](#deferred-property-portal).
 
 The scheduling table owns each ticket's lead track, ticket-level dependencies, and release
@@ -33,15 +34,14 @@ Sessions measure state instead of trusting this text.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | — | Required |
-| SA338 | Give uploaded media an owner and a purge deletion path | 2 | — | Optional |
-| SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
+| SA339 | Reconcile the media inventory with backup and restore | 3 | — | Optional |
 
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
          Wave A (now)      Wave B              Wave C          Wave D
 Track 1: SA339 (a)
-Track 2: SA338 (b)     ─►  SA339 (b)
+Track 2:             ─►  SA339 (b)
 Track 3: SA336 (c2)    ─►  SA336 (c4)      ─►  SA336 (d)   ─►  SA339 (c)
      portal (deferred): SA153 ─► SA154
 ```
@@ -58,10 +58,9 @@ Depends on column have merged; a track's queue can still serialize within it.
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA336 (c2) informational steps recorded from proof | arch `generated-contract-adoption-unverified` | 2-full | 3 | — | A |
-| SA338 (b) purge deletes org media | arch `media-ownership-unmodeled`; tech `media-storage-orphans` | 2-full | 2 | — | A |
 | SA339 (a) read-only media inventory report | arch `media-ownership-unmodeled` | 2-full | 1 | — | A |
 | SA336 (c4) end bulk adoption; non-bulk region refresh | arch `generated-contract-adoption-unverified`; tech structural smell "region refresh has no non-bulk path" | 2-full | 3 | SA336 (c2) | B |
-| SA339 (b) durable purge record outside the restored database | arch `media-ownership-unmodeled` | 2-full | 2 | SA338 (b) | B |
+| SA339 (b) durable purge record outside the restored database | arch `media-ownership-unmodeled` | 2-full | 2 | — | B |
 | SA336 (d) acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336 (c4) | C |
 | SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (a), SA339 (b) | D |
 
@@ -73,7 +72,7 @@ mints no step. SA339 (c) follows SA336 (d) only because Track 3 is one worktree.
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA339 (a) | yes | yes | yes |
-| 2 | SA338 (b) | yes | yes | yes |
+| 2 | SA339 (b) | yes | yes | yes |
 | 3 | SA336 (c2) | yes | yes | yes |
 
 ### Ownership and merge coordination
@@ -106,21 +105,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 ### Track 2
 
-- [ ] **SA338 — Give uploaded media an owner and a purge deletion path.**
-
-  Architecture audit rank 2, `media-ownership-unmodeled` (M, two-way). Row and tenant deletion have
-  no file cleanup, the org purge deletes rows only, and the backup then captures the orphans. This is
-  deletion, not the accepted local-media durability exception (`production-local-media-flag`), which
-  stays in force until the first real upload.
-
-  **Slice (b)** (Tier 2-full, Track 2). Add a `DELETE_FILE` removal action and declare it for the
-  org-owned media fields (blog, listings); object deletion runs after the purge commits, and a failure
-  heals through the existing tombstone retry path; the avatar's account-deletion path stays.
-  Acceptance: an org purge leaves no object under its prefix; a purge test asserts the object is gone;
-  a failed object delete is retried; the conformance test fails on a tenant media model with no
-  obligation.
-
-  The remaining `tenant-removal-coverage` stores stay watchlisted in the audits.
+- [x] **SA338 — Give uploaded media an owner and a purge deletion path.**
 
 ### Track 3
 
@@ -159,7 +144,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
   - [ ] (a) Inventory report (Tier 2-full, Track 1). A read-only report over local and S3 keys: keys
     with no database row, and pre-owner keys. It deletes nothing. Acceptance: it lists a planted orphan
     and an old key on both backends.
-  - [ ] (b) Durable purge record (Tier 2-full, Track 2; after SA338 (b)). The purge writes a record
+  - [ ] (b) Durable purge record (Tier 2-full, Track 2; SA338 (b) landed). The purge writes a record
     that survives a database restore, outside the restored database; the plan settles where it lives
     and how `orgs` reaches it without naming `dr_engine` internals. Acceptance: the record survives a
     restore of a pre-purge dump; a failed write fails the purge closed.
