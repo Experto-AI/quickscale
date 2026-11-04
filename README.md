@@ -64,8 +64,10 @@ not add root dependency constraints.
 Dump and restore never use the restricted runtime role. The DR engine resolves a privileged
 connection for the one command that needs it: `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated
 backup role is configured, otherwise the superuser `DATABASE_URL` the deployment already uses for
-migrations. The URL reaches only the `pg_dump`/`pg_restore` child process; it is never written into
-Django's `DATABASES` or exported to the serving process.
+migrations. That URL travels only to child processes — the `pg_dump`/`pg_restore` child, and after
+a DR snapshot restore the fresh privileged Django migration child bound to the same target. The
+serving process keeps its restricted connection; the URL is never written into the serving
+process's `DATABASES`.
 
 A PostgreSQL role with `NOBYPASSRLS` cannot dump a FORCE-RLS tenant table (`pg_dump` disables row
 security), and a role that does not own the tables cannot recreate them with
@@ -288,7 +290,9 @@ Guardrails:
   source that records no identity at all. A backup whose recorded files are still installed
   byte-identical restores; a fully migrated capture that later falls behind newer installed
   migrations restores and migrates forward through the DR snapshot route, while the direct
-  restore surfaces refuse it because they do not run migrations. The DR snapshot route compares
+  restore surfaces refuse it because they do not run migrations. That forward migration runs as
+  a fresh privileged command bound to the restored database, and the post-restore system check
+  still runs under the restricted serving role. The DR snapshot route compares
   the identity recorded with the snapshot's authoritative dump, so a resumed snapshot is judged
   by the dump it restores rather than by recaptured sidecars.
 - Repo-relative `local_directory` values are added to `.gitignore` during `quickscale apply`;
