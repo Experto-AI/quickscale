@@ -483,11 +483,13 @@ class Command(_PurgeSupportMixin, BaseCommand):
                     continue
                 executor = obligation.purge_executor
                 if executor is None:
-                    raise RuntimeError(
+                    raise CommandError(
                         f"Removal obligation {obligation.name!r} declares "
                         "file deletion without a purge_executor."
                     )
                 executor(org_id)
+        except CommandError:
+            raise
         except Exception as exc:
             raise CommandError(
                 f"Organization {org_id} was purged, but its stored media could "
