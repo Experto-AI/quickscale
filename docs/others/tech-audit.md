@@ -154,26 +154,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       ]
     },
     {
-      "id": "dr-restore-dispatch-before-commit",
-      "severity": "S2",
-      "category": "II",
-      "title": "A rolled-back caller can still launch a destructive restore",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_modules/backups/src/quickscale_modules_backups/services.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04",
-      "fix_files": [
-        "quickscale_modules/backups/src/quickscale_modules_backups/services.py",
-        "quickscale_modules/backups/tests/test_services.py"
-      ]
-    },
-    {
       "id": "crm-list-n-plus-one",
       "severity": "S3",
       "category": "V",
@@ -438,7 +418,7 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 6 · S3 9 · S4 0**. Thirteen new IDs; two prior watchlist IDs promoted. No accepted items.
+Open: **S1 0 · S2 5 · S3 9 · S4 0**. Thirteen new IDs (one since resolved); two prior watchlist IDs promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
@@ -447,7 +427,6 @@ Open: **S1 0 · S2 6 · S3 9 · S4 0**. Thirteen new IDs; two prior watchlist ID
 | `cli-remove-leaves-path-dependency` | S2 | I | Module removal leaves a dependency on its deleted directory | Small | High | new |
 | `spa-org-selection-session-stale` | S2 | I | Workspace navigation leaves the server using the previous organization | Small | High | new |
 | `orgs-contextvar-leak-on-db-error` | S2 | III | Organization scope cleanup can leave tenant context active | Small | High | carried (promoted) |
-| `dr-restore-dispatch-before-commit` | S2 | II | A rolled-back caller can still launch a destructive restore | Small | High | new |
 | `crm-list-n-plus-one` | S3 | V | CRM list serialization performs per-row database lookups | Small | High | new |
 | `crm-contact-timestamp-regresses` | S3 | II | Concurrent notes can move contact recency backwards | Small | High | new |
 | `optional-blank-form-fields` | S3 | I | Blank optional fields prevent form submission | Small | High | new |
@@ -555,25 +534,6 @@ Open: **S1 0 · S2 6 · S3 9 · S4 0**. Thirteen new IDs; two prior watchlist ID
 - **Deliberate?** No sound suppression found; the public helper promises restoration. Long-standing (`7a690a950`). Prior watchlist promoted because its library-context liveness gate was too narrow, rather than because new source or a production incident was discovered. Chain details: held in the private companion.
 
 
-### Finding 6: A rolled-back caller can still launch a destructive restore
-
-**ID:** `dr-restore-dispatch-before-commit` · **Status:** open
-
-- **Severity:** S2 · Critical × Rare: baseline Common plus one unverified caller-controlled enclosing-transaction context · exported backups service. A database restore changes the system of record; no missing admin authorization is asserted.
-- **Category / Confidence:** II · High: dispatch, claim, child command eligibility and restore boundary read; independent cold verification; paper replay only.
-- **Location:** backups `services.py:483–539`, `dispatch_background_restore`; `_atomic_claim_restore`; management `quickscale_backups_restore` artifact path.
-- **Defect:** The service launches a subprocess immediately after a database claim that may still belong to the caller's uncommitted transaction. A rollback cannot cancel the child.
-- **Failure scenario:** With an existing committed READY artifact and valid confirmation/restore gates, a host executes dispatch inside `transaction.atomic()` and subsequently raises. The claim rolls back to READY; the child, scheduled after rollback, can still restore the database because it does not require a committed RESTORING claim. Paper interleaving; no subprocess or restore executed.
-- **Evidence:** `_atomic_claim_restore(artifact)` is followed directly by `subprocess.Popen([... "quickscale_backups_restore", str(artifact.pk), ...])`; there is no `on_commit` registration or atomic-context rejection. Child READY eligibility is independent of tracking status.
-- **Refutation:** Compare-and-swap prevents duplicate claims only after commit. Confirmation, privilege and file gates authorize the operation, but do not bind it to caller commit. Restore locking serializes children without cancelling rolled-back intent. Current admin autocommit masks this only for that caller; the public service remains host-callable.
-- **Fix:** Dispatch from `transaction.on_commit`, preserving spawn-failure state/error reporting in the callback; alternatively explicitly reject enclosing transactions before claiming if synchronous spawn failure must remain part of the API. **Effort:** Small.
-- **Fix files:** backups `services.py`, dispatch tests. **Depends on:** none.
-- **Verification:** Outer rollback must invoke no child; outer commit invokes exactly one; spawn failure leaves a recoverable claim/error. Exercise nested savepoint rollback too.
-- **Fix risk:** Deferred spawn errors occur after caller commit and need explicit logging/state rollback. Do not imply that this local fix supplies a durable cross-process delivery protocol.
-- **Detection signal:** Restore process/log appears despite rolled-back dispatch request, while artifact tracking remains READY.
-- **Deliberate?** No atomic-context restriction or justification found; comments claim atomic dispatch exclusion but omit the commit boundary.
-
-
 ### Finding 7: CRM list serialization performs per-row database lookups
 
 **ID:** `crm-list-n-plus-one` · **Status:** open
@@ -674,7 +634,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | Social public/admin/model | V public System-org payload and org cache keys; operator admin policy | V URL/provider/model validation, safe payload; V admin CSRF | V configured TTL; N/A public list remote fetch | `social-save-update-fields-derived-state`, `social-cache-bulk-invalidation`; V ordinary save/delete on_commit cache invalidation |
 | Analytics | V viewer dashboard; anonymous-ID configuration; no tenant data query | V startup config, JSON HTML escaping; N/A safe read CSRF | U vendor shutdown/aggregate deadline | N/A once-only: explicitly best effort; V initialization/capture failure log |
 | Storage/inventory | V staff-only Markdownx; owner keys; inventory single capability + command-only audited scope | V safe paths/formats/size/dimensions/symlink checks; N/A web CSRF on local command | V streaming/spooling; U live cloud IAM/limits | V partial provider-delete errors fail; V report-only inventory; U row-level media lifecycle |
-| Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-restore-dispatch-before-commit`, `dr-capture-records-unapplied-migrations`, `dr-forward-migrate-restricted-role`; V metadata relink errors visible |
+| Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`, `dr-forward-migrate-restricted-role`; V metadata relink errors visible |
 | CLI apply/update/remove/up/generator | N/A remote request auth; local operator; V config/module/path checks | V explicit argv, no shell in traced paths; V prompts/locks | V subprocess deadlines; U every Git/network subprocess deadline | V apply staging/update journal; `cli-remove-leaves-path-dependency`, `cli-up-rejects-own-running-port`; V failure exit paths |
 | Maintainer migration | N/A request auth; operator-controlled source/destination | V distinct roots, disposable-recipient/stage checks, static launcher grammar | V verification subprocess timeout | V clean-tree guard, partial-report failure; U hard-crash recovery outside staged regeneration |
 | CI / publish | V read token default; publish OIDC/job env; U external protections | V SHA-pinned actions, fixed-scope artifact; N/A browser CSRF | U full workflow total deadline; V scanner timeouts/checksums | V same-run build→artifact→publish; `publish-prepare-overwrites-recovery-backup`; V gates fail; U external publisher policy |
@@ -683,7 +643,7 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 
 ## Fix order and batching
 
-1. Fix backup migration identity and forward migration role in separate PRs/tests, coordinating shared DR tests. Neither depends on the other; both are needed for trustworthy recovery. Address dispatch commit timing separately in backups services.
+1. Fix backup migration identity and forward migration role in separate PRs/tests, coordinating shared DR tests. Neither depends on the other; both are needed for trustworthy recovery.
 2. Fix tenant-scope cleanup with its PostgreSQL regression. This has no dependency on DR or UI work. Security details are in the private companion.
 3. Remove dependency pruning/rollback is one CLI PR; busy-own-port handling is a separate independent PR. Coordinate any shared lifecycle fixture edits.
 4. Workspace navigation is one frontend PR across both selectors. Blank optional fields is independent form code.
@@ -703,7 +663,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - **Forms:** backend paths clean at inspected validation/CSV/retention safeguards; frontend optional blank defect.
 - **Notifications/analytics:** no new qualifying defect in fully read views/services and delivery/webhook/settings paths; provider runtime/retention remains partial/unverified.
 - **Social:** model/admin/public paths read; partial-save and bulk-delete invalidation findings.
-- **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity, forward role, dispatch timing and password findings; large report/admin portions partial.
+- **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity, forward role and password findings; large report/admin portions partial.
 - **CLI/core generator:** removal and own-port findings; recovery/adoption mechanisms inspected, several internals sampled.
 - **Maintainer/release:** repeated-prepare recovery finding; workflow trust checks clean for inspected source; external policy unverified.
 - **Frontend/devtools:** traced org/form paths produce findings; remaining UI/AST rewrites sampled, no whole-subsystem clean claim.
@@ -734,7 +694,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 
 ## Tooling gaps
 
-- Real PostgreSQL role-separated recovery fixture should test installed-versus-applied migration identity, forward restore and transaction-dispatch rollback (`dr-capture-records-unapplied-migrations`, `dr-forward-migrate-restricted-role`, `dr-restore-dispatch-before-commit`). Current mocked migration success cannot catch the role mismatch.
+- Real PostgreSQL role-separated recovery fixture should test installed-versus-applied migration identity and forward restore (`dr-capture-records-unapplied-migrations`, `dr-forward-migrate-restricted-role`). Current mocked migration success cannot catch the role mismatch.
 - A shared context-scope failure regression should assert restoration after setup/body/cleanup errors, including None/nesting (`orgs-contextvar-leak-on-db-error`).
 - Installed/applied removal fixture should check no dependency points at deleted module paths and rollback includes lock files (`cli-remove-leaves-path-dependency`); same-project running-container fixture covers `cli-up-rejects-own-running-port`.
 - Browser/session test must cross SPA selection and flat backend content (`spa-org-selection-session-stale`); route-only assertions miss it. Table-driven blank/required/typed fields catch `optional-blank-form-fields`.
@@ -775,7 +735,7 @@ Twenty-two carried watchlist IDs; **no team-accepted current items**. “Not fir
 ## Questions that would change severity
 
 1. Are non-superuser staff granted tenant-admin or backup-policy change permission while restore is enabled? This promotes `tenant-admin-org-selector` / `backups-upload-restore-by-model-permission`; current operator-only policy is testimony, not an enforced selector check.
-2. Do deployed host workers catch database errors around `org_scope`, or wrap restore dispatch in transactions/ATOMIC_REQUESTS? This removes the single unverified caller precondition for `orgs-contextvar-leak-on-db-error` / `dr-restore-dispatch-before-commit` and can raise S2→S1.
+2. Do deployed host workers catch database errors around `org_scope`? This removes the single unverified caller precondition for `orgs-contextvar-leak-on-db-error` and can raise S2→S1.
 3. Do any deployments use multiple restore hosts, pooling modes, or independently enforced target/restore routing? This changes operational exposure of the DR structural smells and lock assumptions; a target safeguard outside this repository must be identified.
 4. Have real erasure/media retention obligations or sustained unsigned-webhook/vendor-latency incidents begun? This can promote `media-storage-orphans`, billing-retention/provider-erasure, `notifications-pre-signature-db-read` or `single-sync-worker-vendor-calls` after workload/policy verification.
 5. Has an older Railway settings override or the root500/Poetry fresh-cache symptom recurred with logs? This settles the corresponding carried deploy/E2E watchlists.
@@ -883,6 +843,7 @@ No new team answers were supplied. Historical “no delegated staff/no live uplo
 
 The previous log above is preserved verbatim. Current index contains only open/watchlist/accepted items; resolved historical IDs live here. Prior header snapshot was used only after independent enumeration.
 
+- 2026-11-04 — `dr-restore-dispatch-before-commit`: **resolved** (SA344). The background restore launch is registered with `transaction.on_commit` after the atomic claim: outer and nested-savepoint rollbacks launch no child, the outermost commit launches exactly one, and a spawn failure logs and rolls the claim back to its prior recoverable state. Disposable-PostgreSQL dispatch regressions cover the four cases with the destructive child mocked; this local ordering fix is not a durable cross-process delivery protocol.
 - 2026-11-04 — `region-drift-hint-bulk-adopts-manual-steps`: resolved (fix retained; current proof/hint code re-read; no regression in delta).
 - 2026-11-04 — `contract-content-check-unread`: resolved (fix retained; current proof/hint code re-read; no regression in delta).
 - 2026-11-04 — `apply-yes-auto-confirms-destructive-remote`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
