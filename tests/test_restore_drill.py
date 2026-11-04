@@ -24,6 +24,9 @@ from psycopg2 import sql
 from django.db import connections
 
 from quickscale_core.dr_engine.primitives import _build_pg_restore_command
+from quickscale_core.generator.runtime_database import (
+    render_runtime_db_grant_statements,
+)
 
 
 _MODULE_ROOT = Path(__file__).resolve().parents[1]
@@ -160,6 +163,86 @@ DATABASES = {
 os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
 '''
 
+_FORWARD_RESTORE_SETTINGS = '''"""Production-shaped settings for role-separated forward restore."""
+
+import os
+
+import dj_database_url
+
+from quickscale_core.runtime.settings import resolve_runtime_database_url
+
+from tests.settings import *  # noqa: F401, F403
+
+DEBUG = False
+BASE_DIR = os.environ["QS_DRILL_BASE_DIR"]
+QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["QS_DRILL_BACKUP_DIRECTORY"]
+INSTALLED_APPS = [*INSTALLED_APPS, "projectapp"]
+os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+
+_database_url = resolve_runtime_database_url(
+    runtime_database_url=os.environ.get("RUNTIME_DATABASE_URL"),
+    database_url=os.environ.get("DATABASE_URL"),
+    privileged_command=os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", ""),
+)
+DATABASES = {
+    "default": dj_database_url.parse(
+        _database_url,
+        conn_max_age=0,
+        conn_health_checks=False,
+    ),
+}
+'''
+
+_FORWARD_PROJECT_MIGRATION_0002 = (
+    "from django.db import migrations, models\n\n\n"
+    "class Migration(migrations.Migration):\n"
+    '    dependencies = [("projectapp", "0001_initial")]\n\n'
+    "    operations = [\n"
+    "        migrations.AddField(\n"
+    '            model_name="projectnote",\n'
+    '            name="body",\n'
+    "            field=models.CharField(blank=True, max_length=200, null=True),\n"
+    "        ),\n"
+    "    ]\n"
+)
+
+_FORWARD_PROJECT_FAILING_MIGRATION = (
+    "from django.db import migrations\n\n\n"
+    "def _fail(apps, schema_editor):\n"
+    '    raise RuntimeError("forward migration exploded")\n\n\n'
+    "class Migration(migrations.Migration):\n"
+    '    dependencies = [("projectapp", "0001_initial")]\n\n'
+    "    operations = [migrations.RunPython(_fail, migrations.RunPython.noop)]\n"
+)
+
+_FORWARD_PROJECT_APP_CONFIG = """import os
+from pathlib import Path
+
+from django.apps import AppConfig
+from django.core.checks import register
+from django.db import connection
+
+
+@register()
+def _record_check_role(app_configs, **kwargs):
+    role_file = os.environ.get("QS_CHECK_ROLE_FILE", "")
+    if not role_file:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT current_user, role.rolsuper, role.rolbypassrls "
+            "FROM pg_roles AS role WHERE role.rolname = current_user"
+        )
+        row = cursor.fetchone()
+    with Path(role_file).open("a", encoding="utf-8") as handle:
+        handle.write("|".join(str(value) for value in row) + "\\n")
+    return []
+
+
+class ProjectAppConfig(AppConfig):
+    name = "projectapp"
+"""
+
 
 def _connection_parameters() -> dict[str, str]:
     settings_dict = connections["default"].settings_dict
@@ -184,6 +267,11 @@ def _admin_connection(database: str = "postgres") -> Any:
 def _database_url(database: str) -> str:
     parameters = _connection_parameters()
     return f"postgresql://postgres@{parameters['host']}:{parameters['port']}/{database}"
+
+
+def _runtime_database_url(database: str, role: str) -> str:
+    parameters = _connection_parameters()
+    return f"postgresql://{role}@{parameters['host']}:{parameters['port']}/{database}"
 
 
 def _restore_connection_settings(database: str) -> dict[str, str]:
@@ -291,6 +379,140 @@ def two_scratch_databases() -> Iterator[dict[str, str]]:
     finally:
         _drop_database(admin, target_name)
         _drop_database(admin, source_name)
+        admin.close()
+
+
+def _forward_restore_environment(
+    *,
+    base_dir: Path,
+    database_url: str,
+    runtime_url: str,
+    backup_directory: Path,
+    settings_directory: Path,
+    check_role_file: Path,
+) -> dict[str, str]:
+    environment = os.environ.copy()
+    environment["DJANGO_SETTINGS_MODULE"] = "forward_restore_settings"
+    environment["QS_DRILL_BASE_DIR"] = str(base_dir)
+    environment["QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
+    environment["QS_CHECK_ROLE_FILE"] = str(check_role_file)
+    environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
+    environment["DATABASE_URL"] = database_url
+    environment["RUNTIME_DATABASE_URL"] = runtime_url
+    environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+    environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
+    python_paths = [
+        str(settings_directory),
+        str(base_dir),
+        str(_MODULE_ROOT),
+        str(_MODULE_ROOT / "src"),
+        str(_REPO_ROOT),
+        str(_REPO_ROOT / "quickscale_core" / "src"),
+    ]
+    existing_python_path = environment.get("PYTHONPATH", "")
+    if existing_python_path:
+        python_paths.append(existing_python_path)
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return environment
+
+
+def _privileged_environment(environment: dict[str, str]) -> dict[str, str]:
+    privileged = dict(environment)
+    privileged["QUICKSCALE_PRIVILEGED_COMMAND"] = "migrate"
+    privileged["RUNTIME_DATABASE_URL"] = ""
+    return privileged
+
+
+@pytest.fixture
+def forward_restore_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    """Create a scratch target with a restricted role and a 0001 project."""
+    suffix = uuid.uuid4().hex[:12]
+    database_name = f"qs_forward_restore_{suffix}"
+    role_name = f"qs_forward_runtime_{suffix}"
+    admin = _admin_connection()
+    _create_database(admin, database_name)
+    try:
+        with admin.cursor() as cursor:
+            cursor.execute(
+                sql.SQL(
+                    "CREATE ROLE {} WITH LOGIN NOSUPERUSER NOBYPASSRLS "
+                    "NOCREATEDB NOCREATEROLE"
+                ).format(sql.Identifier(role_name))
+            )
+            cursor.execute(
+                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                    sql.Identifier(database_name),
+                    sql.Identifier(role_name),
+                )
+            )
+        database_connection = _admin_connection(database_name)
+        try:
+            with database_connection.cursor() as cursor:
+                for statement in render_runtime_db_grant_statements(
+                    role=role_name,
+                    database=database_name,
+                ):
+                    cursor.execute(statement)
+        finally:
+            database_connection.close()
+
+        base_dir = tmp_path / "forward-project"
+        backup_directory = tmp_path / "forward-backups"
+        settings_directory = tmp_path / "forward-settings"
+        base_dir.mkdir()
+        backup_directory.mkdir()
+        settings_directory.mkdir()
+        (settings_directory / "forward_restore_settings.py").write_text(
+            _FORWARD_RESTORE_SETTINGS,
+            encoding="utf-8",
+        )
+        project_app = dict(_PROJECT_APP)
+        project_app.pop("migrations/0002_projectnote_body.py")
+        for relative_path, content in project_app.items():
+            target = base_dir / "projectapp" / relative_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        (base_dir / "projectapp" / "apps.py").write_text(
+            _FORWARD_PROJECT_APP_CONFIG,
+            encoding="utf-8",
+        )
+
+        database_url = _database_url(database_name)
+        runtime_url = _runtime_database_url(database_name, role=role_name)
+        check_role_file = tmp_path / "check-roles.log"
+        environment = _forward_restore_environment(
+            base_dir=base_dir,
+            database_url=database_url,
+            runtime_url=runtime_url,
+            backup_directory=backup_directory,
+            settings_directory=settings_directory,
+            check_role_file=check_role_file,
+        )
+        migrated = _run_django(
+            ["migrate", "--noinput"],
+            environment=_privileged_environment(environment),
+        )
+        assert migrated.returncode == 0, migrated.stdout + migrated.stderr
+
+        yield {
+            "database": database_name,
+            "database_url": database_url,
+            "runtime_role": role_name,
+            "runtime_url": runtime_url,
+            "base_dir": base_dir,
+            "backup_directory": backup_directory,
+            "environment": environment,
+            "check_role_file": check_role_file,
+            "migration_0002_path": (
+                base_dir / "projectapp" / "migrations" / "0002_projectnote_body.py"
+            ),
+        }
+    finally:
+        _drop_database(admin, database_name)
+        with admin.cursor() as cursor:
+            cursor.execute(
+                sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role_name))
+            )
         admin.close()
 
 
@@ -805,3 +1027,147 @@ def _wait_until_table_missing(database_url: str, table: str) -> None:
             return
         time.sleep(0.1)
     raise AssertionError(f"table '{table}' survived the killed restore")
+
+
+def _forward_restore_report(environment: dict[str, str]) -> dict[str, Any]:
+    created = _run_django(
+        ["quickscale_backups_create", "--json"],
+        environment=environment,
+    )
+    return _read_snapshot_report(created)
+
+
+def _execute_database_restore_via_adapter(
+    report: dict[str, Any],
+    *,
+    environment: dict[str, str],
+) -> subprocess.CompletedProcess[str]:
+    return _run_django(
+        [
+            "quickscale_backups_dr_adapter_call",
+            "execute_database_restore",
+            "--args-json",
+            json.dumps({"snapshot_report": report}),
+        ],
+        environment=environment,
+    )
+
+
+def test_forward_restore_migrates_under_privileged_role_then_checks_serving_role(
+    forward_restore_environment: dict[str, Any],
+) -> None:
+    """Restore a 0001 snapshot, apply 0002 as the privileged role, then check."""
+    environment = forward_restore_environment["environment"]
+    database_url = forward_restore_environment["database_url"]
+    runtime_url = forward_restore_environment["runtime_url"]
+    runtime_role = forward_restore_environment["runtime_role"]
+
+    report = _forward_restore_report(environment)
+    forward_restore_environment["migration_0002_path"].write_text(
+        _FORWARD_PROJECT_MIGRATION_0002,
+        encoding="utf-8",
+    )
+
+    restored = _execute_database_restore_via_adapter(report, environment=environment)
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    payload = json.loads(restored.stdout)
+    assert payload["status"] == "completed"
+    assert "projectapp.0002_projectnote_body" in payload["migrate_message"]
+    assert payload["check_message"]
+
+    check_roles = (
+        forward_restore_environment["check_role_file"]
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    assert check_roles
+    assert check_roles[-1] == f"{runtime_role}|False|False"
+    assert any(line.startswith("postgres|True|") for line in check_roles)
+
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'projectapp_projectnote'"
+            )
+            assert "body" in {row[0] for row in cursor.fetchall()}
+            cursor.execute(
+                "SELECT relowner::regrole::text FROM pg_class "
+                "WHERE relname = 'projectapp_projectnote'"
+            )
+            owner = cursor.fetchone()[0]
+            cursor.execute(
+                "SELECT 1 FROM django_migrations "
+                "WHERE app = 'projectapp' AND name = '0002_projectnote_body'"
+            )
+            assert cursor.fetchone() is not None
+    finally:
+        connection.close()
+    assert owner == "postgres"
+
+    runtime_connection = psycopg2.connect(runtime_url)
+    runtime_connection.autocommit = True
+    try:
+        with runtime_connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT current_user, role.rolsuper, role.rolbypassrls "
+                "FROM pg_roles AS role WHERE role.rolname = current_user"
+            )
+            current_user, is_superuser, can_bypass_rls = cursor.fetchone()
+            assert str(current_user) == runtime_role
+            assert is_superuser is False
+            assert can_bypass_rls is False
+            with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+                cursor.execute(
+                    "ALTER TABLE projectapp_projectnote ADD COLUMN forbidden integer"
+                )
+    finally:
+        runtime_connection.close()
+
+    serving_check = _run_django(
+        [
+            "shell",
+            "-c",
+            (
+                "from django.db import connection; "
+                "cursor = connection.cursor(); "
+                "cursor.execute('SELECT current_user, role.rolsuper, role.rolbypassrls "
+                "FROM pg_roles AS role WHERE role.rolname = current_user'); "
+                "row = cursor.fetchone(); "
+                "print('QS_RUNTIME_ROLE=' + '|'.join(str(value) for value in row))"
+            ),
+        ],
+        environment=environment,
+    )
+    assert serving_check.returncode == 0, serving_check.stdout + serving_check.stderr
+    assert f"QS_RUNTIME_ROLE={runtime_role}|False|False" in serving_check.stdout
+
+
+def test_forward_restore_migration_failure_preserves_target_and_output(
+    forward_restore_environment: dict[str, Any],
+) -> None:
+    """A failing forward migration propagates its target and full output."""
+    environment = forward_restore_environment["environment"]
+    database_url = forward_restore_environment["database_url"]
+    database_name = forward_restore_environment["database"]
+    parameters = _connection_parameters()
+
+    report = _forward_restore_report(environment)
+    forward_restore_environment["migration_0002_path"].write_text(
+        _FORWARD_PROJECT_FAILING_MIGRATION,
+        encoding="utf-8",
+    )
+
+    failed = _execute_database_restore_via_adapter(report, environment=environment)
+
+    assert failed.returncode != 0
+    output = failed.stdout + failed.stderr
+    assert "Post-restore forward migration failed" in output
+    assert f"{parameters['host']}:{parameters['port']}/{database_name}" in output
+    assert "forward migration exploded" in output
+    assert _table_exists(database_url, "projectapp_projectnote") is True
+    assert (
+        _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
+        is False
+    )
