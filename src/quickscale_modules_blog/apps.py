@@ -16,8 +16,9 @@ from quickscale_modules_orgs.removal import (
     RemovalAction,
 )
 
-#: Blog's own removal-obligation name (Module Conventions rule 2/33).
+#: Blog's own removal-obligation names (Module Conventions rule 2/33).
 BLOG_PERSONAL_DATA = "quickscale_blog:personal-data"
+BLOG_ORGANIZATION_MEDIA = "quickscale_blog:organization-media"
 
 
 class QuickscaleBlogConfig(AppConfig):
@@ -32,11 +33,14 @@ class QuickscaleBlogConfig(AppConfig):
     removal_label_prefix = "Blog"
 
     def removal_obligations(self) -> tuple[OrganizationRemovalObligation, ...]:
-        """Declare the author profile's personal data as blog's own obligation.
+        """Declare blog's own organization-removal obligations.
 
-        The person's posts and uploaded media belong to the organization and
-        stay attributed to the disabled account, so only the profile fields are
-        scrubbed.  An organization purge does not touch a user profile.
+        The author profile's personal data is the anonymize obligation: the
+        person's posts and uploaded media belong to the organization and stay
+        attributed to the disabled account, so only the profile fields are
+        scrubbed.  An organization purge deletes the organization-owned post
+        and media-asset objects under blog's owned prefix; the avatar is
+        user-owned and stays on the account-deletion path.
         """
         return (
             OrganizationRemovalObligation(
@@ -44,7 +48,27 @@ class QuickscaleBlogConfig(AppConfig):
                 purge_action=RemovalAction.SKIP,
                 anonymize_action=RemovalAction.ANONYMIZE,
             ),
+            OrganizationRemovalObligation(
+                name=BLOG_ORGANIZATION_MEDIA,
+                purge_action=RemovalAction.DELETE_FILE,
+                anonymize_action=RemovalAction.SKIP,
+                purge_executor=self.delete_organization_media,
+                anonymize_skip_reason=(
+                    "Account deletion retains the organization's media objects."
+                ),
+            ),
         )
+
+    def delete_organization_media(self, organization_id: Any) -> None:
+        """Delete blog's objects under the organization's media prefix.
+
+        This is the executor for the ``quickscale_blog:organization-media``
+        obligation: the purge boundary calls it after the row transaction
+        commits, and a failed deletion is retried through the purge tombstone.
+        """
+        from quickscale_modules_blog import _media_deletion
+
+        _media_deletion.delete_organization_media(organization_id)
 
     def anonymize_account(
         self,

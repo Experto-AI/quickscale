@@ -12,7 +12,11 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 
 
-from quickscale_modules_blog.apps import BLOG_PERSONAL_DATA, QuickscaleBlogConfig
+from quickscale_modules_blog.apps import (
+    BLOG_ORGANIZATION_MEDIA,
+    BLOG_PERSONAL_DATA,
+    QuickscaleBlogConfig,
+)
 from quickscale_modules_orgs.removal import RemovalAction
 
 
@@ -36,13 +40,59 @@ def test_app_config_declares_the_author_profile_personal_data_obligation() -> No
         import_module("quickscale_modules_blog"),
     )
 
-    (obligation,) = config.removal_obligations()
+    obligations = {item.name: item for item in config.removal_obligations()}
 
-    assert obligation.name == BLOG_PERSONAL_DATA
+    obligation = obligations[BLOG_PERSONAL_DATA]
     assert obligation.anonymize_action is RemovalAction.ANONYMIZE
     assert obligation.purge_action is RemovalAction.SKIP
     assert callable(config.anonymize_account)
     assert config.anonymize_handlers() == (config,)
+
+
+def test_app_config_declares_the_organization_media_obligation() -> None:
+    """Blog's organization-owned uploads have a purge file-delete executor."""
+    config = QuickscaleBlogConfig(
+        "quickscale_modules_blog",
+        import_module("quickscale_modules_blog"),
+    )
+
+    obligations = {item.name: item for item in config.removal_obligations()}
+
+    obligation = obligations[BLOG_ORGANIZATION_MEDIA]
+    assert obligation.purge_action is RemovalAction.DELETE_FILE
+    assert obligation.anonymize_action is RemovalAction.SKIP
+    assert obligation.anonymize_skip_reason
+    assert obligation.purge_executor == config.delete_organization_media
+
+
+def test_delete_organization_media_delegates_to_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The app hook deletes storage's blog-owned prefix through its service."""
+    calls: list[tuple[object, str | None]] = []
+
+    class Recorder:
+        @staticmethod
+        def delete_organization_media(
+            organization_id: object,
+            *,
+            module_name: str | None = None,
+        ) -> int:
+            calls.append((organization_id, module_name))
+            return 0
+
+    monkeypatch.setattr(
+        "quickscale_modules_blog._media_deletion._storage.deletion_services",
+        lambda: Recorder,
+    )
+    config = QuickscaleBlogConfig(
+        "quickscale_modules_blog",
+        import_module("quickscale_modules_blog"),
+    )
+
+    config.delete_organization_media("org-id")
+
+    assert calls == [("org-id", "blog")]
 
 
 def test_media_url_check_is_skipped_when_disabled(settings: Any) -> None:
