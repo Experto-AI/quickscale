@@ -118,7 +118,7 @@ class TestAdminRegistration:
         assert admin.site.is_registered(BackupArtifact)
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 class TestBackupPolicyAdmin:
     """Tests for policy admin actions and singleton behavior."""
 
