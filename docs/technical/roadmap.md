@@ -111,7 +111,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 | Track | Next task | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA351 | yes | after registry/projection controls | after review and gates |
-| 2 | SA348 | yes | after SaaS creation/selection controls | after review and gates |
+| 2 | SA348 (b) | yes | after SaaS creation/selection controls | after review and gates |
 | 3 | SA347 (a) | yes | after intent/ledger controls | after review and gates |
 
 ### Ownership and merge coordination
@@ -224,11 +224,12 @@ resolved merely because these tasks pass.
   of preserving conflicting selection UI. Storage remains future-capable and existing memberships
   are preserved. Three bounded, ordered tasks:
 
-  - (a) **Caller/data-policy discovery.** Read both creation transports, shared form/service,
-    invitation/join/signup and operator paths; inspect fixture/current migration assumptions without
-    altering live data. Produce the caller matrix, first-onboarding/error/session contract, a
-    non-destructive existing-multiple-membership disposition and focused regression plan. Review
-    acquisition paths without expanding this ticket into blanket membership/authorization changes.
+  - [x] (a) **Caller/data-policy discovery.** The
+    [caller matrix and first-creation contract](../planning/saas-organization-policy-discovery.md)
+    records both transports, the shared `OrgCreateForm.save` boundary, invitation/signup/solo/
+    operator paths, the onboarding/error/session contract, the non-destructive disposition for
+    existing multiple memberships and the focused (b)/(c) regression plan. No behavior or live
+    data changed.
   - (b) **First-creation invariant.** Enforce first-organization-only creation at the shared ordinary
     SaaS mutation boundary using a settled per-user concurrency mechanism; migrate both transport
     error handlers. Acceptance: first create works, existing-member second create adds no rows, two
