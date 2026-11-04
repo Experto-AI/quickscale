@@ -35,24 +35,23 @@ Sessions measure state instead of trusting this text.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | SA340 | Required |
+| SA336 | Verify generated-project contract adoption by content and make managed/marker upgrades deterministic | 3 | — | Required |
 | SA338 | Give uploaded media an owner and a purge deletion path | 2 | — | Optional |
 | SA339 | Reconcile the media inventory with backup and restore | 3 | SA338 | Optional |
-| SA340 | State the scope of `--confirm-contract-adoption` in the region-drift remediation | 1 | — | Required |
 | SA341 | Link the naming-conventions draft from the docs index | 1 | — | Required |
 
 Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
 
 ```text
          Wave A (now)      Wave B              Wave C              Wave D
-Track 1: SA340, SA341  ─►  SA339 (a)
+Track 1: SA341          ─►  SA339 (a)
 Track 2: SA338 (a)     ─►  SA338 (b)       ─►  SA339 (b)
 Track 3: SA336 (c1)    ─►  SA336 (c2)      ─►  SA336 (c4)      ─►  SA336 (d) ─► SA339 (c)
      portal (deferred): SA153 ─► SA154
 ```
 
 Arrows are queue order; table dependencies gate ticket completion. Each wave runs its tracks at the
-same time. SA340 and SA341 are independent of each other. Module migration history is
+same time. SA341 is independent of the other Track 1 work. Module migration history is
 frozen: a module schema change ships as a new migration, and SA153's tables live in the
 project-owned extension as `0002+` migrations.
 
@@ -63,21 +62,20 @@ predecessors in the Depends on column have merged; a track's queue can still ser
 
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA340 region-drift remediation text | tech `region-drift-hint-bulk-adopts-manual-steps` (S2) | 1 | 1 | — | A |
 | SA341 docs index link | coherence `planning-naming-doc-unindexed` | 1 | 1 | — | A |
 | SA336 (c1) content-check verifier and tenant lane | arch `generated-contract-adoption-unverified` (rank 1); tech `contract-content-check-unread`; coherence gap 33 | 2-full | 3 | — | A |
 | SA338 (a) owner-aware media keys and migration | arch `media-ownership-unmodeled` (rank 2) | 2-full | 2 | — | A |
 | SA336 (c2) informational steps recorded from proof | arch `generated-contract-adoption-unverified` | 2-full | 3 | SA336 (c1) | B |
 | SA336 (c3) content checks on the remaining manual steps | arch `generated-contract-adoption-unverified` | 2-full | 1 | SA336 (c1) | B |
 | SA338 (b) purge deletes org media | arch `media-ownership-unmodeled`; tech `media-storage-orphans` | 2-full | 2 | SA338 (a) | B |
-| SA336 (c4) end bulk adoption; non-bulk region refresh | arch `generated-contract-adoption-unverified`; tech structural smell "region refresh has no non-bulk path" | 2-full | 3 | SA336 (c2), SA336 (c3), SA340 | C |
+| SA336 (c4) end bulk adoption; non-bulk region refresh | arch `generated-contract-adoption-unverified`; tech structural smell "region refresh has no non-bulk path" | 2-full | 3 | SA336 (c2), SA336 (c3) | C |
 | SA339 (a) read-only media inventory report | arch `media-ownership-unmodeled` | 2-full | 1 | SA338 (a) | C |
 | SA339 (b) durable purge record outside the restored database | arch `media-ownership-unmodeled` | 2-full | 2 | SA338 (b) | C |
 | SA336 (d) acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336 (c4) | D |
 | SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (a), SA339 (b), SA336 (d) | D |
 
-SA340 ships first because the hint is wrong today; SA336 (c4) rewrites the same text when the flag's
-meaning changes. SA336 (c2) and (c1) both edit `contract_vintage.py`, so they serialize on Track 3;
+SA340 has landed; SA336 (c4) rewrites the same text when the flag's meaning changes. SA336 (c2)
+and (c1) both edit `contract_vintage.py`, so they serialize on Track 3;
 (c3) has landed, so it no longer competes for that file. SA338 no longer waits for
 SA336: it changes module code, not an emitted template or public runtime module, so the vintage gate
 mints no step. If SA338 (a) turns out to need a step, that step waits for SA336 (c1). SA339 (c) waits
@@ -87,14 +85,14 @@ for SA336 (d) only because Track 3 is one worktree, not because of its code.
 
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA340, SA341 | yes | yes | yes |
+| 1 | SA341 | yes | yes | yes |
 | 2 | SA338 (a) | yes | yes | yes |
 | 3 | SA336 (c2) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
 - Track 1: generated-project templates, the theme and managed hooks, release workflows, and
-  the deferred portal. Audit work: the region-drift text (SA340), the docs link (SA341), the manual
+  the deferred portal. Audit work: the docs link (SA341), the manual
   step checks (SA336 c3), and the read-only media inventory (SA339 a).
 - Track 2: dependency manifests, locks and advisory disposition; module runtime code and tests in
   billing, CRM, orgs, auth, storage, forms, listings and notifications; media ownership keys and
@@ -122,18 +120,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
 
 ### Track 1
 
-- [ ] **SA340 — State the scope of `--confirm-contract-adoption` in the region-drift remediation.**
-
-  Technical audit S2, `region-drift-hint-bulk-adopts-manual-steps`. `quickscale status` and the
-  apply warning tell an operator with a missing marker pair to run
-  `quickscale apply --confirm-contract-adoption`, without saying the flag records every pending step,
-  including the manual steps they have not done. Message-only, in `_status_display.py`,
-  `module_wiring_manager.py`, `apply_command.py` (concurrent-apply retry), and the flag's help text.
-  The retry message preserves the operator's original command rather than adding the flag.
-
-  **Acceptance:** with pending manual steps and a missing marker, the hint says the flag records every
-  pending step and names `quickscale status` as the list of manual steps; the concurrent-apply retry
-  repeats the original command. **Tier 1, Track 1.**
+- [x] **SA340 — State the scope of `--confirm-contract-adoption` in the region-drift remediation.**
 
 - [ ] **SA341 — Link the naming-conventions draft from the docs index.**
 
@@ -202,10 +189,10 @@ suite, and merge only the reviewed delivery through the serialized queue.
     `sa334a-request-only-shell-routes` records without the flag; no project-file step records from
     the pin alone.
   - [x] (c3) Manual step checks (Tier 2-full, Track 1; after (c1)).
-  - [ ] (c4) End bulk adoption (Tier 2-full, Track 3; after (c2), (c3), SA340). The flag records only
+  - [ ] (c4) End bulk adoption (Tier 2-full, Track 3; after (c2), (c3)). The flag records only
     steps whose check passes, may proceed for one invocation, and no longer advances the ledger for
     the rest; it names each failing file. Give a no-delta `apply` a region refresh that does not use
-    the flag, and rewrite the SA340 text to match. Acceptance: an unchanged manual target stays
+    the flag, and rewrite the region-drift text to match. Acceptance: an unchanged manual target stays
     unrecorded after the flag; a missing or modified region refreshes with no flag; a project whose
     checks all pass records with no flag.
   - [ ] (d) Acceptance probe (Tier 2-fast, Track 3; after (c4)). Use the SA334 shell-route change as
