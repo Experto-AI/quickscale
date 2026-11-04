@@ -2,8 +2,10 @@
 
 import os
 import warnings
+from contextlib import nullcontext
 from io import BytesIO
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -23,6 +25,8 @@ from quickscale_modules_blog.models import (
     Post,
     Tag,
 )
+from quickscale_modules_orgs.models import Organization
+from quickscale_modules_storage.exceptions import StorageError
 
 User = get_user_model()
 
@@ -119,6 +123,8 @@ class TestModelHelpers:
             ("PNG", ".png"),
             ("WEBP", ".webp"),
             ("GIF", ".gif"),
+            ("BMP", ".bmp"),
+            ("TIFF", ".tif"),
         ],
     )
     @pytest.mark.parametrize("storage_missing", [False, True])
@@ -132,7 +138,7 @@ class TestModelHelpers:
     ):
         """A valid image named x.html is stored under its Pillow format."""
         settings.MEDIA_ROOT = str(tmp_path)
-        asset = BlogMediaAsset()
+        asset = BlogMediaAsset(organization_id=uuid4())
         uploaded = _uploaded_test_image("x.html", image_format)
 
         if storage_missing:
@@ -141,6 +147,9 @@ class TestModelHelpers:
         else:
             asset.file.save(uploaded.name, uploaded, save=False)
 
+        assert asset.file.name.startswith(
+            f"org/{asset.organization_id.hex}/blog/uploads/"
+        )
         assert asset.file.name.endswith(expected_extension)
         assert not asset.file.name.endswith(".html")
 
@@ -151,7 +160,7 @@ class TestModelHelpers:
     ):
         """Replacing the file derives the extension from the new bytes."""
         settings.MEDIA_ROOT = str(tmp_path)
-        asset = BlogMediaAsset()
+        asset = BlogMediaAsset(organization_id=uuid4())
         asset.file.save(
             "first.png", _uploaded_test_image("first.png", "PNG"), save=False
         )
@@ -172,11 +181,12 @@ class TestModelHelpers:
     ):
         """A builder driven without the FieldFile hook stores a neutral .bin."""
         settings.MEDIA_ROOT = str(tmp_path)
-        asset = BlogMediaAsset()
+        asset = BlogMediaAsset(organization_id=uuid4())
 
         with patch.object(_storage, "storage_services", return_value=None):
             stored_name = blog_media_upload_to(asset, "x.html")
 
+        assert stored_name.startswith(f"org/{asset.organization_id.hex}/blog/uploads/")
         assert stored_name.endswith(".bin")
         assert not stored_name.endswith(".html")
 
@@ -320,7 +330,22 @@ class TestAuthorProfile:
             avatar=uploaded_file,
         )
 
-        assert profile.get_avatar_url().startswith("https://cdn.example.com/media/")
+        assert profile.avatar.name.startswith(f"user/{user.pk}/blog/avatars/")
+        assert profile.get_avatar_url().startswith(
+            f"https://cdn.example.com/media/user/{user.pk}/blog/avatars/"
+        )
+
+    def test_avatar_upload_refuses_an_unsaved_user(self, tmp_path, settings):
+        """An in-memory user is not a saved owner, even before it has a pk."""
+        settings.MEDIA_ROOT = str(tmp_path)
+        profile = AuthorProfile(user=User(username="unsaved-avatar"))
+
+        with pytest.raises(StorageError, match="must be saved"):
+            profile.avatar.save(
+                "avatar.png",
+                _uploaded_test_image("avatar.png", "PNG"),
+                save=False,
+            )
 
 
 @pytest.mark.django_db
@@ -473,10 +498,44 @@ class TestPost:
         image_dir = os.path.dirname(post.featured_image.path)
         thumb_dir = os.path.join(image_dir, "thumbnails")
         assert os.path.isdir(thumb_dir)
+        assert post.featured_image.name.startswith(f"org/{org.id.hex}/blog/images/")
 
         # Check both small and medium thumbnails exist
         assert any("small" in f for f in os.listdir(thumb_dir))
         assert any("medium" in f for f in os.listdir(thumb_dir))
+
+    def test_legacy_original_gets_owner_scoped_thumbnails(
+        self, author_user, org, tmp_path, settings, blog_org_scope
+    ):
+        """A derivative written for a pre-owner original is owner-scoped."""
+        settings.MEDIA_ROOT = str(tmp_path)
+        legacy_dir = tmp_path / "blog" / "images"
+        legacy_dir.mkdir(parents=True)
+        Image.new("RGB", (1200, 800), color="silver").save(
+            str(legacy_dir / "legacy.png"), format="PNG"
+        )
+
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Legacy Image Post",
+                author=author_user,
+                content="Content",
+                featured_image="blog/images/legacy.png",
+                organization=org,
+            )
+
+        owner_thumbnails = (
+            tmp_path / "org" / org.id.hex / "blog" / "images" / "thumbnails"
+        )
+        assert post.featured_image.name == "blog/images/legacy.png"
+        assert {path.name for path in owner_thumbnails.iterdir()} >= {
+            "legacy_small.png",
+            "legacy_medium.png",
+        }
+        assert not (legacy_dir / "thumbnails").exists()
+        assert post.get_thumbnail_url("medium").endswith(
+            f"/org/{org.id.hex}/blog/images/thumbnails/legacy_medium.png"
+        )
 
     def test_get_thumbnail_url_with_image(
         self, author_user, org, tmp_path, settings, blog_org_scope
@@ -591,7 +650,7 @@ class TestPost:
             )
 
         assert post.get_featured_image_url().startswith(
-            "https://cdn.example.com/media/blog/images/"
+            f"https://cdn.example.com/media/org/{org.id.hex}/blog/images/"
         )
 
     def test_generate_thumbnails_skips_non_filesystem_storage_path(
@@ -716,9 +775,20 @@ class TestPost:
                 content_type="image/jpeg",
             )
 
+        original_open = Image.open
+        open_calls = 0
+
+        def _bomb_after_the_upload_is_stored(*args, **kwargs):
+            """Let the format capture read the upload; bomb only the thumbnail."""
+            nonlocal open_calls
+            open_calls += 1
+            if open_calls == 1:
+                return original_open(*args, **kwargs)
+            raise Image.DecompressionBombError("too many pixels")
+
         with patch(
             "quickscale_modules_blog.models.Image.open",
-            side_effect=Image.DecompressionBombError("too many pixels"),
+            side_effect=_bomb_after_the_upload_is_stored,
         ):
             with blog_org_scope(org):
                 post = Post.objects.create(
@@ -729,9 +799,9 @@ class TestPost:
                     organization=org,
                 )
 
-        assert post.featured_image.name.endswith("bomb.jpg")
+        assert post.featured_image.name.endswith(".jpg")
         assert not os.path.exists(
-            os.path.join(tmp_path, "blog", "images", "thumbnails")
+            os.path.join(os.path.dirname(post.featured_image.path), "thumbnails")
         )
 
     def test_generate_thumbnails_ignores_decompression_bomb_warning(
@@ -779,9 +849,9 @@ class TestPost:
                     organization=org,
                 )
 
-        assert post.featured_image.name.endswith("warning-bomb.jpg")
+        assert post.featured_image.name.endswith(".jpg")
         assert not os.path.exists(
-            os.path.join(tmp_path, "blog", "images", "thumbnails")
+            os.path.join(os.path.dirname(post.featured_image.path), "thumbnails")
         )
 
     def test_helper_backed_urls_do_not_depend_on_storage_url(
@@ -820,11 +890,13 @@ class TestPost:
             post.featured_image.storage, "url", side_effect=AssertionError
         ):
             assert post.get_featured_image_url().startswith(
-                "https://cdn.example.com/media/blog/images/"
+                f"https://cdn.example.com/media/org/{org.id.hex}/blog/images/"
             )
-            assert post.get_thumbnail_url("medium").startswith(
-                "https://cdn.example.com/media/blog/images/thumbnails/"
+            thumbnail_url = post.get_thumbnail_url("medium")
+            assert thumbnail_url.startswith(
+                f"https://cdn.example.com/media/org/{org.id.hex}/blog/images/"
             )
+            assert "/thumbnails/" in thumbnail_url
 
 
 @pytest.mark.django_db
@@ -865,4 +937,62 @@ class TestBlogMediaAsset:
         assert asset.width == 640
         assert asset.height == 360
         assert asset.uploaded_by == author_user
-        assert asset.file.name.startswith("blog/uploads/")
+        assert asset.file.name.startswith(f"org/{org.id.hex}/blog/uploads/")
+
+    @pytest.mark.parametrize("storage_missing", [False, True])
+    def test_upload_refuses_an_unsaved_organization(
+        self, storage_missing, tmp_path, settings
+    ):
+        """A preallocated organization UUID does not make the owner saved."""
+        settings.MEDIA_ROOT = str(tmp_path)
+        organization = Organization(name="Unsaved", slug="unsaved")
+        asset = BlogMediaAsset(organization=organization)
+
+        storage_seam = (
+            patch.object(_storage, "storage_services", return_value=None)
+            if storage_missing
+            else nullcontext()
+        )
+        with (
+            storage_seam,
+            pytest.raises((StorageError, ValueError), match="must be saved"),
+        ):
+            asset.file.save(
+                "x.png",
+                _uploaded_test_image("x.png", "PNG"),
+                save=False,
+            )
+
+    @pytest.mark.parametrize("storage_missing", [False, True])
+    def test_upload_accepts_a_string_form_organization_uuid(
+        self, storage_missing, org, tmp_path, settings
+    ):
+        """A bare UUID string id is a saved owner in either builder path."""
+        settings.MEDIA_ROOT = str(tmp_path)
+        asset = BlogMediaAsset(organization_id=str(org.pk))
+        storage_seam = (
+            patch.object(_storage, "storage_services", return_value=None)
+            if storage_missing
+            else nullcontext()
+        )
+
+        with storage_seam:
+            asset.file.save(
+                "x.png",
+                _uploaded_test_image("x.png", "PNG"),
+                save=False,
+            )
+
+        assert asset.file.name.startswith(f"org/{org.id.hex}/blog/uploads/")
+
+    def test_blog_media_asset_legacy_key_remains_readable(self, org, blog_org_scope):
+        """A pre-owner key stored before this change still resolves."""
+        with blog_org_scope(org):
+            asset = BlogMediaAsset.objects.create(
+                file="blog/uploads/2026/03/legacy.png",
+                original_filename="legacy.png",
+                organization=org,
+            )
+
+        assert asset.file.name == "blog/uploads/2026/03/legacy.png"
+        assert asset.file.url.endswith("/blog/uploads/2026/03/legacy.png")
