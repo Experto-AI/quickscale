@@ -743,14 +743,14 @@ markers instead of silently skipping them; the sync still leaves such a file unt
 `sa320c-project-blocks` step covers existing projects. The admin index templates are U3 user-owned;
 the CI/Makefile are U1 user-owned. The generated regions are the only managed portion.
 
-### R — Generated-project contract steps (72)
+### R — Generated-project contract steps (73)
 
 **Table R.1 — step class and content-check census.**
 
 | Variant | Count / members | Effective value | Evidence | State |
 |---|---|---|---|---|
-| Declared steps | 72/72 | 55 `manual`, 13 `informational`, 2 `package`, 2 `managed`, 0 `region` | `project_contract.yml`; `CONTRACT_STEP_CLASSES` | present |
-| Step ids unique in the adopted-step namespace | 72/72 | no duplicate; the four module `contract_vintage` ids are unique against all 72 | `project_contract.yml`; `*/module.yml`; `check_project_contract_vintage.py` | present |
+| Declared steps | 73/73 | 55 `manual`, 13 `informational`, 3 `package`, 2 `managed`, 0 `region` | `project_contract.yml`; `CONTRACT_STEP_CLASSES` | present |
+| Step ids unique in the adopted-step namespace | 73/73 | no duplicate; the four module `contract_vintage` ids are unique against all 73 | `project_contract.yml`; `*/module.yml`; `check_project_contract_vintage.py` | present |
 | `content_check` declared | 55/55 manual | adoption evaluates it before the state write | `project_contract.yml`; `contracts/adoption_verification.py`; `contract_vintage.py` | present |
 | New manual step requires a check | applies from `step_classes_since: 0.90.0` | the gate requires a check on a newly declared manual step | `_vintage_classes.py:330-420`; `project_contract.yml` comment | present |
 | Verified adoption | 2 managed + 0 region | `apply`/`update` record managed/region steps after the deterministic write, every verified manual step, every informational step, and a pin-proven package step with no flag; `--confirm-contract-adoption` records only passing steps and names each failing target | `contract_vintage.py`; arch finding `generated-contract-adoption-unverified` | present |
@@ -759,7 +759,7 @@ the CI/Makefile are U1 user-owned. The generated regions are the only managed po
 **Already consistent (keep):** every step carries a valid class; each class is one of the closed
 five; the class names agree between the packaged schema and the gate's pinned literals; the
 managed/region destination sets are pinned by tests; the step count in
-`migration_upgrade_path.md` (72 steps / 135 sub-steps) matches the declaration.
+`migration_upgrade_path.md` (73 steps / 136 sub-steps) matches the declaration.
 
 **Items:** none. The arch finding `generated-contract-adoption-unverified` owns the non-mechanical
 backlog; this audit does not duplicate the finding.
@@ -860,7 +860,7 @@ sender follows one post-commit failure policy (`orgs-invitation-notification-fai
 | K observability | package-derived logger names; split files use the facade channel | 12/12; 5 split-file examples | `billing/services.py:89`; `_subscription_mutations.py:52`; `forms/_email.py:27`; `blog/_anonymization.py:26`; `notifications/_delivery.py:33` | present, sampled |
 | N tooling | module pyprojects share template; root mypy sections; CLI inert override | 12/12 pyprojects; 12/12 mypy sections; 1 inert CLI override | `*/pyproject.toml`; `mypy.ini`; `quickscale_cli/pyproject.toml` | partial: harness not run; inert override is a pending candidate |
 | N gates | 25 registered gates; hosted/publish projections agree | `gate_registry.json`; `gates.mk`; generated workflows; parity tests | `scripts/gate_registry.json`; `check_gate_parity.py`; `sync_ci_gate_jobs.py`; `test_gate_parity.py` | source-read, not run |
-| R compatibility | contract-vintage ids; migration freeze; project steps; step classes | 4/4 vintages; 10/10 model-bearing module `0001_initial`; 72 steps; 55/15/2/0 classes | `*/module.yml`; `scripts/migration_hashes.json`; `data/project_contract.yml` | present; no mixed-version exercise |
+| R compatibility | contract-vintage ids; migration freeze; project steps; step classes | 4/4 vintages; 10/10 model-bearing module `0001_initial`; 73 steps; 55/15/3/0 classes | `*/module.yml`; `scripts/migration_hashes.json`; `data/project_contract.yml` | present; no mixed-version exercise |
 | S asynchronous/delivery | webhook dedupe; on-commit effects | billing + notifications webhooks; 2 senders; social cache | §E/H.2, §F/S.1 | partial: ignored-event policy resolved; live delivery unassessed |
 | T runtime lifetime | no shared pool/worker policy in module code | 12/12 | module source scan | unknown: deployment capacity not inspected |
 | U build/release | versions/pyprojects aligned; no build run | 12/12 + 3 packages; 25 gates | `VERSION`; `*/pyproject.toml`; `gate_registry.json` | partial |

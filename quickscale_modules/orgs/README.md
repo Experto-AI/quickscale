@@ -226,6 +226,17 @@ declaration without its executor hook fails the orgs system check. Account delet
 billing outside its database transaction and records the data-removal obligations deliberately
 skipped when organization data is retained.
 
+The purge also writes a durable record outside the database. It writes one JSON record per
+organization under `.quickscale/backups/purge-records/` inside the row transaction as provisional
+and marks it committed at the commit boundary, so a write failure rolls the purge back.
+`read_purge_records` returns committed records; `read_provisional_purge_records` exposes a
+provisional record for explicit recovery when the mark fails. A failed mark may already be visible
+as committed if its byte was written before its fsync failed; the command fails, and a re-run
+fsyncs the state file again. A destructive purge must be a top-level transaction; the command
+refuses a caller-owned outer transaction or disabled autocommit before any provider or destructive
+work. The directory is outside the database and `MEDIA_ROOT`, so
+restoring a pre-purge dump leaves the record in place for restore reconciliation.
+
 ### Tenant isolation
 
 Run `quickscale_orgs_check_tenant_isolation` in CI or before a release: it fails when a tenant

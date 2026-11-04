@@ -34,9 +34,9 @@ bulk adoption and the non-bulk region refresh (SA336 c4, landed); package-only s
 installed pin (SA336 c2, landed). SA339 (DR
 inventory reconciliation) is optional and gated on the first real upload or erasure. The property
 portal is deferred. Stated-vs-actual gaps are the subject of the findings: the contract ledger's
-target is zero while it is **72 steps**; per-step adoption is verified but the end-to-end probe has
-not run; and media has an org-purge
-deletion path but no row-level or restore-reconciled path.
+target is zero while it is **73 steps**; per-step adoption is verified but the end-to-end probe has
+not run; and media has an org-purge deletion path and a durable purge record but no row-level or
+restore-reconciled path.
 
 **Declared architecture (from `docs/technical/decisions.md`, `migration_upgrade_path.md`,
 `module_architecture.md`, `plan-apply-system.md`, `module_conventions.md`, and the generated
@@ -189,7 +189,7 @@ adopted-step state. The report's silence does not clear those.
 | Tenant RLS on shipped tables | FORCE RLS migrations, boot guard, restricted-role integration gate | structural in modules | 22/22 enrolled |
 | Generated-project tenant isolation evidence | generated two-organization lane under the restricted role | gated in fresh projects; convention in upgrades | **still weakened**: `sa318` is manual; the lane can be recorded absent |
 | Tenant removal obligations | app-declared `removal_obligations`; coordinator | convention | 5 of 12 apps declare; org media is covered by the purge |
-| Media ownership/deletion | new keys carry an `org/`/`user/` segment via storage's builder; a read-only inventory joins backend keys with rows; the org purge deletes each module's declared prefix | convention (partial) | **partial, improved**: SA338(a) owner-aware keys, SA338(b) purge deletion, and SA339(a) inventory report; row deletion, durable record, and restore absent |
+| Media ownership/deletion | new keys carry an `org/`/`user/` segment via storage's builder; a read-only inventory joins backend keys with rows; the org purge deletes each module's declared prefix and leaves a durable purge record | convention (partial) | **partial, improved**: SA338(a) owner-aware keys, SA338(b) purge deletion, SA339(a) inventory report, and SA339(b) durable purge record; row deletion and restore re-application absent |
 | Module version lockstep | manifest assertion + `version_tool.sh` | gated | stable |
 | Embedded module content identity | tag at embed; sealed-tag tree verified at update | gated | stable |
 | Module migrations frozen | migration-content identity in update/restore | gated | stable |
@@ -282,7 +282,7 @@ items:
   refreshes a drifted managed region. The remaining gap is evidential: no probe has run a
   runtime-only change through `apply`/`update` against an existing project end to end.
 - **Evidence:**
-  - `project_contract.yml` declares 72 steps: 55 `manual` (all with `content_check`), 2 `package`,
+  - `project_contract.yml` declares 73 steps: 55 `manual` (all with `content_check`), 3 `package`,
     13 `informational`, 2 `managed`, 0 `region`.
   - `contract_vintage.py` records every verified manual step and every informational step on the
     automatic path, records a pin-proven package step, and the confirmation records only passing
@@ -315,17 +315,22 @@ items:
 - **Context dependence:** `wrong-for-now` (dimensions: real upload volume and an erasure/retention
   obligation). Lives in deployment reality (B).
 - **Problem:** New keys carry an owner and the org purge deletes each module's declared prefix, but
-  row/tenant deletion outside the purge has no generic file cleanup. A restore undoes a purge, and
-  keys written before the owner segment remain unowned.
+  row/tenant deletion outside the purge has no generic file cleanup. A restore still re-materializes
+  the purged rows and media, although the durable purge record now survives it; keys written before
+  the owner segment remain unowned.
 - **Evidence:**
   - `orgs/apps.py` declares four obligations (`OWNED_TENANT_ROWS`, `OWNED_PERSONAL_DATA`,
     `CACHE_STATE`, `PURGE_TOMBSTONE`); blog and listings now declare a `DELETE_FILE` obligation, and
     the purge (`_purge_support.py`) deletes each module's owner prefix after the row transaction
-    commits. Row deletion outside the purge, inventory, and restore still have no media path.
+    commits. Row deletion outside the purge, restore re-application, and ownerless-key cleanup still
+    have no media path.
   - The backup captures everything: `_sidecar.py` walks every file under `MEDIA_ROOT`; `_media.py`
     copies every inventoried object; `storage/_helpers.py` lists local/S3 objects, and the new
     inventory report joins them with the database rows.
-  - `OrganizationTombstone` lives in the database, so a pre-purge restore erases the purge record.
+  - `OrganizationTombstone` lives in the database, so a pre-purge restore erases it; the org purge
+    now writes the durable record provisionally inside its top-level purge transaction and marks it
+    committed at the commit boundary, and it refuses a caller-owned outer transaction or disabled
+    autocommit, so the record survives the restore and no aborted purge is read as committed.
   - `decisions.md` claims a "GDPR-capable" teardown but names no media cleanup. Only the avatar has a
     row/owner deletion path.
 - **Counter-evidence:** account removal retains organization media by design, and the avatar is
@@ -334,9 +339,9 @@ items:
   resurrects deleted media.
 - **Correct shape:** row/tenant deletion has one cleanup path, the purge discharges it, and a restore
   re-applies recorded purges.
-- **Recommendation:** the purge `DELETE_FILE` action for blog and listings (SA338 b) and the
-  read-only inventory report (SA339 a) have landed; the remaining work is a durable purge record
-  and restore re-application (SA339 b, c). **Size:** M.
+- **Recommendation:** the purge `DELETE_FILE` action for blog and listings (SA338 b), the read-only
+  inventory report (SA339 a), and the durable purge record (SA339 b) have landed; the remaining work
+  is restore re-application (SA339 c). **Size:** M.
   **Reversibility:** two-way door. **Guard:** a conformance test that every tenant model with media
   declares a purge obligation. **Acceptance check:** an org purge leaves no object under its prefix; a
   backup/restore plus purge re-deletes; an inventory shows no orphan for a purged org. A live S3 drill
@@ -379,8 +384,9 @@ literal duplication is carried on the watchlist).
   project change: SA336 (c2) landed package-only pin recording and SA336 (c4) landed verified
   per-step adoption and the non-bulk region refresh; SA336 (d) proves the one-line runtime change
   end to end. It does not depend on the media work.
-- **`media-ownership-unmodeled` is independent of the contract fix (M).** The remaining inventory,
-  durable-record, and restore work changes module code and mints no contract step.
+- **`media-ownership-unmodeled` is independent of the contract fix (M).** The inventory and
+  durable-record slices have landed; the remaining restore re-application changes module code and
+  mints no contract step.
 - The accepted `production-local-media-flag` is independent of the media-ownership fix: it covers
   durability, not deletion. The first real upload fires its revocation trigger and raises the media
   finding.
@@ -533,7 +539,7 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
 ## Reconciliation log
 
 - 2026-11-03 — `generated-contract-adoption-unverified`: **still-open**. SA336 a/b are a partial fix:
-  classes and deterministic managed/region writes landed, but 70/72 steps remain non-mechanical, 0
+  classes and deterministic managed/region writes landed, but 70/73 steps remain non-mechanical, 0
   steps declare a `content_check`, no runtime reads it, and `sa318`/`sa320c` remain bulk-confirmable.
   The fix relocated the compounding into the `content_check` declaration (shape-only) and the
   `applied_mechanical_step_classes` gate; the new station is cited in Finding 1. Step count 68 → 72;
@@ -572,6 +578,12 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
   `quickscale_storage_media_inventory` report lists local and S3-compatible keys with no file-field
   or text-field reference and pre-owner keys; it deletes nothing. Still open: SA339 (b) durable
   purge record and SA339 (c) restore re-application.
+- 2026-11-04 — `media-ownership-unmodeled`: **partially resolved** (SA339 b). The org purge writes
+  the durable record provisionally inside its top-level transaction and marks it committed at the
+  commit boundary, so a write failure rolls the purge back and an aborted purge is never read as
+  committed; a purge inside a caller-owned outer transaction or with autocommit disabled is refused
+  before deletion. Still open: row/tenant deletion outside the purge and restore re-application
+  (SA339 c).
 - 2026-11-03 — `production-local-media-flag`: **carried** (revocation trigger not fired; no real
   uploads; no second media-bearing project).
 - 2026-11-03 — watchlist: all 15 prior items carried with trigger evaluations; new

@@ -15,13 +15,25 @@ own (Module Conventions rule 17) and stays inside the file-length contract
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.apps import apps
+from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management.base import CommandError
 from django.db import models, transaction
 
+from quickscale_core.runtime import (
+    PurgeRecord,
+    PurgeRecordError,
+    PurgeRecordWrite,
+    commit_purge_record,
+    get_purge_record_directory,
+    remove_canonical_purge_record,
+    write_canonical_purge_record,
+)
 from quickscale_modules_orgs._current_org_priming import reset_current_org_id
 from quickscale_modules_orgs._purge_plan import (
     _carries_provider_value as _carries_provider_value,
@@ -113,12 +125,12 @@ class _PurgeSupportMixin:
         heal_post_commit_effects: bool,
         coordinator: RemovalCoordinator,
     ) -> None:
-        """Report a recorded purge, retrying its post-commit effects.
+        """Report a recorded purge, retrying its missing post-commit effects.
 
-        The row transaction commits before media deletion and cache
-        invalidation run, so either can fail after the organization is gone.
-        The tombstone records the purge; a re-run reaches this method and
-        re-attempts both effects, so a transient provider failure heals
+        A normal purge writes the durable record inside its row transaction;
+        a re-run that finds a tombstone re-attempts the record when it is
+        missing, then media deletion and cache invalidation.  The tombstone
+        records the purge, so a transient provider or filesystem failure heals
         without repeating the destructive work.  A dry run passes ``False``
         because it never performed a purge.
         """
@@ -128,11 +140,14 @@ class _PurgeSupportMixin:
             return
 
         if heal_post_commit_effects:
-            # A retry may see a tombstone written in an enclosing transaction
-            # that has not committed; deleting now would lose the objects to
-            # its rollback.  Cache invalidation is safe to run immediately.
+            # The record and media deletion run at the commit boundary;
+            # cache invalidation is safe to run immediately.
             transaction.on_commit(
-                lambda: self._delete_organization_media(org_id, coordinator=coordinator)
+                lambda: self._heal_purged_organization(
+                    org_id,
+                    purged_at=tombstone.purged_at,
+                    coordinator=coordinator,
+                )
             )
             self._invalidate_organization_caches(org_id, coordinator=coordinator)
 
@@ -149,6 +164,95 @@ class _PurgeSupportMixin:
         )
 
     # ------------------------------------------------------------------
+    # Durable purge record
+    # ------------------------------------------------------------------
+
+    def _durable_purge_record_directory(self) -> Path:
+        """Return the project's durable purge-record directory."""
+        try:
+            base_dir = settings.BASE_DIR
+        except AttributeError as exc:
+            raise CommandError(
+                "BASE_DIR must be configured to write the durable purge record."
+            ) from exc
+        try:
+            return get_purge_record_directory(base_dir)
+        except PurgeRecordError as exc:
+            raise CommandError(
+                f"Cannot resolve the durable purge-record directory: {exc}"
+            ) from exc
+
+    def _write_canonical_durable_purge_record(
+        self,
+        tombstone: OrganizationTombstone,
+    ) -> PurgeRecordWrite:
+        """Write the provisional record inside the purge transaction.
+
+        A write failure raises before the transaction commits, so the purge
+        rolls back and no organization is deleted without its durable record.
+        """
+        record = PurgeRecord(
+            organization_id=tombstone.organization_id,
+            purged_at=tombstone.purged_at,
+        )
+        try:
+            return write_canonical_purge_record(
+                record,
+                directory=self._durable_purge_record_directory(),
+            )
+        except PurgeRecordError as exc:
+            raise CommandError(
+                f"Organization {tombstone.organization_id} was not purged because "
+                f"its durable purge record could not be written: {exc}. Nothing was "
+                "deleted."
+            ) from exc
+
+    def _commit_durable_purge_record(self, write: PurgeRecordWrite) -> None:
+        """Mark the provisional record committed at the real commit boundary."""
+        try:
+            commit_purge_record(write)
+        except PurgeRecordError as exc:
+            raise CommandError(
+                f"Organization {write.path.stem} was purged, but its durable purge "
+                f"record could not be marked committed durably: {exc}. The record "
+                f"remains at {write.path}; re-run this command with the same "
+                "--organization-id to retry the mark."
+            ) from exc
+
+    def _write_durable_purge_record(
+        self,
+        org_id: uuid.UUID,
+        *,
+        purged_at: datetime,
+    ) -> PurgeRecordWrite:
+        """Write or reuse a provisional record from a tombstone."""
+        record = PurgeRecord(organization_id=org_id, purged_at=purged_at)
+        try:
+            return write_canonical_purge_record(
+                record,
+                directory=self._durable_purge_record_directory(),
+            )
+        except PurgeRecordError as exc:
+            raise CommandError(
+                f"Organization {org_id} was purged, but its durable purge record "
+                f"could not be written: {exc}. Re-run this command with the same "
+                "--organization-id to retry; the purge tombstone keeps the removal "
+                "recorded."
+            ) from exc
+
+    def _heal_purged_organization(
+        self,
+        org_id: uuid.UUID,
+        *,
+        purged_at: datetime,
+        coordinator: RemovalCoordinator,
+    ) -> None:
+        """Write and commit a missing record, then retry the removal effects."""
+        write = self._write_durable_purge_record(org_id, purged_at=purged_at)
+        self._commit_durable_purge_record(write)
+        self._delete_organization_media(org_id, coordinator=coordinator)
+
+    # ------------------------------------------------------------------
     # Transactional execution (rule 17)
     #
     # The transaction opens below the command module: the command routes the
@@ -161,74 +265,96 @@ class _PurgeSupportMixin:
         org_id: uuid.UUID,
         *,
         confirm: str | None,
-    ) -> tuple[Organization, dict[str, int]]:
+    ) -> tuple[
+        Organization,
+        dict[str, int],
+        OrganizationTombstone,
+        PurgeRecordWrite,
+    ]:
         """Irrevocably delete the organization and all owned rows in one transaction.
 
         Locks the organization row, re-checks the reserved-org guard and the
         confirmation under that lock, establishes the RLS context, runs the
         refusal guards, builds the pre-delete ownership map, deletes the
-        tenant plan and the org-level rows, and records the tombstone; a
-        failure rolls all of it back together.
+        tenant plan and the org-level rows, records the tombstone, and writes
+        the provisional durable purge record; a failure rolls all of it back
+        together, including the record.
         """
-        with transaction.atomic():
-            # This row is the per-organization billing mutation mutex.
-            # Lock it before checking provider state and keep the lock
-            # through deletion so a concurrent billing writer either
-            # commits first and is observed or waits and then fails closed.
-            organization = self._lock_organization(org_id)
-            self._guard_reserved_org(organization)
-            if confirm is None or confirm not in {
-                organization.slug,
-                str(organization.pk),
-            }:
-                raise CommandError(
-                    "--confirm must exactly match the organization's slug or "
-                    f"UUID ({organization.slug!r} or {organization.pk}) before a "
-                    "purge may proceed."
-                )
+        canonical_write: PurgeRecordWrite | None = None
+        try:
+            with transaction.atomic():
+                # This row is the per-organization billing mutation mutex.
+                # Lock it before checking provider state and keep the lock
+                # through deletion so a concurrent billing writer either
+                # commits first and is observed or waits and then fails closed.
+                organization = self._lock_organization(org_id)
+                self._guard_reserved_org(organization)
+                if confirm is None or confirm not in {
+                    organization.slug,
+                    str(organization.pk),
+                }:
+                    raise CommandError(
+                        "--confirm must exactly match the organization's slug or "
+                        f"UUID ({organization.slug!r} or {organization.pk}) before a "
+                        "purge may proceed."
+                    )
 
-            # Establish consistent org context for RLS-protected tables
-            # BEFORE checking, counting, or deleting. Under PostgreSQL
-            # FORCE-RLS the runtime role cannot see rows without
-            # app.current_org_id set.
-            set_current_org_for_context(org_id=organization.pk)
-            try:
-                self._guard_boundary_provider_state(organization)
-                self._guard_provider_backed_fields(organization)
+                # Establish consistent org context for RLS-protected tables
+                # BEFORE checking, counting, or deleting. Under PostgreSQL
+                # FORCE-RLS the runtime role cannot see rows without
+                # app.current_org_id set.
+                set_current_org_for_context(org_id=organization.pk)
+                try:
+                    self._guard_boundary_provider_state(organization)
+                    self._guard_provider_backed_fields(organization)
 
-                # Build the map inside the atomic block so counts match
-                # the pre-delete snapshot with org context already active.
-                ownership_map = self._build_ownership_map(organization)
+                    # Build the map inside the atomic block so counts match
+                    # the pre-delete snapshot with org context already active.
+                    ownership_map = self._build_ownership_map(organization)
 
-                # Cross-module owned rows (FK-safe delete order).
-                self._delete_owned_rows(organization)
+                    # Cross-module owned rows (FK-safe delete order).
+                    self._delete_owned_rows(organization)
 
-                # Org-level rows — use _raw_delete to bypass model delete()
-                # and signal receivers (notably the pre_delete backstop
-                # on OrganizationMembership). The purge is intentionally
-                # destroying the org and all its rows; individual row-level
-                # protections are irrelevant here.
-                OrganizationInvitation.objects.filter(
-                    organization=organization
-                )._raw_delete(OrganizationInvitation.objects.db)
-                OrganizationMembership.objects.filter(
-                    organization=organization
-                )._raw_delete(OrganizationMembership.objects.db)
+                    # Org-level rows — use _raw_delete to bypass model delete()
+                    # and signal receivers (notably the pre_delete backstop
+                    # on OrganizationMembership). The purge is intentionally
+                    # destroying the org and all its rows; individual row-level
+                    # protections are irrelevant here.
+                    OrganizationInvitation.objects.filter(
+                        organization=organization
+                    )._raw_delete(OrganizationInvitation.objects.db)
+                    OrganizationMembership.objects.filter(
+                        organization=organization
+                    )._raw_delete(OrganizationMembership.objects.db)
 
-                # All known FK-referencing rows — the tenant plan, the
-                # non-tenant organization children, and the org-owned rows
-                # below — are already deleted, so bypass Django's cascade
-                # collector for the org row too.
-                Organization.objects.filter(pk=organization.pk)._raw_delete(
-                    Organization.objects.db
-                )
+                    # All known FK-referencing rows — the tenant plan, the
+                    # non-tenant organization children, and the org-owned rows
+                    # below — are already deleted, so bypass Django's cascade
+                    # collector for the org row too.
+                    Organization.objects.filter(pk=organization.pk)._raw_delete(
+                        Organization.objects.db
+                    )
 
-                OrganizationTombstone.objects.create(
-                    organization_id=org_id,
-                )
-            finally:
-                reset_current_org_id()
-        return organization, ownership_map
+                    tombstone = OrganizationTombstone.objects.create(
+                        organization_id=org_id,
+                    )
+                    canonical_write = self._write_canonical_durable_purge_record(
+                        tombstone
+                    )
+                finally:
+                    reset_current_org_id()
+            assert canonical_write is not None  # noqa: S101 - a completed purge writes one
+            return organization, ownership_map, tombstone, canonical_write
+        except BaseException as exc:
+            if canonical_write is not None:
+                try:
+                    remove_canonical_purge_record(canonical_write)
+                except PurgeRecordError as cleanup_error:
+                    exc.add_note(
+                        "Failed to remove the durable purge record "
+                        f"{canonical_write.path}: {cleanup_error}"
+                    )
+            raise
 
     def _execute_dry_run_transaction(
         self,

@@ -87,6 +87,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **An organization purge deletes its media.** Blog post images, blog media assets, and listing
     images are removed from storage under the organization's owner prefix after the purge's row
     transaction commits, and a failed object delete is retried by re-running the purge.
+  - **An organization purge is recorded outside the database.** The purge writes a provisional JSON
+    record under `.quickscale/backups/purge-records/` inside its row transaction and marks it
+    committed at the commit boundary, so a write failure rolls the purge back and an aborted purge is
+    never read as committed; a caller-owned outer transaction or disabled autocommit is refused.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`

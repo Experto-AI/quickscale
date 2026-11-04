@@ -248,6 +248,13 @@ executor (a hook or the `purge_executor` callable), a boundary that stops
 routing its stages through the coordinator, and reconciliation at the anonymize boundary of provider fields no
 boundary guard covers — so `manage.py check` and `migrate` refuse them.
 
+The purge also writes a durable purge record under the project's
+`.quickscale/backups/purge-records/` directory inside its row transaction as
+provisional, then marks it committed at the commit boundary, so a database
+restore cannot erase the fact that the organization was purged. A destructive
+purge must be a top-level transaction; a caller-owned outer transaction or
+disabled autocommit is refused before any provider or destructive work.
+
 A project app (or a module) also declares the personal-data treatment of each of
 its own user-linked fields, beside its anonymization handler where it has one,
 through the `personal_data_declarations` capability

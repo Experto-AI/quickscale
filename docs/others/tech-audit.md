@@ -352,8 +352,10 @@ between the closed finding and the watchlist.
 
 - **Media ownership is partly modeled** (arch `media-ownership-unmodeled`): SA338 (a) makes new
   upload keys carry an org/user segment and SA338 (b) makes the org purge delete each module's
-  declared media prefix; row/tenant deletion outside the purge and restore reconciliation still
-  have no media path, and the technical watchlist `media-storage-orphans` records the remainder.
+  declared media prefix; SA339 (b) writes the durable purge record provisionally inside the purge
+  transaction and marks it committed at the commit boundary so a restore cannot erase the purge
+  evidence, while row/tenant deletion outside the purge and restore re-application still have no
+  media path. The technical watchlist `media-storage-orphans` records the remainder.
 - **The generator's Jinja environment disables autoescape for every template, including HTML**
   (arch watchlist `generator-autoescape-off`): safe only while every rendered value is validated; no
   live injection sink found.
@@ -401,7 +403,7 @@ reads this list.
 | `auth-email-verification-none` | the auth module ships `ACCOUNT_EMAIL_VERIFICATION="none"` with open registration | a capability is granted on an unverified email match | not fired: explicit default; invites need the token |
 | `auth-account-deletion-no-reauth` | the account-delete POST needs only session + CSRF | a threat model requires elevation for irreversible self-service deletion | not fired: confirmation page is deliberate |
 | `notifications-pre-signature-db-read` | `ingest_webhook_event` loads the settings snapshot before verifying the Svix signature | sustained unauthenticated traffic to the webhook endpoint | not fired: one cheap `exists()` per request; no throttle by rule 26 |
-| `media-storage-orphans` | deleting a blog/listing media row directly leaves its object behind; the org purge now deletes declared media, but row-level cleanup has no storage path | an erasure/retention obligation covers media objects | not fired: the org purge path landed; row-level cleanup and restore reconciliation remain with the arch finding |
+| `media-storage-orphans` | deleting a blog/listing media row directly leaves its object behind; the org purge now deletes declared media and leaves a durable purge record, but row-level cleanup has no storage path | an erasure/retention obligation covers media objects | not fired: the org purge path and the durable record landed; row-level cleanup and restore re-application remain with the arch finding |
 | `backups-artifact-path-trust` | download/restore/purge treat a restored row's paths as authoritative | a crafted/restored DB row reaches the backup admin | not fired: trusted-match upload path remains the boundary |
 | `social-cache-bulk-invalidation` | Django admin bulk delete does not invalidate the social public payload cache | a bulk delete is used on published social links | not fired: no documented bulk-delete workflow |
 
@@ -508,6 +510,12 @@ A finding with no matching accepted entry blocks release.
   objects under the organization's owner prefix after the row transaction commits, and a failed
   delete is retried through the tombstone. Row-level media deletion and restore reconciliation
   remain uncovered; arch `media-ownership-unmodeled` stays open for SA339. Watchlist **24**.
+- 2026-11-04 — `media-storage-orphans`: **carried** (SA339 b). The org purge writes the durable
+  record provisionally inside its top-level transaction and marks it committed at the commit
+  boundary, so a write failure rolls the purge back and an aborted purge is never read as committed;
+  a caller-owned outer transaction or disabled autocommit is refused before deletion. Row-level
+  media deletion and restore re-application remain uncovered; arch `media-ownership-unmodeled`
+  stays open for SA339 (c). Watchlist **24**.
 - 2026-11-04 — **structural smells resolved (SA336 c4).** Generated-project contracts record a
   step only when its proof passes: verified manual targets and informational steps record with no
   flag, the confirmation records only passing steps and proceeds for one invocation, and a

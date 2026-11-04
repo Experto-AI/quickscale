@@ -28,6 +28,9 @@ adapters.  It re-exports all symbols from its sub-modules:
 * ``runtime.redaction`` — the shared anonymization-redaction helpers and
   replacement sentinels (Module Conventions rules 47 and 48).  Pure string
   functions, loaded only when one of their symbols is requested.
+* ``runtime.purge_records`` — the durable organization-purge record surface
+  (write, commit, read committed and provisional, and remove, plus the fixed
+  project-state path), loaded only when one of its symbols is requested.
 
 Module-owned adapters (e.g. ``quickscale_modules_social.adapter``) should
 import from ``quickscale_core.runtime.manifest`` directly to avoid pulling
@@ -101,6 +104,22 @@ _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
         "REDACTED",
         "redact_names",
         "replace_address",
+    }
+)
+
+#: Symbols served lazily by ``runtime.purge_records``.  A process that never
+#: purges an organization never imports the durable purge-record helpers.
+_LAZY_PURGE_RECORD_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "PurgeRecord",
+        "PurgeRecordError",
+        "PurgeRecordWrite",
+        "commit_purge_record",
+        "get_purge_record_directory",
+        "read_provisional_purge_records",
+        "read_purge_records",
+        "remove_canonical_purge_record",
+        "write_canonical_purge_record",
     }
 )
 
@@ -237,6 +256,16 @@ __all__ = [
     "REDACTED",
     "redact_names",
     "replace_address",
+    # Durable purge-record surface (from purge_records)
+    "PurgeRecord",
+    "PurgeRecordError",
+    "PurgeRecordWrite",
+    "commit_purge_record",
+    "get_purge_record_directory",
+    "read_provisional_purge_records",
+    "read_purge_records",
+    "remove_canonical_purge_record",
+    "write_canonical_purge_record",
 ]
 
 
@@ -265,8 +294,13 @@ def _load_redaction() -> typing.Any:
     return importlib.import_module("quickscale_core.runtime.redaction")
 
 
+def _load_purge_records() -> typing.Any:
+    """Load and return the durable purge-record surface on first access."""
+    return importlib.import_module("quickscale_core.runtime.purge_records")
+
+
 def __getattr__(name: str) -> typing.Any:
-    """Resolve an attribute from the manifest, seam, conventions, admin, redaction, or DR surface."""
+    """Resolve a facade attribute from the matching lazy sub-module."""
     if name == "manifest":
         return _manifest
     if hasattr(_manifest, name):
@@ -288,6 +322,10 @@ def __getattr__(name: str) -> typing.Any:
         return _load_redaction()
     if name in _LAZY_REDACTION_SYMBOLS:
         return getattr(_load_redaction(), name)
+    if name == "purge_records":
+        return _load_purge_records()
+    if name in _LAZY_PURGE_RECORD_SYMBOLS:
+        return getattr(_load_purge_records(), name)
     dr_module = _load_dr()
     if name == "dr":
         return dr_module

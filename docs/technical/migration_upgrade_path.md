@@ -51,7 +51,9 @@ The count is declared adoption steps per release, measured from
 `quickscale_core/src/quickscale_core/data/project_contract.yml`: the top-level `steps` entries and
 their nested `adoption_steps`. It went 58 steps on 2026-10-23 (61 at the 2026-10-29 audit), 68
 steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **72 steps / 135
-sub-steps** after SA333 and SA334 slices 1, 2 and 5. SA336(a) adds each step's ownership class and
+sub-steps** after SA333 and SA334 slices 1, 2 and 5; SA339(b) adds the durable-purge-record package
+step, bringing the current count to **73 steps / 136 sub-steps**. SA336(a) adds each step's ownership
+class and
 the manual content/hash-check rule, SA336(b) makes a managed/region step's deterministic write its
 adoption, SA336(c1) verifies every manual check before recording it and refuses an unchecked
 tenant-isolation lane, and SA336(c3) declares the checks on every manual step; none mints a step, so

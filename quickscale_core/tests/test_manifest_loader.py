@@ -3735,6 +3735,7 @@ class TestLoadProjectContractVintage:
         assert package_minimums == {
             "sa334a-request-only-shell-routes": "0.90.0",
             "sa334b-read-only-admin-union": "0.90.0",
+            "sa339b-durable-purge-record": "0.90.0",
         }
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:

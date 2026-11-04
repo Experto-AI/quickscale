@@ -30,6 +30,7 @@ _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
 SECRET_KEY = suite_secret_key("orgs")
 DEBUG = True
 ALLOWED_HOSTS = ["*"]
+BASE_DIR = Path(tempfile.mkdtemp(prefix="qs_orgs_test_state_"))
 
 # This suite installs billing and notifications enabled; their rule 35
 # startup checks need the Stripe and Resend webhook secrets to resolve and the

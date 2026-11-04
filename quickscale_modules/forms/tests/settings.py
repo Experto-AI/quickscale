@@ -1,6 +1,7 @@
 """Django settings for testing Forms module"""
 
 import os
+import tempfile
 from pathlib import Path
 
 from quickscale_core.testing.settings import (
@@ -17,6 +18,7 @@ from quickscale_core.testing.settings import (
 
 SECRET_KEY = suite_secret_key("forms")
 DEBUG = True
+BASE_DIR = Path(tempfile.mkdtemp(prefix="qs_forms_test_state_"))
 
 QUICKSCALE_ORGS_ENABLED = True
 QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"

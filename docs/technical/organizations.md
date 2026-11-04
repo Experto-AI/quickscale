@@ -718,13 +718,28 @@ This section records the current repository slice, not the eventual end-state de
 | Server-rendered invitation flow: invite send/revoke on org admin surfaces, notifications registry-backed email, and slugless public accept continuation under `/orgs` | ✅ implemented |
 | Org-authoritative billing bridge (organization ownership fields, canonical org billing routes, and flat compatibility shims) | ✅ implemented |
 | `quickscale_orgs_promote_to_saas` management command | ✅ implemented |
-| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains |
+| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge also leaves a durable record outside the database |
 | React org-management UI surfaces | ✅ implemented for fresh `showcase_react` generations (`OrgListPage`, `OrgCreatePage`, `OrgLayout`, `OrgDashboardPage`, `OrgMembersPage`, `OrgSettingsPage`) |
 | Subdomain routing | ❌ future-ready (middleware decoupled; DNS/NGINX config deferred) |
 | Hard seat-count enforcement at DB layer | ❌ deferred |
 | Per-tenant analytics | ❌ deferred |
 | Operator debug mode: "view app as this org" (VIEW-AS) | ✅ implemented — superuser session-scoped impersonation with debug banner and audit trail |
 | Cross-org admin tooling beyond VIEW-AS | ❌ deferred |
+
+The organization purge writes one durable JSON record per purged organization under the project's
+`.quickscale/backups/purge-records/` directory. The record carries the organization UUID, the purge
+timestamp, and the record schema version. It is written inside the purge's row transaction as
+provisional and marked committed at the commit boundary, so a write failure rolls the purge back and
+no organization is deleted without its record. `read_purge_records` returns only committed records;
+`read_provisional_purge_records` exposes provisional records for explicit recovery, including a
+committed purge whose state mark failed. A failed mark may already be visible as committed if its
+byte was written before its fsync failed; the command fails, and a re-run fsyncs the state file
+again. A destructive purge must be a top-level transaction; the command refuses a caller-owned
+outer transaction or disabled autocommit before any provider or destructive work. The directory is outside the database and `MEDIA_ROOT`, so restoring a pre-purge
+dump leaves the record in place for the restore re-application step. The path is fixed rather than
+read from the optional backups module's policy: the record must exist when that module is not
+installed, and the generated project already ignores `.quickscale/backups/`. The purge reaches the
+shared core surface through `quickscale_core.runtime`; it names no `dr_engine` internal.
 
 ---
 
