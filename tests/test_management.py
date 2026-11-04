@@ -537,13 +537,15 @@ class TestFormsAnonymizeSubmissionsOperatorPath:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 class TestPurgeOrganization:
     """quickscale_orgs_purge_organization must delete form rows owned by the purged org."""
 
     def test_purge_deletes_org_forms(self, superuser):
         """Form and FormSubmission rows are deleted by quickscale_orgs_purge_organization."""
         from io import StringIO
+
+        from django.db import transaction
 
         from quickscale_modules_orgs.current_org import (
             operator_access,
@@ -565,6 +567,7 @@ class TestPurgeOrganization:
         )
 
         assert not Organization.objects.filter(pk=org_id).exists()
-        with operator_access(user=superuser, reason="test: verify forms purged"):
-            assert Form.all_objects.filter(organization_id=org_id).count() == 0
+        with transaction.atomic():
+            with operator_access(user=superuser, reason="test: verify forms purged"):
+                assert Form.all_objects.filter(organization_id=org_id).count() == 0
         assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
