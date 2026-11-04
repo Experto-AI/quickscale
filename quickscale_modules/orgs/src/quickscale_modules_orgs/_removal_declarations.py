@@ -61,22 +61,12 @@ def _validate_obligation_identity(
 #: command collects instead of reading a hook attribute off every app config.
 INVALIDATION_HOOKS_ATTRIBUTE = "organization_cache_invalidation_hooks"
 
-#: The capability an app-owned purge stage's executor is declared through.
-#: ``STAGE_EXECUTOR_HOOKS`` names the hook itself; this map names where the
-#: purge collects it, so a hook the purge would not run fails declaration
-#: validation before any destructive work.
-PURGE_STAGE_HOOK_CAPABILITIES: dict[RemovalAction, str] = {
-    RemovalAction.INVALIDATE: INVALIDATION_HOOKS_ATTRIBUTE,
-}
 
+def _declared_invalidation_hooks(app_config: AppConfig) -> tuple[object, ...]:
+    """Return the app's declared purge-boundary invalidation hooks (rule 4).
 
-def _declared_capability_hooks(
-    app_config: AppConfig,
-    attribute: str,
-) -> tuple[object, ...]:
-    """Return the app's hooks declared through *attribute* (rule 4).
-
-    The declaration is read through the same shared core helper the purge
+    An app declares them through ``organization_cache_invalidation_hooks``,
+    and the declaration is read through the same shared core helper the purge
     command collects with, so a declaration this validation accepts is one the
     purge can collect: the collector's shape rules and error messages stay the
     single authoritative behavior, and a malformed declaration fails the
@@ -89,7 +79,7 @@ def _declared_capability_hooks(
         if config is app_config:
             declared.extend(entries)
 
-    collect_capabilities(attribute, on_declared=_observe)
+    collect_capabilities(INVALIDATION_HOOKS_ATTRIBUTE, on_declared=_observe)
     return tuple(declared)
 
 
@@ -136,18 +126,17 @@ def _validate_obligation_actions(
                 f"{action.value!r} action for the {boundary.value!r} boundary "
                 f"but exposes no {hook!r} hook to execute it."
             )
-        hook_capability = PURGE_STAGE_HOOK_CAPABILITIES.get(action)
         if (
             boundary is RemovalBoundary.PURGE
-            and hook_capability is not None
-            and executor not in _declared_capability_hooks(app_config, hook_capability)
+            and action is RemovalAction.INVALIDATE
+            and executor not in _declared_invalidation_hooks(app_config)
         ):
             raise ValueError(
                 f"{owner} declares {obligation.name!r} with the "
                 f"{action.value!r} action for the {boundary.value!r} boundary "
                 f"but does not declare {hook!r} through the "
-                f"{hook_capability!r} capability the purge collects; the "
-                "purge runs only declared hooks."
+                f"{INVALIDATION_HOOKS_ATTRIBUTE!r} capability the purge "
+                "collects; the purge runs only declared hooks."
             )
     if obligation.purge_executor is not None and obligation.purge_action is not (
         RemovalAction.DELETE_FILE
