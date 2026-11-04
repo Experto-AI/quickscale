@@ -25,7 +25,9 @@ alone; the priming install, the last-owner ``pre_delete`` backstop,
 and the check registration run on every startup path.
 """
 
-from collections.abc import Callable, Iterable
+import contextlib
+
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, cast
 
 from django.apps import AppConfig
@@ -251,6 +253,39 @@ class QuickscaleOrgsConfig(AppConfig):
         declares its own app config as its handler.
         """
         return (self,)
+
+    def operator_read_scope_providers(self) -> tuple[Any, ...]:
+        """Declare orgs' audited cross-tenant read scope (rule 4).
+
+        A management command that must read every tenant's rows collects this
+        capability and enters the scope its provider supplies.  Orgs always
+        declares itself, so an installed but switched-off module is refused by
+        the hook instead of being read as a project with nothing hidden.
+        """
+        return (self,)
+
+    @contextlib.contextmanager
+    def command_operator_read_scope(
+        self, *, command: str, reason: str
+    ) -> Iterator[None]:
+        """Enter orgs' audited cross-tenant SELECT scope for a command caller.
+
+        The capability hook such a command enters.  A switched-off orgs module
+        refuses the scope with a ``CommandError`` instead of letting the caller
+        report RLS-hidden rows as if they did not exist.
+        """
+        from django.core.management.base import CommandError
+
+        from quickscale_modules_orgs import services
+        from quickscale_modules_orgs.current_org import _command_audited_read_scope
+
+        if not services.is_enabled():
+            raise CommandError(
+                "The QuickScale orgs module is switched off, so the audited "
+                "cross-tenant read scope is unavailable. Switch orgs on and retry."
+            )
+        with _command_audited_read_scope(command=command, reason=reason):
+            yield
 
     def ready(self) -> None:
         # ---- Rule 10 — startup checks through the shared helper --------
