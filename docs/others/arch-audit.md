@@ -29,14 +29,12 @@ Stripe identifiers, and private backup artifacts; `decisions.md` claims a "GDPR-
 organization purge. One maintainer authored essentially all changes (`git shortlog -sn HEAD` reports
 one author); 3,916 non-merge commits landed in the last twelve months (the history includes
 synthetic subtree-split replays, so per-file churn is inflated). Growth direction (roadmap): 0.90.0
-ships the post-cutover fixes (SA334), the non-interactive CLI (SA335), and the first two slices of
-contract-adoption verification (SA336 a/b); **SA336 (c) verified manual adoption and the tenant lane,
-and SA336 (d) the acceptance probe, are still owed**. SA338/SA339 (owner-aware media deletion and DR
+owes the last of contract-adoption verification: informational auto-record and end of bulk adoption
+(SA336 c2, c4) and the acceptance probe (SA336 d). SA338/SA339 (owner-aware media deletion and DR
 inventory reconciliation) are optional and gated on the first real upload or erasure. The property
 portal is deferred. Stated-vs-actual gaps are the subject of the findings: the contract ledger's
-target is zero while it is **72 steps and rising**; **70 of 72 steps still require the bulk adoption
-flag**; the new `content_check` declaration has no reader; the generated tenant-isolation lane can
-be recorded adopted while absent; media has no owner or deletion path.
+target is zero while it is **72 steps**; the adoption flag still advances the ledger and the 15
+informational steps cannot record without it; media has no deletion path.
 
 **Declared architecture (from `docs/technical/decisions.md`, `migration_upgrade_path.md`,
 `module_architecture.md`, `plan-apply-system.md`, `module_conventions.md`, and the generated
@@ -176,9 +174,9 @@ adopted-step state. The report's silence does not clear those.
 |---|---|---|---|
 | Module wiring only in managed files | `test_emission_closed_world.py` over `get_generator_emission_mapping` | gated, closed-world | stable |
 | Generated-file change declares a new step id | `check_project_contract_vintage.py` over emitted templates and public runtime | gated, closed-world for a new id | **strengthened** (SA336a class derivation) |
-| Project actually adopted a declared step | `state.yml.adopted_contract_steps` membership; operator `--confirm-contract-adoption` | convention | **partially strengthened, still open**: 72 steps; 70 non-mechanical; `content_check` unread |
+| Project actually adopted a declared step | `state.yml.adopted_contract_steps` membership; operator `--confirm-contract-adoption` | gated for manual steps; convention for informational | **partially strengthened, still open**: 55 manual checks evaluated; 15 informational steps recorded by the flag |
 | Step class matches the changed destination | `_vintage_classes.py` derives `managed`/`region`/`manual`/`informational` from the emission mapping | gated, closed-world for new steps | **new**; approximations are test-pinned |
-| Manual step declares a content/hash check | `_step_class_violations` shape check | gated, shape-only | **new but inert**: no runtime reader and 0 declared checks |
+| Manual step declares a content/hash check | `_step_class_violations` shape check | gated, evaluated at adoption | **closed**: 55/55 manual steps declare a check; adoption evaluates it |
 | Managed-file drift | `project_state_hashes.py` resolves `quickscale_managed/*`, seam, CI env, operations page | structural | stable |
 | Managed-region drift | `detect_managed_region_drift`; body hash record in `state.yml` | structural/gated | **strengthened** (SA336b); missing markers are diagnostic, not fatal |
 | Tenant RLS on shipped tables | FORCE RLS migrations, boot guard, restricted-role integration gate | structural in modules | 22/22 enrolled |
@@ -203,8 +201,8 @@ adopted-step state. The report's silence does not clear those.
 
 | Rank | ID | Title | Horizon | Conf. | Size | Rev. | Problem |
 |---|---|---|---|---|---|---|---|
-| 1 | `generated-contract-adoption-unverified` | Generated-project contracts are still adopted by flag, not by content | now | High | M | two-way | SA336 a/b made only 2 managed steps deterministic; 55 manual and 15 informational steps (70/72) are still bulk-confirmed, the new `content_check` is never read, and the tenant lane can be recorded absent. |
-| 2 | `media-ownership-unmodeled` | Uploaded media has no owner or deletion path | 6–18 months | High | M | two-way | New upload keys carry an org/user segment (SA338 a), but row/tenant deletion still has no cleanup; org purge leaves files the backup then captures. |
+| 1 | `generated-contract-adoption-unverified` | Package-only contract steps need the flag, and the flag still advances the ledger | now | High | M | two-way | Manual checks are evaluated at adoption, but 15 informational steps record only through the flag, it refuses all-or-nothing rather than recording per step, and a no-delta `apply` has no region refresh. |
+| 2 | `media-ownership-unmodeled` | Uploaded media has no deletion path | 6–18 months | High | M | two-way | Row/tenant deletion has no cleanup; org purge leaves files the backup then captures, and a restore undoes a purge. |
 
 ## Machine-readable index
 
@@ -214,7 +212,7 @@ audited: 9b337c332e0548509925ff3e37705691e1f09068
 snapshot_basis: "9b337c33 (v90), clean worktree at audit start; no uncommitted or untracked inputs read; only post-snapshot change is this deliverable; prior audited 1edc5293"
 items:
   - {id: generated-contract-adoption-unverified, status: open, rank: 1,
-     title: "Generated-project contracts are still adopted by flag, not by content",
+     title: "Package-only contract steps need the flag, and the flag still advances the ledger",
      lenses: [V, VII, XV, XIX, XX], horizon: now, confidence: High, size: M,
      reversibility: two-way door, depends_on: [], amplifies: [media-ownership-unmodeled],
      anchors: [quickscale_core/src/quickscale_core/data/project_contract.yml,
@@ -226,7 +224,7 @@ items:
                quickscale_modules/orgs/module.yml],
      first_seen: 2026-11-02, last_verified: 2026-11-03}
   - {id: media-ownership-unmodeled, status: open, rank: 2,
-     title: "Uploaded media has no owner or deletion path",
+     title: "Uploaded media has no deletion path",
      lenses: [I, IV, XVI, XVIII, XXI], horizon: 6-18 months, confidence: High, size: M,
      reversibility: two-way door, depends_on: [generated-contract-adoption-unverified], amplifies: [],
      anchors: [quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py,
@@ -261,250 +259,76 @@ items:
 
 ## Ranked findings
 
-### Finding 1: Generated-project contracts are still adopted by flag, not by content
+### Finding 1: Package-only contract steps need the flag, and the flag still advances the ledger
 
 - **ID:** `generated-contract-adoption-unverified`
-- **Rank rationale:** High × High, steep. It crosses the generator ↔ project upgrade boundary and the
-  generated tenant-isolation evidence path; SA336 a/b are partial, the next release (SA336 c/d) is
-  explicitly scheduled, and the step count went 58 → 61 → 68 → **72** (four new steps in the delta)
-  against a declared target of zero. The trigger is already firing: 70 of 72 steps still use the
-  bulk flag.
-- **Horizon & trigger:** `now` — the next project upgrade or release that adds a manual/informational
-  step; the first time an operator runs `--confirm-contract-adoption` without editing the named
-  files; the first time `sa318`/`sa320c` is recorded while the tenant-isolation job is absent.
-- **Confidence:** High — the declaration, class derivation, gate, adoption recorder, apply/update
-  paths, region sync, status diagnostics, and the roadmap acceptance were read; the census was
-  enumerated; no content verifier exists.
-- **Context dependence:** `wrong-for-now` (dimension: number of live generated projects and whether a
-  security/tenant manual step must reach one). Lives in deployment reality (B); the current live
-  project is freshly generated, so the cost is maintainer/operator-side today and becomes urgent on
-  the next in-place upgrade, a second project, or a tenant-lane fix that must not be skipped.
-- **Problem:** The project contract is an ID-membership ledger with a bulk confirmation flag. SA336
-  a/b make only the `managed` class deterministic; 55 `manual` and 15 `informational` steps (70 of
-  72) are still recorded without checking the project's content, the new `content_check` field is
-  parsed but never evaluated, and the tenant-isolation lane remains a manual step that the bulk flag
-  can record absent.
+- **Rank rationale:** High × High. It crosses the generator ↔ project upgrade boundary, and the step
+  count (72) stands against a declared target of zero.
+- **Horizon & trigger:** `now` — the next project upgrade, or the next release that adds an
+  informational step.
+- **Confidence:** High; the recorder, its class handling, and the declaration census were re-read
+  2026-11-04.
+- **Context dependence:** `wrong-for-now` (dimension: number of live generated projects). Lives in
+  deployment reality (B); the live project is freshly generated, so the cost is operator-side today.
+- **Problem:** Manual steps are verified, but three gaps remain. A package-only fix cannot record
+  without the flag, and the pin is not yet used as its proof. The flag is all-or-nothing rather than
+  per-step. A missing or modified managed region has no refresh path except the flag.
 - **Evidence:**
-  - `quickscale_core/src/quickscale_core/data/project_contract.yml:52` declares
-    `step_classes_since: "0.90.0"`; the declaration has **72 steps / 124 nested adoption entries**
-    (`:54` onward). Class census: **55 `manual` (including `sa318-generated-tenant-isolation-lane`
-    at `:504-509` and `sa320c-project-blocks` at `:529-540`), 15 `informational`, 2 `managed`
-    (`sa276-managed-seam-types` at `:358-363`, `sa276-seam-manifest-rendering` at `:372-377`), 0
-    `region`**. `grep -n "content_check"` matches only the header comment (`:39-40`); **no step
-    declares a check**.
-  - The gate checks shape, not adoption: `scripts/_vintage_classes.py:305-377` validates that a new
-    `manual` step declares a well-formed `content_check` (`:357-367`) and that the class matches the
-    changed destination (`:369-377`), but it never opens the target file. The positive fixture
-    `scripts/test_check_project_contract_vintage.py:1648-1670` passes a declaration with a check and
-    no project content; the loader parses the check at
-    `quickscale_core/src/quickscale_core/manifest/loader_sections.py:599-650` and
-    `manifest/schema.py:175-189`. No CLI, status, or state code reads `step.content_check`
-    (`grep -rn content_check quickscale_cli quickscale_core/src` finds only the loader/schema).
-  - The bulk recorder is unchanged: `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py:322-358`
-    `apply_contract_adoption` selects **every** declared project step id when `step_classes is None`
-    (`:340-350`) and unions them into `adopted_contract_steps` (`:356-358`); `:428-457`
-    `record_contract_adoption` saves that state with no file/content check. `:483-500`
-    `record_confirmed_adoption` is the deploy path and does the same. `deployment_commands.py:113-133`
-    passes `acknowledged=acknowledge_contract_vintage or confirm_contract_adoption` and records after
-    the uncommitted-changes check; it never regenerates or verifies.
-  - The deterministic path is narrow: `contract_vintage.py:192-196` filters blocking steps only for
-    `applied_mechanical_classes`; `applied_mechanical_step_classes` (`:278-300`) returns
-    `MECHANICAL_CONTRACT_STEP_CLASSES` when every region file is present or absent, and only
-    `{"managed"}` when a region pair is missing/malformed. With **no `region` step declared and only
-    2 `managed` steps**, 70/72 declarations never take this path.
-  - Missing markers are a warning, not a failure: `project_blocks.py:631-682`
-    `sync_project_block_regions` returns `missing_markers` and skips the file;
-    `module_wiring_manager.py:379-390` prints a yellow warning. A confirmed adoption then records
-    every id, including a region step the sync did not write (`_context.py:599-634`,
-    `:661-690`).
-  - The tenant lane remains self-asserted: `sa318` (`project_contract.yml:504-511`) is `manual`; its
-    adoption text requires `tests/test_tenant_isolation.py` and the CI tenant-isolation job
-    (`:509-510`). A project can run `quickscale deploy railway --confirm-contract-adoption` (or
-    `apply`/`update` with the flag) and record `sa318`/`sa320c` with no lane. The new region drift
-    diagnostic (`quickscale_core/src/quickscale_core/project_state_hashes.py:147-260`,
-    `_status_diagnostics.py:157-180`) reports the missing marker pair, but it is advisory; it does
-    not block adoption.
-  - The team's own acceptance states the gap: `docs/technical/roadmap.md:162-170` says SA336(c) must
-    make every manual step carry a verifiable content/hash check, make `record_contract_adoption`
-    refuse an unchanged target, and stop `--confirm-contract-adoption` bulk-adopting unchecked steps;
-    `migration_upgrade_path.md:52-57` says SA336(c)-(d) still owe the verified manual adoption and
-    the acceptance probe.
-  - Census trend: 58 steps (2026-10-23) → 61 (2026-10-29) → 68 (2026-11-02 audit) → **72** at HEAD;
-    four new steps in the delta (`sa333-react-theme-advisories`, `sa334a-request-only-shell-routes`,
-    `sa334-5-generated-email-fallback`, `sa334b-read-only-admin-union`). Two of the four are
-    `informational` package-only fixes that still block apply/update until confirmed.
-- **Counter-evidence:** searched for a runtime reader of `content_check` (none); searched
-  `record_contract_adoption`, `record_confirmed_adoption`, `enforce_contract_vintage`, and
-  `deployment_commands` for a content/hash comparison (none); read `_vintage_classes.py` and its
-  fixtures (shape and class only); read `sync_project_block_regions` and `module_wiring_manager`
-  (missing markers warn and skip); read `detect_managed_region_drift` and the status display (drift is
-  reported but does not block). The partial fixes are real: `apply`/`update` do regenerate managed
-  wiring, record managed/region hashes, and record the 2 managed steps without the flag; the official
-  gate fails a new manual step with no check; `status` reports region drift. The RLS boot guard still
-  fails closed even if the lane is absent, so the sharp edge is the *isolation evidence*, not runtime
-  isolation. The roadmap records the remaining work, which is why this is still `open`, not `accepted`.
-- **Why it compounds:** growth variable = **manual/informational steps × live projects**. Every new
-  emitted contract change mints a step; 70 of 72 still require the same bulk flag; every new project
-  repeats the operator confirmation; a security/tenant manual step can be confirmed without its file
-  changing; the new `content_check` station adds a second place to keep honest without a consumer.
-  Built on top: the contract-vintage gate, the `project_blocks` region sync, the SA318 tenant lane,
-  the SA338 media migration (which must not ship as another self-asserted step), and the SA277
-  two-stage upgrade path.
-- **Detection signal:** step count per release (72; target zero); `quickscale status` shows "x/72
-  satisfied" followed by `--confirm-contract-adoption` with no file edits; a project whose `ci.yml`
-  has no tenant-isolation job while state records `sa318`/`sa320c`; a manual step recorded while its
-  named target is unchanged; the absence of any test that `content_check` refuses an unchanged
-  target.
-- **Steelman:** user-owned generated files are the customization point; auto-rewriting them would
-  destroy user edits; a manual step plus an explicit operator confirmation is the safe boundary. SA336
-  a/b correctly make the managed class deterministic, add the region machinery, and require a check
-  for new manual steps. The tenant lane is CI evidence, not the RLS itself; the boot guard fails
-  closed.
-  This holds while one fresh project is regenerated per release and the operator performs each step.
-  A second long-lived project, or a security/tenant fix that must reach an existing project without
-  regeneration, revokes it.
-- **Correct shape:** a project's recorded contract is a **claim about its files and installed
-  version**, verified at the point of adoption. Mechanical steps are recorded only after the write
-  that covers them; manual steps carry and evaluate a target check (contains/hash) and cannot be
-  recorded unchanged; informational/package-only steps are recorded from the lockstep pin or not
-  minted at all; the tenant-isolation lane is applied mechanically or its absence fails the contract.
-  A bulk acknowledgement may proceed for one invocation but must not advance the recorded ledger.
-- **Do-nothing cost:** every release adds steps; every project's operator hand-adopts 70/72; a
-  self-asserted adoption can skip the tenant lane or a security fix; the content check is dead
-  metadata; the next project doubles the operator cost; the ledger is already 72 steps against a
-  zero target and grew by four in one day.
-- **Options:**
-  1. **Verified per-step adoption plus auto-recorded informational steps (SA336c).** Add a content
-     check to every manual step, evaluate it in `record_contract_adoption` (and the deploy path),
-     refuse an unchanged/missing target, and record informational steps from the installed
-     `quickscale-core` lockstep pin instead of the flag. M, two-way, incremental per class; removes
-     the mechanism for manual and informational steps. Spends operator convenience for a hard
-     guarantee.
-  2. **Narrow the ledger.** Only runtime-affecting emitted files mint steps; test/docs/CI-pin/lockfile
-     changes are not steps (or are auto-recorded); reclassify/retire superseded manual steps and add
-     checks to the rest. S/M, two-way; cuts the count and the operator tax but does not verify the
-     remaining manual steps by itself. Spends the gate's broad safety net.
-  3. **Accept and document the ledger.** Keep the bulk flag with a step cap, a status region-drift
-     warning, and a pre-update checklist. S, two-way; does not remove the mechanism and leaves the
-     tenant lane self-asserted. Spends the guarantee.
-- **Recommendation:** option 1, with option 2's informational auto-record. **Size:** M (the class
-  split and gate exist; the check evaluator and 55 declaration updates are the work).
-  **Reversibility:** two-way door (new checks and adoption semantics; recorded state remains).
-  **Guard:** the vintage gate fails a new manual step without a well-formed content check (already);
-  add a CLI test that `--confirm-contract-adoption` refuses an unchanged target and that an adopted
-  `sa318` without the tenant-isolation job is rejected; `status` reports region drift. **Acceptance
-  check:** a one-line runtime change (SA334.1's shell route is the probe) reaches an existing project
-  through apply/update with no manual edit, or a manual step fails when the file is unchanged; an
-  adopted `sa318` without the lane is rejected. Source-checkable; a live two-version update remains
-  an isolated experiment. **First step:** add the content checks to `sa318`/`sa320c` and evaluate
-  `content_check` in `record_contract_adoption` before the state write.
+  - `project_contract.yml` declares 72 steps: 55 `manual` (all with `content_check`), 15
+    `informational`, 2 `managed`, 0 `region`.
+  - `contract_vintage.py` `apply_contract_adoption` records the verified manual steps and **every**
+    informational step under the flag; nothing records an informational step without it.
+  - Of the 15 informational steps, several change project files (generated CI pins, tests), which the
+    lockstep pin cannot prove; `sa334a-request-only-shell-routes` and `sa334b-read-only-admin-union`
+    are package-only.
+  - `status` reports region drift, but a no-delta `apply` is a no-op unless a mechanical step is
+    pending.
+- **Do-nothing cost:** every package-only fix costs each project's operator a flag run, and the flag
+  stays the only way past a drifted region.
+- **Correct shape:** a recorded step is a claim verified at adoption. Package-only steps record from
+  the lockstep pin or are not minted; a bulk acknowledgement may proceed for one invocation but must
+  not advance the ledger for a step whose check fails.
+- **Recommendation:** finish verified per-step adoption with informational auto-record (SA336 c2, c4).
+  **Size:** M. **Reversibility:** two-way door. **Guard:** a CLI test that the flag leaves an unchanged
+  target unrecorded. **Acceptance check:** a one-line runtime change (the request-only shell route)
+  reaches an existing project through apply/update with no manual edit, or a manual step fails when
+  the file is unchanged (SA336 d). A live two-version update remains an isolated experiment.
 
-### Finding 2: Uploaded media has no owner or deletion path
+### Finding 2: Uploaded media has no deletion path
 
 - **ID:** `media-ownership-unmodeled`
 - **Rank rationale:** Medium × Medium, steep. It crosses the tenant/org deletion boundary and the
-  recovery point: four stored media fields, a purge that deletes rows only, and a backup that captures
-  orphans. The live project has no documented real uploads, but the modules ship the path; the
-  roadmap schedules SA338/SA339 only when an upload or erasure starts.
+  recovery point. The live project has no documented real uploads, but the modules ship the path.
 - **Horizon & trigger:** `6–18 months` — the first real upload in `bap-web` or a project using
-  blog/listings media, the first org purge or erasure on a project with uploads, or the roadmap's
-  "stays in force until the first real upload" (`roadmap.md:127-128`).
-- **Confidence:** High on the mechanism (fields, paths, purge, obligations, backup read); Medium on
-  live impact because no live upload inventory is documented.
-- **Post-snapshot progress (2026-11-04):** SA338 (a) landed owner-aware new keys
-  (`org/<uuid>/` or `user/<id>/`) for `BlogMediaAsset.file`, `Post.featured_image`,
-  `AuthorProfile.avatar`, `Listing.featured_image`, and Markdownx uploads, with new blog/listings
-  migrations and a closed-world `FileField` conformance gate; old keys remain readable. The
-  finding stays open for SA338 (b) (purge `DELETE_FILE` obligation) and SA339 (inventory,
-  durable purge record, restore re-application). The evidence below describes the snapshot at
-  `9b337c33`.
+  blog/listings media, or the first org purge or erasure on a project with uploads.
+- **Confidence:** High on the mechanism; Medium on live impact because no upload inventory is
+  documented.
 - **Context dependence:** `wrong-for-now` (dimensions: real upload volume and an erasure/retention
-  obligation). Lives in deployment reality (B); a recorded erasure obligation or real uploads would
-  make it urgent.
-- **Problem:** Media objects are stored under module/year keys with no organization/user segment, and
-  row/tenant deletion has no generic file cleanup; org purge deletes the database rows but leaves the
-  media, and the backup then captures those orphans.
+  obligation). Lives in deployment reality (B).
+- **Problem:** New keys carry an owner, but row/tenant deletion has no generic file cleanup. The org
+  purge deletes database rows and leaves the media, the backup captures those orphans, and a restore
+  undoes the purge. Keys written before the owner segment remain unowned.
 - **Evidence:**
-  - `quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py:277-299`
-    `build_upload_path` takes no organization/user and returns
-    `f"{module_segment}/{kind_segment}/{timestamp:%Y/%m}/{name}{extension}"`.
-    `_backends.py`'s `UniqueKeyS3Storage` adds only a random stem token; it encodes collision
-    resistance, not ownership.
-  - `quickscale_modules/blog/src/quickscale_modules_blog/models.py:153-173` routes
-    `BlogMediaAsset.file` through `build_upload_path("blog", ...)`;
-    `:283-291` makes the row a `TenantModel` with `organization` and `uploaded_by`, but the key
-    carries neither. `Post.featured_image` is a fixed `upload_to="blog/images/"` (`:344-349`);
-    `AuthorProfile.avatar` is `blog/avatars/` (`:263-268`). `listings/models.py:43-48` uses
-    `upload_to="listings/images/"`; `AbstractListing` is tenant-owned.
-  - Deletion: `blog/apps.py:34-47` declares only `BLOG_PERSONAL_DATA` with `purge_action=SKIP`; the
-    docstring says "The person's posts and uploaded media belong to the organization and stay
-    attributed to the disabled account." `Post.featured_image` and `BlogMediaAsset.file` are explicit
-    personal-data exclusions ("Organization-owned ... retained as-is", `apps.py:136-147`). The avatar
-    is the one deletion path (`apps.py:103-109`, `_anonymization.py:47-55,67`).
-  - `orgs/apps.py:73-116` declares four obligations (`OWNED_TENANT_ROWS` DELETE,
-    `OWNED_PERSONAL_DATA` DELETE/ANONYMIZE, `CACHE_STATE` INVALIDATE, `PURGE_TOMBSTONE` RECORD);
-    `_removal_types.py:21-30` has no file-delete action. The purge deletes rows only
-    (`_purge_support.py:182-203`); no `storage.delete`, no media enumeration.
-  - The backup captures everything: `_sidecar.py:118-132` walks every file under `MEDIA_ROOT`;
-    `_media.py:67-95` copies every inventoried object. `storage/_helpers.py:218-250` lists every S3
-    object under the prefix, with no database join. Orphaned objects are therefore in the recovery
-    point.
-  - The docs claim a "GDPR-capable" teardown (`decisions.md:727`) but name no media cleanup; the
-    roadmap's SA338/SA339 (`roadmap.md:122-145,178-188`) are optional and gated on the first
-    upload/erasure.
-  - Census: four stored fields (`BlogMediaAsset.file`, `Post.featured_image`, `AuthorProfile.avatar`,
-    `Listing.featured_image`) plus Markdownx editor uploads under `markdownx/`; only the avatar has a
-    row/owner deletion path. The one other `storage.delete` is the blog thumbnail overwrite before
-    regeneration (`models.py:464-466`), not row/tenant cleanup. No `post_delete` file cleanup, no
-    media purge obligation, and no S3 lifecycle policy exists.
-- **Counter-evidence:** `UniqueKeyS3Storage` prevents same-key overwrite (SA311), and the avatar is
-  deleted on account anonymization; the blog thumbnail overwrite also deletes a stale thumbnail
-  (`models.py:464-466`). `BlogMediaAsset` is a tenant row, so ownership exists at the row level even
-  though the key and deletion path do not. The backup media capture is a recovery strength. Searched
-  for a cleanup job, `post_delete`, S3 lifecycle, and a media obligation; found none. The claim is
-  narrowed accordingly: account removal retains organization media by design; it is not an accidental
-  omission for the avatar.
-- **Why it compounds:** growth variable = **upload fields × tenants/rows**. Each new media field
-  inherits the unowned key and the no-delete path; each org purge leaves more objects; the backup and
-  restore carry the orphans; local/S3 cost tracks total lifetime, not active data; an erasure request
-  would miss them. Built on: blog media, listings images, storage backends, the org purge, and the
-  version 2 backup capture.
-- **Detection signal:** `list_s3_compatible_media_inventory` returns keys with no DB row; object count
-  stays flat after an org purge; a purge report deletes rows while the bucket retains objects; a
-  restore re-materializes deleted media; a subject/tenant erasure request.
-- **Steelman:** media is organization data, retained after account anonymization by design; the org
-  purge is a rare operator action; the bucket is private and the cost is small; the backup captures
-  media; no real uploads exist yet. This holds while media volume is small, no erasure obligation is
-  recorded, and the live project keeps local media with no uploads. The first real upload, a tenant
-  erasure, or a second media-bearing project revokes it.
-- **Correct shape:** every stored media object has an owner (org/user) and a storage key that carries
-  or maps to it; row/tenant deletion has one cleanup path; the purge discharges it; the backup/restore
-  either excludes deleted media or re-applies the deletion. Media is an entity with a lifecycle, not a
-  filename.
-- **Do-nothing cost:** orphaned objects accumulate; a tenant purge or erasure is incomplete; the
-  backup/restore resurrects deleted media; storage cost tracks lifetime; a future media field adds
-  another uninstrumented path.
-- **Options:**
-  1. **Media-asset owner/key model plus a purge obligation (SA338).** Add a media-asset record (or
-     extend `BlogMediaAsset`) with org/user and storage key; the key builder takes the owner; a
-     `post_delete`/purge obligation deletes the object; an inventory reconciles orphans. M, two-way
-     (new migration; backfill; old keys remain until reconciled). Spends a schema migration and a
-     purge hook.
-  2. **Tenant-prefixed storage backend plus a cleanup job.** Wrap the backend to prefix keys with the
-     org; a periodic inventory job deletes unreferenced keys; the purge calls it. M, two-way; less
-     model change; eventual cleanup. Spends immediate deletion.
-  3. **Accept and document** media retention. Containment: a documented retention policy, a purge
-     checklist, an S3 lifecycle rule; revocation: first real upload or erasure. S, two-way; does not
-     remove orphans.
-- **Recommendation:** option 1; `BlogMediaAsset` is the seed. Extend the key builder with the org
-  segment and add a purge `DELETE_FILE` action for the three org-owned fields, plus a one-time
-  inventory/backfill. **Size:** M. **Reversibility:** two-way door (new writes become owned; old keys
-  remain until reconciled). **Guard:** a conformance test that every `FileField` uses the owner-aware
-  path and every tenant model with media declares a purge obligation; a purge test asserts the object
-  is gone. **Acceptance check:** an org purge leaves no object under its prefix; a backup/restore plus
-  purge re-deletes; an inventory shows no orphan for a purged org. Source-checkable; a live S3 drill
-  is an isolated experiment. **First step:** add the owner segment to `build_upload_path` and the
-  media purge obligation for `BlogMediaAsset`/`Post.featured_image`/`Listing.featured_image`.
+  - `orgs/apps.py` declares four obligations (`OWNED_TENANT_ROWS`, `OWNED_PERSONAL_DATA`,
+    `CACHE_STATE`, `PURGE_TOMBSTONE`); `_removal_types.py` has no file-delete action, and the purge
+    (`_purge_support.py`) deletes rows only.
+  - The backup captures everything: `_sidecar.py` walks every file under `MEDIA_ROOT`; `_media.py`
+    copies every inventoried object; `storage/_helpers.py` lists S3 objects with no database join.
+  - `OrganizationTombstone` lives in the database, so a pre-purge restore erases the purge record.
+  - `decisions.md` claims a "GDPR-capable" teardown but names no media cleanup. Only the avatar has a
+    row/owner deletion path.
+- **Counter-evidence:** account removal retains organization media by design, and the avatar is
+  deleted on anonymization. The backup media capture is a recovery strength.
+- **Do-nothing cost:** orphans accumulate; a tenant purge or erasure is incomplete; a restore
+  resurrects deleted media.
+- **Correct shape:** row/tenant deletion has one cleanup path, the purge discharges it, and a restore
+  re-applies recorded purges.
+- **Recommendation:** a purge `DELETE_FILE` action for the org-owned fields (SA338 b), then an
+  inventory report, a durable purge record, and restore re-application (SA339). **Size:** M.
+  **Reversibility:** two-way door. **Guard:** a conformance test that every tenant model with media
+  declares a purge obligation. **Acceptance check:** an org purge leaves no object under its prefix; a
+  backup/restore plus purge re-deletes; an inventory shows no orphan for a purged org. A live S3 drill
+  is an isolated experiment.
 
 ## Change-cost probe
 
@@ -514,8 +338,8 @@ step `sa334a-request-only-shell-routes`, `informational`), the existing project'
 tests. The change is a one-line non-capturing group plus an audit; the contract gate forced a new
 step, and the step is `informational`, so an existing project still needs
 `--confirm-contract-adoption` even though the fix is inside the package. Verdict: **finding evidence
-for `generated-contract-adoption-unverified`** — a package-only fix minted another bulk-confirmed step
-instead of reaching the project deterministically.
+for `generated-contract-adoption-unverified`** — a package-only fix minted a flag-recorded step instead
+of reaching the project deterministically.
 
 **Probe B — SA334.5's generated error-mail fallback (landed in the delta).** Stations:
 `settings/production.py.j2` (user-owned), `project_contract.yml` (new step
@@ -539,11 +363,10 @@ literal duplication is carried on the watchlist).
 ## Fix order and interactions
 
 - **`generated-contract-adoption-unverified` first (M).** It is the gate for every other generated
-  project change: SA336(c) adds the verified manual checks and the tenant lane, and SA336(d) proves
-  the one-line runtime change. It does not depend on the media work.
-- **`media-ownership-unmodeled` after the contract fix (M).** The SA338 migration and purge obligation
-  must ship as a deterministic or verified step, not another self-asserted one. The contract finding
-  **amplifies** its cost: every existing project would otherwise hand-adopt another unverified step.
+  project change: SA336 (c2, c4) finish per-step adoption, and SA336 (d) proves the one-line runtime
+  change. It does not depend on the media work.
+- **`media-ownership-unmodeled` is independent of the contract fix (M).** The remaining purge and
+  restore work changes module code and mints no contract step.
 - The accepted `production-local-media-flag` is independent of the media-ownership fix: it covers
   durability, not deletion. The first real upload fires its revocation trigger and raises the media
   finding.
@@ -666,9 +489,7 @@ literal duplication is carried on the watchlist).
 - **Will a second long-lived generated project be supported before 1.0?** Yes → Finding 1's operator
   cost doubles and the one-fresh-project containment is gone; Finding 2 rises with a second
   media-bearing project. No → both keep their current horizon.
-- **Will SA336(c) land the verified manual adoption and tenant lane in the next release?** Yes →
-  Finding 1 drops to the watchlist or resolves; no → it stays rank 1 and the next release adds more
-  bulk-confirmed steps.
+- **Will SA336 (c2, c4, d) land in 0.90.0?** Yes → Finding 1 resolves; no → it stays rank 1.
 - **Will real uploads start in `bap-web` or another project before the media fix?** Yes → Finding 2
   moves to `now` and the local-media accepted commitment is revoked; no → it stays at 6–18 months.
 
@@ -703,6 +524,9 @@ served environment; the secret scan's 14 suppressions are reviewed placeholders 
   The fix relocated the compounding into the `content_check` declaration (shape-only) and the
   `applied_mechanical_step_classes` gate; the new station is cited in Finding 1. Step count 68 → 72;
   classes 55/15/2/0.
+- 2026-11-04 — `generated-contract-adoption-unverified`: **partially resolved** (SA336 c1, c3). All 55
+  manual steps declare a check that adoption evaluates, and the tenant lane is refused when absent.
+  Still open: informational auto-record, per-step flag behavior, region refresh, and the probe.
 - 2026-11-03 — `cli-headless-gap`: **resolved** (SA335). One shared `--yes`/`--non-interactive`
   option, one `interaction` helper and 0/1/2 exit-code contract, E2E uses `--yes`, and the AST prompt
   guard covers the four commands. Fix-regression audit: mechanism removed, interactive default and

@@ -197,7 +197,7 @@ items:
                  quickscale_cli/tests/test_status_command.py],
      depends_on: [], chain: [generated-contract-adoption-unverified],
      first_seen: 2026-11-03, last_verified: 2026-11-04}
-  - {id: contract-content-check-unread, status: watchlist}
+  - {id: contract-content-check-unread, status: resolved}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist}
   - {id: backups-upload-restore-by-model-permission, status: watchlist}
@@ -265,8 +265,7 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 
 **No open finding.** The region/apply remediation text and the `--confirm` help state the flag's
 scope, and the two pinned tests assert it. No other finding depended on it. The watchlist items are
-not batched: `contract-content-check-unread` is scheduled with SA336(c);
-`apply-yes-auto-confirms-destructive-remote` needs a product decision, not a patch. No conflicts
+not batched: `apply-yes-auto-confirms-destructive-remote` needs a product decision, not a patch. No conflicts
 between the closed finding and the watchlist.
 
 ## Per-subsystem verdicts
@@ -351,10 +350,9 @@ between the closed finding and the watchlist.
 ## Structural smells
 
 - **Generated-project contracts are adopted by flag, not by content** (arch
-  `generated-contract-adoption-unverified`): 70 of 72 steps still accept the bulk flag, the new
-  `content_check` declaration has no runtime reader, and the tenant-isolation lane can be recorded
-  absent. The operator-facing hint that recommended the flag is resolved; the root itself is the
-  architectural audit's rank-1 finding, not a §0 finding here.
+  `generated-contract-adoption-unverified`): manual checks are evaluated, but the 15 informational
+  steps record only through the flag, which is all-or-nothing. The root is the architectural audit's
+  rank-1 finding, not a §0 finding here.
 - **Media ownership is partly modeled** (arch `media-ownership-unmodeled`): SA338 (a) makes new
   upload keys carry an org/user segment, but row/tenant deletion still has no cleanup; the
   technical watchlist `media-storage-orphans` records the concrete orphan path.
@@ -371,9 +369,6 @@ between the closed finding and the watchlist.
 - **The staged contract gate passes `mapping_changed=False`**, so a staged emission-mapping-only
   change is shape-checked but not class-checked; the CI gate catches it after commit. Add the
   mapping-change derivation to `_vintage_staged` so the pre-commit gate matches the CI gate.
-- **`content_check` has no reader.** The packaged loader and the vintage gate validate its shape;
-  nothing verifies the target before `record_contract_adoption`. This is scheduled with SA336(c)
-  (watchlist `contract-content-check-unread`).
 - **No test pins the `--yes` destructive/remote default.** The non-interactive tests use
   `--no-docker`, so the destructive/remote prompt is not exercised; a test would make the deliberate
   behavior visible and catch a future default change.
@@ -390,7 +385,6 @@ reads this list.
 
 | ID | Concern | Trigger that would promote/revoke | This pass |
 |---|---|---|---|
-| `contract-content-check-unread` | `content_check` is parsed and gate-required, but no runtime reader verifies the target before `record_contract_adoption`; no step declares one today | a release adds a manual step with a content/hash check, or SA336(c) lands a verifier | **new**: dormant (0 steps declare a check), not a live finding; `contract_vintage.py` records without reading it |
 | `apply-yes-auto-confirms-destructive-remote` | `--yes` takes the destructive/remote prompt's default `True` (stale-volume removal, local migrations, Railway deploy); the stale-volume prompt also defaults to removal | an automation uses `quickscale apply --yes` on a Railway-linked or Docker-starting project expecting only non-destructive prompts; a stale-volume removal surprises an operator | **new**: deliberate/documented in `release-v0.90.0.md` and `user_manual.md`; no incident evidence |
 | `orgs-role-mixin-checks-request-org` | `OrgRoleMixin.dispatch` checks `resolve_request_org()` while `get_organization()` prefers the URL slug | a new path sets `request.org` on `/orgs/<slug>/` for a non-superuser | not fired: the only setters remain the middleware and `_api_views.py` |
 | `backups-upload-restore-by-model-permission` | uploaded-dump restore needs `change_backuppolicy` + `QUICKSCALE_BACKUPS_ALLOW_RESTORE=true` | that permission granted to non-superuser staff while restore is enabled | not fired: no permission change |
@@ -513,3 +507,5 @@ A finding with no matching accepted entry blocks release.
   remediation and the `--confirm-contract-adoption` help state the flag's scope and name
   `quickscale status` as the manual-step list; the concurrent-apply retry repeats the original
   command; both pinned tests assert it. Total open **0**; watchlist **25**.
+- 2026-11-04 — `contract-content-check-unread`: **resolved**. Adoption evaluates each manual step's
+  check before the state write, and all 55 manual steps declare one. Watchlist **24**.

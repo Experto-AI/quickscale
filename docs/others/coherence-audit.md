@@ -454,7 +454,7 @@ gaps:
   - {id: 30, rule: readonly-admin-computed-fields, state: closed, evidence: source-confirmed, last_verified: "2026-11-02"}
   - {id: 31, rule: webhook-unmatched-event-policy, state: closed, evidence: source-confirmed, last_verified: "2026-11-02"}
   - {id: 32, rule: cli-prompt-guard-hand-list, state: open, evidence: observed-in-source, last_verified: "2026-11-03"}
-  - {id: 33, rule: contract-content-check-unread, state: open, evidence: observed-in-source, last_verified: "2026-11-03"}
+  - {id: 33, rule: contract-content-check-unread, state: closed, evidence: source-confirmed, last_verified: "2026-11-04"}
   - {id: 34, rule: docs-index-coverage, state: open, evidence: observed-in-source, last_verified: "2026-11-03"}
 ```
 
@@ -750,9 +750,9 @@ the CI/Makefile are U1 user-owned. The generated regions are the only managed po
 |---|---|---|---|---|
 | Declared steps | 72/72 | 55 `manual`, 15 `informational`, 2 `managed`, 0 `region` | `project_contract.yml`; `CONTRACT_STEP_CLASSES` | present |
 | Step ids unique in the adopted-step namespace | 72/72 | no duplicate; the four module `contract_vintage` ids are unique against all 72 | `project_contract.yml`; `*/module.yml`; `check_project_contract_vintage.py` | present |
-| `content_check` declared | 0/72 | schema and loader parse it; the gate validates shape; no runtime/status/apply reader consumes it | `manifest/schema.py:134-189`; `loader_sections.py:596-651`; `check_project_contract_vintage.py:45-50`; `contract_vintage.py` | unread |
-| New manual step requires a check | applies from `step_classes_since: 0.90.0` | the gate validates only newly declared steps; historical manual steps are exempt | `_vintage_classes.py:330-420`; `project_contract.yml` comment | present |
-| Mechanical adoption | 2 managed + 0 region | `apply`/`update` record managed/region steps after the deterministic write; 70/72 still need the bulk confirmation | `contract_vintage.py:278-348`; arch finding `generated-contract-adoption-unverified` | partial |
+| `content_check` declared | 55/55 manual | adoption evaluates it before the state write | `project_contract.yml`; `contracts/adoption_verification.py`; `contract_vintage.py` | present |
+| New manual step requires a check | applies from `step_classes_since: 0.90.0` | the gate requires a check on a newly declared manual step | `_vintage_classes.py:330-420`; `project_contract.yml` comment | present |
+| Mechanical adoption | 2 managed + 0 region | `apply`/`update` record managed/region steps after the deterministic write; the 15 informational steps still need the flag | `contract_vintage.py:278-348`; arch finding `generated-contract-adoption-unverified` | partial |
 | Region hashes in applied state | 5 region definitions | `managed_regions` records the body hash per `path::title`; absent/malformed markers are reported | `project_state_hashes.py:135-230`; `state_schema.py:352-368`; `_status_diagnostics.py` | present |
 
 **Already consistent (keep):** every step carries a valid class; each class is one of the closed
@@ -761,11 +761,9 @@ managed/region destination sets are pinned by tests; the step count in
 `migration_upgrade_path.md` (72 steps / 135 sub-steps) matches the declaration.
 
 **Items:** none. The arch finding `generated-contract-adoption-unverified` owns the non-mechanical
-backlog and the unread `content_check`; this audit records gap 33 and does not duplicate the
-finding.
+backlog; this audit does not duplicate the finding.
 
-**Unknowns:** no migration exercise; no real existing project with pending manual steps; no
-`content_check` reader.
+**Unknowns:** no migration exercise; no real existing project with pending manual steps.
 
 ### M — Tests and conformance evidence
 
@@ -1000,15 +998,6 @@ an unlisted module (or a new command module) would bypass the guard. Evidence st
 `observed-in-source`; linked to the arch watchlist `cli-prompt-guard-hand-list`, not a coherence
 item.
 
-**Gap 33 (open) — `content_check` is declared and shaped, but nothing verifies a manual step with
-it.** The packaged loader parses `ContractContentCheck` (`manifest/schema.py:134-189`;
-`loader_sections.py:596-651`), the vintage gate requires a new manual step to declare one
-(`_vintage_classes.py:330-420`), and no runtime, status, or apply path reads it; 0/72 steps declare
-one, and the historical steps are exempt from the new-step rule. Evidence state:
-`observed-in-source`; linked to the arch finding `generated-contract-adoption-unverified` and the
-tech watchlist `contract-content-check-unread`. Not a coherence item: the declaration is a new
-structural contract, and the root fix is the arch/tech verification path.
-
 **Gap 34 (open) — no check discovers documents missing from the index.**
 `test_doc_phrasing.py` checks only the **A**-marked authoritative docs against `docs/index.md`;
 `test_roadmap_consistency.py` checks only the roadmap link. A new content document can be tracked
@@ -1022,7 +1011,7 @@ template scan) closed 2026-10-26; gap 23 (rule 19 mixin shape) closed 2026-10-29
 published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-10-26; gap 28 (rule
 11 evidence depth) closed 2026-10-29; gap 29 (rule 23 organization default) closed 2026-10-29; gap
 30 (read-only admin computed fields) closed 2026-11-02; gap 31 (webhook unmatched events) closed
-2026-11-02. No new bypass of a closed gap was found.
+2026-11-02; gap 33 (`content_check` unread) closed 2026-11-04. No new bypass of a closed gap was found.
 
 ## 8. Consistent by design
 
@@ -1107,10 +1096,9 @@ published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-
 
 **To the architectural audit (structural roots).**
 
-- `generated-contract-adoption-unverified` — the arch finding remains open at this snapshot; 70/72
-  steps are non-mechanical, 0/72 declare a content check, and the new `content_check` declaration is
-  shape-only. The tech finding `region-drift-hint-bulk-adopts-manual-steps` chains to it. This audit
-  records gap 33 and does not duplicate the finding.
+- `generated-contract-adoption-unverified` — the arch finding remains open: the 15 informational
+  steps still need the flag. The tech finding `region-drift-hint-bulk-adopts-manual-steps` chains to
+  it. This audit does not duplicate the finding.
 - `backups-restore-gate-env-coupling` — **new standalone lead.** `decisions.md` §Disaster Recovery
   Engine Boundary Contract says the destructive-restore gate becomes an explicit parameter on the
   restore request; `dr_engine/recovery.py:628-638` still reads the module-stemmed
@@ -1136,7 +1124,7 @@ published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-
   new finding.
 - `cli-prompt-guard-hand-list` (arch) — recorded as gap 32; current behavior conforms or is the
   documented operator exception.
-- `contract-content-check-unread` (tech) — recorded as gap 33; linked to the arch finding.
+- `contract-content-check-unread` (tech) — resolved 2026-11-04; gap 33 closed.
 - `region-drift-hint-bulk-adopts-manual-steps` (tech) — owned by the tech audit; not a sibling
   divergence and not duplicated here.
 - `notifications-admin-recipient-count` and `notifications-webhook-unmatched-event` (tech) — both
@@ -1205,10 +1193,6 @@ index-coverage check remains coherence gap 34.
    and are `RUNTIME_DATABASE_URL`/`RUNTIME_DB_ROLE`/`RUNTIME_DB_PASSWORD` accepted core-owned
    exceptions?** Ties to the naming draft G3/G4 and A/B.1. These are operator-facing persisted
    names, so a rename needs a migration/release note.
-4. **Should the new `content_check` be consumed by status/apply now, or is declaration-only
-   accepted for 0.90.0?** Ties to gap 33 and the arch finding. The answer decides whether the
-   `manual` class can be verified or remains a bulk-confirm path.
-
 ## 12. Reconciliation log
 
 **Snapshot:** `9b337c33` (v90), 2026-11-03; dirty audit deliverables excluded; prior report
@@ -1292,7 +1276,7 @@ row is `verification: unknown` and excluded from current confirmed counts except
 `planning/naming-conventions.md` beside `planning/beta-site-migration.md`; the navigation claim is
 true. No index-coverage check was added, so coherence gap 34 remains open.
 
-**Gap reconciliation:** 21, 22, 23, 25, 26, 28, 29, 30, 31 remain closed; 32–34 are new open guard
+**Gap reconciliation:** 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 are closed; 32 and 34 are open guard
 gaps. No resolved item regressed. The prior report's header SHA is stale relative to its own content
 (it names `1edc5293` but its resolutions were committed in `bbdd7b67`/`d07a9718`); this report uses
 `9b337c33` and records the content revision in the source basis.
