@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
+from quickscale_core.apply.intent import ApplyIntentRecord
 from quickscale_core.apply.ledger import (
     LedgerError,
     LedgerManager,
@@ -643,3 +644,62 @@ class TestAF5ResumeCheckpoint:
             ResumeCheckpoint.from_dict(
                 {"resume_step_id": _FIRST_STEP_ID, "suspend_after_step_id": ""}
             )
+
+
+class TestApplyIntentLedgerSchema:
+    """The optional intent section is additive and format-versioned (SA347a)."""
+
+    def test_legacy_ledger_without_intent_loads(self, tmp_path: Path) -> None:
+        _write_yaml(
+            tmp_path / ".quickscale" / "apply-recovery.yml", _minimal_ledger_dict()
+        )
+
+        loaded = LedgerManager(tmp_path).load()
+
+        assert loaded is not None
+        assert loaded.intent is None
+
+    def test_intent_round_trip(self, tmp_path: Path) -> None:
+        record = ApplyIntentRecord(digest="a" * 64)
+        manager = LedgerManager(tmp_path)
+
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+                intent=record,
+            )
+        )
+        loaded = manager.load()
+
+        assert loaded is not None
+        assert loaded.intent == record
+        assert loaded.to_dict()["intent"] == {"format": 1, "digest": "a" * 64}
+
+    def test_intent_is_omitted_when_absent(self) -> None:
+        ledger = RecoveryLedger(git_index_checkpoint=_GIT_INDEX_CHECKPOINT)
+
+        assert "intent" not in ledger.to_dict()
+
+    def test_non_mapping_intent_raises(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["intent"] = "not-a-mapping"
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="Invalid apply intent section"):
+            LedgerManager(tmp_path).load()
+
+    def test_null_intent_raises(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["intent"] = None
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="must be a mapping"):
+            LedgerManager(tmp_path).load()
+
+    def test_newer_intent_format_is_refused(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["intent"] = {"format": 2, "digest": "a" * 64}
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="newer QuickScale"):
+            LedgerManager(tmp_path).load()

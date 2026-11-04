@@ -116,6 +116,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Tenant scope cleanup keeps the prior context.** `org_scope()` restores the prior organization
     ContextVar and PostgreSQL tenant setting when setup, body, or cleanup fails, and a later
     no-context query fails closed instead of retaining the departed organization.
+  - **Apply recovery records its desired intent.** The recovery ledger can carry a canonical,
+    nonsecret digest of the desired configuration and execution choices, keeps it across
+    checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale
+    rather than reading it.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

@@ -69,7 +69,8 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
   around every `state.yml` read/modify/write so concurrent `apply` fails closed
   instead of racing
 - ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds only the
-  saga-model resume checkpoint and diagnostic progress, and
+  saga-model resume checkpoint, diagnostic progress, and the optional apply-intent
+  identity (a nonsecret digest of the desired inputs and execution choices), and
   `.quickscale/update-journal.yml` holds only an interrupted update's pre-pull
   commit and module targets; the next update resumes that set and applied state
   stays in `.quickscale/state.yml`

@@ -20,6 +20,12 @@ AF6 Phase 1 adds the step-extraction boundary at
 this package are forward-looking shims so that Phase 2 callers can
 import them via ``quickscale_core.apply`` without changing import paths.
 
+SA347a adds the canonical apply-intent value and its ledger record:
+:class:`~quickscale_core.apply.intent.ApplyIntent`,
+:class:`~quickscale_core.apply.intent.ApplyIntentRecord`, and the
+:func:`~quickscale_core.apply.intent.build_apply_intent` /
+:func:`~quickscale_core.apply.intent.classify_intent` helpers.
+
 AF6 Phase 2 extracts the 16 apply step bodies into
 :mod:`~quickscale_core.apply.steps`.  The step body functions are
 re-exported here for Phase 3 callers that need them from the package root.
@@ -34,6 +40,15 @@ from quickscale_core.apply.executor import (
     ApplyExecutor,
     advance_resume_checkpoint,
     resolve_resume_step,
+)
+from quickscale_core.apply.intent import (
+    INTENT_FORMAT_VERSION,
+    ApplyIntent,
+    ApplyIntentError,
+    ApplyIntentRecord,
+    IntentMatch,
+    build_apply_intent,
+    classify_intent,
 )
 from quickscale_core.apply.ledger import (
     LedgerError,
@@ -76,7 +91,11 @@ from quickscale_core.apply.steps import (
 
 __all__ = [
     "APPLY_STEPS",
+    "INTENT_FORMAT_VERSION",
     "ApplyExecutor",
+    "ApplyIntent",
+    "ApplyIntentError",
+    "ApplyIntentRecord",
     "ENV_EXAMPLE_MODULE_SPECS",
     "ApplyStep",
     "ApplyStepProtocol",
@@ -84,6 +103,7 @@ __all__ = [
     "EnvExampleModuleSpec",
     "EnvExampleSyncResult",
     "GitIndexSnapshot",
+    "IntentMatch",
     "LedgerError",
     "LedgerManager",
     "RecoveryLedger",
@@ -94,6 +114,8 @@ __all__ = [
     "StepProgress",
     "StepReporter",
     "advance_resume_checkpoint",
+    "build_apply_intent",
+    "classify_intent",
     "render_env_example_block",
     "resolve_resume_step",
     "step_analytics_env_sync",

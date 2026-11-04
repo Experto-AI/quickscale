@@ -19,9 +19,13 @@ Design invariants
 * **Checkpoint writes are atomic.**  Each call to :meth:`checkpoint_step`
   reads-modifies-writes the ledger file atomically via
   :class:`~quickscale_core.apply.ledger.LedgerManager`.
-* **The ledger is not a state owner.**  Checkpoints record progress and the
-  resume pointer only; applied state is read from ``.quickscale/state.yml`` on
-  every resume.
+* **The ledger is not a state owner.**  Checkpoints record progress, the
+  resume pointer and the optional apply-intent identity only; applied state is
+  read from ``.quickscale/state.yml`` on every resume.
+* **Intent survives checkpoints.**  When the loaded ledger carries an
+  :class:`~quickscale_core.apply.intent.ApplyIntentRecord`, every checkpoint
+  rewrite carries it forward unchanged, so a crash cannot silently unbind the
+  completed prefix from the desired configuration.
 
 No imports from ``quickscale_cli`` are permitted here; this module is pure
 ``quickscale_core`` domain code.
@@ -215,8 +219,10 @@ class ApplyExecutor:
         This reads the current recovery ledger, adds a
         :class:`StepProgress` entry for *step*, advances the
         :class:`ResumeCheckpoint` to the next step, and saves atomically.
-        Applied state stays in ``.quickscale/state.yml``; the ledger only
-        records where execution stopped.
+        The ledger's apply-intent record, when one is present, is carried
+        forward unchanged.  Applied state stays in ``.quickscale/state.yml``;
+        the ledger only records where execution stopped and what it was
+        applying.
 
         Args:
             step: The step that just completed.
@@ -278,6 +284,7 @@ class ApplyExecutor:
         ledger = RecoveryLedger(
             resume_checkpoint=new_checkpoint,
             step_progress=merged_progress,
+            intent=existing.intent if existing is not None else None,
             git_index_checkpoint=gic,
         )
 

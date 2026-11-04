@@ -4,7 +4,10 @@ The recovery ledger is a YAML file (``.quickscale/apply-recovery.yml``) that
 records *where an interrupted apply stopped*: the resume checkpoint, the git
 index checkpoint captured at the post-embed boundary, and optional diagnostic
 step-progress entries keyed by the stable
-:data:`~quickscale_core.apply.step.APPLY_STEPS` step ids.
+:data:`~quickscale_core.apply.step.APPLY_STEPS` step ids.  Since SA347 it also
+carries the optional canonical apply-intent identity
+(:class:`~quickscale_core.apply.intent.ApplyIntentRecord`) for the pre-effect
+resume gate to compare before a completed prefix is reused.
 
 Design invariants
 -----------------
@@ -45,6 +48,7 @@ from typing import Any
 
 import yaml
 
+from quickscale_core.apply.intent import ApplyIntentError, ApplyIntentRecord
 from quickscale_core.apply.step import APPLY_STEPS
 from quickscale_core.schema.state_schema import StateError
 
@@ -283,11 +287,17 @@ class RecoveryLedger:
         step_progress: Optional mapping of step_id to
             :class:`StepProgress`.  May be empty or absent (``None``);
             both are treated as valid.  **Diagnostic-only.**
+        intent: Optional canonical apply-intent identity
+            (:class:`~quickscale_core.apply.intent.ApplyIntentRecord`).
+            Absent in pre-SA347 ledgers; retained across checkpoints and
+            removed with the ledger on completion.  It binds the completed
+            prefix to the desired configuration; it is not applied state.
     """
 
     git_index_checkpoint: str
     resume_checkpoint: ResumeCheckpoint | None = field(default=None)
     step_progress: dict[str, StepProgress] | None = field(default=None)
+    intent: ApplyIntentRecord | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to a YAML-friendly mapping suitable for atomic write."""
@@ -295,6 +305,9 @@ class RecoveryLedger:
 
         if self.resume_checkpoint is not None:
             data["resume_checkpoint"] = self.resume_checkpoint.to_dict()
+
+        if self.intent is not None:
+            data["intent"] = self.intent.to_dict()
 
         if self.step_progress:
             data["step_progress"] = [
@@ -349,9 +362,11 @@ class LedgerManager:
         Raises:
             LedgerError: If the file exists but is malformed or inconsistent.
                 "Inconsistent" includes: not a YAML mapping, missing the
-                required ``git_index_checkpoint`` field, or ``step_progress``
+                required ``git_index_checkpoint`` field, ``step_progress``
                 containing a step id that is not in the
-                :data:`~quickscale_core.apply.step.APPLY_STEPS` registry.
+                :data:`~quickscale_core.apply.step.APPLY_STEPS` registry, or an
+                ``intent`` section this reader cannot interpret (including a
+                format written by a newer QuickScale).
         """
         if not self.ledger_file.exists():
             return None
@@ -405,7 +420,9 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     ``git_index_checkpoint`` is **required** — present ledgers that omit the
     field raise :class:`LedgerError`.  Older ledgers that still carry an
     applied-state section load with that section ignored; ``state.yml`` is the
-    only source of applied state.
+    only source of applied state.  An ``intent`` section is optional but, when
+    present, must be a supported :class:`ApplyIntentRecord`; a newer format is
+    refused so an incompatible reader never ignores identity it cannot check.
 
     Raises:
         LedgerError: On any structural or consistency violation.
@@ -427,6 +444,14 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     if raw_rc is not None:
         resume_checkpoint = _parse_resume_checkpoint(raw_rc)
 
+    # --- Optional apply-intent identity (SA347, absent in older ledgers) -
+    intent: ApplyIntentRecord | None = None
+    if "intent" in raw:
+        try:
+            intent = ApplyIntentRecord.from_dict(raw["intent"])
+        except ApplyIntentError as exc:
+            raise LedgerError(f"Invalid apply intent section: {exc}") from exc
+
     # --- Required git_index_checkpoint field ----------------------------
     raw_gic = raw.get("git_index_checkpoint")
     if not isinstance(raw_gic, str) or not raw_gic:
@@ -438,6 +463,7 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     return RecoveryLedger(
         resume_checkpoint=resume_checkpoint,
         step_progress=step_progress,
+        intent=intent,
         git_index_checkpoint=raw_gic,
     )
 

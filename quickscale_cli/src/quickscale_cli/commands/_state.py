@@ -392,8 +392,9 @@ def _save_apply_recovery_state(
     the F12.1e contract fails hard when the checkpoint reference is unavailable.
 
     The ledger never carries applied state; ``state.yml`` is the single owner.
-    Existing resume-checkpoint and step-progress metadata are carried forward
-    so a recovery rewrite does not discard where execution stopped.
+    Existing resume-checkpoint, step-progress and apply-intent metadata are
+    carried forward so a recovery rewrite does not discard where execution
+    stopped or the desired configuration it was applying.
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
@@ -412,6 +413,7 @@ def _save_apply_recovery_state(
             step_progress=(
                 existing_ledger.step_progress if existing_ledger is not None else None
             ),
+            intent=(existing_ledger.intent if existing_ledger is not None else None),
             git_index_checkpoint=normalized_tree_id,
         )
         mgr.save(ledger)
@@ -460,6 +462,7 @@ def _mark_apply_in_progress(
             step_progress=(
                 existing_ledger.step_progress if existing_ledger is not None else None
             ),
+            intent=(existing_ledger.intent if existing_ledger is not None else None),
             git_index_checkpoint=normalized_tree_id,
         )
         mgr.save(ledger)

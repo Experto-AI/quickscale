@@ -74,10 +74,9 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA348 (a) | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | — | C |
 | SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | SA353 | D |
 | SA348 (b) | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
-| SA347 (a) | arch `apply-resume-unbound-intent` — intent value and ledger | 2-full | 3 | — | D |
 | SA348 (c) | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
 | SA354 (a) | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
-| SA347 (b) | arch `apply-resume-unbound-intent` — pre-effect enforcement and recovery | 2-full | 3 | SA347 (a) | E |
+| SA347 (b) | arch `apply-resume-unbound-intent` — pre-effect enforcement and recovery | 2-full | 3 | — | E |
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
 | SA354 (b) | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
 | SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | SA347 (b) | F |
@@ -112,7 +111,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 |---|---|---|---|---|
 | 1 | SA351 | yes | after registry/projection controls | after review and gates |
 | 2 | SA348 | yes | after SaaS creation/selection controls | after review and gates |
-| 3 | SA347 (a) | yes | after intent/ledger controls | after review and gates |
+| 3 | SA347 (b) | yes | after intent/ledger controls | after review and gates |
 
 ### Ownership and merge coordination
 
@@ -293,19 +292,17 @@ resolved merely because these tasks pass.
   Use the architecture audit's bounded immutable-intent option, not a new per-step workflow engine.
   Two tasks separate compatible metadata preparation from caller enforcement:
 
-  - (a) **Intent value/ledger contract.** Own core apply ledger/types, canonicalization and schema tests.
-    Discover all desired inputs and execution choices affecting the 16-step workflow; persist a
-    canonical nonsecret digest distinct from applied state. Define same/mismatched/legacy intent,
-    crash retention, completion cleanup and incompatible-reader refusal. Acceptance: semantically
-    equivalent inputs compare equal; mutable option/module/execution-choice changes differ; no
-    credentials are persisted. Land additive reader/writer support before enforcement.
+  - [x] (a) **Intent value/ledger contract (Tier 2-full).** Delivered additively in core:
+    manifest-resolved desired/execution digest, format-versioned ledger record, writer
+    retention and schema tests.
   - (b) **Pre-effect resume enforcement.** Own CLI context/steps/finalization and end-to-end recovery
-    fixtures. Use one gate before embedding or any skip/finalization. Refuse changed/unidentified
-    intent with an explicit recover-original or checked fresh-plan path; do not auto-reset uncertain
-    local/remote effects. Acceptance: interrupted-boundary tests for mutable option, added module and
-    changed execution choice cannot reach suffix effects or success under old intent. Same-intent
-    retries preserve state hashes, user edits, adoption IDs and late confirmation. Include legacy-ledger
-    and downgrade refusal controls, and operator recovery guidance.
+    fixtures, including carrying the bound intent through every recovery-ledger rewrite. Use one gate
+    before embedding or any skip/finalization. Refuse changed/unidentified intent with an explicit
+    recover-original or checked fresh-plan path; do not auto-reset uncertain local/remote effects.
+    Acceptance: interrupted-boundary tests for mutable option, added module and changed execution
+    choice cannot reach suffix effects or success under old intent. Same-intent retries preserve state
+    hashes, user edits, adoption IDs and late confirmation. Include legacy-ledger and downgrade refusal
+    controls, and operator recovery guidance.
 
 - [ ] **SA350 — Make terminal CLI and batch outcomes truthful.**
 
