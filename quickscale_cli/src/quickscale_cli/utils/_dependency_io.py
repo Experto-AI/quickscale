@@ -72,6 +72,26 @@ def resolve_embedded_module_install_path(
     return None
 
 
+def resolve_embedded_module_dependency_identity(
+    project_path: Path, module: str
+) -> tuple[str, Path] | None:
+    """Return the Poetry package name and install path for an embedded module.
+
+    The identity is resolved from the module's own ``pyproject.toml`` before
+    its tree is deleted, so module removal can identify exactly the managed
+    project dependency that ``sync_project_module_dependencies`` added.  A
+    module without an installable package has no managed dependency entry.
+    """
+    install_path = resolve_embedded_module_install_path(project_path, module)
+    if install_path is None:
+        return None
+
+    module_pyproject_path = install_path / "pyproject.toml"
+    module_pyproject = _load_toml_file(module_pyproject_path)
+    package_name = _load_project_name(module_pyproject_path, module_pyproject, module)
+    return package_name, install_path
+
+
 def _load_toml_file(path: Path) -> dict[str, Any]:
     """Load a TOML document from disk."""
     try:

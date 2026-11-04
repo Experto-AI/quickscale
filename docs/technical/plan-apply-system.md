@@ -17,7 +17,7 @@ QuickScale implements a Terraform-style plan/apply workflow for project configur
 | `quickscale plan --reconfigure` | Reconfigure existing modules |
 | `quickscale apply [config]` | Execute configuration (default: `quickscale.yml`) |
 | `quickscale status` | Show current vs desired state |
-| `quickscale remove <module>` | Remove embedded module |
+| `quickscale remove <module>` | Remove an embedded module and its managed dependency |
 
 Full CLI surface: [implementation_contract.md § CLI Commands](implementation_contract.md#cli-command-matrix). Interactive mode is the default; `--yes`/`--non-interactive` accepts each prompt's declared default for unattended runs.
 
