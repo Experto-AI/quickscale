@@ -70,7 +70,24 @@ def present_region_markers(project_path: Path) -> frozenset[tuple[str, str]]:
     )
 
 
-def check_is_deterministically_written(
+def _repairable_by_region(
+    failure: ContentCheckResult,
+    *,
+    rendered_regions: Mapping[tuple[str, str], str],
+    present_regions: frozenset[tuple[str, str]],
+) -> bool:
+    """Return whether a pending region sync restores *failure*'s target text."""
+    if failure.contains is None:
+        return False
+    return any(
+        region.relative_path == failure.path
+        and (region.relative_path, region.title) in present_regions
+        and failure.contains in rendered_regions[(region.relative_path, region.title)]
+        for region in REGIONS
+    )
+
+
+def _deferred_by_deterministic_write(
     failure: ContentCheckResult,
     *,
     managed_paths: frozenset[str],
@@ -92,14 +109,59 @@ def check_is_deterministically_written(
         return True
     if failure.path in managed_paths:
         return True
-    if failure.contains is None:
-        return False
-    return any(
-        region.relative_path == failure.path
-        and (region.relative_path, region.title) in present_regions
-        and failure.contains in rendered_regions[(region.relative_path, region.title)]
-        for region in REGIONS
+    return _repairable_by_region(
+        failure,
+        rendered_regions=rendered_regions,
+        present_regions=present_regions,
     )
+
+
+def _without_deferred_failures(
+    failures: tuple[ContentCheckResult, ...],
+    state: QuickScaleState,
+    project_path: Path,
+    *,
+    region_modules: Iterable[str] | None,
+    adopted_steps: Iterable[str] = (),
+) -> tuple[ContentCheckResult, ...]:
+    """Drop the failures the pending deterministic write satisfies.
+
+    An embedded module's own source is deferred for every step: an update
+    pulls it after the preflight, and the recorder verifies it after that
+    pull.  An unadopted managed-file or region target is deferred because the
+    command writes it.  An **adopted** safety check is deferred only when a
+    present region's rendered body demonstrably carries the required text: the
+    region sync restores exactly that content, and the post-write check
+    re-verifies it strictly.  An adopted managed file or a region whose render
+    does not supply the text stays refusing, because the command's write
+    cannot be assumed to restore it.
+    """
+    if not failures:
+        return failures
+    adopted = set(adopted_steps)
+    managed_paths = frozenset(
+        resolve_managed_file_paths(state.project.package, project_path)
+    )
+    rendered_regions = rewritten_region_texts(state, module_names=region_modules)
+    present_regions = present_region_markers(project_path)
+
+    def _deferred(failure: ContentCheckResult) -> bool:
+        if failure.path.startswith("modules/"):
+            return True
+        if failure.step_id in adopted:
+            return _repairable_by_region(
+                failure,
+                rendered_regions=rendered_regions,
+                present_regions=present_regions,
+            )
+        return _deferred_by_deterministic_write(
+            failure,
+            managed_paths=managed_paths,
+            rendered_regions=rendered_regions,
+            present_regions=present_regions,
+        )
+
+    return tuple(failure for failure in failures if not _deferred(failure))
 
 
 def manual_content_failures(
@@ -119,14 +181,16 @@ def manual_content_failures(
     *include_unadopted*, so a non-confirming run keeps the vintage-gap
     message instead of a content-check message.
 
-    *writes_managed_files* drops an **unadopted** failure whose target the
-    calling apply or update run is about to rewrite; the recorder verifies
-    those after the deterministic write.  An unadopted check on an embedded
-    module's own source (``modules/...``) is dropped for the same reason: an
-    update installs that source after the preflight, and the recorder verifies
-    it once the pull has landed, whether or not the step is recorded.  An
-    adopted module-scoped check on a managed file or region is never dropped:
-    the command's write cannot be assumed to restore it.
+    *writes_managed_files* drops a failure whose target the calling apply or
+    update run is about to rewrite: a managed file, a present region body, or
+    an embedded module's own source.  The recorder verifies those after the
+    deterministic write, and an update's pull installs the module source
+    whether or not the step is recorded.  An adopted module-scoped check is
+    kept when its target is a managed file, or a region whose rendered body
+    cannot supply the required text: the command's write cannot be assumed to
+    restore those.  An adopted region check whose present body render does
+    supply the text is deferred to that sync and re-verified afterwards
+    (SA336c4).
     """
     steps = tuple(project_steps)
     adopted = set(state.project.adopted_contract_steps or ())
@@ -141,23 +205,54 @@ def manual_content_failures(
     if not include_unadopted:
         failures = tuple(failure for failure in failures if failure.step_id in adopted)
     if writes_managed_files and failures:
-        managed_paths = frozenset(
-            resolve_managed_file_paths(state.project.package, project_path)
-        )
-        rendered_regions = rewritten_region_texts(state, module_names=region_modules)
-        present_regions = present_region_markers(project_path)
-        failures = tuple(
-            failure
-            for failure in failures
-            if not failure.path.startswith("modules/")
-            and (
-                failure.step_id in adopted
-                or not check_is_deterministically_written(
-                    failure,
-                    managed_paths=managed_paths,
-                    rendered_regions=rendered_regions,
-                    present_regions=present_regions,
-                )
-            )
+        failures = _without_deferred_failures(
+            failures,
+            state,
+            project_path,
+            region_modules=region_modules,
+            adopted_steps=adopted,
         )
     return failures
+
+
+def recordable_manual_step_ids(
+    state: QuickScaleState,
+    project_steps: Iterable[ProjectContractStep],
+    project_path: Path,
+    *,
+    writes_managed_files: bool,
+    region_modules: Iterable[str] | None = None,
+) -> tuple[str, ...]:
+    """Return unadopted manual steps an automatic run can record.
+
+    A step is recordable when every applicable target already verifies, or
+    when the pending deterministic write can install a failing target: an
+    update's embedded-module pull, or the apply/update managed-file and region
+    sync.  A step whose target the run cannot rewrite stays out, so the
+    automatic path records a claim only when the project carries it
+    (SA336c4).
+    """
+    steps = tuple(project_steps)
+    adopted = set(state.project.adopted_contract_steps or ())
+    failures = failed_content_checks(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=adopted,
+    )
+    if writes_managed_files and failures:
+        failures = _without_deferred_failures(
+            failures,
+            state,
+            project_path,
+            region_modules=region_modules,
+        )
+    failed_step_ids = {failure.step_id for failure in failures}
+    return tuple(
+        step.id
+        for step in steps
+        if step.step_class == "manual"
+        and step.id not in adopted
+        and step.id not in failed_step_ids
+    )

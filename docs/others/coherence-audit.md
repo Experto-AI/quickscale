@@ -66,7 +66,8 @@ package `__version__`, all 12 `pyproject.toml`, all three package `pyproject.tom
 migration history is frozen from 0.89.0; applied migration files are append-only. Generated projects
 are user-owned after generation with a managed-file subset; the theme is user-owned. The contract
 declaration now carries a per-step ownership class (`managed`, `region`, `manual`,
-`informational`), a `step_classes_since` boundary, and an optional `content_check` for manual steps.
+`package`, `informational`), a `step_classes_since` boundary, and an optional `content_check` for
+manual steps.
 No rolling-deploy, downgrade, or permanent-backcompat promise is made beyond the declared contract
 vintages and `project_contract.yml` steps. The CLI's automated surface promises one
 `--yes`/`--non-interactive` flag and a 0/1/2 exit-code contract for `plan`, `apply`, `update`, and
@@ -748,15 +749,15 @@ the CI/Makefile are U1 user-owned. The generated regions are the only managed po
 
 | Variant | Count / members | Effective value | Evidence | State |
 |---|---|---|---|---|
-| Declared steps | 72/72 | 55 `manual`, 15 `informational`, 2 `managed`, 0 `region` | `project_contract.yml`; `CONTRACT_STEP_CLASSES` | present |
+| Declared steps | 72/72 | 55 `manual`, 13 `informational`, 2 `package`, 2 `managed`, 0 `region` | `project_contract.yml`; `CONTRACT_STEP_CLASSES` | present |
 | Step ids unique in the adopted-step namespace | 72/72 | no duplicate; the four module `contract_vintage` ids are unique against all 72 | `project_contract.yml`; `*/module.yml`; `check_project_contract_vintage.py` | present |
 | `content_check` declared | 55/55 manual | adoption evaluates it before the state write | `project_contract.yml`; `contracts/adoption_verification.py`; `contract_vintage.py` | present |
 | New manual step requires a check | applies from `step_classes_since: 0.90.0` | the gate requires a check on a newly declared manual step | `_vintage_classes.py:330-420`; `project_contract.yml` comment | present |
-| Mechanical adoption | 2 managed + 0 region | `apply`/`update` record managed/region steps after the deterministic write; the 15 informational steps still need the flag | `contract_vintage.py:278-348`; arch finding `generated-contract-adoption-unverified` | partial |
+| Verified adoption | 2 managed + 0 region | `apply`/`update` record managed/region steps after the deterministic write, every verified manual step, every informational step, and a pin-proven package step with no flag; `--confirm-contract-adoption` records only passing steps and names each failing target | `contract_vintage.py`; arch finding `generated-contract-adoption-unverified` | present |
 | Region hashes in applied state | 5 region definitions | `managed_regions` records the body hash per `path::title`; absent/malformed markers are reported | `project_state_hashes.py:135-230`; `state_schema.py:352-368`; `_status_diagnostics.py` | present |
 
 **Already consistent (keep):** every step carries a valid class; each class is one of the closed
-four; the class names agree between the packaged schema and the gate's pinned literals; the
+five; the class names agree between the packaged schema and the gate's pinned literals; the
 managed/region destination sets are pinned by tests; the step count in
 `migration_upgrade_path.md` (72 steps / 135 sub-steps) matches the declaration.
 
@@ -1096,9 +1097,10 @@ published gates) closed 2026-10-26; gap 26 (rule 30 core templates) closed 2026-
 
 **To the architectural audit (structural roots).**
 
-- `generated-contract-adoption-unverified` — the arch finding remains open: the 15 informational
-  steps still need the flag. The tech finding `region-drift-hint-bulk-adopts-manual-steps` chains to
-  it. This audit does not duplicate the finding.
+- `generated-contract-adoption-unverified` — the mechanism is resolved: verified manual steps and
+  informational steps record with no flag, the confirmation records only passing steps, and a
+  no-delta `apply` refreshes a drifted region. Only the end-to-end acceptance probe (SA336 d)
+  remains. This audit does not duplicate the finding.
 - `backups-restore-gate-env-coupling` — **new standalone lead.** `decisions.md` §Disaster Recovery
   Engine Boundary Contract says the destructive-restore gate becomes an explicit parameter on the
   restore request; `dr_engine/recovery.py:628-638` still reads the module-stemmed

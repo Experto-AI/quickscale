@@ -55,7 +55,9 @@ sub-steps** after SA333 and SA334 slices 1, 2 and 5. SA336(a) adds each step's o
 the manual content/hash-check rule, SA336(b) makes a managed/region step's deterministic write its
 adoption, SA336(c1) verifies every manual check before recording it and refuses an unchecked
 tenant-isolation lane, and SA336(c3) declares the checks on every manual step; none mints a step, so
-the count is unchanged. SA336(c2), (c4) and (d) remain. The target is zero: `website_migration` and
+the count is unchanged. SA336(c2) records a pin-proven package-only step with no flag, SA336(c4)
+records every verified manual and informational step automatically and gives a no-delta apply a
+non-bulk region refresh, and SA336(d) remains. The target is zero: `website_migration` and
 the playbook MUST absorb what the port did by hand.
 
 ## Port evidence — what the tool covered, what the port did by hand

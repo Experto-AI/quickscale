@@ -302,14 +302,35 @@ def _display_region_drift(diagnostics: dict) -> None:
         click.echo(f"     {entry['path']} [{entry['region']}]: {label}")
     if missing:
         click.echo(
-            "     Add each missing marker pair, then run "
-            "'quickscale apply --confirm-contract-adoption' (or 'quickscale "
-            "update' when the project embeds modules) to refresh and record "
-            "the region. That flag records every pending contract step, "
-            "including manual steps you have not completed; 'quickscale "
-            "status' lists the pending manual steps, so complete them first. "
-            "When a managed/region step is the only pending step, a plain "
-            "'quickscale apply' (or 'quickscale update') records it."
+            "     Add each missing marker pair, then run 'quickscale apply' "
+            "(or 'quickscale update' when the project embeds modules) to "
+            "refresh and record the region; no adoption flag is needed. A "
+            "body modified since the last apply is refreshed by the same "
+            "plain run, and 'quickscale status' lists any pending manual step "
+            "that still needs your edit."
+        )
+    malformed = [entry for entry in entries if entry["state"] == "markers_malformed"]
+    if malformed:
+        click.echo(
+            "     Fix each malformed marker pair first: a region-bearing file "
+            "must carry exactly one start marker and one end marker, in that "
+            "order, and the sync refuses a malformed pair. Then run "
+            "'quickscale apply' (or 'quickscale update' when the project "
+            "embeds modules) to refresh and record the region."
+        )
+    unreadable = [entry for entry in entries if entry["state"] == "unreadable"]
+    if unreadable:
+        click.echo(
+            "     Make each unreadable region file readable, then run "
+            "'quickscale apply' (or 'quickscale update' when the project "
+            "embeds modules) to refresh and record the region."
+        )
+    refreshable = [entry for entry in entries if entry["state"] == "modified"]
+    if refreshable:
+        click.echo(
+            "     Run 'quickscale apply' (or 'quickscale update' when the "
+            "project embeds modules) to refresh and record the region; no "
+            "adoption flag is needed."
         )
 
 

@@ -31,6 +31,7 @@ from quickscale_core.contracts.adoption_checks import (
 )
 from quickscale_core.contracts.adoption_verification import (
     manual_content_failures as _manual_content_failures,
+    recordable_manual_step_ids as _recordable_manual_step_ids,
 )
 from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.generator.project_blocks import (
@@ -183,6 +184,16 @@ def recorded_step_content_failures(
     )
 
 
+def _failure_lines(failures: Sequence[ContentCheckResult]) -> list[str]:
+    """Name each failing manual step and its target."""
+    lines: list[str] = []
+    for failure in failures:
+        target = failure.path or "<unresolved target>"
+        lines.append(f"  • {failure.step_id}: {target}")
+        lines.append(f"    - {failure.reason}")
+    return lines
+
+
 def _format_content_check_failures(
     failures: Sequence[ContentCheckResult],
 ) -> str:
@@ -190,15 +201,33 @@ def _format_content_check_failures(
     lines = [
         "Cannot record generated-project contract adoption: a manual step "
         "target does not carry the declared change.",
+        *_failure_lines(failures),
+        (
+            "\nComplete every named adoption step, then retry. "
+            f"{CONFIRM_CONTRACT_ADOPTION_OPTION} records only the steps whose "
+            "check passes, proceeds for this invocation, and leaves these "
+            f"steps unrecorded; {ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION} also "
+            "proceeds for one invocation without recording."
+        ),
     ]
-    for failure in failures:
-        target = failure.path or "<unresolved target>"
-        lines.append(f"  • {failure.step_id}: {target}")
-        lines.append(f"    - {failure.reason}")
-    lines.append(
-        "\nComplete every named adoption step, then retry with "
-        f"{CONFIRM_CONTRACT_ADOPTION_OPTION}."
-    )
+    return "\n".join(lines)
+
+
+def _format_adopted_check_failures(
+    failures: Sequence[ContentCheckResult],
+) -> str:
+    """Name an already-recorded step whose safety check no longer verifies."""
+    lines = [
+        "Cannot continue: a recorded generated-project contract step no longer "
+        "carries its declared safety contract.",
+        *_failure_lines(failures),
+        (
+            "\nRestore every named target before retrying. A recorded step's "
+            f"check is re-verified on every contract check; "
+            f"{CONFIRM_CONTRACT_ADOPTION_OPTION} never records over a failing "
+            "adopted check."
+        ),
+    ]
     return "\n".join(lines)
 
 
@@ -215,6 +244,7 @@ def enforce_contract_vintage(
     confirming: bool = False,
     project_path: Path | None = None,
     writes_managed_files: bool = False,
+    records_verified_steps: bool = False,
 ) -> None:
     """Refuse an operation when upgradable code outruns generated files.
 
@@ -224,15 +254,21 @@ def enforce_contract_vintage(
     set to the classes the project can actually write; a region step stays
     blocking while an existing region file lacks its marker pair, because the
     sync cannot refresh it.  A ``package`` step the installed lockstep pin
-    satisfies never blocks, on any command (SA336c2).  A ``manual`` or
-    ``informational`` step still blocks, as does every module vintage
-    requirement.
+    satisfies never blocks, on any command (SA336c2).
 
-    With *confirming*, an unadopted manual step's content/hash check is
-    verified against *project_path* before the acknowledgement is honoured:
-    a missing or unchanged target refuses the operation even when the
-    confirmation flag is set, so the flag never records an adoption the
-    project does not carry (SA336c).  *writes_managed_files* skips a check
+    With *records_verified_steps*, the command will record every step it can
+    prove with no flag (SA336c4): an ``informational`` step changes no
+    runtime behavior and needs no check, and a ``manual`` step whose declared
+    check passes is recorded.  Those steps therefore do not block, and a
+    manual step whose target the pending deterministic write can satisfy is
+    deferred to that write.  A manual step whose check still fails and that
+    the write cannot satisfy blocks a plain run.
+
+    With *confirming*, the one-invocation acknowledgement is honoured while a
+    manual check fails: the run proceeds and records only the steps whose
+    check passes, naming each failing file, and never records the rest
+    (SA336c4).  An adopted module-scoped safety check is still re-verified and
+    refuses a confirmation (SA336c).  *writes_managed_files* skips a check
     whose target is a managed file or marker-paired region, because this
     command rewrites it before the post-write recorder verifies it again.
     """
@@ -272,17 +308,37 @@ def enforce_contract_vintage(
                 for entry in steps_behind
                 if entry.get("id") not in satisfied_package_steps
             ]
+    if records_verified_steps:
+        automatic_steps = (
+            _automatic_step_ids(
+                declared_steps,
+                state,
+                project_path,
+                writes_managed_files=writes_managed_files,
+            )
+            if project_path is not None
+            else frozenset(
+                step.id for step in declared_steps if step.step_class == "informational"
+            )
+        )
+        steps_behind = [
+            entry for entry in steps_behind if entry.get("id") not in automatic_steps
+        ]
     if project_path is not None:
         failures = _manual_content_failures(
             state,
             declared_steps,
             project_path,
             writes_managed_files=writes_managed_files,
-            include_unadopted=confirming,
+            include_unadopted=False,
             region_modules=(set(manifests) if manifests is not None else None),
         )
-        if failures and (confirming or not acknowledged):
-            raise click.ClickException(_format_content_check_failures(failures))
+        adopted_steps = set(state.project.adopted_contract_steps or ())
+        adopted_failures = tuple(
+            failure for failure in failures if failure.step_id in adopted_steps
+        )
+        if adopted_failures and (confirming or not acknowledged):
+            raise click.ClickException(_format_adopted_check_failures(adopted_failures))
 
     if not steps_behind and not consumers_behind:
         return
@@ -329,9 +385,10 @@ def enforce_contract_vintage(
     click.echo(
         "\nComplete every adoption step before retrying. If those files are already "
         f"updated, re-run with {CONFIRM_CONTRACT_ADOPTION_OPTION} to record the "
-        f"adoption in .quickscale/state.yml, or with "
+        f"verified adoption in .quickscale/state.yml and proceed, or with "
         f"{ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION} to acknowledge the compatibility "
-        "boundary for this invocation only.",
+        "boundary for this invocation only. A failing manual target stays "
+        "unrecorded either way.",
         err=True,
     )
     raise click.Abort()
@@ -349,6 +406,7 @@ def enforce_shipped_contract_vintage(
     confirming: bool = False,
     project_path: Path | None = None,
     writes_managed_files: bool = False,
+    records_verified_steps: bool = False,
 ) -> None:
     """Enforce current shipped requirements for an existing project."""
     if state is None:
@@ -364,6 +422,7 @@ def enforce_shipped_contract_vintage(
         confirming=confirming,
         project_path=project_path,
         writes_managed_files=writes_managed_files,
+        records_verified_steps=records_verified_steps,
     )
 
 
@@ -375,8 +434,9 @@ class _ContractAdoption:
     adopted_steps: tuple[str, ...]
     recorded_steps: tuple[str, ...]
     already_recorded: bool
-    mechanical_only: bool = False
+    automatic: bool = False
     outstanding_steps: tuple[str, ...] = ()
+    failed_checks: tuple[ContentCheckResult, ...] = ()
 
     @property
     def complete(self) -> bool:
@@ -450,42 +510,144 @@ def pending_package_step_ids(
     )
 
 
-def _mechanical_adoption(
+def _unadopted_manual_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+) -> tuple[ContentCheckResult, ...]:
+    """Return the unrecorded manual steps whose declared check fails now."""
+    return failed_content_checks(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=state.project.adopted_contract_steps or (),
+    )
+
+
+def _automatic_step_ids(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+    *,
+    writes_managed_files: bool,
+) -> frozenset[str]:
+    """Return the unrecorded steps an automatic run records without a flag.
+
+    An ``informational`` step changes no runtime behavior and records with no
+    check; a ``manual`` step records only while every applicable target
+    verifies, or while the pending deterministic write can install the target
+    (SA336c4).  A package step is recorded separately from its pin proof.
+    """
+    adopted = set(state.project.adopted_contract_steps or ())
+    recordable_manual = set(
+        _recordable_manual_step_ids(
+            state,
+            steps,
+            project_path,
+            writes_managed_files=writes_managed_files,
+        )
+    )
+    return frozenset(
+        step.id
+        for step in steps
+        if step.id not in adopted
+        and (step.step_class == "informational" or step.id in recordable_manual)
+    )
+
+
+def pending_automatic_step_ids(
+    state: QuickScaleState | None,
+    project_path: Path | None,
+    *,
+    project_steps: Sequence[ProjectContractStep] | None = None,
+) -> tuple[str, ...]:
+    """Return the unrecorded steps a plain apply/update records with no flag."""
+    if not isinstance(state, QuickScaleState) or project_path is None:
+        return ()
+    steps = (
+        tuple(project_steps)
+        if project_steps is not None
+        else load_declared_project_steps()
+    )
+    automatic = _automatic_step_ids(
+        steps,
+        state,
+        project_path,
+        writes_managed_files=True,
+    )
+    return tuple(step.id for step in steps if step.id in automatic)
+
+
+def _automatic_adoption(
     steps: Sequence[ProjectContractStep],
     state: QuickScaleState,
     *,
+    project_path: Path | None,
     step_classes: frozenset[str],
-    package_step_ids: Iterable[str] = (),
 ) -> _ContractAdoption:
-    """Record the mechanical classes a deterministic write applied.
+    """Record every step the project proves without a confirmation flag.
 
-    A package-only step whose installed pin proves it is recorded on the same
-    path: it needs no write and no confirmation flag (SA336c2).
+    The automatic path records the mechanical classes a deterministic write
+    applied, any package-only step whose installed pin proves it, every
+    informational step, and every manual step whose declared check passes
+    (SA336b, SA336c2, SA336c4).  A failing manual step stays unrecorded and is
+    reported; the run itself decides whether that is fatal.
     """
-    recorded_package_ids = set(package_step_ids)
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
+    current = state.project.project_contract
+    automatic = (
+        _automatic_step_ids(
+            steps,
+            state,
+            project_path,
+            # Recording is a claim about the tree as it is now: a check the
+            # preflight deferred to a write is not proof until that write has
+            # happened.  The recorder runs after the deterministic write, so
+            # strict verification sees the final content (SA336c4).
+            writes_managed_files=False,
+        )
+        if project_path is not None
+        else frozenset()
+    )
+    package_ids = (
+        set(_satisfied_package_step_ids(steps, project_path))
+        if project_path is not None
+        else set()
+    )
+    failed_checks = (
+        _unadopted_manual_failures(steps, state, project_path)
+        if project_path is not None
+        else ()
+    )
     recorded_ids = [
         step.id
         for step in steps
-        if step.step_class in step_classes or step.id in recorded_package_ids
+        if step.step_class in step_classes
+        or step.step_class == "informational"
+        or step.id in automatic
+        or step.id in package_ids
     ]
     newly_recorded = tuple(
         step_id for step_id in recorded_ids if step_id not in adopted_set
     )
     adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
+    outstanding = tuple(step.id for step in steps if step.id not in set(adopted))
+    target_contract = _confirmed_target_contract(current, steps, not outstanding)
     adoption = _ContractAdoption(
-        target_contract=state.project.project_contract,
+        target_contract=target_contract,
         adopted_steps=tuple(adopted),
         recorded_steps=newly_recorded,
-        already_recorded=not newly_recorded,
-        mechanical_only=True,
-        outstanding_steps=tuple(
-            step.id for step in steps if step.id not in set(adopted)
-        ),
+        already_recorded=not newly_recorded and target_contract == current,
+        automatic=True,
+        outstanding_steps=outstanding,
+        failed_checks=failed_checks,
     )
-    if newly_recorded:
+    if adopted != adopted_before:
         state.project.adopted_contract_steps = adopted
+    if target_contract != current:
+        state.project.project_contract = target_contract
     return adoption
 
 
@@ -529,7 +691,13 @@ def _confirmed_adoption(
     project_path: Path,
     mechanical_classes: frozenset[str] | None,
 ) -> _ContractAdoption:
-    """Verify each manual target, then record the verified and written steps."""
+    """Verify each manual target, then record only the steps that pass.
+
+    An unadopted manual step whose check fails stays unrecorded and is
+    reported; the confirmation proceeds for this invocation but never records
+    an unverified claim (SA336c4).  An adopted module-scoped safety check is
+    still re-verified and refuses the confirmation (SA336c).
+    """
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
     current = state.project.project_contract
@@ -542,8 +710,15 @@ def _confirmed_adoption(
         adopted_steps=adopted_before,
         include_adopted_module_checks=True,
     )
-    if failures:
-        raise click.ClickException(_format_content_check_failures(failures))
+    adopted_failures = tuple(
+        failure for failure in failures if failure.step_id in adopted_set
+    )
+    if adopted_failures:
+        raise click.ClickException(_format_adopted_check_failures(adopted_failures))
+    failed_checks = tuple(
+        failure for failure in failures if failure.step_id not in adopted_set
+    )
+    failed_step_ids = {failure.step_id for failure in failed_checks}
 
     applied_mechanical = (
         mechanical_classes
@@ -553,9 +728,15 @@ def _confirmed_adoption(
     selected_ids = {
         step.id
         for step in steps
-        if step.step_class in {"manual", "informational"}
-        or step.step_class in applied_mechanical
+        if step.step_class == "informational" or step.step_class in applied_mechanical
     }
+    # A manual step records only while every applicable target verifies; a
+    # failing one stays outstanding even with the flag (SA336c4).
+    selected_ids.update(
+        step.id
+        for step in steps
+        if step.step_class == "manual" and step.id not in failed_step_ids
+    )
     # A satisfied package-only step is recorded on the confirmation path too;
     # an unsatisfied one stays outstanding even with the flag, because the pin
     # is its proof and the project does not carry it (SA336c2).
@@ -579,8 +760,9 @@ def _confirmed_adoption(
         adopted_steps=tuple(adopted),
         recorded_steps=newly_recorded,
         already_recorded=not newly_recorded and target_contract == current,
-        mechanical_only=False,
+        automatic=False,
         outstanding_steps=outstanding,
+        failed_checks=failed_checks,
     )
 
 
@@ -593,38 +775,32 @@ def apply_contract_adoption(
 ) -> _ContractAdoption | None:
     """Apply the declared project vintage to in-memory state.
 
-    With *step_classes*, this is the mechanical path: it records only the
-    declared project steps of those classes and leaves the vintage unchanged,
-    because the remaining manual and informational steps are still behind
-    (SA336b).  A package-only step the installed pin satisfies is recorded on
-    either path without the confirmation flag (SA336c2).
+    With *step_classes*, this is the automatic path: it records the declared
+    project steps of those classes, every informational step, every manual
+    step whose declared check passes, and any package-only step the installed
+    pin satisfies, with no confirmation flag (SA336b, SA336c2, SA336c4).  A
+    manual step whose check fails stays unrecorded and is reported.  The path
+    advances ``project_contract`` when it proves every declared step.
 
     Without *step_classes*, this is the explicit confirmation.  Each unadopted
-    manual step's content/hash check is verified against *project_path* first,
-    and an adopted module-scoped safety check is re-verified; a missing or
-    unchanged target raises instead of recording the step, so the confirmation
-    flag never bulk-adopts an unchecked change (SA336c).  The confirmation
-    records the verified manual steps, every informational step, and any
-    package step the installed pin satisfies, plus the mechanical steps this
-    run actually wrote, named by *mechanical_classes*.  It advances
-    ``project_contract`` only when every declared project step is recorded.
-    Callers that own the save report the result with
+    manual step's content/hash check is verified against *project_path*, and an
+    adopted module-scoped safety check is re-verified.  The confirmation
+    records only the steps whose check passes, every informational step, and
+    any package step the installed pin satisfies, plus the mechanical steps
+    this run actually wrote, named by *mechanical_classes*; a failing manual
+    step stays unrecorded and is reported instead of blocking the run
+    (SA336c4).  Callers that own the save report the result with
     :func:`report_contract_adoption`.
     """
     if not isinstance(state, QuickScaleState):
         return None
     steps = load_declared_project_steps()
     if step_classes is not None:
-        package_step_ids = (
-            _satisfied_package_step_ids(steps, project_path)
-            if project_path is not None
-            else ()
-        )
-        return _mechanical_adoption(
+        return _automatic_adoption(
             steps,
             state,
+            project_path=project_path,
             step_classes=step_classes,
-            package_step_ids=package_step_ids,
         )
     if project_path is None:
         raise click.ClickException(
@@ -639,17 +815,17 @@ def apply_contract_adoption(
     )
 
 
-def enforce_confirmed_adoption_content(
+def enforce_adoption_content(
     state: QuickScaleState | None,
     project_path: Path,
 ) -> None:
-    """Refuse a confirmed apply whose manual targets still fail after writes.
+    """Refuse a plain apply whose manual targets still fail after its writes.
 
     The preflight defers a check the managed-file or region sync is about to
     write.  This runs after that sync and before the destructive/remote phase,
-    so a deferred check the sync could not satisfy stops the run before Docker,
-    migrations, or deployment.  It verifies every manual step, including an
-    adopted module-scoped safety check, rather than trusting the ledger.
+    so a deferred check the sync could not satisfy stops a plain run before
+    Docker, migrations, or deployment.  A confirmation run proceeds by design
+    and reports the same failures without recording them (SA336c4).
     """
     if state is None:
         return
@@ -661,14 +837,36 @@ def enforce_confirmed_adoption_content(
         adopted_steps=state.project.adopted_contract_steps or (),
         include_adopted_module_checks=True,
     )
+    adopted_steps = set(state.project.adopted_contract_steps or ())
+    adopted_failures = tuple(
+        failure for failure in failures if failure.step_id in adopted_steps
+    )
+    if adopted_failures:
+        raise click.ClickException(_format_adopted_check_failures(adopted_failures))
     if failures:
         raise click.ClickException(_format_content_check_failures(failures))
 
 
+def _report_failed_checks(failures: Sequence[ContentCheckResult]) -> None:
+    """Name each manual step whose check failed and stayed unrecorded."""
+    click.secho(
+        "⚠️  These manual steps stay unrecorded:",
+        fg="yellow",
+        err=True,
+    )
+    for failure in failures:
+        target = failure.path or "<unresolved target>"
+        click.echo(f"  • {failure.step_id}: {target}", err=True)
+        click.echo(f"    - {failure.reason}", err=True)
+
+
 def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
     """Print the outcome of an adoption applied to already-saved state."""
+    if adoption.failed_checks:
+        _report_failed_checks(adoption.failed_checks)
+
     if adoption.already_recorded:
-        if adoption.mechanical_only:
+        if adoption.automatic:
             return adoption.target_contract
         if adoption.complete:
             click.secho(
@@ -684,29 +882,13 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
         click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
         return adoption.target_contract
 
-    if adoption.mechanical_only:
-        click.secho(
-            "✅ Recorded generated-project contract steps: "
-            + ", ".join(adoption.recorded_steps),
-            fg="green",
-        )
-        return adoption.target_contract
-
-    if not adoption.complete:
-        click.secho(
-            "✅ Recorded verified generated-project contract steps.",
-            fg="green",
-        )
-        click.echo(f"   Adopted steps: {', '.join(adoption.recorded_steps)}")
-        click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
-        return adoption.target_contract
-
     click.secho(
-        f"✅ Recorded generated-project contract adoption: {adoption.target_contract}",
+        "✅ Recorded generated-project contract steps: "
+        + ", ".join(adoption.recorded_steps),
         fg="green",
     )
-    if adoption.recorded_steps:
-        click.echo(f"   Adopted steps: {', '.join(adoption.recorded_steps)}")
+    if not adoption.complete:
+        click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
     return adoption.target_contract
 
 
@@ -717,18 +899,23 @@ def record_contract_adoption(
     step_classes: frozenset[str] | None = None,
     mechanical_classes: frozenset[str] | None = None,
 ) -> str | None:
-    """Record the declared project vintage after the user confirms adoption.
+    """Record the declared project vintage from the automatic or flag path.
 
-    With *step_classes*, only those mechanical steps are recorded and the
-    vintage is left unchanged (SA336b).
+    With *step_classes*, this is the automatic path: it records those
+    mechanical steps, every informational step, every manual step whose
+    declared check passes, and any package step the installed pin satisfies,
+    with no flag, and advances the vintage when every declared step is proven
+    (SA336b, SA336c2, SA336c4).
 
-    Without *step_classes*, every unadopted manual step's content/hash check
-    is verified against *project_path* first, and an adopted module-scoped
-    safety check is re-verified; a missing or unchanged target raises and
-    records nothing (SA336c).  The verified manual steps and the
-    informational steps are recorded, plus the mechanical steps named by
-    *mechanical_classes* (default: every mechanical class).  ``deploy`` passes
-    an empty set because it does not rewrite managed files or regions.
+    Without *step_classes*, this is the explicit confirmation.  An adopted
+    module-scoped safety check is re-verified and refuses the confirmation;
+    every unadopted manual step's content/hash check is evaluated, and only
+    the passing steps, the informational steps, and any package step the
+    installed pin satisfies are recorded, plus the mechanical steps named by
+    *mechanical_classes* (default: every mechanical class).  A failing manual
+    step stays unrecorded and is named; the run proceeds for this invocation
+    (SA336c4).  ``deploy`` passes an empty set because it does not rewrite
+    managed files or regions.
     """
     if state is None:
         return None
@@ -752,14 +939,14 @@ def record_contract_adoption(
     return report_contract_adoption(adoption)
 
 
-def apply_mechanical_contract_adoption(
+def apply_automatic_contract_adoption(
     state: QuickScaleState | None,
     project_path: Path,
 ) -> _ContractAdoption | None:
-    """Apply only the mechanical steps this project's write actually covered.
+    """Apply every step this project proves without the confirmation flag.
 
-    The project path is forwarded so a satisfied package-only step records on
-    the same path without the confirmation flag (SA336c2).
+    The project path is forwarded so a satisfying package-only pin and each
+    verified manual target record on the same path (SA336c2, SA336c4).
     """
     return apply_contract_adoption(
         state,
@@ -768,11 +955,11 @@ def apply_mechanical_contract_adoption(
     )
 
 
-def record_mechanical_contract_adoption(
+def record_automatic_contract_adoption(
     state: QuickScaleState | None,
     project_path: Path,
 ) -> str | None:
-    """Record only the mechanical steps the deterministic write applied."""
+    """Record the steps a plain apply/update proves without the flag."""
     return record_contract_adoption(
         state,
         project_path,

@@ -118,12 +118,13 @@ name the required `settings/production.py`, `settings/base.py`, `db/init.sql`, `
 local database, run the role/grant SQL from `OPERATIONS.md` with `<password>` set to the password in
 the adopted local `RUNTIME_DATABASE_URL`, or reset the disposable Compose database volume before
 starting services. After manually adopting every named surface, use
-`--acknowledge-contract-vintage` for that invocation, or `--confirm-contract-adoption` to record
-the adoption in `.quickscale/state.yml`. The confirming option verifies every unadopted manual
-step's declared content/hash check first and refuses a missing or unchanged target; deploy rewrites
-no managed file or region, so those steps stay outstanding for the next apply or update. Neither
-flag updates the user-owned files, and only the recording option advances the recorded contract so
-later commands no longer need a flag.
+`--acknowledge-contract-vintage` for that invocation, or `--confirm-contract-adoption` to proceed
+while recording the steps that verify in `.quickscale/state.yml`. The confirming option verifies
+every unadopted manual step's declared content/hash check and records only the passing steps; a
+missing or unchanged target stays unrecorded and is named, and does not block the deploy. Deploy
+rewrites no managed file or region, so those steps stay outstanding for the next apply or update.
+Neither flag updates the user-owned files, and only the recording option advances the recorded
+contract so later commands no longer need a flag.
 
 ## Manual Deployment (Alternative)
 

@@ -265,6 +265,42 @@ def detect_managed_region_drift(
     return drifted
 
 
+def region_refresh_pending(
+    project_path: Path,
+    managed_regions: MutableMapping[str, ManagedRegionRecord],
+) -> bool:
+    """Return whether a present managed region needs the sync to refresh it.
+
+    The caller is a no-delta ``quickscale apply`` deciding whether a plain run
+    has region work to do (SA336c4).  A region is pending when its file has a
+    complete marker pair and either no recorded body hash yet (a project
+    generated before region capture, or a marker pair the operator just
+    added) or a body that differs from the recorded hash.  A file without a
+    pair is not pending: the sync cannot refresh it, and ``quickscale status``
+    already reports the one-time marker-pair adoption.  A malformed pair is
+    likewise left to the sync's explicit failure.
+    """
+    base = Path(project_path)
+    for region in REGIONS:
+        path = base / region.relative_path
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        try:
+            body = region_body_from_text(text, region)
+        except ProjectBlockRegionError:
+            continue
+        if body is None:
+            continue
+        record = managed_regions.get(_region_key(region.relative_path, region.title))
+        if record is None or _region_body_digest(body) != record.hash:
+            return True
+    return False
+
+
 def record_managed_file_hashes(
     managed_files: MutableMapping[str, ManagedFileRecord],
     project_path: Path,

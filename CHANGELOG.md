@@ -61,19 +61,24 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     step without `--confirm-contract-adoption`, while `quickscale status` reports a missing
     marker pair or a modified region body as region drift.
   - **Manual contract steps are verified before adoption.** Every manual step declares one or more
-    targets with text or a SHA-256 digest, and `--confirm-contract-adoption` refuses while any
-    applicable target is missing or unchanged; the tenant-isolation step requires the generated
-    tests, Makefile target, CI job, and production serving contract when `orgs` is installed, is
-    re-verified on later contract checks, and `quickscale status` reports any recorded step whose
-    targets no longer verify.
+    targets with text or a SHA-256 digest; `quickscale apply` and `quickscale update` record the step
+    with no flag once every applicable target verifies, and `--confirm-contract-adoption` records
+    only the passing steps, proceeds for one invocation, and names each target that still fails. The
+    tenant-isolation step requires the generated tests, Makefile target, CI job, and production
+    serving contract when `orgs` is installed, is re-verified on later contract checks, and
+    `quickscale status` reports any recorded step whose targets no longer verify.
   - **Package-only contract steps record from the installed pin.** A contract step whose change
     ships entirely inside `quickscale-core` records itself when the project's lockstep
     `quickscale-core` pin already carries it, with no `--confirm-contract-adoption`; a step that
-    changes a project-owned file still requires the flag.
-  - **Region-drift help states the adoption flag's scope.** The `quickscale status` and apply
-    region warnings say `--confirm-contract-adoption` records every pending contract step and name
-    `quickscale status` as the list of manual steps to complete first, and a concurrent-apply retry
-    repeats the original command.
+    changes a project-owned file is `informational` when it has no runtime behavior or `manual` with
+    a content check, never `package`.
+  - **Informational steps record automatically.** A contract step that changes no generated-project
+    runtime behavior records itself on the next `quickscale apply` or `quickscale update` with no
+    confirmation flag.
+  - **A drifted managed region refreshes without a flag.** `quickscale status` still reports a
+    missing marker pair or a modified region body as region drift, and a plain `quickscale apply`
+    (or `quickscale update` when the project embeds modules) refreshes and records the region; the
+    region warnings no longer direct the operator to the adoption flag.
   - **The docs index links the naming-conventions draft.** Every tracked document under `docs/` is
     reachable from `docs/index.md`, including the naming census and its open decisions.
   - **Uploaded media is owner-scoped.** New blog, listing, avatar, and Markdown editor uploads are

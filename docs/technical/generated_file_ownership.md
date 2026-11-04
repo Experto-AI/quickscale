@@ -184,9 +184,9 @@ recipient-managed protected root files
 (``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the recipient's
 copies and never writes donor content over them, and a project does not
 hand-edit the files because the next apply that regenerates the managed files
-overwrites them (a plain no-delta apply regenerates them while a managed or
-region contract step is pending; otherwise ``quickscale apply
---confirm-contract-adoption`` does so without a configuration change).
+overwrites them (a plain no-delta apply regenerates them whenever a managed,
+region, informational, or verified manual contract step is pending, or a
+present managed region's body drifted, with no confirmation flag).
 
 ### Managed CI environment file
 

@@ -941,8 +941,29 @@ class TestStatusRegionDrift:
                 ("Makefile", "module make targets", "markers_missing"),
             }
 
+    def test_text_reports_a_malformed_marker_pair(self):
+        """A malformed pair gets a repair-first instruction, not a refresh claim."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_state(Path("."), project_contract="0.89.0")
+            Path("Makefile").write_text(
+                "USER_LINE := original\n"
+                "# QuickScale module make targets (managed)\n"
+                "RENDERED := content\n"
+            )
+
+            result = runner.invoke(status, [])
+
+            assert result.exit_code == 0, result.output
+            assert (
+                "Makefile [module make targets]: malformed marker pair" in result.output
+            )
+            assert "Fix each malformed marker pair first" in result.output
+            assert "exactly one start marker and one end marker" in result.output
+            assert "the sync refuses a malformed pair" in result.output
+
     def test_text_reports_a_missing_marker_pair(self):
-        """The text surface names the repair and the adoption flag's scope."""
+        """The text surface names the repair and the plain-command refresh."""
         runner = CliRunner()
         with runner.isolated_filesystem():
             self._write_state(Path("."), project_contract="0.89.0")
@@ -956,12 +977,9 @@ class TestStatusRegionDrift:
                 "Makefile [module make targets]: missing marker pair" in result.output
             )
             assert "Add each missing marker pair" in result.output
-            assert "records every pending contract step" in result.output
-            assert "'quickscale status' lists the pending manual steps" in result.output
-            assert (
-                "When a managed/region step is the only pending step, a plain "
-                "'quickscale apply'" in result.output
-            )
+            assert "then run 'quickscale apply'" in result.output
+            assert "no adoption flag is needed" in result.output
+            assert "'quickscale status' lists any pending manual step" in result.output
 
     def test_json_reports_a_modified_region_body(self):
         """A body edit is drift; an edit outside the markers is user-owned."""

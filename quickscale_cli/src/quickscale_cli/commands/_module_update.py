@@ -378,6 +378,7 @@ def _validate_update_preconditions(
         confirming=confirming,
         project_path=project_path,
         writes_managed_files=True,
+        records_verified_steps=True,
     )
 
     # Surface module version drift between state and legacy config.
@@ -1161,12 +1162,11 @@ def _finalize_update_set(
     if not _regenerate_update_wiring(project_path, state):
         return _UpdateOutcome([], [target.name for target in targets], False, True)
 
-    # SA336b: the regenerated managed wiring and regions are the adoption of
-    # a managed/region step, so record those classes even without the bulk
-    # confirmation flag.  SA336c: a confirmation verifies every unadopted
-    # manual target first and records only the verified steps, plus the
-    # mechanical classes this run wrote, then advances the vintage when the
-    # project is complete.
+    # SA336b/c2/c4: the regenerated managed wiring and regions are the
+    # adoption of a managed/region step, and a plain update also records a
+    # pin-proven package step, every verified manual target, and every
+    # informational step.  A confirmation records the same verified set and
+    # reports any failing manual target without recording it.
     adoption = (
         _contract_vintage.apply_contract_adoption(
             state,
@@ -1176,7 +1176,7 @@ def _finalize_update_set(
             ),
         )
         if confirm_contract_adoption
-        else _contract_vintage.apply_mechanical_contract_adoption(state, project_path)
+        else _contract_vintage.apply_automatic_contract_adoption(state, project_path)
     )
     _project_state_manager.ProjectStateManager(project_path).save_state(state)
     _module_update_io._commit_module_update_set(
@@ -1393,10 +1393,11 @@ def _report_update_outcome(outcome: _UpdateOutcome) -> None:
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Record all pending generated-project contract steps in "
-        ".quickscale/state.yml and proceed. Each unadopted manual step's "
-        "content/hash check is verified first; complete the manual steps "
-        "'quickscale status' lists before using this flag."
+        "Proceed for this invocation and record only the generated-project "
+        "contract steps whose check passes. Each unadopted manual step's "
+        "content/hash check is verified first; a failing step stays "
+        "unrecorded and is named, and no longer blocks this run. Complete the "
+        "manual steps 'quickscale status' lists to record them."
     ),
 )
 @_interaction.non_interactive_option

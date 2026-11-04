@@ -64,10 +64,11 @@ deploy it.
   `predeploy.sh` runs schema work; `Dockerfile` is non-root; the managed URLconf is the runtime
   route contract and `react_shell_view` is project-owned; generated error mail never invents a
   `<project>.com` sender.
-- Contract adoption: each declared step carries `managed`/`region`/`manual`/`informational`
-  ownership; `apply`/`update` record managed/region steps after the deterministic write; `manual`
-  and `informational` steps require the operator's confirmation; a manual step names a content/hash
-  check from `step_classes_since` onward.
+- Contract adoption: each declared step carries `managed`/`region`/`manual`/`package`/
+  `informational` ownership; `apply`/`update` record managed/region steps after the deterministic
+  write, a pin-proven package step, a verified manual step, and an informational step automatically;
+  `--confirm-contract-adoption` may proceed for one invocation while leaving a failing manual target
+  unrecorded; a manual step names a content/hash check from `step_classes_since` onward.
 - `quickscale plan/apply/update/remove` accept one `--yes`/`--non-interactive` flag; each prompt
   answers its declared default; a cancellation is exit 1, a usage error exit 2, success exit 0.
 - The generated-project contract is enforced by repository gates, not by prose alone.
@@ -252,19 +253,19 @@ Compact; each cell names the layer that supplies the safeguard, the finding ID f
 | Admin surfaces | staff + model perms | superuser policy for org data; request org selector | n/a | read-only snapshot admins; change views verified | operator default/notice verified; read-only union verified across all 8 subscribers; non-operators fail-closed |
 | Management commands | operator | `--confirm`/env gate, scheduled-off | dry-run on prune/restore | command-owned transactions | prior fixes re-verified |
 | CLI (plan/apply/update/remove) | local operator | confirmation + advisory lock | module-name/path validation; one `--yes` flag | apply backup/rollback; update journal | non-interactive path verified by tests; destructive/remote defaults are a watchlist item; the region hint states the adoption flag's scope |
-| Contract adoption (apply/update) | operator | step classes + confirmation | `content_check` parsed but not read (watchlist) | mechanical/region write then record | `apply --confirm` records the verified pending steps; the hint names the manual steps to complete first |
+| Contract adoption (apply/update) | operator | step classes + confirmation | 55/55 manual `content_check` values evaluated at adoption | verified manual, informational, package, and written managed/region steps record with no flag | `apply`/`update` record only passing proofs; `--confirm` proceeds while naming each failing target; the end-to-end probe remains (SA336 d) |
 | Uploads (blog/listings/storage) | session + member | org-scoped rows; public media by design | size/format/dimension checks before decode | object storage; org purge deletes declared media | prior fixes re-verified |
 | Tenant ORM/RLS | n/a | `TenantManager` + FORCE RLS | n/a | GUC per scope | prior fixes re-verified |
 | Caches / throttles | n/a | per-user/anon scopes | DRF rates | shared cache required | Redis client declared; prior fix verified |
 | Release pipeline | GitHub OIDC / tokens | least privilege, SHA pins | n/a | artifact promotion | verified; generated-project automation gate runs in a hosted job and the publish preflight, with the restricted profile provisioned |
 | Dependencies | n/a | lockfiles/pins | n/a | n/a | postcss advisory retired; lock read (zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, minimatch 11.0.3); no fresh audit |
 | Backups | n/a | operator/admin gate | checksum/format/migration identity/media capture | dump+sidecar; restore lease | prior fixes re-verified |
-| Status/drift diagnostics | n/a | read-only | region marker/body hash and managed-file drift | n/a | region drift verified; modified-region remediation has no safe refresh path |
+| Status/drift diagnostics | n/a | read-only | region marker/body hash and managed-file drift | n/a | region drift verified; a modified region refreshes on a plain `apply`/`update` |
 
 ## Fix order and batching
 
-**No open finding.** The region/apply remediation text and the `--confirm` help state the flag's
-scope, and the two pinned tests assert it. No other finding depended on it. The watchlist items are
+**No open finding.** The region/apply remediation text names the plain command, and the
+`--confirm` help states the per-step record, with the focused tests pinning both. No other finding depended on it. The watchlist items are
 not batched: `apply-yes-auto-confirms-destructive-remote` needs a product decision, not a patch. No conflicts
 between the closed finding and the watchlist.
 
@@ -272,9 +273,9 @@ between the closed finding and the watchlist.
 
 - **CLI / non-interactive path:** no open finding; the prompt routing, exit codes, cancellation
   path, `--yes` option, and the region-hint scope were read and the test suite passed.
-- **Contract adoption / status / regions:** no open finding; the mechanical write/record path,
-  region body hashes, drift diagnostics, class filtering, and the remediation text were read and
-  tested. The `content_check` field is the watchlist gap.
+- **Contract adoption / status / regions:** no open finding; the verified per-step record path,
+  region body hashes, drift diagnostics, class filtering, and the plain-command remediation text
+  were read and tested. The end-to-end acceptance probe (SA336 d) remains.
 - **Generated runtime/URLconf:** no open finding; shell routes are non-capturing and request-only,
   and `test_runtime_urls.py` resolves every shell path.
 - **Notifications:** no open finding; the untracked-event acknowledgement, signature-over-raw-body,
@@ -349,18 +350,10 @@ between the closed finding and the watchlist.
 
 ## Structural smells
 
-- **Generated-project contracts are adopted by flag, not by content** (arch
-  `generated-contract-adoption-unverified`): manual checks are evaluated, but the 15 informational
-  steps record only through the flag, which is all-or-nothing. The root is the architectural audit's
-  rank-1 finding, not a §0 finding here.
 - **Media ownership is partly modeled** (arch `media-ownership-unmodeled`): SA338 (a) makes new
   upload keys carry an org/user segment and SA338 (b) makes the org purge delete each module's
   declared media prefix; row/tenant deletion outside the purge and restore reconciliation still
   have no media path, and the technical watchlist `media-storage-orphans` records the remainder.
-- **Region refresh has no non-bulk path** (new, points at the same adoption model): `status` reports
-  a missing or modified region, but a no-delta `apply` is a no-op unless a mechanical step is
-  pending; the only current force is the bulk-confirm flag. A dedicated safe refresh (or treating
-  region drift as mechanical) belongs with the adoption model, not a local patch.
 - **The generator's Jinja environment disables autoescape for every template, including HTML**
   (arch watchlist `generator-autoescape-off`): safe only while every rendered value is validated; no
   live injection sink found.
@@ -376,8 +369,9 @@ between the closed finding and the watchlist.
 - **No fresh dependency or image scan this pass.** The lock was read, not audited; the prior
   postcss exception is retired, but a future advisory needs the existing dependency gate to run and
   fail the build.
-- **No test resolves the region-drift `modified` case to a remediation.** `status` reports the
-  label but no safe refresh path; the structural smell records the gap.
+- **The region-drift `modified` case resolves to a plain refresh.** `status` reports the label and
+  a no-delta `apply`/`update` refreshes and records the body with no confirmation flag; the focused
+  repair test pins it.
 
 ## Watchlist and accepted trade-offs
 
@@ -514,3 +508,9 @@ A finding with no matching accepted entry blocks release.
   objects under the organization's owner prefix after the row transaction commits, and a failed
   delete is retried through the tombstone. Row-level media deletion and restore reconciliation
   remain uncovered; arch `media-ownership-unmodeled` stays open for SA339. Watchlist **24**.
+- 2026-11-04 — **structural smells resolved (SA336 c4).** Generated-project contracts record a
+  step only when its proof passes: verified manual targets and informational steps record with no
+  flag, the confirmation records only passing steps and proceeds for one invocation, and a
+  no-delta `apply` refreshes a present managed region whose body drifted or has no recorded hash.
+  The flag-based adoption and region-refresh smells are removed; only the end-to-end probe (SA336
+  d) remains with arch `generated-contract-adoption-unverified`. Watchlist **24**.

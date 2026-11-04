@@ -385,14 +385,9 @@ def _write_wiring_files(
             click.secho(
                 "⚠️  Managed region marker pairs are missing and were left "
                 f"untouched: {missing}. Add each pair, then run "
-                "'quickscale apply --confirm-contract-adoption' (or "
-                "'quickscale update' when the project embeds modules) to "
-                "refresh and record the region. That flag records every "
-                "pending contract step, including manual steps you have not "
-                "completed; 'quickscale status' lists the pending manual "
-                "steps, so complete them first. When a managed/region step "
-                "is the only pending step, a plain 'quickscale apply' (or "
-                "'quickscale update') records it.",
+                "'quickscale apply' (or 'quickscale update' when the project "
+                "embeds modules) to refresh and record the region; no adoption "
+                "flag is needed.",
                 fg="yellow",
             )
     except Exception as error:

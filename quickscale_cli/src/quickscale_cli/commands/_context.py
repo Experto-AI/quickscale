@@ -391,6 +391,12 @@ def _context_confirms_contract_adoption(ctx: Any) -> bool:
     return value if isinstance(value, bool) else False
 
 
+def _context_acknowledges_contract_vintage(ctx: Any) -> bool:
+    """Return the one-invocation acknowledgement flag only when it is a bool."""
+    value = getattr(ctx, "acknowledge_contract_vintage", False)
+    return value if isinstance(value, bool) else False
+
+
 def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     """Re-read authoritative state and recompute delta after lock acquisition.
 
@@ -574,6 +580,7 @@ def _enforce_apply_contract_vintage_preflight(
         confirming=confirmed,
         project_path=output_path,
         writes_managed_files=True,
+        records_verified_steps=True,
     )
 
 
@@ -602,7 +609,7 @@ def _record_regenerated_wiring_hashes(ctx: ApplyContext) -> None:
 def _regenerate_and_record_adoption(
     ctx: ApplyContext,
     *,
-    mechanical_only: bool = False,
+    automatic: bool = False,
 ) -> bool:
     """Regenerate managed wiring, then record the adoption it applied.
 
@@ -612,9 +619,12 @@ def _regenerate_and_record_adoption(
     managed regions' hashes are recorded before the adoption so the project
     does not report QuickScale's own regeneration as drift.  Nothing is
     recorded when the regeneration fails, so a project can never acknowledge
-    a contract it did not receive.  With *mechanical_only*, only the managed
-    and region steps the write applied and any package step the installed pin
-    proves are recorded; the remaining manual steps stay behind (SA336c2).
+    a contract it did not receive.  With *automatic*, every step the project
+    proves is recorded with no flag (verified manual targets, informational
+    steps, the mechanical classes the write applied, and pin-proven package
+    steps); a deferred manual target that still fails after the write stops
+    the plain run (SA336c4).  Without it, the confirmation records the same
+    verified set and reports any failing target without recording it.
     """
     embedded_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
     if not _regenerate_managed_wiring_for_apply(ctx, embedded_modules):
@@ -628,10 +638,15 @@ def _regenerate_and_record_adoption(
     current_state = _project_state_manager.ProjectStateManager(
         ctx.output_path
     ).load_state()
-    if mechanical_only:
-        _contract_vintage.record_mechanical_contract_adoption(
+    if automatic:
+        _contract_vintage.record_automatic_contract_adoption(
             current_state, ctx.output_path
         )
+        # A plain run may defer a manual check to this write; if the write
+        # could not satisfy it, stop before the destructive phase.  The
+        # operator's one-invocation acknowledgement explicitly permits the
+        # run, so it keeps the preflight's bypass (SA336c4).
+        _enforce_post_write_adoption(ctx)
     else:
         _contract_vintage.record_contract_adoption(
             current_state,
@@ -643,18 +658,35 @@ def _regenerate_and_record_adoption(
     return True
 
 
-def _enforce_confirmed_adoption_content(ctx: Any) -> None:
-    """Refuse a confirmed apply whose deferred manual checks still fail.
+def _enforce_adoption_content(ctx: Any) -> None:
+    """Refuse a plain apply whose deferred manual checks still fail.
 
     Runs after the managed wiring and region sync and before the destructive
     and remote phase, so an adoption the write could not deliver stops the run
-    before Docker, migrations, or deployment.
+    before Docker, migrations, or deployment.  A confirmation run proceeds by
+    design and reports the failures without recording them (SA336c4).
     """
     output_path = getattr(ctx, "output_path", None)
     if not isinstance(output_path, Path):
         return
     state = _project_state_manager.ProjectStateManager(output_path).load_state()
-    _contract_vintage.enforce_confirmed_adoption_content(state, output_path)
+    _contract_vintage.enforce_adoption_content(state, output_path)
+
+
+def _enforce_post_write_adoption(ctx: Any) -> None:
+    """Run the post-write content gate unless the operator overrode it.
+
+    A confirmation run proceeds by design and records only passing steps; the
+    one-invocation acknowledgement keeps the preflight bypass it was granted.
+    Both report the failing targets themselves, so the gate would duplicate
+    the refusal.  Any other run stops before the destructive phase when a
+    deferred check still fails (SA336c4).
+    """
+    if _context_confirms_contract_adoption(
+        ctx
+    ) or _context_acknowledges_contract_vintage(ctx):
+        return
+    _enforce_adoption_content(ctx)
 
 
 def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
@@ -692,10 +724,58 @@ def _context_has_pending_package_adoption(ctx: Any) -> bool:
     return bool(_contract_vintage.pending_package_step_ids(existing_state, output_path))
 
 
-def _record_confirmed_adoption(
+def _context_has_pending_automatic_adoption(ctx: Any) -> bool:
+    """Return whether a plain run can record a verified or informational step."""
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return bool(
+        _contract_vintage.pending_automatic_step_ids(existing_state, output_path)
+    )
+
+
+def _context_has_region_refresh(ctx: Any) -> bool:
+    """Return whether a present managed region needs the sync to refresh it.
+
+    A no-delta apply otherwise never reaches the region sync, so a modified
+    body or a marker pair added since generation could only be repaired with
+    the confirmation flag (SA336c4).
+    """
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return _project_state_hashes.region_refresh_pending(
+        output_path, existing_state.managed_regions
+    )
+
+
+def _context_needs_adoption_refresh(ctx: Any) -> bool:
+    """Return whether a no-delta apply has contract or region work to do.
+
+    The confirmation flag always takes the path so it can verify and record
+    even when nothing is pending; a plain run takes it when a managed,
+    region, package, verified-manual, or informational step is pending, or a
+    present managed region needs refreshing (SA336c4).
+    """
+    return (
+        _context_confirms_contract_adoption(ctx)
+        or _context_has_pending_mechanical_adoption(ctx)
+        or _context_has_pending_package_adoption(ctx)
+        or _context_has_pending_automatic_adoption(ctx)
+        or _context_has_region_refresh(ctx)
+    )
+
+
+def _record_adoption(
     ctx: ApplyContext,
     *,
-    mechanical_only: bool = False,
+    automatic: bool = False,
 ) -> bool | None:
     """Record a contract adoption under the apply advisory lock.
 
@@ -704,8 +784,8 @@ def _record_confirmed_adoption(
     read and the lock cannot be overwritten by a regeneration built from the
     stale context.  Returns ``None`` when the no-delta premise no longer
     holds; the caller aborts rather than acting on a stale desired snapshot.
-    With *mechanical_only*, only the managed/region steps the regeneration
-    applied are recorded.
+    With *automatic*, every step the project proves is recorded with no flag
+    (SA336c4); without it, the confirmation path runs.
     """
     lock = _advisory_lock.AdvisoryLock(ctx.output_path, operation="apply")
     try:
@@ -719,6 +799,6 @@ def _record_confirmed_adoption(
         _refresh_context_after_lock(ctx)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
-        return _regenerate_and_record_adoption(ctx, mechanical_only=mechanical_only)
+        return _regenerate_and_record_adoption(ctx, automatic=automatic)
     finally:
         lock.release()

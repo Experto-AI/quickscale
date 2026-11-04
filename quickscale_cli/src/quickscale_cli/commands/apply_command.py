@@ -215,10 +215,11 @@ import quickscale_cli.commands._steps as _steps
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Record all pending generated-project contract steps in "
-        ".quickscale/state.yml and proceed. Each unadopted manual step's "
-        "content/hash check is verified first; complete the manual steps "
-        "'quickscale status' lists before using this flag."
+        "Proceed for this invocation and record only the generated-project "
+        "contract steps whose check passes. Each unadopted manual step's "
+        "content/hash check is verified first; a failing step stays "
+        "unrecorded and is named, and no longer blocks this run. Complete the "
+        "manual steps 'quickscale status' lists to record them."
     ),
 )
 @_interaction.non_interactive_option
@@ -284,6 +285,7 @@ def apply(
     # Prepare context
     ctx = _context._prepare_apply_context(config_path)
     ctx.confirm_contract_adoption = confirm_contract_adoption
+    ctx.acknowledge_contract_vintage = acknowledge_contract_vintage
     _contract_vintage.enforce_shipped_contract_vintage(
         ctx.existing_state,
         set(ctx.qs_config.modules)
@@ -297,6 +299,7 @@ def apply(
         confirming=confirm_contract_adoption,
         project_path=ctx.output_path,
         writes_managed_files=True,
+        records_verified_steps=True,
     )
     if split_refs_from_branches:
         split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)
@@ -316,24 +319,18 @@ def apply(
 
     # Adoption-only confirmation: a project whose configuration is unchanged
     # still needs a path to record the confirmed adoption (SA207), and a
-    # pin-proven package step records the same way without the flag
-    # (SA336c2).  The record is written under the same advisory lock the
-    # mutating path uses.
-    mechanical_adoption_pending = _context._context_has_pending_mechanical_adoption(ctx)
-    package_adoption_pending = _context._context_has_pending_package_adoption(ctx)
+    # project that can prove its steps records them with no flag (SA336c4).
+    # The record is written under the same advisory lock the mutating path
+    # uses.
     if (
-        (
-            confirm_contract_adoption
-            or mechanical_adoption_pending
-            or package_adoption_pending
-        )
+        _context._context_needs_adoption_refresh(ctx)
         and ctx.existing_state is not None
         and not ctx.delta.has_changes
         and not ctx.has_pending_post_embed_recovery
         and not has_pending_provenance_repair
     ):
-        adopted = _context._record_confirmed_adoption(
-            ctx, mechanical_only=not confirm_contract_adoption
+        adopted = _context._record_adoption(
+            ctx, automatic=not confirm_contract_adoption
         )
         if adopted is None:
             # A concurrent apply landed between the pre-lock read and the

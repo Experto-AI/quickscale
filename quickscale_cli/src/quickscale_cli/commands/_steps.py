@@ -102,23 +102,20 @@ def _execute_apply_steps(
         # A confirmed adoption on a project with nothing else to apply is
         # recorded here, under the lock, after any provenance repair, so the
         # no-op gate below cannot discard the confirmation (SA207).  The same
-        # path runs when the only unadopted steps are managed/region classes
-        # (SA336b) or a pin-proven package step (SA336c2): the regeneration is
-        # the adoption, so no confirmation flag is needed.  The managed wiring
-        # is regenerated first so the adoption carries the release's settings
-        # schema; a failed regeneration records nothing.
+        # path runs when the project can prove a step with no flag: a
+        # managed/region class (SA336b), a pin-proven package step (SA336c2),
+        # a verified manual or informational step, or a present managed region
+        # whose body drifted (SA336c4).  The managed wiring is regenerated
+        # first so the adoption carries the release's settings schema; a
+        # failed regeneration records nothing.
         confirms_adoption = _context._context_confirms_contract_adoption(ctx)
         if (
-            (
-                confirms_adoption
-                or _context._context_has_pending_mechanical_adoption(ctx)
-                or _context._context_has_pending_package_adoption(ctx)
-            )
+            _context._context_needs_adoption_refresh(ctx)
             and not ctx.delta.has_changes
             and not ctx.has_pending_post_embed_recovery
         ):
             if not _context._regenerate_and_record_adoption(
-                ctx, mechanical_only=not confirms_adoption
+                ctx, automatic=not confirms_adoption
             ):
                 raise click.Abort()
             click.secho(
@@ -150,16 +147,12 @@ def _execute_apply_steps(
             non_interactive=non_interactive,
         )
 
-        # Record the confirmed adoption after apply's own final state write,
-        # still under the lock, so the outer command never re-acquires it
-        # (SA207).  Without a confirmation, record only the managed/region
-        # steps this run deterministically wrote (SA336b) and any package step
-        # the installed pin proves (SA336c2).
-        if (
-            _context._context_confirms_contract_adoption(ctx)
-            or _context._context_has_pending_mechanical_adoption(ctx)
-            or _context._context_has_pending_package_adoption(ctx)
-        ):
+        # Record the adoption after apply's own final state write, still under
+        # the lock, so the outer command never re-acquires it (SA207).  A
+        # confirmation records the verified steps and reports any failing
+        # target; without it, record every step the project proves with no
+        # flag (SA336b, SA336c2, SA336c4).
+        if _context._context_needs_adoption_refresh(ctx):
             current_state = _project_state_manager.ProjectStateManager(
                 ctx.output_path
             ).load_state()
@@ -174,7 +167,7 @@ def _execute_apply_steps(
                     ),
                 )
             else:
-                _contract_vintage.record_mechanical_contract_adoption(
+                _contract_vintage.record_automatic_contract_adoption(
                     current_state, ctx.output_path
                 )
     finally:
@@ -737,10 +730,12 @@ def _execute_apply_steps_locked(
     )
 
     # A deferred manual check must be satisfied by the writes above before
-    # any destructive or remote operation runs (SA336c).  The final recorder
-    # verifies again after the run.
-    if _context._context_confirms_contract_adoption(ctx):
-        _context._enforce_confirmed_adoption_content(ctx)
+    # any destructive or remote operation runs (SA336c).  A confirmation run
+    # proceeds by design and reports the failure without recording it; a
+    # plain run stops here, while --acknowledge-contract-vintage keeps its
+    # one-invocation preflight bypass (SA336c4).  The final recorder verifies
+    # again after the run.
+    _context._enforce_post_write_adoption(ctx)
 
     # ------------------------------------------------------------------
     # Late confirmation gate — destructive/remote phase (steps 11-16)

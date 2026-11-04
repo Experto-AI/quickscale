@@ -41,6 +41,7 @@ class ApplyContext:
     has_pending_post_embed_recovery: bool = False
     had_existing_state: bool = False
     confirm_contract_adoption: bool = False
+    acknowledge_contract_vintage: bool = False
 
 
 @dataclass

@@ -80,11 +80,13 @@ def deploy() -> None:
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Record the verified manual and informational generated-project "
-        "contract steps, plus any package step the installed quickscale-core "
-        "pin proves, in .quickscale/state.yml and proceed; deploy rewrites "
-        "no managed file or region, so those steps stay pending for apply or "
-        "update. Complete the manual steps 'quickscale status' lists first."
+        "Record the generated-project contract steps that verify — the "
+        "manual steps whose content/hash check passes, the informational "
+        "steps, and any package step the installed quickscale-core pin "
+        "proves — in .quickscale/state.yml and proceed for this invocation. "
+        "A manual step whose check fails stays unrecorded and is named. "
+        "Deploy rewrites no managed file or region, so those steps stay "
+        "pending for apply or update."
     ),
 )
 def railway(

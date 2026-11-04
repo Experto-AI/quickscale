@@ -59,10 +59,12 @@ in a release range stay exempt. A module manifest's `contract_vintage` step whos
 text changes needs a new id in the same manifest. A new id must be unused by every other
 declaration; adopted ids share one namespace in applied state. `make check-project-contract-vintage`
 fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps
-and the module declarations before mutation; `--confirm-contract-adoption` verifies every
-unadopted manual content/hash check and records the verified adoption in `.quickscale/state.yml`,
-and `--acknowledge-contract-vintage` is a one-invocation assertion that the operator completed the
-steps, not permission to omit the declaration.
+and the module declarations before mutation; `apply` and `update` record every step they can prove
+(verified manual targets, informational steps, pin-proven package steps, and the managed/region
+steps they write) in `.quickscale/state.yml` with no flag, and `--confirm-contract-adoption`
+proceeds for one invocation while recording only the steps whose check passes and naming each
+failing target. `--acknowledge-contract-vintage` is a one-invocation assertion that the operator
+completed the steps, not permission to omit the declaration.
 
 ### 1.2 Release-tier validation
 

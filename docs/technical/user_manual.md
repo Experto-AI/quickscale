@@ -211,17 +211,25 @@ marker-paired region and records the step itself. A `package` step does not stop
 project carries it: its change ships entirely inside `quickscale-core`, so the project's declared
 lockstep pin is its proof. `quickscale apply` or `quickscale update` records it with no flag once
 the pin's floor reaches the step's `package_minimum` release; an older or unreadable pin leaves it
-outstanding and the refusal names the required `quickscale-core` version. The `manual` and
-`informational` classes, and an unsatisfied `package` step, still need the confirmation described
-next.
+outstanding and the refusal names the required `quickscale-core` version. An `informational` step
+changes no generated-project runtime behavior and records with no flag, and a `manual` step records
+with no flag when every applicable target of its declared content/hash check verifies. An
+unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
+blocks a plain run and names the step and each failing file.
 
-After completing every named manual adoption step, repeat the command with
-`--confirm-contract-adoption` to record the adopted vintage in `.quickscale/state.yml`, or with
-`--acknowledge-contract-vintage` to proceed for that invocation only. The confirming option
-verifies every unadopted manual step's declared content/hash check against the project before it
-records anything: a missing target, unchanged text, or wrong digest refuses the command and names
-the step, target, and reason, and records no step. A check may name several targets, and the step
-passes only while every target verifies. A check that declares `requires_modules` applies only
+`quickscale apply` and `quickscale update` record the steps they can prove in the same run: the
+verified manual steps, the informational steps, any package step the installed pin proves, and the
+managed/region steps the command wrote. The plain run advances `project_contract` when every
+declared project step is recorded. `quickscale deploy railway --confirm-contract-adoption` records
+the verified manual steps, the informational steps, and any package step the pin proves; deploy
+writes no managed file or region, so those steps stay outstanding for the next apply or update.
+
+`--confirm-contract-adoption` lets a command proceed for that invocation while a manual check still
+fails: it records only the steps whose check passes, leaves every failing step unrecorded, and names
+each failing target. `--acknowledge-contract-vintage` also proceeds for that invocation, but it
+asserts nothing about the ledger: the command still records only the steps its automatic path can
+prove. Neither flag records a step the project does not carry. A check may name several targets,
+and the step passes only while every target verifies. A check that declares `requires_modules` applies only
 while every named module is installed and is re-verified even after its step is recorded; the
 `sa318` step names `orgs`, so a project with orgs must carry the whole generated tenant-isolation
 lane — `tests/conftest.py`, `tests/test_tenant_isolation.py`, the `Makefile`
@@ -229,31 +237,27 @@ lane — `tests/conftest.py`, `tests/test_tenant_isolation.py`, the `Makefile`
 production serving contract in `<package>/settings/production.py` — before it is recorded and on
 every later contract check. The `sa320c` step names `orgs` too and requires the generated CI job.
 A manual step that names an embedded module's own source is verified after `quickscale update`
-pulls the module, so the confirming update can install the implementation and records only once
+pulls the module, so the update can install the implementation and records the step only once
 the new source is in place. `quickscale status` lists any recorded step whose declared targets no
 longer verify under `Recorded steps failing their content check`, so a target edited after
-adoption stays visible. The option records the verified
-manual steps, the informational steps, and any package step the installed pin proves, plus the
-managed/region steps the same command wrote; `deploy railway` writes no managed file or region, so
-those steps stay outstanding for the next apply or update. It advances
-`project_contract` only when every declared project step is recorded, and once it does, the project
-needs no flag again until a later vintage increase. A step that changes a project-owned file (CI,
+adoption stays visible. A step that changes a project-owned file (CI,
 tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
-files, so it keeps the confirmation path.
+files, so it is `informational` when it changes no runtime behavior or `manual` with a check when
+it does.
 
 Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
-apply` the confirming option also regenerates the QuickScale-managed files (`<package>/settings/modules.py`,
+apply` the automatic and confirming paths regenerate the QuickScale-managed files (`<package>/settings/modules.py`,
 `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`,
 `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`,
 `.github/quickscale-ci-env`, and `quickscale-operations.md`)
 from the installed modules — which is how an adoption step whose
 deliverable is managed wiring, such as the SA217 settings schema, completes. Such a step therefore
 runs in this order: make and commit the manual edit (`quickscale update` refuses a dirty tree),
-then run `quickscale update --confirm-contract-adoption`, which updates the embedded modules,
+then run the command; `quickscale update` updates the embedded modules,
 regenerates the wiring, and records the adoption; a no-delta `quickscale apply` also
-regenerates the wiring when a managed or region step is pending, and
-`quickscale apply --confirm-contract-adoption` does so while manual steps remain.
+regenerates the wiring when a managed, region, informational, or verified manual step is pending,
+or a present managed region's body drifted, with no flag.
 
 For the shared-design step declared in the project-level contract, adopt all of the following
 project-owned generated-file changes before recording adoption or using
@@ -549,6 +553,9 @@ quickscale apply --force
 
 # Continue an existing project after manually adopting every named contract step
 quickscale apply --acknowledge-contract-vintage
+
+# Proceed past an unfinished manual check, recording only the verified steps
+quickscale apply --confirm-contract-adoption
 
 # Run without prompts, accepting each prompt's declared default
 quickscale apply --yes

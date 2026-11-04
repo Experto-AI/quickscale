@@ -6906,6 +6906,7 @@ class TestSA317SingleStateOwnerRecovery:
             return StepOutcome(success=True, message="captured")
 
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -6962,6 +6963,7 @@ class TestSA317SingleStateOwnerRecovery:
         # Resume reads state.yml, completes, and clears the ledger.
         ctx.existing_state = persisted
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -7036,6 +7038,7 @@ class TestSA317SingleStateOwnerRecovery:
             return StepOutcome(success=True, message="captured")
 
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -7076,6 +7079,7 @@ class TestSA317SingleStateOwnerRecovery:
 
         # A retry whose state save fails must preserve the unfinished marker.
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -7104,6 +7108,7 @@ class TestSA317SingleStateOwnerRecovery:
         assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[1].step_id
 
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
