@@ -256,6 +256,52 @@ def list_s3_compatible_media_inventory(
     return inventory
 
 
+def list_local_media_inventory(media_root: str | Path) -> list[dict[str, Any]]:
+    """List the regular files under one local media root.
+
+    The entry shape matches :func:`list_s3_compatible_media_inventory` on the
+    fields both backends share: ``relative_path``, ``size_bytes`` and
+    ``modified_at``.  A root that does not exist yet is an empty inventory; a
+    blank setting or a non-directory root is a configuration error and raises
+    ``ValueError`` instead of reporting a misleading empty set.
+    """
+    root_text = str(media_root or "").strip()
+    if not root_text:
+        raise ValueError("Local media inventory requires MEDIA_ROOT")
+    root = Path(root_text)
+    if not root.exists():
+        return []
+    if not root.is_dir():
+        raise ValueError(f"MEDIA_ROOT is not a directory: {root}")
+
+    inventory: list[dict[str, Any]] = []
+    for file_path in sorted(path for path in root.rglob("*") if path.is_file()):
+        file_stats = file_path.stat()
+        inventory.append(
+            {
+                "relative_path": file_path.relative_to(root).as_posix(),
+                "size_bytes": file_stats.st_size,
+                "modified_at": datetime.fromtimestamp(
+                    file_stats.st_mtime,
+                    tz=dt_timezone.utc,
+                ).isoformat(),
+            }
+        )
+    return inventory
+
+
+#: The leading segment every new upload carries: ``org/<id>/`` or
+#: ``user/<id>/``.  Keys outside this shape were written before owner-scoped
+#: upload paths and have no owner to scope a deletion to.
+_OWNER_SCOPED_KEY = re.compile(r"^(?:org|user)/[^/]+/")
+
+
+def is_owner_scoped_media_key(relative_path: str) -> bool:
+    """Return whether a media key begins with an owner-scoped segment."""
+    normalized = str(relative_path).strip().lstrip("/")
+    return _OWNER_SCOPED_KEY.match(normalized) is not None
+
+
 def make_cache_friendly_name(
     filename: str,
     *,
@@ -523,6 +569,8 @@ __all__ = [
     "build_public_media_url",
     "build_upload_path",
     "build_user_upload_path",
+    "is_owner_scoped_media_key",
+    "list_local_media_inventory",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
     "sanitize_relative_media_path",

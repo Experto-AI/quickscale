@@ -40,7 +40,7 @@ Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-t
 
 ```text
          Wave A (now)      Wave B              Wave C          Wave D
-Track 1: SA339 (a)
+Track 1: — (portal deferred)
 Track 2: SA338 (b)     ─►  SA339 (b)
 Track 3: SA336 (c2)    ─►  SA336 (c4)      ─►  SA336 (d)   ─►  SA339 (c)
      portal (deferred): SA153 ─► SA154
@@ -59,11 +59,10 @@ Depends on column have merged; a track's queue can still serialize within it.
 |---|---|---|---|---|---|
 | SA336 (c2) informational steps recorded from proof | arch `generated-contract-adoption-unverified` | 2-full | 3 | — | A |
 | SA338 (b) purge deletes org media | arch `media-ownership-unmodeled`; tech `media-storage-orphans` | 2-full | 2 | — | A |
-| SA339 (a) read-only media inventory report | arch `media-ownership-unmodeled` | 2-full | 1 | — | A |
 | SA336 (c4) end bulk adoption; non-bulk region refresh | arch `generated-contract-adoption-unverified`; tech structural smell "region refresh has no non-bulk path" | 2-full | 3 | SA336 (c2) | B |
 | SA339 (b) durable purge record outside the restored database | arch `media-ownership-unmodeled` | 2-full | 2 | SA338 (b) | B |
 | SA336 (d) acceptance probe | arch `generated-contract-adoption-unverified` | 2-fast | 3 | SA336 (c4) | C |
-| SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (a), SA339 (b) | D |
+| SA339 (c) restore re-applies recorded purges | arch `media-ownership-unmodeled` | 2-full | 3 | SA339 (b) | D |
 
 SA338 changes module code, not an emitted template or public runtime module, so the vintage gate
 mints no step. SA339 (c) follows SA336 (d) only because Track 3 is one worktree.
@@ -72,14 +71,14 @@ mints no step. SA339 (c) follows SA336 (d) only because Track 3 is one worktree.
 
 | Track | Next ticket / slice | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA339 (a) | yes | yes | yes |
+| 1 | — (portal deferred) | no | — | yes |
 | 2 | SA338 (b) | yes | yes | yes |
 | 3 | SA336 (c2) | yes | yes | yes |
 
 ### Ownership and merge coordination
 
 - Track 1: generated-project templates, the theme and managed hooks, release workflows, and
-  the deferred portal. Audit work: the read-only media inventory (SA339 a).
+  the deferred portal. Audit work: none open.
 - Track 2: dependency manifests, locks and advisory disposition; module runtime code and tests in
   billing, CRM, orgs, auth, storage, forms, listings and notifications; media ownership keys and
   purge (SA338), and the durable purge record (SA339 b).
@@ -156,9 +155,7 @@ suite, and merge only the reviewed delivery through the serialized queue.
   scope: orphans are only reported, and deletion is limited to organizations with a recorded purge.
 
   **Slices:**
-  - [ ] (a) Inventory report (Tier 2-full, Track 1). A read-only report over local and S3 keys: keys
-    with no database row, and pre-owner keys. It deletes nothing. Acceptance: it lists a planted orphan
-    and an old key on both backends.
+  - [x] (a) Inventory report (Tier 2-full, Track 1).
   - [ ] (b) Durable purge record (Tier 2-full, Track 2; after SA338 (b)). The purge writes a record
     that survives a database restore, outside the restored database; the plan settles where it lives
     and how `orgs` reaches it without naming `dr_engine` internals. Acceptance: the record survives a
