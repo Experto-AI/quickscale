@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 
 import click
@@ -234,8 +235,6 @@ def test_apply_help_has_no_rest_double_backticks(cli_runner: CliRunner) -> None:
 
 def test_remove_help_numbering_is_aligned(cli_runner: CliRunner) -> None:
     lines = _invoke(cli_runner, ["remove", "--help"]).output.splitlines()
-    numbered = [
-        line for line in lines if line.strip()[:2] in {"1.", "2.", "3.", "4.", "5."}
-    ]
-    assert len(numbered) == 4
+    numbered = [line for line in lines if re.match(r"^\s*\d+\.", line)]
+    assert len(numbered) == 6
     assert len({len(line) - len(line.lstrip()) for line in numbered}) == 1
