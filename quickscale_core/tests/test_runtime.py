@@ -163,6 +163,7 @@ class TestRuntimeAllExport:
             "PURGE_RECORD_SCHEMA_VERSION",
             "PurgeAuthorityError",
             "PurgeAuthorityPort",
+            "PurgeEffects",
             "PurgeIntent",
             "PurgeIntentState",
             "PurgeRecord",

@@ -1,0 +1,458 @@
+"""Durable purge-authority restore preflight and dry-run replay plan.
+
+A destructive database restore or media sync can rewind the restorable state
+past a completed organization purge.  The independent purge-authority journal
+(:mod:`quickscale_core.purge_authority`) survives that rewind, so this module
+reconciles the journal with one recovery point before either operation starts.
+
+The preflight deletes nothing.  It refuses a recovery point whose completed
+purge history the snapshot does not already reflect, a pending or provisional
+intent that cannot be proven complete, a recorded live purge with no durable
+history, or an authority that cannot be read.  A refusal also carries a
+dry-run replay plan: the affected organizations, the owner-scoped media prefix
+each replay would own, and every discovered ``DELETE_FILE`` obligation that
+participates.  Every other organization is excluded by construction because the
+plan names only the organizations whose purge the recovery point does not
+already reflect.
+
+This module is Django-free.  The Django-backed discovery of installed-app
+obligations, live purge tombstones, and the authority root lives in
+``_purge_barrier``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
+from quickscale_core.purge_authority import (
+    PurgeAuthorityError,
+    PurgeAuthorityPort,
+    PurgeIntentState,
+)
+
+#: The storage owner prefix every purge replay target is scoped to.
+_ORGANIZATION_SCOPE_ROOT = "org"
+
+
+def _organization_scope_prefix(organization_id: uuid.UUID) -> str:
+    """Return the owner-scoped media prefix one organization owns."""
+    return f"{_ORGANIZATION_SCOPE_ROOT}/{organization_id.hex}/"
+
+
+def _require_aware(value: datetime | None, *, label: str) -> None:
+    if value is None:
+        return
+    if not isinstance(value, datetime):
+        raise PurgeAuthorityError(f"{label} must be a datetime")
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise PurgeAuthorityError(f"{label} must be timezone-aware")
+
+
+@dataclass(frozen=True)
+class PurgeReplayObligation:
+    """One discovered app obligation that participates in a purge replay."""
+
+    name: str
+    action: str
+    executor_declared: bool
+
+
+@dataclass(frozen=True)
+class RecordedPurge:
+    """One purge the live database records without its independent history."""
+
+    organization_id: uuid.UUID
+    purged_at: datetime
+
+
+@dataclass(frozen=True)
+class PurgeReplayOrganization:
+    """One organization whose purge the recovery point does not reflect."""
+
+    organization_id: uuid.UUID
+    intent_ids: tuple[uuid.UUID, ...]
+    recorded_at: datetime
+    completed_at: datetime | None
+    effects_completed_at: datetime | None
+    pending: bool
+    legacy: bool
+    scope_prefix: str
+    obligations: tuple[PurgeReplayObligation, ...]
+
+
+@dataclass(frozen=True)
+class PurgeReplayPlan:
+    """The dry-run replay scope for one restore or media-sync recovery point.
+
+    ``organizations`` names only the organizations whose recorded purge the
+    recovery point cannot reconcile.  ``excluded_organization_ids``
+    names organizations whose purge completed before the recovery point, so
+    this recovery already reflects it and replay must not touch them.  Every
+    organization with no recorded purge is excluded from the plan as well.
+    """
+
+    recovery_point: datetime | None
+    organizations: tuple[PurgeReplayOrganization, ...] = ()
+    excluded_organization_ids: tuple[uuid.UUID, ...] = ()
+    pending_organization_ids: tuple[uuid.UUID, ...] = ()
+    missing_organization_ids: tuple[uuid.UUID, ...] = ()
+    unproven_effects_organization_ids: tuple[uuid.UUID, ...] = ()
+
+    @property
+    def included_scope_prefixes(self) -> tuple[str, ...]:
+        """Return the media owner prefixes the replay plan includes."""
+        return tuple(organization.scope_prefix for organization in self.organizations)
+
+
+@dataclass(frozen=True)
+class PurgeRestoreBarrierDecision:
+    """The purge-authority preflight decision for one recovery point."""
+
+    plan: PurgeReplayPlan
+    blocking_issues: tuple[str, ...] = ()
+
+    @property
+    def allowed(self) -> bool:
+        """Return whether the recovery may proceed past the preflight."""
+        return not self.blocking_issues
+
+
+def build_restore_purge_plan(
+    authority: PurgeAuthorityPort,
+    *,
+    recovery_point: datetime | None,
+    recorded_purges: Sequence[RecordedPurge] = (),
+    obligations: Sequence[PurgeReplayObligation] = (),
+    require_effects_proof: bool = False,
+) -> PurgeReplayPlan:
+    """Build the dry-run replay plan for one recovery point.
+
+    Reads the journal's pending, terminal, effects, and legacy history, groups
+    it by organization, and keeps only the organizations whose completed purge
+    happened at or after the recovery point, whose intent is still pending or
+    provisional, or whose recovery point is unknown.  A pending attempt with a
+    later terminal outcome for the same organization is superseded by that
+    terminal, because the retry re-ran the same idempotent effects.
+
+    With *require_effects_proof* (media sync), an organization with a recorded
+    purge but no durable file-effects completion is also kept: the captured
+    media cannot be proven free of its objects even when the terminal predates
+    the recovery point.  Raises :class:`PurgeAuthorityError` when the
+    authority cannot be read.
+    """
+    _require_aware(recovery_point, label="recovery point")
+    for recorded in recorded_purges:
+        _require_aware(recorded.purged_at, label="recorded purge timestamp")
+
+    states = (
+        *authority.read_pending(),
+        *authority.read_terminal(),
+        *authority.read_legacy_terminal(),
+        *authority.read_legacy_provisional(),
+    )
+    grouped = _group_states(states)
+    ordered_obligations = tuple(
+        sorted(obligations, key=lambda item: (item.name, item.action))
+    )
+
+    organizations: list[PurgeReplayOrganization] = []
+    excluded: list[uuid.UUID] = []
+    pending: list[uuid.UUID] = []
+    unproven_effects: list[uuid.UUID] = []
+    for organization_id in sorted(
+        grouped, key=lambda value: _organization_sort_key(grouped, value)
+    ):
+        organization_states = grouped[organization_id]
+        terminal_times = tuple(
+            state.terminal.completed_at
+            for state in organization_states
+            if state.terminal is not None
+        )
+        effects_times = tuple(
+            state.effects.completed_at
+            for state in organization_states
+            if state.effects is not None
+        )
+        latest_terminal = max(terminal_times) if terminal_times else None
+        # A pending attempt is superseded by a later terminal outcome for the
+        # same organization: the retry re-ran the same idempotent effects, so
+        # the later terminal proves them complete.  A pending attempt with no
+        # later terminal remains unreconciled.
+        is_pending = any(
+            state.is_pending
+            and (latest_terminal is None or latest_terminal < state.intent.recorded_at)
+            for state in organization_states
+        )
+        effects_proven = bool(effects_times)
+        completion_times = terminal_times + (
+            effects_times if require_effects_proof else ()
+        )
+        # A media recovery must also prove the captured set postdates the
+        # deferred file effects; a terminal alone is not that proof.
+        unproven = require_effects_proof and not effects_proven and bool(terminal_times)
+        requires_replay = (
+            is_pending
+            or unproven
+            or recovery_point is None
+            or any(moment >= recovery_point for moment in completion_times)
+        )
+        if is_pending:
+            pending.append(organization_id)
+        if unproven:
+            unproven_effects.append(organization_id)
+        if not requires_replay:
+            excluded.append(organization_id)
+            continue
+        organizations.append(
+            PurgeReplayOrganization(
+                organization_id=organization_id,
+                intent_ids=tuple(
+                    state.intent.intent_id for state in organization_states
+                ),
+                recorded_at=min(
+                    state.intent.recorded_at for state in organization_states
+                ),
+                completed_at=max(terminal_times) if terminal_times else None,
+                effects_completed_at=(max(effects_times) if effects_times else None),
+                pending=is_pending,
+                legacy=any(state.legacy for state in organization_states),
+                scope_prefix=_organization_scope_prefix(organization_id),
+                obligations=ordered_obligations,
+            )
+        )
+
+    missing = tuple(
+        sorted(
+            {
+                recorded.organization_id
+                for recorded in recorded_purges
+                if recorded.organization_id not in grouped
+                and (
+                    require_effects_proof
+                    or recovery_point is None
+                    or recorded.purged_at >= recovery_point
+                )
+            },
+            key=str,
+        )
+    )
+    return PurgeReplayPlan(
+        recovery_point=recovery_point,
+        organizations=tuple(organizations),
+        excluded_organization_ids=tuple(sorted(excluded, key=str)),
+        pending_organization_ids=tuple(sorted(pending, key=str)),
+        missing_organization_ids=missing,
+        unproven_effects_organization_ids=tuple(sorted(unproven_effects, key=str)),
+    )
+
+
+def evaluate_restore_purge_barrier(
+    authority: PurgeAuthorityPort | None,
+    *,
+    recovery_point: datetime | None,
+    recorded_purges: Sequence[RecordedPurge] = (),
+    obligations: Sequence[PurgeReplayObligation] = (),
+    require_effects_proof: bool = False,
+) -> PurgeRestoreBarrierDecision:
+    """Return the preflight decision for one recovery point.
+
+    A ``None`` authority is the unconfigured-process sentinel, not a
+    configured project with a missing store; the Django-backed caller refuses
+    that state before reaching this function.  An unreadable authority, a
+    pending or provisional intent with no later terminal, a recorded purge
+    with no independent history, or a recovery point at or before a completed
+    purge all produce a blocking issue.
+    """
+    if authority is None:
+        missing = tuple(
+            sorted(
+                {
+                    recorded.organization_id
+                    for recorded in recorded_purges
+                    if recovery_point is None or recorded.purged_at >= recovery_point
+                },
+                key=str,
+            )
+        )
+        issues: tuple[str, ...] = ()
+        if missing:
+            issues = (
+                "the durable purge authority is unavailable or unknown: the "
+                "live database records completed purge(s) with no independent "
+                "history for organization(s): "
+                + ", ".join(str(item) for item in missing),
+            )
+        return PurgeRestoreBarrierDecision(
+            plan=PurgeReplayPlan(
+                recovery_point=recovery_point,
+                missing_organization_ids=missing,
+            ),
+            blocking_issues=issues,
+        )
+    try:
+        plan = build_restore_purge_plan(
+            authority,
+            recovery_point=recovery_point,
+            recorded_purges=recorded_purges,
+            obligations=obligations,
+            require_effects_proof=require_effects_proof,
+        )
+    except PurgeAuthorityError as exc:
+        return PurgeRestoreBarrierDecision(
+            plan=PurgeReplayPlan(recovery_point=recovery_point),
+            blocking_issues=(
+                f"the durable purge authority is unavailable or unknown: {exc}",
+            ),
+        )
+    return PurgeRestoreBarrierDecision(
+        plan=plan,
+        blocking_issues=_plan_blocking_issues(
+            plan,
+            require_effects_proof=require_effects_proof,
+        ),
+    )
+
+
+def format_purge_replay_plan(plan: PurgeReplayPlan) -> str:
+    """Render one dry-run replay plan for an operator-facing refusal."""
+    if not plan.organizations and not plan.missing_organization_ids:
+        return ""
+
+    pieces: list[str] = []
+    for organization in plan.organizations:
+        state = "pending" if organization.pending else "completed"
+        if organization.effects_completed_at is None:
+            effects_state = "effects unproven"
+        else:
+            effects_state = (
+                f"effects completed {organization.effects_completed_at.isoformat()}"
+            )
+        obligations = (
+            ", ".join(
+                (
+                    f"{item.name} ({item.action}; "
+                    f"{'executor declared' if item.executor_declared else 'no executor'})"
+                )
+                for item in organization.obligations
+            )
+            or "no discovered DELETE_FILE obligation"
+        )
+        pieces.append(
+            f"{organization.scope_prefix} (organization "
+            f"{organization.organization_id}; {state}; {effects_state}; "
+            f"obligations: {obligations})"
+        )
+    if plan.excluded_organization_ids:
+        pieces.append(
+            "excluded organization(s) whose purge the recovery point already "
+            "reflects: "
+            + ", ".join(str(item) for item in plan.excluded_organization_ids)
+        )
+    if plan.missing_organization_ids:
+        pieces.append(
+            "organization(s) with no durable purge history: "
+            + ", ".join(str(item) for item in plan.missing_organization_ids)
+        )
+    return (
+        "Dry-run purge replay plan: "
+        + "; ".join(pieces)
+        + ". Every organization outside the listed owner prefixes is excluded."
+    )
+
+
+def require_restore_purge_barrier(
+    decision: PurgeRestoreBarrierDecision,
+    *,
+    operation: str,
+) -> PurgeRestoreBarrierDecision:
+    """Raise when the preflight blocks *operation*; otherwise return it."""
+    if decision.allowed:
+        return decision
+    detail = " ".join(decision.blocking_issues)
+    plan = format_purge_replay_plan(decision.plan)
+    message = f"{operation} blocked by the durable purge-authority preflight: {detail}"
+    if plan:
+        message = f"{message} {plan}"
+    raise BackupRestoreBlocked(message)
+
+
+def _group_states(
+    states: Sequence[PurgeIntentState],
+) -> dict[uuid.UUID, tuple[PurgeIntentState, ...]]:
+    grouped: dict[uuid.UUID, list[PurgeIntentState]] = {}
+    for state in states:
+        grouped.setdefault(state.intent.organization_id, []).append(state)
+    return {
+        organization_id: tuple(values) for organization_id, values in grouped.items()
+    }
+
+
+def _organization_sort_key(
+    grouped: dict[uuid.UUID, tuple[PurgeIntentState, ...]],
+    organization_id: uuid.UUID,
+) -> tuple[datetime, str]:
+    return (
+        min(state.intent.recorded_at for state in grouped[organization_id]),
+        str(organization_id),
+    )
+
+
+def _plan_blocking_issues(
+    plan: PurgeReplayPlan,
+    *,
+    require_effects_proof: bool = False,
+) -> tuple[str, ...]:
+    issues: list[str] = []
+    if require_effects_proof and plan.unproven_effects_organization_ids:
+        issues.append(
+            "the captured media cannot be proven free of purged objects "
+            "because the deferred file effects are unrecorded for "
+            "organization(s): "
+            + ", ".join(str(item) for item in plan.unproven_effects_organization_ids)
+        )
+    if plan.pending_organization_ids:
+        issues.append(
+            "pending or provisional purge intent(s) remain unreconciled for "
+            "organization(s): "
+            + ", ".join(str(item) for item in plan.pending_organization_ids)
+        )
+    if plan.missing_organization_ids:
+        issues.append(
+            "the live database records completed purge(s) with no durable "
+            "purge-authority history for organization(s): "
+            + ", ".join(str(item) for item in plan.missing_organization_ids)
+        )
+    if plan.recovery_point is None and plan.organizations:
+        issues.append(
+            "the restore source records no recovery point, so recorded purge "
+            "history cannot be reconciled"
+        )
+    else:
+        predated = tuple(
+            organization.organization_id
+            for organization in plan.organizations
+            if plan.recovery_point is not None
+            and (
+                (
+                    organization.completed_at is not None
+                    and organization.completed_at >= plan.recovery_point
+                )
+                or (
+                    require_effects_proof
+                    and organization.effects_completed_at is not None
+                    and organization.effects_completed_at >= plan.recovery_point
+                )
+            )
+        )
+        if predated:
+            issues.append(
+                "the recovery point is at or before completed purge(s) or "
+                "their file effects for organization(s): "
+                + ", ".join(str(item) for item in predated)
+                + "; replay is not available in this release"
+            )
+    return tuple(issues)

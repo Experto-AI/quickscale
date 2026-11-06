@@ -250,7 +250,7 @@ boundary guard covers — so `manage.py check` and `migrate` refuse them.
 
 The purge records approved deletion intent in the project's append-only
 `.quickscale/backups/purge-authority/` journal before any row is deleted, then
-marks it terminal at the commit boundary, so a database restore cannot erase
+appends its deferred-file-effects completion and marks it terminal, so a database restore cannot erase
 the fact that the organization was purged and a failed write refuses the purge
 before deletion. A destructive purge must be a top-level transaction; a
 caller-owned outer transaction or disabled autocommit is refused before any
@@ -265,7 +265,12 @@ prior events; writes for one organization are serialized by an advisory
 filesystem lock, and the existing `.quickscale/backups/purge-records/` records
 remain readable as legacy terminal history. The port is the module-neutral path for
 recording approved deletion intent without naming a `dr_engine` internal, and
-an unavailable or malformed journal fails closed.
+an unavailable or malformed journal fails closed. Before a destructive restore
+or media sync, the DR preflight reads that journal and both legacy readers; it
+refuses an unreconciled recovery point, and a media sync also requires a durable
+file-effects completion before the recovery point. The refusal lists the affected
+organization prefixes and discovered `DELETE_FILE` obligations without executing
+a deletion.
 
 A project app (or a module) also declares the personal-data treatment of each of
 its own user-linked fields, beside its anonymization handler where it has one,

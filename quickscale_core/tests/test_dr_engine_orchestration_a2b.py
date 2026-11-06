@@ -3,6 +3,7 @@
 from __future__ import annotations
 import quickscale_core.dr_engine._restore as _restore
 
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,8 @@ from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from quickscale_core.purge_authority import get_purge_authority_directory
 
 from quickscale_core.dr_engine.primitives import (
     BackupError,
@@ -27,6 +30,9 @@ from quickscale_core.dr_engine.recovery import (
 
 _ORCH = "quickscale_core.dr_engine.orchestration"
 _NOW = datetime(2026, 6, 22, 12, 0, tzinfo=timezone.utc)
+#: A known-empty authority store for the mocked restore settings.
+_AUTHORITY_BASE = Path(tempfile.mkdtemp(prefix="qs-purge-barrier-base-"))
+get_purge_authority_directory(_AUTHORITY_BASE).mkdir(parents=True, exist_ok=True)
 
 
 def _artifact(**overrides: object) -> SimpleNamespace:
@@ -148,7 +154,10 @@ class TestRestoreResolutionAndGuards:
 
     def test_restore_execution_allowed_delegates_debug_setting(self) -> None:
         with (
-            patch("django.conf.settings", SimpleNamespace(DEBUG=False)),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=False, BASE_DIR=_AUTHORITY_BASE),
+            ),
             patch(
                 "quickscale_core.dr_engine.recovery._restore_execution_allowed",
                 return_value=False,
@@ -197,7 +206,10 @@ class TestRestoreResolutionAndGuards:
                     }
                 ),
             ),
-            patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
             patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 return_value={},
@@ -258,7 +270,10 @@ class TestRestoreResolutionAndGuards:
                     connections={"default": SimpleNamespace(settings_dict={})}
                 ),
             ),
-            patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
             patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 return_value={},
@@ -304,7 +319,10 @@ class TestRestoreResolutionAndGuards:
                     }
                 ),
             ),
-            patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
             patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 return_value={
@@ -371,6 +389,7 @@ class TestRestoreResolutionAndGuards:
             recorded_migration_hashes=None,
             recorded_manifest_version=None,
             recorded_project_migration_hashes=None,
+            recovery_point=None,
             allow_forward=False,
             policy=None,
         )
@@ -689,7 +708,12 @@ class TestRestoreLeaseAndMediaWarnings:
                 ),
             )
         )
-        stack.enter_context(patch("django.conf.settings", SimpleNamespace(DEBUG=True)))
+        stack.enter_context(
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            )
+        )
         stack.enter_context(patch("django.utils.timezone.now", return_value=_NOW))
         stack.enter_context(
             patch(
@@ -1050,7 +1074,10 @@ class TestRestoreLockDirectory:
                         }
                     ),
                 ),
-                patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
+                patch(
+                    "django.conf.settings",
+                    SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+                ),
                 patch(
                     "quickscale_core.dr_engine._connection._ensure_backup_connection_is_privileged"
                 ),

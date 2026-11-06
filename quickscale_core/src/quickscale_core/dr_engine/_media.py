@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 
+import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._sidecar as _sidecar
 import quickscale_core.dr_engine.primitives as _primitives
@@ -522,6 +524,31 @@ def _copy_media_item(
     return True
 
 
+def _media_recovery_point(
+    media_manifest: dict[str, Any],
+    snapshot: Any,
+) -> datetime | None:
+    """Return the moment one captured media set was frozen.
+
+    A captured manifest records its own capture time; a legacy manifest falls
+    back to the snapshot's creation time.  Any other value stays unknown so the
+    purge-authority preflight fails closed when the project records purge
+    history.
+    """
+    captured_at = media_manifest.get("captured_at")
+    if isinstance(captured_at, str) and captured_at.strip():
+        try:
+            parsed = datetime.fromisoformat(captured_at)
+        except ValueError:
+            parsed = None
+        if parsed is not None and parsed.tzinfo is not None:
+            return parsed
+    created_at = getattr(snapshot, "created_at", None)
+    if isinstance(created_at, datetime) and created_at.tzinfo is not None:
+        return created_at
+    return None
+
+
 def sync_backup_snapshot_media(
     snapshot_id: str,
     *,
@@ -548,6 +575,12 @@ def sync_backup_snapshot_media(
     inventory = media_manifest.get("inventory", [])
     if not isinstance(inventory, list):
         raise _primitives.BackupError("Media manifest inventory must be a list")
+
+    _purge_barrier._require_restore_purge_barrier(
+        recovery_point=_media_recovery_point(media_manifest, snapshot),
+        operation="Media sync",
+        require_effects_proof=True,
+    )
 
     target_runtime = _resolve_media_runtime(
         target_runtime_settings,

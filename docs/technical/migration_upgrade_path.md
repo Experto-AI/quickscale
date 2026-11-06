@@ -54,7 +54,8 @@ steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **7
 sub-steps** after SA333 and SA334 slices 1, 2 and 5; SA339(a), SA339(b2), SA348(c), SA349, and
 SA339(b1) add the operator-read-scope, purge-writer binding, session-backed org selection,
 org-list pagination, and purge-authority port steps; SA353 adds the blank-optional form-field
-manual step, bringing the current count to **79 steps / 145 sub-steps**.
+manual step and SA339(c1) adds the restore-purge-preflight package step, bringing the current count
+to **80 steps / 146 sub-steps**.
 SA336(a) adds each step's ownership class and
 the manual content/hash-check rule, SA336(b) makes a managed/region step's deterministic write its
 adoption, SA336(c1) verifies every manual check before recording it and refuses an unchecked

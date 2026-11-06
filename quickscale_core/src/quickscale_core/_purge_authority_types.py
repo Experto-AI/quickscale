@@ -19,6 +19,7 @@ PURGE_AUTHORITY_SCHEMA_VERSION: int = 1
 _EVENT_STREAM = "stream"
 _EVENT_INTENT = "intent"
 _EVENT_TERMINAL = "terminal"
+_EVENT_EFFECTS = "effects"
 
 
 class PurgeAuthorityError(RuntimeError):
@@ -145,24 +146,56 @@ class PurgeTerminal:
 
 
 @dataclass(frozen=True)
+class PurgeEffects:
+    """The terminal outcome of one purge's deferred file effects."""
+
+    intent_id: uuid.UUID
+    organization_id: uuid.UUID
+    completed_at: datetime
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.intent_id, label="intent_id")
+        _require_uuid(self.organization_id, label="organization_id")
+        _require_aware_datetime(self.completed_at, label="completed_at")
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the JSON payload for one effects event."""
+        return {
+            "event": _EVENT_EFFECTS,
+            "intent_id": str(self.intent_id),
+            "organization_id": str(self.organization_id),
+            "completed_at": _timestamp_text(self.completed_at),
+        }
+
+
+@dataclass(frozen=True)
 class PurgeIntentState:
-    """One intent together with its pending or terminal state."""
+    """One intent together with its pending, terminal, or effects state."""
 
     intent: PurgeIntent
     terminal: PurgeTerminal | None = None
+    effects: PurgeEffects | None = None
     legacy: bool = False
 
     def __post_init__(self) -> None:
-        if self.terminal is None:
-            return
-        if self.terminal.intent_id != self.intent.intent_id:
-            raise PurgeAuthorityError(
-                "terminal intent_id does not match the recorded intent"
-            )
-        if self.terminal.organization_id != self.intent.organization_id:
-            raise PurgeAuthorityError(
-                "terminal organization_id does not match the recorded intent"
-            )
+        if self.terminal is not None:
+            if self.terminal.intent_id != self.intent.intent_id:
+                raise PurgeAuthorityError(
+                    "terminal intent_id does not match the recorded intent"
+                )
+            if self.terminal.organization_id != self.intent.organization_id:
+                raise PurgeAuthorityError(
+                    "terminal organization_id does not match the recorded intent"
+                )
+        if self.effects is not None:
+            if self.effects.intent_id != self.intent.intent_id:
+                raise PurgeAuthorityError(
+                    "effects intent_id does not match the recorded intent"
+                )
+            if self.effects.organization_id != self.intent.organization_id:
+                raise PurgeAuthorityError(
+                    "effects organization_id does not match the recorded intent"
+                )
 
     @property
     def is_pending(self) -> bool:
@@ -174,6 +207,11 @@ class PurgeIntentState:
         """Return whether this intent has a terminal outcome."""
         return self.terminal is not None
 
+    @property
+    def has_effects_terminal(self) -> bool:
+        """Return whether the deferred file effects are durably complete."""
+        return self.effects is not None
+
 
 @runtime_checkable
 class PurgeAuthorityPort(Protocol):
@@ -181,9 +219,11 @@ class PurgeAuthorityPort(Protocol):
 
     ``record_intent`` appends one pending intent, ``mark_terminal`` appends its
     terminal outcome, and the readers return pending or terminal intent state.
-    A retry records a new intent for the same organization; previous events are
-    never rewritten.  Implementations must fail closed when storage is
-    unavailable or malformed, and must make repeated identical writes
+    ``read_legacy_provisional`` exposes a v1 record whose own terminal mark is
+    missing, so a reconciliation can refuse it instead of reading it as
+    complete.  A retry records a new intent for the same organization; previous
+    events are never rewritten.  Implementations must fail closed when storage
+    is unavailable or malformed, and must make repeated identical writes
     idempotent.
     """
 
@@ -196,8 +236,17 @@ class PurgeAuthorityPort(Protocol):
         completed_at: datetime,
     ) -> PurgeIntentState: ...
 
+    def mark_effects_complete(
+        self,
+        intent: PurgeIntent,
+        *,
+        completed_at: datetime,
+    ) -> PurgeIntentState: ...
+
     def read_pending(self) -> tuple[PurgeIntentState, ...]: ...
 
     def read_terminal(self) -> tuple[PurgeIntentState, ...]: ...
 
     def read_legacy_terminal(self) -> tuple[PurgeIntentState, ...]: ...
+
+    def read_legacy_provisional(self) -> tuple[PurgeIntentState, ...]: ...

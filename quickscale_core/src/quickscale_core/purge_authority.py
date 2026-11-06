@@ -14,8 +14,9 @@ organization are serialized by an advisory filesystem lock whose lock file
 survives journal replacement, so concurrent writers cannot erase an
 acknowledged event.  A stream header names
 the organization and the schema version; each ``intent`` event records one
-approved deletion intent and each ``terminal`` event records the completion of
-one intent.  A pending intent has no terminal event.  A retry appends a new intent instead of rewriting the
+approved deletion intent, each ``terminal`` event records the completion of
+one intent, and each ``effects`` event records that the intent's deferred file
+effects completed.  A pending intent has no terminal event.  A retry appends a new intent instead of rewriting the
 previous attempt.  Repeating an identical write is idempotent; repeating one
 with different content fails closed, so the journal never silently changes
 history.  The first terminal event for an intent wins and later conflicting
@@ -27,13 +28,17 @@ raises :class:`PurgeAuthorityError` instead of being skipped.  The directory is
 owner-only (``0700``) and each journal is owner-only (``0600``).  There is no
 pruning or removal method: records are retained until an explicit future
 retention decision establishes its own evidence across every retained recovery
-point.
+point.  The first backup capture creates the directory when it is absent and
+the project retains no recovery point, so a configured project that cannot
+locate the store treats it as unavailable rather than as a fresh project.
 
 The existing ``.quickscale/backups/purge-records/`` records remain readable as
-legacy terminal history through :meth:`FilesystemPurgeAuthority.read_legacy_terminal`.
-This module does not convert, rewrite, or prune them.  The orgs purge command
-is bound to this port; a future restore preflight must read the journal and
-the legacy history and enforce restore refusal as separate work.
+legacy terminal history through :meth:`FilesystemPurgeAuthority.read_legacy_terminal`;
+:meth:`FilesystemPurgeAuthority.read_legacy_provisional` exposes an unfinished
+v1 attempt whose own terminal mark is missing.  This module does not convert,
+rewrite, or prune the legacy records.  The orgs purge command is bound to this
+port, and the DR restore preflight reads the journal and both legacy readers
+before a destructive restore or media sync.
 
 The port names no Django model, module setting, or ``dr_engine`` internal.  A
 future object-store adapter implements the same protocol; this slice ships only
@@ -49,6 +54,7 @@ from quickscale_core._purge_authority_types import (
     PURGE_AUTHORITY_SCHEMA_VERSION as PURGE_AUTHORITY_SCHEMA_VERSION,
     PurgeAuthorityError as PurgeAuthorityError,
     PurgeAuthorityPort as PurgeAuthorityPort,
+    PurgeEffects as PurgeEffects,
     PurgeIntent as PurgeIntent,
     PurgeIntentState as PurgeIntentState,
     PurgeTerminal as PurgeTerminal,
@@ -59,6 +65,7 @@ __all__ = [
     "FilesystemPurgeAuthority",
     "PurgeAuthorityError",
     "PurgeAuthorityPort",
+    "PurgeEffects",
     "PurgeIntent",
     "PurgeIntentState",
     "PurgeTerminal",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from quickscale_core.dr_engine.primitives import BackupError
@@ -219,6 +220,29 @@ def _recorded_manifest_identity_from_report(
     return manifest_version, collected
 
 
+def _recovery_point_from_report(
+    snapshot_report: dict[str, Any],
+) -> datetime | None:
+    """Return the report's conservative database-capture time.
+
+    Only the snapshot's creation time starts the capture before the dump is
+    written.  The authoritative dump's row creation time is later than the
+    captured state and must not stand in for it; an absent or malformed
+    snapshot time stays unknown so the purge-authority preflight fails closed.
+    """
+    candidates: list[object] = [snapshot_report.get("created_at")]
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not candidate.strip():
+            continue
+        try:
+            parsed = datetime.fromisoformat(candidate)
+        except ValueError:
+            continue
+        if parsed.tzinfo is not None and parsed.utcoffset() is not None:
+            return parsed
+    return None
+
+
 @_register
 def build_database_plan(
     snapshot_report: dict[str, Any],
@@ -252,6 +276,7 @@ def build_database_plan(
         ),
         recorded_manifest_version=recorded_manifest_version,
         recorded_project_migration_hashes=recorded_project_migration_hashes,
+        recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
     )
 
@@ -430,6 +455,7 @@ def execute_database_restore(
         ),
         recorded_manifest_version=recorded_manifest_version,
         recorded_project_migration_hashes=recorded_project_migration_hashes,
+        recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
     )
 

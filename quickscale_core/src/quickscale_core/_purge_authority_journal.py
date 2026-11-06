@@ -3,7 +3,8 @@
 The public facade :mod:`quickscale_core.purge_authority` re-exports the
 adapter and its factory.  This private module owns the append-only journal,
 its fail-closed readers, the directory permissions, and the legacy v1
-read-through.  An append publishes the existing content plus the new event by
+read-through.  A journal carries ``intent``, ``terminal``, and ``effects``
+events; the effects event proves the intent's deferred file work completed.  An append publishes the existing content plus the new event by
 atomically replacing the journal file, so an interrupted append leaves the
 previous complete journal readable.  Writes for one organization are
 serialized by an advisory lock file that survives journal replacement.
@@ -25,6 +26,7 @@ from quickscale_core._purge_authority_events import (
     _encode_event,
     _find_intent,
     _fold_events,
+    _legacy_provisional_state,
     _legacy_state,
     _parse_header,
     _state_sort_key,
@@ -40,6 +42,7 @@ from quickscale_core._purge_authority_files import (
 from quickscale_core._purge_authority_types import (
     PURGE_AUTHORITY_SCHEMA_VERSION,
     PurgeAuthorityError,
+    PurgeEffects,
     PurgeIntent,
     PurgeIntentState,
     PurgeTerminal,
@@ -49,6 +52,7 @@ from quickscale_core._purge_authority_types import (
 from quickscale_core.purge_records import (
     PurgeRecordError,
     get_purge_record_directory,
+    read_provisional_purge_records,
     read_purge_records,
 )
 
@@ -253,6 +257,69 @@ class FilesystemPurgeAuthority:
         )
         return self._require_state(path, intent.intent_id)
 
+    def mark_effects_complete(
+        self,
+        intent: PurgeIntent,
+        *,
+        completed_at: datetime,
+    ) -> PurgeIntentState:
+        """Append the deferred-file-effects completion for a recorded intent.
+
+        A missing intent, a mismatched payload, or a conflicting earlier
+        completion fails closed; an identical repeated mark is idempotent.
+        """
+        if not isinstance(intent, PurgeIntent):
+            raise PurgeAuthorityError(
+                f"intent must be a PurgeIntent, got {type(intent).__name__}"
+            )
+        _require_aware_datetime(completed_at, label="completed_at")
+        with _journal_lock(self._directory, intent.organization_id):
+            return self._mark_effects_complete_locked(
+                intent,
+                completed_at=completed_at,
+            )
+
+    def _mark_effects_complete_locked(
+        self,
+        intent: PurgeIntent,
+        *,
+        completed_at: datetime,
+    ) -> PurgeIntentState:
+        """Append the effects completion while the organization lock is held."""
+        path = self._journal_path(intent.organization_id)
+        states = self._read_journal(path, missing_ok=True)
+        existing = _find_intent(states, intent.intent_id)
+        if existing is None:
+            raise PurgeAuthorityError(
+                f"Purge intent {intent.intent_id} is not recorded at {path}; "
+                "cannot mark its effects complete"
+            )
+        if existing.intent != intent:
+            raise PurgeAuthorityError(
+                f"Purge intent {intent.intent_id} does not match the intent "
+                f"recorded at {path}"
+            )
+        if existing.effects is not None:
+            if existing.effects.completed_at == completed_at:
+                self._fsync_journal(path)
+                return existing
+            raise PurgeAuthorityError(
+                f"Purge intent {intent.intent_id} already has a different "
+                f"effects completion at {path}"
+            )
+        effects = PurgeEffects(
+            intent_id=intent.intent_id,
+            organization_id=intent.organization_id,
+            completed_at=completed_at,
+        )
+        self._append_journal(
+            path,
+            intent.organization_id,
+            (effects.to_dict(),),
+            create=False,
+        )
+        return self._require_state(path, intent.intent_id)
+
     # ------------------------------------------------------------------
     # Reads
     # ------------------------------------------------------------------
@@ -280,6 +347,24 @@ class FilesystemPurgeAuthority:
                 f"{self._legacy_directory}: {exc}"
             ) from exc
         states = tuple(_legacy_state(record) for record in records)
+        return tuple(sorted(states, key=_state_sort_key))
+
+    def read_legacy_provisional(self) -> tuple[PurgeIntentState, ...]:
+        """Return the v1 records whose terminal mark is missing.
+
+        A provisional record is an unfinished purge attempt, not proof that
+        the purge completed.  Restore reconciliation must refuse or resolve it
+        explicitly; this method never converts, rewrites, or prunes the
+        records, and any unreadable or malformed record fails closed.
+        """
+        try:
+            records = read_provisional_purge_records(directory=self._legacy_directory)
+        except PurgeRecordError as exc:
+            raise PurgeAuthorityError(
+                f"Could not read provisional legacy purge records at "
+                f"{self._legacy_directory}: {exc}"
+            ) from exc
+        states = tuple(_legacy_provisional_state(record) for record in records)
         return tuple(sorted(states, key=_state_sort_key))
 
     # ------------------------------------------------------------------

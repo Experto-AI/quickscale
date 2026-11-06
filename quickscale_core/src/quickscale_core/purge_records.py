@@ -9,8 +9,9 @@ use the v1 format.
 One JSON record per purged organization lives under the project's private
 ``.quickscale/backups/purge-records/`` directory.  That directory sits outside
 both the database dump and ``MEDIA_ROOT``, so restoring a pre-purge dump does
-not erase the record; the authority reads it as legacy terminal history, and
-restore re-application is a future step.
+not erase the record; the authority reads committed records as legacy terminal
+history and exposes an uncommitted record as unreconciled provisional evidence,
+which the DR restore preflight refuses.
 
 The path is fixed rather than read from the optional backups module's policy:
 the record must exist when that module is not installed, and the generated
@@ -334,8 +335,9 @@ def read_provisional_purge_records(
 
     A provisional record can come from an aborted transaction or from a
     committed purge whose state mark failed.  It is never returned by
-    :func:`read_purge_records`; restore reconciliation must decide what to do
-    with it explicitly.
+    :func:`read_purge_records`; the purge authority exposes it through
+    ``read_legacy_provisional`` and the DR restore preflight refuses an
+    unresolved attempt explicitly.
     """
     return _read_records_by_state(directory, committed=False)
 

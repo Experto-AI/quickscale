@@ -92,7 +92,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     transaction commits, and a failed object delete is retried by re-running the purge.
   - **An organization purge records approved intent outside the database.** The purge appends an
     intent to the append-only `.quickscale/backups/purge-authority/` journal before deleting any row
-    and marks it terminal at the commit boundary, so a failed write refuses the purge and an aborted
+    appends its deferred-file-effects completion and marks it terminal, so a failed write refuses the purge and an aborted
     purge is never read as complete; existing `.quickscale/backups/purge-records/` entries remain
     readable as legacy history, and a caller-owned outer transaction or disabled autocommit is
     refused.
@@ -101,6 +101,14 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `.quickscale/backups/purge-authority/` records pending and terminal deletion intent, fails closed
     on unavailable or malformed storage, and keeps the existing `purge-records/` entries readable as
     legacy history.
+  - **Restore refuses an unreconciled purge history.** A database restore or media sync reads the
+    independent purge-authority journal before any destructive step and refuses a recovery point
+    at or before a completed purge, a pending or provisional intent, an unreadable or missing
+    authority, or a live purge record with no independent history. A media sync also requires a
+    durable file-effects completion before the recovery point; the first capture creates the store
+    only when no recovery point is retained, so a lost store stays a refusal. The refusal names the
+    affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations, and
+    no replay executes.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`

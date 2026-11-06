@@ -9,8 +9,11 @@ from typing import TYPE_CHECKING
 
 import django
 import pytest
+from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
+
+from quickscale_core.purge_authority import get_purge_authority_directory
 
 # The bypass_rls marker and its collection-time opt-in come from core's
 # conftest plugin (decisions rule 18), so every module suite shares one copy.
@@ -166,9 +169,19 @@ def postgresql_backup_artifact(
     )
 
 
+@pytest.fixture(autouse=True)
+def _purge_authority_store():
+    """Give the suite the known-empty authority store a real capture creates."""
+    get_purge_authority_directory(django_settings.BASE_DIR).mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+
 @pytest.fixture
 def local_backup_settings(tmp_path: Path):
     """Override backup settings so services write into a temporary directory."""
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
     backup_dir = tmp_path / "private-backups"
     with override_settings(
         BASE_DIR=tmp_path,

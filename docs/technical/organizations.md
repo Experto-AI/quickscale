@@ -732,14 +732,14 @@ This section records the current repository slice, not the eventual end-state de
 The organization purge records approved deletion intent outside the database before any row is
 deleted. It appends an intent to the append-only
 `.quickscale/backups/purge-authority/<organization-id>.jsonl` journal inside the row transaction
-and marks it terminal at the commit boundary, so a failed write refuses the purge before deletion
+and appends its deferred-file-effects completion, then marks it terminal, so a failed write refuses the purge before deletion
 and an aborted purge is never read as complete. A failed terminal mark may leave the intent
 pending or visible as terminal without a durable confirmation; a re-run through the tombstone
 path records a new intent and completes the outstanding effects. A
 destructive purge must be a top-level transaction; the command refuses a caller-owned outer
 transaction or disabled autocommit before any provider or destructive work. The journal is outside
 the database and `MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the
-restore re-application step. The purge reaches the shared core surface through
+restore preflight. The purge reaches the shared core surface through
 `quickscale_core.runtime`; it names no `dr_engine` internal. The pre-authority
 `.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
 `read_legacy_terminal`; the command no longer writes them.
@@ -748,20 +748,35 @@ The shared core also exposes the module-neutral purge-authority port
 (`PurgeAuthorityPort`) and its filesystem adapter (`FilesystemPurgeAuthority`). The adapter keeps an
 append-only JSON Lines journal per organization under
 `.quickscale/backups/purge-authority/<organization-id>.jsonl`: a stream header records the schema
-version and organization, each `intent` event records one approved deletion intent, and each
-`terminal` event records its completion. A pending intent has no terminal event; a retry appends a
+version and organization, each `intent` event records one approved deletion intent, each
+`terminal` event records its row completion, and each `effects` event records the deferred
+file-effects completion. A pending intent has no terminal event; a retry appends a
 new intent instead of rewriting an earlier attempt; an identical repeated write is idempotent, and a
 conflicting repeat or conflicting terminal outcome fails closed. The journal's content is never
 rewritten or pruned by this surface; an append publishes the existing content plus the new event
 atomically, so an interrupted append leaves the previous complete journal. Writes for one
 organization are serialized by an advisory filesystem lock, so concurrent writers cannot erase an
 acknowledged event. An unreadable, malformed, truncated, or symlinked store fails the
-read or write closed. A missing authority directory is a fresh project state: reads return no
-records and a new intent creates the journal. It sits outside the database and `MEDIA_ROOT`, so
+read or write closed. For the port's own readers, a missing authority directory is a fresh project
+state: reads return no records and a new intent creates the journal. The DR preflight adds the
+known-empty marker a capture establishes, so it refuses a configured project whose store is absent.
+It sits outside the database and `MEDIA_ROOT`, so
 restoring a pre-purge dump cannot erase it. This surface performs no conversion or pruning of the
 legacy history, and a future retention decision must establish its own evidence across every
 retained recovery point. The adapter is local-filesystem-only; a future external adapter
 implements the same port contract.
+
+A destructive database restore or media sync reconciles that journal before it runs. The preflight
+refuses a recovery point at or before a completed purge, a pending or provisional intent, an
+unreadable or missing authority, or a live `OrganizationTombstone` with no journal or legacy record.
+It emits a dry-run replay plan naming each affected organization's `org/<organization-hex>/` media
+prefix and the discovered `DELETE_FILE` obligations, and it executes no deletion. A media sync
+also requires a durable file-effects completion before the recovery point; a terminal alone
+is not proof that the captured set is free of purged objects. The first backup capture creates the
+store when it is absent and no recovery point is retained, so a configured project with no store
+refuses recovery instead of reading absence as no history; a pending attempt with a later terminal
+outcome is reconciled by that terminal, because the retry re-ran the same idempotent effects. A
+snapshot captured after the latest completed purge and effects passes the preflight.
 
 ---
 

@@ -608,6 +608,72 @@ def test_legacy_records_are_read_as_terminal_history(tmp_path: Path) -> None:
     assert write.path.read_bytes() == before
 
 
+def test_effects_completion_is_append_only_and_idempotent(
+    tmp_path: Path,
+) -> None:
+    authority = _authority(tmp_path)
+    intent = _intent()
+    authority.record_intent(intent)
+    authority.mark_terminal(intent, completed_at=NOW)
+
+    state = authority.mark_effects_complete(
+        intent,
+        completed_at=NOW + timedelta(seconds=1),
+    )
+
+    assert state.has_effects_terminal
+    assert state.effects is not None
+    assert state.effects.completed_at == NOW + timedelta(seconds=1)
+    assert authority.read_terminal()[0].effects == state.effects
+    repeated = authority.mark_effects_complete(
+        intent,
+        completed_at=NOW + timedelta(seconds=1),
+    )
+    assert repeated.effects == state.effects
+    with pytest.raises(PurgeAuthorityError, match="different"):
+        authority.mark_effects_complete(
+            intent,
+            completed_at=NOW + timedelta(seconds=2),
+        )
+
+
+def test_effects_completion_requires_a_recorded_intent(tmp_path: Path) -> None:
+    authority = _authority(tmp_path)
+
+    with pytest.raises(PurgeAuthorityError, match="not recorded"):
+        authority.mark_effects_complete(
+            _intent(),
+            completed_at=NOW,
+        )
+
+
+def test_legacy_provisional_records_are_read_as_unreconciled(
+    tmp_path: Path,
+) -> None:
+    authority = _authority(tmp_path)
+    record = purge_records.PurgeRecord(
+        organization_id=uuid.uuid4(),
+        purged_at=NOW,
+    )
+    write = purge_records.write_canonical_purge_record(
+        record,
+        directory=authority.legacy_directory,
+    )
+
+    states = authority.read_legacy_provisional()
+
+    assert len(states) == 1
+    state = states[0]
+    assert state.legacy is True
+    assert state.is_pending
+    assert state.intent.organization_id == record.organization_id
+    assert state.intent.recorded_at == record.purged_at
+    assert state.terminal is None
+    assert authority.read_legacy_terminal() == ()
+    assert authority.read_pending() == ()
+    assert write.path.exists()
+
+
 def test_legacy_corruption_fails_closed(tmp_path: Path) -> None:
     authority = _authority(tmp_path)
     authority.legacy_directory.mkdir(parents=True)
@@ -627,9 +693,11 @@ def test_port_protocol_conformance(tmp_path: Path) -> None:
     for name in (
         "record_intent",
         "mark_terminal",
+        "mark_effects_complete",
         "read_pending",
         "read_terminal",
         "read_legacy_terminal",
+        "read_legacy_provisional",
     ):
         assert callable(getattr(authority, name))
 
