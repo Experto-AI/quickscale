@@ -85,22 +85,27 @@ def _reconcile_all_purchase_checkouts(
     *,
     persist: bool,
     settings_snapshot: BillingSettingsSnapshot | None = None,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Resolve every pending purchase row and collect its refusals.
 
-    The operator pass continues past a reservation that must stay live so a
-    later resolvable row is not left behind; removal keeps the fail-fast
-    ``reconcile_purchase_checkouts_for_removal`` contract.
+    The operator pass continues past a reservation that must stay live or a
+    provider failure so a later resolvable row is not left behind; removal
+    keeps the fail-fast ``reconcile_purchase_checkouts_for_removal`` contract.
+
+    Returns:
+        Expired checkout ids, informational refusals, and operational error
+        texts. The caller reports the errors and completes nonzero.
     """
     organization = _organization_for_reconciliation(organization_id)
     if organization is None:
-        return (), ()
+        return (), (), ()
     reservations = _pending_purchase_checkouts(organization)
     if not reservations:
-        return (), ()
+        return (), (), ()
     resolved_client = _resolve_reconciliation_client(None, settings_snapshot)
     expired_checkout_ids: list[str] = []
     refusals: list[str] = []
+    errors: list[str] = []
     for reservation in reservations:
         try:
             expired_checkout_ids.extend(
@@ -111,16 +116,18 @@ def _reconcile_all_purchase_checkouts(
                     stripe_client=resolved_client,
                 )
             )
-        except BillingError as exc:
+        except BillingValidationError as exc:
             refusals.append(_refusal_text(exc))
+        except BillingError as exc:
+            errors.append(_refusal_text(exc))
         except _stripe_client._stripe_error_classes() as exc:
             # A provider failure on one reservation must not hide a later
             # resolvable one; the row is left untouched and reported.
-            refusals.append(
+            errors.append(
                 "Stripe purchase checkout reconciliation failed for reservation "
                 f"{reservation.pk}: {exc}"
             )
-    return tuple(expired_checkout_ids), tuple(refusals)
+    return tuple(expired_checkout_ids), tuple(refusals), tuple(errors)
 
 
 def _organization_for_reconciliation(organization_id: Any) -> Any | None:
