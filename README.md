@@ -232,16 +232,17 @@ declaration without its executor hook fails the orgs system check. Account delet
 billing outside its database transaction and records the data-removal obligations deliberately
 skipped when organization data is retained.
 
-The purge also writes a durable record outside the database. It writes one JSON record per
-organization under `.quickscale/backups/purge-records/` inside the row transaction as provisional
-and marks it committed at the commit boundary, so a write failure rolls the purge back.
-`read_purge_records` returns committed records; `read_provisional_purge_records` exposes a
-provisional record for explicit recovery when the mark fails. A failed mark may already be visible
-as committed if its byte was written before its fsync failed; the command fails, and a re-run
-fsyncs the state file again. A destructive purge must be a top-level transaction; the command
-refuses a caller-owned outer transaction or disabled autocommit before any provider or destructive
-work. The directory is outside the database and `MEDIA_ROOT`, so
-restoring a pre-purge dump leaves the record in place for restore reconciliation.
+The purge also records durable intent outside the database. It appends an intent to the
+append-only `.quickscale/backups/purge-authority/<organization-id>.jsonl` journal before any row
+is deleted and marks it terminal at the commit boundary, so a failed write refuses the purge before
+deletion and an aborted purge is never read as complete. A terminal mark that fails may leave the
+intent pending or visible as terminal without a durable confirmation; the tombstone retry records a
+new intent and completes the outstanding effects. A destructive purge must
+be a top-level transaction; the command refuses a caller-owned outer transaction or disabled
+autocommit before any provider or destructive work. The journal is outside the database and
+`MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for restore reconciliation.
+Existing `.quickscale/backups/purge-records/` entries remain readable as legacy terminal history
+through `read_legacy_terminal`; the command no longer writes them.
 
 ### Tenant isolation
 
