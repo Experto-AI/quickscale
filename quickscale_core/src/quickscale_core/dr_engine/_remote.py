@@ -147,21 +147,14 @@ def _upload_snapshot_child_to_private_remote(
     )
 
 
-def _delete_snapshot_storage(
-    snapshot: Any,
-    *,
-    policy: BackupPolicySnapshot,
-    remote_deleter: _RemoteDeleter | None = None,
-) -> None:
-    """Delete all private files associated with one stored snapshot."""
-    snapshot_root = Path(snapshot.local_root_path)
-    artifact = snapshot.authoritative_dump
-    remote_keys: set[str] = set()
+def _snapshot_remote_keys(snapshot: Any) -> set[str]:
+    """Return every remote key recorded for one stored snapshot."""
     child_descriptors_json = (
         snapshot.child_descriptors_json
         if isinstance(snapshot.child_descriptors_json, dict)
         else {}
     )
+    remote_keys: set[str] = set()
 
     database_descriptor = child_descriptors_json.get("database")
     if isinstance(database_descriptor, dict):
@@ -188,19 +181,33 @@ def _delete_snapshot_storage(
                 if str(remote_key).strip()
             )
 
+    artifact = snapshot.authoritative_dump
     if artifact is not None and artifact.remote_key:
         remote_keys.add(artifact.remote_key)
+    return remote_keys
 
-    if remote_keys:
-        deleter = remote_deleter or _delete_private_remote_key
-        remote_policy = (
-            _state._resolve_artifact_remote_policy(artifact, policy)
-            if artifact is not None
-            else policy
-        )
-        for remote_key in sorted(remote_keys):
-            deleter(remote_key, remote_policy)
 
+def _delete_remote_snapshot_keys(
+    remote_keys: set[str],
+    artifact: Any,
+    policy: BackupPolicySnapshot,
+    remote_deleter: _RemoteDeleter | None,
+) -> None:
+    """Delete every recorded remote key with the snapshot's resolved policy."""
+    if not remote_keys:
+        return
+    deleter = remote_deleter or _delete_private_remote_key
+    remote_policy = (
+        _state._resolve_artifact_remote_policy(artifact, policy)
+        if artifact is not None
+        else policy
+    )
+    for remote_key in sorted(remote_keys):
+        deleter(remote_key, remote_policy)
+
+
+def _remove_local_snapshot_files(snapshot_root: Path, artifact: Any) -> None:
+    """Remove the snapshot root and the authoritative artifact's local dump."""
     if snapshot_root.exists():
         shutil.rmtree(snapshot_root)
 
@@ -208,3 +215,17 @@ def _delete_snapshot_storage(
         artifact_local_path = Path(artifact.local_path)
         if artifact_local_path.exists():
             artifact_local_path.unlink()
+
+
+def _delete_snapshot_storage(
+    snapshot: Any,
+    *,
+    policy: BackupPolicySnapshot,
+    remote_deleter: _RemoteDeleter | None = None,
+) -> None:
+    """Delete all private files associated with one stored snapshot."""
+    snapshot_root = Path(snapshot.local_root_path)
+    artifact = snapshot.authoritative_dump
+    remote_keys = _snapshot_remote_keys(snapshot)
+    _delete_remote_snapshot_keys(remote_keys, artifact, policy, remote_deleter)
+    _remove_local_snapshot_files(snapshot_root, artifact)

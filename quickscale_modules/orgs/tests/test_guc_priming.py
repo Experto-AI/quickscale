@@ -799,7 +799,7 @@ def test_org_scope_setup_error_restores_prior_context(monkeypatch) -> None:
     def _fail_setup(_org_id: uuid.UUID | str) -> None:
         raise RuntimeError("tenant GUC setup failed")
 
-    monkeypatch.setattr(current_org, "_set_db_current_org_id", _fail_setup)
+    monkeypatch.setattr(current_org, "set_db_current_org_id", _fail_setup)
     try:
         with transaction.atomic():
             with pytest.raises(RuntimeError, match="tenant GUC setup failed"):

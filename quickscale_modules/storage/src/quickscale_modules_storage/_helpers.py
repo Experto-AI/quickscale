@@ -326,7 +326,12 @@ def make_cache_friendly_name(
     return f"{stem}-{digest}"
 
 
-def _owner_identifier(owner: Any) -> str:
+def _owner_identifier(
+    owner: Any,
+    *,
+    error_type: type[Exception] = StorageError,
+    allow_path_characters: bool = True,
+) -> str:
     """Return a path-safe identity for an owner instance or its primary key.
 
     An organization contributes its UUID's compact hex form, so an object key
@@ -335,14 +340,18 @@ def _owner_identifier(owner: Any) -> str:
     instance is refused even when its primary key was preallocated (an
     ``Organization`` receives its UUID in ``__init__``); a caller may still
     pass a bare primary key, which the caller is responsible for having saved.
+
+    *error_type* and *allow_path_characters* keep the module-local fallbacks'
+    exact contract (``ValueError`` and ASCII alphanumerics) while sharing the
+    resolution logic with storage's public owner contract.
     """
     owner_state = getattr(owner, "_state", None)
     if owner_state is not None and getattr(owner_state, "adding", False):
-        raise StorageError("A media owner must be saved before media is stored")
+        raise error_type("A media owner must be saved before media is stored")
 
     identifier = getattr(owner, "pk", owner)
     if identifier is None:
-        raise StorageError("A media owner requires a saved primary key")
+        raise error_type("A media owner requires a saved primary key")
 
     if isinstance(identifier, UUID):
         return identifier.hex
@@ -353,8 +362,13 @@ def _owner_identifier(owner: Any) -> str:
     except AttributeError, ValueError:
         pass
 
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", text):
-        raise StorageError("A media owner identifier must be path-safe")
+    path_safe = (
+        re.fullmatch(r"[A-Za-z0-9_-]{1,64}", text) is not None
+        if allow_path_characters
+        else text.isascii() and text.isalnum()
+    )
+    if not path_safe:
+        raise error_type("A media owner identifier must be path-safe")
     return text
 
 

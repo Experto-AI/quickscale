@@ -5,23 +5,43 @@ that module re-exports every name defined here (Module Conventions
 rule 28), so existing import paths and test patch targets keep working.
 """
 
-import io
 import shutil
 import subprocess
-import tarfile
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 import click
-import yaml
 
-from quickscale_cli.cli_help import QuickScaleCommand
-from quickscale_cli.commands._module_shared import _UpdatePathSnapshot
-from quickscale_cli.commands._module_update_journal import (
-    _ModuleUpdateTarget,
-    _UpdateJournalError,
+from quickscale_cli.commands._module_update_flow import (
+    _acquire_update_lock as _acquire_update_lock,
+    _ensure_authoritative_state_for_update as _ensure_authoritative_state_for_update,
+    _load_update_state as _load_update_state,
+    _missing_required_module_error as _missing_required_module_error,
+    _preflight_local_guards as _preflight_local_guards,
+    _regenerate_update_wiring as _regenerate_update_wiring,
+    _report_update_outcome as _report_update_outcome,
+    _resolve_pre_update_head as _resolve_pre_update_head,
+    _validate_update_preconditions as _validate_update_preconditions,
+    update as update,
+)
+from quickscale_cli.commands._module_update_helpers import (
+    _MODULE_UPDATE_REMOTE as _MODULE_UPDATE_REMOTE,
+    _UpdateOutcome as _UpdateOutcome,
+    _journal_baseline_package as _journal_baseline_package,
+    _journal_dirty_paths as _journal_dirty_paths,
+    _journal_seal_plan as _journal_seal_plan,
+    _report_module_update_error as _report_module_update_error,
+    _restore_module_from_baseline as _restore_module_from_baseline,
+    _resume_identity_guard as _resume_identity_guard,
+    _rollback_failed_module_update as _rollback_failed_module_update,
+)
+from quickscale_cli.commands._module_update_flow import (
+    _format_required_module_error as _format_required_module_error,
+)
+from quickscale_cli.commands._module_update_helpers import (
+    _baseline_migration_identity as _baseline_migration_identity,
+    _region_only_difference as _region_only_difference,
 )
 from quickscale_cli.commands._module_update_identity import (
     _collect_update_migration_identity,
@@ -30,136 +50,23 @@ from quickscale_cli.commands._module_update_identity import (
     _update_migration_identity_reason,
     _UpdateMigrationIdentityError,
 )
+from quickscale_cli.commands._module_update_journal import (
+    _ModuleUpdateTarget,
+    _UpdateJournalError,
+)
 
 import quickscale_core as _quickscale_core
 import quickscale_core.project_state_manager as _project_state_manager
-import quickscale_cli.commands._module_update_io as _module_update_io
-import quickscale_core.schema.state_schema as _state_schema
-import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.utils.git_errors as _git_errors
-import quickscale_cli.commands._module_shared as _module_shared
-import quickscale_cli.commands.interaction as _interaction
-import quickscale_cli.commands.contract_vintage as _contract_vintage
-import quickscale_core.config as _config
-import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.utils.git_subtree as _git_subtree
 import quickscale_cli.commands._module_embed as _module_embed
+import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_cli.commands._module_update_guard as _module_update_guard
+import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
-import quickscale_core.project_state_hashes as _project_state_hashes
-from quickscale_core.generator.project_blocks import (
-    managed_region_paths,
-    strip_managed_region_content,
-)
-
 import quickscale_cli.commands._module_update_seal as _module_update_seal
+import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.utils.module_provenance as _module_provenance
-
-
-_MODULE_UPDATE_REMOTE = "https://github.com/Experto-AI/quickscale.git"
-
-
-def _ensure_authoritative_state_for_update(
-    project_path: Path,
-) -> Any | None:
-    """Ensure authoritative ``state.yml`` is available before update mutations.
-
-    For config-only / non-consolidated projects, this materializes
-    ``state.yml`` from ``quickscale.yml`` and legacy ``config.yml`` before
-    any git mutation begins.  Returns the loaded (or freshly materialized)
-    :class:`QuickScaleState`, or ``None`` when authoritative metadata
-    cannot be derived.
-
-    The update path must abort before git mutation when this returns
-    ``None`` — synthetic project metadata must never be written.
-
-    Raises:
-        StateError: When ``state.yml`` exists but is malformed.  The
-            caller's existing ``StateError`` handler surfaces this.
-    """
-    manager = _project_state_manager.ProjectStateManager(project_path)
-
-    # If state.yml already has consolidated sections, just load and return.
-    if manager._state_file_has_consolidated_sections():
-        return manager.load_state()
-
-    # If state.yml exists but lacks consolidated sections, check whether
-    # it is at least parseable.  A malformed state.yml must surface as
-    # StateError (not silently fall through to quickscale.yml).
-    if manager.state_file.exists():
-        try:
-            existing = manager._state_manager.load()
-        except _state_schema.StateError:
-            raise  # Let caller surface the malformed-state error.
-        if existing is not None:
-            # Parseable but non-consolidated — materialize.
-            return manager.materialize_authoritative_state()
-
-    # No state.yml at all — try quickscale.yml for project metadata.
-    return manager.materialize_authoritative_state()
-
-
-def _rollback_failed_module_update(
-    project_path: Path,
-    snapshots: list[_UpdatePathSnapshot],
-) -> str | None:
-    """Restore recorded module update snapshots after a failed mutation."""
-    try:
-        _module_update_io._restore_update_snapshots(snapshots)
-    except Exception as rollback_error:
-        return f"Rollback also failed: {rollback_error}"
-
-    _module_update_io._refresh_git_index_after_update_rollback(project_path, snapshots)
-    click.secho("✅ Restored pre-pull update snapshot", fg="green")
-    return None
-
-
-def _report_module_update_error(name: str, error: Exception) -> None:
-    """Preserve the update command's type-specific failure reports."""
-    if isinstance(error, _state_schema.StateError):
-        click.secho(
-            f"❌ Failed to load .quickscale/state.yml: {error}",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            "💡 Fix .quickscale/state.yml or regenerate it with 'quickscale apply' "
-            "before updating modules.",
-            err=True,
-        )
-        return
-
-    click.secho(f"❌ Failed to update {name}: {error}", fg="red", err=True)
-    if isinstance(error, _loader_errors.ManifestError):
-        click.echo(
-            f"💡 Fix modules/{name}/module.yml or remove and re-embed the module.",
-            err=True,
-        )
-    elif isinstance(error, _git_errors.GitError):
-        click.echo(f"💡 Tip: Check for conflicts in modules/{name}/", err=True)
-    elif isinstance(error, _loader_errors.ModuleVersionMismatchError):
-        click.echo(
-            "\n💡 Update QuickScale to the latest version before updating modules.",
-            err=True,
-        )
-    elif isinstance(error, _UpdateMigrationIdentityError):
-        click.echo(
-            "\n💡 An update must keep every applied migration file "
-            "byte-identical — under an unchanged version label, and on every "
-            "pull from the migration freeze vintage on: replacing one would "
-            "leave the database's applied schema unidentified. Reconcile the "
-            "embedded module content before updating, or move to the new "
-            "content through a fresh database.",
-            err=True,
-        )
-    elif isinstance(error, _module_update_seal._UpdateSealError):
-        click.echo(
-            "\n💡 An update pulls only content that matches the module's "
-            "immutable release tag for this QuickScale version. If you "
-            "maintain the release, publish the split branch and seal the tag, "
-            "then retry; otherwise update QuickScale to a released version.",
-            err=True,
-        )
 
 
 def _update_single_module(
@@ -334,94 +241,6 @@ def _update_single_module(
         return None
 
 
-def _load_update_state(project_path: Path) -> Any:
-    """Load authoritative state, aborting on failure or no installed modules.
-
-    Returns None when the command should stop because nothing is installed.
-    """
-    manager = _project_state_manager.ProjectStateManager(project_path)
-    try:
-        state = manager.load_state()
-    except Exception as error:
-        click.secho(
-            f"❌ Failed to load .quickscale/state.yml: {error}",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            "💡 Fix or restore .quickscale/state.yml before running "
-            "'quickscale update'.",
-            err=True,
-        )
-        raise click.Abort() from error
-
-    if state is None or not state.modules:
-        click.secho("✅ No modules installed. Nothing to update.", fg="green")
-        click.echo("\n💡 Tip: Add modules with 'quickscale plan --add'")
-        return None
-    return state
-
-
-def _validate_update_preconditions(
-    state: Any, project_path: Path, *, acknowledged: bool, confirming: bool
-) -> None:
-    """Enforce contract vintage, warn on drift, and validate module readiness."""
-    _contract_vintage.enforce_shipped_contract_vintage(
-        state,
-        state.modules,
-        operation="'quickscale update'",
-        acknowledged=acknowledged,
-        allow_mechanical_steps=True,
-        applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
-            project_path
-        ),
-        confirming=confirming,
-        project_path=project_path,
-        writes_managed_files=True,
-        records_verified_steps=True,
-    )
-
-    # Surface module version drift between state and legacy config.
-    # Non-fatal: update reconciles both files at the end.
-    try:
-        legacy_config = _config.load_config()
-    except _config.ConfigError:
-        legacy_config = None
-    _module_shared._warn_version_drift_for_update(project_path, legacy_config)
-
-    for name in state.modules:
-        if not _module_shared._validate_module_readiness(name):
-            raise click.Abort()
-
-
-def _acquire_update_lock(project_path: Path) -> Any:
-    """Acquire the update advisory lock, aborting on contention."""
-    lock = _advisory_lock.AdvisoryLock(project_path, operation="update")
-    try:
-        lock.acquire()
-    except _advisory_lock.AdvisoryLockContentionError as error:
-        click.secho(f"❌ {error}", fg="red", err=True)
-        raise click.Abort() from error
-    return lock
-
-
-def _resolve_pre_update_head(project_path: Path) -> str:
-    """Return the pre-update HEAD, or an empty string when unresolvable."""
-    try:
-        return subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "rev-parse", "HEAD"],  # noqa: S607 - PATH-resolved executable by design
-            cwd=project_path,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-    except subprocess.CalledProcessError:
-        # ``_validate_update_environment`` already required a git repository;
-        # without a resolvable HEAD there is no committed state to roll back
-        # to, so partial-failure rollback is skipped.
-        return ""
-
-
 def _update_all_modules(
     state: Any,
     *,
@@ -468,241 +287,6 @@ def _module_matches_target(
     if not drift.verifiable:
         return None
     return not drift.has_changes
-
-
-def _restore_module_from_baseline(
-    project_path: Path,
-    pre_update_head: str,
-    module_name: str,
-) -> bool:
-    """Restore one module tree from the journal's pre-update commit.
-
-    Only a module whose pull did not commit can be restored to a clean tree:
-    a committed pull would leave staged differences against HEAD, so a retry
-    cannot pull over it.  Returns ``False`` when the module path is not in the
-    baseline or the restoration is not clean.
-    """
-    module_prefix = f"modules/{module_name}"
-    if not _module_update_io._path_in_commit(
-        project_path, pre_update_head, module_prefix
-    ):
-        return False
-    _module_update_io._remove_update_path(project_path / module_prefix)
-    restored = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "checkout", pre_update_head, "--", module_prefix],  # noqa: S607 - PATH-resolved executable by design
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if restored.returncode != 0:
-        return False
-    status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "status", "--porcelain", "--", module_prefix],  # noqa: S607 - PATH-resolved executable by design
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return status.returncode == 0 and not status.stdout.strip()
-
-
-def _region_only_difference(
-    project_path: Path, journal: Any, relative_path: str
-) -> bool:
-    """Return whether *relative_path* differs only inside managed regions."""
-    baseline = _module_update_io._read_commit_path(
-        project_path, journal.pre_update_head, relative_path
-    )
-    if baseline is None:
-        return False
-    current_path = project_path / relative_path
-    if not current_path.is_file():
-        return False
-    current = current_path.read_text(encoding="utf-8")
-    return strip_managed_region_content(current) == strip_managed_region_content(
-        baseline
-    )
-
-
-def _journal_dirty_paths(
-    project_path: Path, journal: Any, package: str | None
-) -> list[str]:
-    """Return dirty paths outside the interrupted transaction's own outputs."""
-    allowed_prefixes = {f"modules/{target.name}" for target in journal.targets}
-    allowed_prefixes.update(
-        {
-            str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH),
-            # The advisory lock is created while this check runs; it is a
-            # transient QuickScale artifact, not operator work.
-            str(Path(".quickscale") / "state.lock"),
-            ".quickscale/state.yml",
-            ".quickscale/config.yml",
-            "pyproject.toml",
-            "poetry.lock",
-        }
-    )
-    if package:
-        allowed_prefixes.update(
-            {
-                f"{package}/settings/modules.py",
-                f"{package}/urls_modules.py",
-                f"{package}/quickscale_managed",
-                *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
-            }
-        )
-    status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [  # noqa: S607 - PATH-resolved executable by design
-            "git",
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=all",
-        ],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if status.returncode != 0:
-        raise _UpdateJournalError(
-            "Cannot inspect the working tree while resuming the interrupted "
-            "update; fix the repository state and retry."
-        )
-    region_paths = set(managed_region_paths())
-    dirty: list[str] = []
-    for line in status.stdout.splitlines():
-        if not line.strip():
-            continue
-        path = line[3:].strip()
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        path = path.strip('"')
-        if any(
-            path == prefix or path.startswith(prefix + "/")
-            for prefix in allowed_prefixes
-        ):
-            continue
-        if path in region_paths and _region_only_difference(
-            project_path, journal, path
-        ):
-            continue
-        dirty.append(path)
-    return dirty
-
-
-def _baseline_migration_identity(
-    project_path: Path,
-    pre_update_head: str,
-    module_prefix: str,
-) -> dict[str, str] | None:
-    """Read a module's applied migration hashes from the pre-update commit."""
-    archived = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "archive", "--format=tar", f"{pre_update_head}:{module_prefix}"],  # noqa: S607 - PATH-resolved executable by design
-        cwd=project_path,
-        capture_output=True,
-        check=False,
-    )
-    if archived.returncode != 0:
-        return None
-    module_name = Path(module_prefix).name
-    with TemporaryDirectory(prefix="quickscale-update-baseline-") as temp_dir:
-        extracted = Path(temp_dir) / module_name
-        extracted.mkdir()
-        with tarfile.open(fileobj=io.BytesIO(archived.stdout), mode="r:") as archive:
-            archive.extractall(extracted, filter="data")
-        return _collect_update_migration_identity(Path(temp_dir), module_name)
-
-
-def _resume_identity_guard(
-    project_path: Path,
-    state: Any,
-    target: _ModuleUpdateTarget,
-    pre_update_head: str,
-    installed_version: str,
-) -> None:
-    """Re-run the applied migration-content guard for an already-pulled module.
-
-    A crash can leave a module at its target after the pull but before (or
-    during) the identity check.  Skipping the module on content alone would
-    silently accept a rewrite the original run refused, so compare the
-    baseline's applied hashes with the target's.
-    """
-    module_state = state.modules.get(target.name)
-    applied_version = module_state.version if module_state is not None else None
-    reason = _update_migration_identity_reason(applied_version, installed_version)
-    if reason is None:
-        return
-    module_prefix = f"modules/{target.name}"
-    applied_identity = _baseline_migration_identity(
-        project_path, pre_update_head, module_prefix
-    )
-    if applied_identity is None and _is_frozen_update_vintage(applied_version):
-        raise _UpdateJournalError(
-            "the applied migration content identity could not be established "
-            f"for the frozen vintage '{applied_version}': restore the embedded "
-            "module tree before updating"
-        )
-    issues = _get_update_migration_issues(
-        applied_identity,
-        _collect_update_migration_identity(project_path, module_prefix),
-    )
-    if issues:
-        raise _UpdateJournalError(
-            f"applied migration content changed {reason}: " + "; ".join(issues)
-        )
-
-
-def _journal_seal_plan(target: _ModuleUpdateTarget) -> Any:
-    """Build the pull seam for one recorded target without re-resolving it."""
-    return _module_update_seal._UpdateSealPlan(
-        module=target.name,
-        version=target.version,
-        tag=f"splits/{target.name}-module/{target.version}",
-        tag_sha=target.commit_sha,
-        branch=target.branch,
-        branch_sha=target.commit_sha,
-    )
-
-
-def _journal_baseline_package(
-    project_path: Path,
-    pre_update_head: str,
-) -> str | None:
-    """Resolve the project package from the journal's pre-update baseline."""
-    archived = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "show", f"{pre_update_head}:.quickscale/state.yml"],  # noqa: S607 - PATH-resolved executable by design
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if archived.returncode == 0:
-        try:
-            document = yaml.safe_load(archived.stdout) or {}
-        except yaml.YAMLError:
-            document = {}
-        package = (
-            document.get("project", {}).get("package")
-            if isinstance(document, dict)
-            else None
-        )
-        if isinstance(package, str) and package:
-            return package
-
-    desired = project_path / "quickscale.yml"
-    if desired.exists():
-        try:
-            document = yaml.safe_load(desired.read_text()) or {}
-        except yaml.YAMLError:
-            document = {}
-        package = (
-            document.get("project", {}).get("package")
-            if isinstance(document, dict)
-            else None
-        )
-        if isinstance(package, str) and package:
-            return package
-    return None
 
 
 def _journal_transaction_complete(
@@ -759,6 +343,75 @@ def _journal_transaction_complete(
             continue
         return False
     return True
+
+
+def _resume_existing_target(
+    project_path: Path,
+    state: Any,
+    journal: Any,
+    target: _ModuleUpdateTarget,
+) -> _ModuleUpdateTarget:
+    """Re-verify an already-pulled module and return its recorded target."""
+    try:
+        version = _module_shared._read_embedded_module_version(
+            project_path, target.name
+        )
+    except Exception as error:  # noqa: BLE001 - report as a journal failure
+        raise _UpdateJournalError(
+            f"The recorded target for {target.name!r} has an invalid "
+            f"embedded manifest: {error}. Reconcile the module set "
+            "before retrying."
+        ) from error
+    _resume_identity_guard(
+        project_path,
+        state,
+        target,
+        journal.pre_update_head,
+        version,
+    )
+    return _ModuleUpdateTarget(
+        name=target.name,
+        version=version,
+        branch=target.branch,
+        commit_sha=target.commit_sha,
+    )
+
+
+def _resume_missing_target(
+    project_path: Path,
+    state: Any,
+    journal: Any,
+    target: _ModuleUpdateTarget,
+) -> _ModuleUpdateTarget | None:
+    """Restore and pull a module that has not reached its recorded target."""
+    module_state = state.modules.get(target.name)
+    if module_state is None:
+        raise _UpdateJournalError(
+            f"The interrupted update's state does not list {target.name!r}. "
+            "Reconcile .quickscale/state.yml and retry."
+        )
+    if not _restore_module_from_baseline(
+        project_path, journal.pre_update_head, target.name
+    ):
+        raise _UpdateJournalError(
+            f"{target.name!r} has committed content that differs from both "
+            "its baseline and its recorded target. Reconcile the module "
+            "set manually."
+        )
+    result = _update_single_module(
+        target.name,
+        module_state,
+        _MODULE_UPDATE_REMOTE,
+        no_preview=True,
+        seal_plan=_journal_seal_plan(target),
+        resume=True,
+    )
+    if result is not None and _module_matches_target(project_path, target) is not True:
+        raise _UpdateJournalError(
+            f"{target.name!r} did not reach its recorded target "
+            f"{target.commit_sha[:12]}. Reconcile the module set manually."
+        )
+    return result
 
 
 def _resume_journaled_update(
@@ -867,63 +520,14 @@ def _resume_journaled_update(
                 "module remote. Reconcile the module set manually."
             )
         if matches:
-            try:
-                version = _module_shared._read_embedded_module_version(
-                    project_path, target.name
-                )
-            except Exception as error:  # noqa: BLE001 - report as a journal failure
-                raise _UpdateJournalError(
-                    f"The recorded target for {target.name!r} has an invalid "
-                    f"embedded manifest: {error}. Reconcile the module set "
-                    "before retrying."
-                ) from error
-            _resume_identity_guard(
-                project_path,
-                state,
-                target,
-                journal.pre_update_head,
-                version,
-            )
             targets.append(
-                _ModuleUpdateTarget(
-                    name=target.name,
-                    version=version,
-                    branch=target.branch,
-                    commit_sha=target.commit_sha,
-                )
+                _resume_existing_target(project_path, state, journal, target)
             )
             continue
-
-        module_state = state.modules.get(target.name)
-        if module_state is None:
-            raise _UpdateJournalError(
-                f"The interrupted update's state does not list {target.name!r}. "
-                "Reconcile .quickscale/state.yml and retry."
-            )
-        if not _restore_module_from_baseline(
-            project_path, journal.pre_update_head, target.name
-        ):
-            raise _UpdateJournalError(
-                f"{target.name!r} has committed content that differs from both "
-                "its baseline and its recorded target. Reconcile the module "
-                "set manually."
-            )
-        result = _update_single_module(
-            target.name,
-            module_state,
-            _MODULE_UPDATE_REMOTE,
-            no_preview=True,
-            seal_plan=_journal_seal_plan(target),
-            resume=True,
-        )
+        result = _resume_missing_target(project_path, state, journal, target)
         if result is None:
             failed_modules.append(target.name)
             break
-        if _module_matches_target(project_path, target) is not True:
-            raise _UpdateJournalError(
-                f"{target.name!r} did not reach its recorded target "
-                f"{target.commit_sha[:12]}. Reconcile the module set manually."
-            )
         targets.append(result)
 
     if failed_modules:
@@ -941,190 +545,6 @@ def _resume_journaled_update(
         confirm_contract_adoption=confirm_contract_adoption,
         transaction_id=journal.transaction_id,
     )
-
-
-def _regenerate_update_wiring(project_path: Path, state: Any) -> bool:
-    """Regenerate the managed wiring after every pull; True on success.
-
-    The refreshed hash records are written into *state*, which the caller
-    saves once with the module provenance.  Any failure restores the
-    pre-update wiring and is treated as a failed set.
-    """
-    try:
-        wiring_success, wiring_message = (
-            _module_update_io._regenerate_and_record_managed_wiring(
-                project_path,
-                state.project.package,
-                state,
-            )
-        )
-        if not wiring_success:
-            raise RuntimeError(wiring_message)
-        click.echo("  ✅ Regenerated managed module wiring")
-    except Exception as error:  # noqa: BLE001 - rollback is handled by the caller
-        click.secho(
-            f"❌ Failed to regenerate managed module wiring: {error}",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            "💡 Fix the module manifests, then run "
-            "'quickscale apply' to regenerate the managed wiring.",
-            err=True,
-        )
-        return False
-    return True
-
-
-@dataclass(frozen=True)
-class _UpdateOutcome:
-    """Reportable result of the locked update sequence."""
-
-    failed_modules: list[str]
-    updated_modules: list[str]
-    lock_failed: bool
-    wiring_failed: bool
-    set_failed: str | None = None
-
-
-def _preflight_local_guards(
-    project_path: Path,
-    state: Any,
-) -> str | None:
-    """Run every module's local pre-pull guard before writing the journal.
-
-    A refusal here must leave no journal: the documented repair is
-    ``quickscale apply``, and a pending journal would make apply refuse it.
-    Returns the failing module name, or ``None`` when every module passes.
-    """
-    for name, module_state in state.modules.items():
-        if not _module_update_guard._check_local_pre_pull_guard(
-            project_path, name, module_state
-        ):
-            return str(name)
-    return None
-
-
-def _format_required_module_error(offenders: list[tuple[str, str]]) -> str:
-    """Format a required-module refusal for the update command."""
-    pairs = ", ".join(
-        f"'{dependant}' requires '{required}'" for dependant, required in offenders
-    )
-    return (
-        f"Installed modules are missing a required module: {pairs}. "
-        "Run 'quickscale apply' to add the required module, or remove the "
-        "dependant first; the transaction is not started until the installed "
-        "set satisfies every requirement."
-    )
-
-
-def _missing_required_module_error(
-    project_path: Path,
-    state: Any,
-    seal_plans: dict[str, _module_update_seal._UpdateSealPlan],
-) -> str | None:
-    """Return a required-module gap before any pull or journal write.
-
-    An update that cannot satisfy the installed set's (or the target
-    manifests') ``required_modules`` must not start a transaction: the
-    documented repair is ``quickscale apply`` to add the required module, and
-    a pending journal would make apply refuse it.  Checking before the journal
-    keeps that repair reachable.
-    """
-    installed = set(state.modules)
-    offenders: list[tuple[str, str]] = []
-
-    def _collect(document: Any, name: str, source: str) -> str | None:
-        if not isinstance(document, dict):
-            return f"{source} is not a YAML mapping"
-        required_modules = document.get("required_modules", [])
-        if not isinstance(required_modules, list):
-            return f"{source} has a non-list required_modules"
-        for required in required_modules:
-            if not isinstance(required, str):
-                return f"{source} has a non-string required_modules entry"
-            if required not in installed:
-                pair = (name, required)
-                if pair not in offenders:
-                    offenders.append(pair)
-        return None
-
-    # The installed manifests are always readable; check them before any
-    # target object is needed, so a local gap is reported as itself.
-    for name in sorted(installed):
-        local_manifest = project_path / "modules" / name / "module.yml"
-        if not local_manifest.exists():
-            continue
-        try:
-            document = yaml.safe_load(local_manifest.read_text())
-        except yaml.YAMLError as error:
-            return (
-                f"Cannot update: the manifest for {name!r} is not valid YAML: "
-                f"{error}. Reconcile the module set before retrying."
-            )
-        problem = _collect(document, name, f"the manifest for {name!r}")
-        if problem is not None:
-            return f"Cannot update: {problem}. Reconcile the module set."
-    if offenders:
-        return _format_required_module_error(offenders)
-
-    for name in sorted(installed):
-        plan = seal_plans.get(name)
-        if plan is None:
-            continue
-        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "show", f"{plan.branch_sha}:module.yml"],  # noqa: S607 - PATH-resolved executable by design
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            # The seal may equal the branch tip, so the preflight had no
-            # reason to fetch the target object.  Fetch it before deciding
-            # the requirement is absent; an unreadable target fails closed.
-            try:
-                _module_update_seal._fetch_remote_commit(
-                    _MODULE_UPDATE_REMOTE, plan.branch_sha
-                )
-            except _git_errors.GitError as error:
-                return (
-                    f"Cannot update: the target manifest for {name!r} "
-                    f"({plan.branch_sha[:12]}) could not be read: {error}. "
-                    "Reconcile the module set before retrying."
-                )
-            result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-                ["git", "show", f"{plan.branch_sha}:module.yml"],  # noqa: S607 - PATH-resolved executable by design
-                cwd=project_path,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if result.returncode != 0:
-                return (
-                    f"Cannot update: the target manifest for {name!r} "
-                    f"({plan.branch_sha[:12]}) could not be read. "
-                    "Reconcile the module set before retrying."
-                )
-        try:
-            document = yaml.safe_load(result.stdout)
-        except yaml.YAMLError as error:
-            return (
-                f"Cannot update: the target manifest for {name!r} "
-                f"({plan.branch_sha[:12]}) is not valid YAML: {error}. "
-                "Reconcile the module set before retrying."
-            )
-        problem = _collect(
-            document,
-            name,
-            f"the target manifest for {name!r} ({plan.branch_sha[:12]})",
-        )
-        if problem is not None:
-            return f"Cannot update: {problem}. Reconcile the module set."
-
-    if not offenders:
-        return None
-    return _format_required_module_error(offenders)
 
 
 def _finalize_update_set(
@@ -1307,194 +727,3 @@ def _run_update_under_lock(
         )
     finally:
         lock.release()
-
-
-def _report_update_outcome(outcome: _UpdateOutcome) -> None:
-    """Print the failure report or the success banner for a finished update."""
-    if outcome.failed_modules:
-        click.secho(
-            "\n❌ Module update stopped due to failure",
-            fg="red",
-            bold=True,
-            err=True,
-        )
-        click.echo(
-            f"Failed module(s): {', '.join(outcome.failed_modules)}",
-            err=True,
-        )
-        if outcome.updated_modules:
-            click.echo(
-                "The recorded module set is kept; fix the failure and re-run "
-                "'quickscale update' to resume it.",
-                err=True,
-            )
-        raise click.Abort()
-
-    if outcome.set_failed:
-        click.secho(
-            f"\n❌ {outcome.set_failed}",
-            fg="red",
-            bold=True,
-            err=True,
-        )
-        if outcome.updated_modules:
-            click.echo(
-                "The recorded module set is kept; fix the failure and re-run "
-                "'quickscale update' to resume it.",
-                err=True,
-            )
-        raise click.Abort()
-
-    if outcome.lock_failed:
-        click.secho(
-            "\n❌ Module update finished without a refreshed poetry.lock",
-            fg="red",
-            bold=True,
-            err=True,
-        )
-        if outcome.updated_modules:
-            click.echo(
-                "The recorded module set is kept; fix the failure and re-run "
-                "'quickscale update' to resume it.",
-                err=True,
-            )
-        raise click.Abort()
-
-    if outcome.wiring_failed:
-        click.secho(
-            "\n❌ Module update finished without regenerated managed wiring",
-            fg="red",
-            bold=True,
-            err=True,
-        )
-        if outcome.updated_modules:
-            click.echo(
-                "The recorded module set is kept; fix the failure and re-run "
-                "'quickscale update' to resume it.",
-                err=True,
-            )
-        raise click.Abort()
-
-    click.secho("\n🎉 Module update complete!", fg="green", bold=True)
-
-
-@click.command(cls=QuickScaleCommand)
-@click.option(
-    "--no-preview",
-    is_flag=True,
-    help="Skip diff preview before updating",
-)
-@click.option(
-    "--acknowledge-contract-vintage",
-    is_flag=True,
-    help="Proceed after manually adopting every required generated-file contract.",
-)
-@click.option(
-    "--confirm-contract-adoption",
-    is_flag=True,
-    help=(
-        "Proceed for this invocation and record only the generated-project "
-        "contract steps whose check passes. Each unadopted manual step's "
-        "content/hash check is verified first; a failing step stays "
-        "unrecorded and is named, and no longer blocks this run. Complete the "
-        "manual steps 'quickscale status' lists to record them."
-    ),
-)
-@_interaction.non_interactive_option
-@_module_update_guard.allow_local_changes_option
-def update(
-    no_preview: bool,
-    acknowledge_contract_vintage: bool,
-    confirm_contract_adoption: bool,
-    allow_local_changes: bool,
-    non_interactive: bool,
-) -> None:
-    r"""
-    Update all installed QuickScale modules to their latest versions.
-
-    \b
-    This command:
-      - Reads installed modules from .quickscale/state.yml
-      - Refuses modules whose files were edited since their recorded commit,
-        or whose recorded tree cannot be verified
-      - Verifies every module's sealed release tag and split-branch tree
-        before the first pull
-      - Updates ONLY modules you've explicitly installed
-      - Shows a diff preview before updating (unless --no-preview)
-      - Asks for confirmation before starting; --yes/--non-interactive
-        accepts the prompt's declared default
-      - Journals the set before the first pull, writes state.yml once, and
-        commits the updated module set once
-      - Refreshes poetry.lock after the module set's dependencies change
-      - Restores an interrupted update's recorded set on the next run
-    """
-    try:
-        _module_shared._validate_update_environment()
-
-        project_path = Path.cwd()
-        pending = _module_update_journal._update_journal_path(project_path).exists()
-        state = None
-        if pending:
-            # Recovery must not depend on the current state: an interrupted
-            # tracking restore can leave state.yml temporarily absent.
-            click.secho(
-                "⚠️  An interrupted module update is pending; resuming it.",
-                fg="yellow",
-                bold=True,
-            )
-            _interaction.confirm_or_cancel(
-                "\n❓ Continue with update?",
-                default=True,
-                non_interactive=non_interactive,
-                cancelled_message="❌ Update cancelled",
-            )
-        else:
-            state = _load_update_state(project_path)
-            if state is None:
-                return
-
-            _validate_update_preconditions(
-                state,
-                project_path,
-                acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
-                confirming=confirm_contract_adoption,
-            )
-
-            # Show installed modules
-            click.echo(f"📦 Found {len(state.modules)} installed module(s):")
-            for name, module_state in state.modules.items():
-                click.echo(f"  - {name} ({module_state.version})")
-
-            if not no_preview:
-                click.echo("\n🔍 Preview mode: Changes will be shown before updating")
-
-            # Confirm update
-            _interaction.confirm_or_cancel(
-                "\n❓ Continue with update?",
-                default=True,
-                non_interactive=non_interactive,
-                cancelled_message="❌ Update cancelled",
-            )
-
-        outcome = _run_update_under_lock(
-            state,
-            project_path,
-            no_preview=no_preview,
-            confirm_contract_adoption=confirm_contract_adoption,
-            allow_local_changes=allow_local_changes,
-        )
-        _report_update_outcome(outcome)
-
-    except _git_errors.GitError as e:
-        click.secho(f"❌ Git error: {e}", fg="red", err=True)
-        raise click.Abort()
-    except click.Abort:
-        raise
-    except click.ClickException:
-        raise
-    except _UpdateJournalError as e:
-        click.secho(f"❌ {e}", fg="red", err=True)
-        raise click.Abort() from e
-    except Exception as e:
-        click.secho(f"❌ Unexpected error: {e}", fg="red", err=True)
-        raise click.Abort()

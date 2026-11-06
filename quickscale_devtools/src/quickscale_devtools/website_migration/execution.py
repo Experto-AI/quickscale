@@ -10,17 +10,13 @@ from .constants import (
     FRESH_FIRST_REPLACED_ROOT_FILES,
     FRESH_FIRST_UTILITY_DIRS,
     MANUAL_HANDOFF_REASON,
-    VERIFICATION_COMMAND_TIMEOUT_SECONDS,
 )
 from .design_layer import _execute_port_donor_design
 from .identity import _build_identity_reconciliation_plan
 from .model import (
     WebsiteMigrationInput,
     WebsiteMigrationReport,
-    CheckStatus,
     ProjectSnapshot,
-    VerificationCommandResult,
-    VerificationCommandSpec,
     _append_blocker,
     _append_check,
     _append_completed_step,
@@ -39,23 +35,15 @@ from .package_json_editing import (
 )
 from .preflight import (
     _protected_recipient_paths,
-    _verification_command_specs_for,
 )
 from .project_apps import (
     _copy_project_app,
-    _execute_carry_project_app_migrations,
     _mount_project_app_urls,
     _register_project_apps,
 )
 from .settings_facade import (
     _plan_pre_facade_settings_rewrite,
     _write_rewritten_settings,
-)
-from .services import (
-    _recipient_database_url,
-    _spec_needs_recipient_services,
-    _start_recipient_services,
-    _stop_recipient_services,
 )
 from .regeneration import (
     _execute_regenerate_recipient,
@@ -67,9 +55,7 @@ from .toml_editing import (
     _collect_missing_path_dependency_values,
     _insert_missing_path_dependencies,
 )
-from .verification_environment import merge_project_verification_environment
 import shutil
-import subprocess
 from ..handoff_prompt import HANDOFF_PROMPT_FILENAME, write_handoff_prompt
 from pathlib import Path
 from quickscale_core.advisory_lock import AdvisoryLock
@@ -80,8 +66,14 @@ from quickscale_core.utils.git_repo import (
     has_git_repository,
     is_working_directory_clean,
 )
-from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 from typing import Any
+from .execution_verification import (
+    _append_verification_result as _append_verification_result,
+    _build_verification_subprocess_context as _build_verification_subprocess_context,
+    _execute_verification_stack as _execute_verification_stack,
+    _run_verification_command as _run_verification_command,
+    _verification_command_specs as _verification_command_specs,
+)
 
 
 def _copy_path(source: Path, destination: Path) -> None:
@@ -537,222 +529,6 @@ def _execute_preserve_managed_recipient_files(report: WebsiteMigrationReport) ->
         step="preserve-managed-recipient-files",
         detail=f"Preserved recipient-managed files without donor overwrite: {protected_paths}",
     )
-
-
-def _build_verification_subprocess_context(
-    report: WebsiteMigrationReport, spec: VerificationCommandSpec
-) -> tuple[Path, dict[str, Any]]:
-    """Build the working directory and subprocess kwargs for one command."""
-    if report.recipient is None:
-        raise ValueError("Recipient snapshot is unavailable.")
-
-    working_dir = (
-        report.recipient.path
-        if spec.cwd_suffix == "."
-        else report.recipient.path / spec.cwd_suffix
-    )
-    subprocess_kwargs: dict[str, Any] = {
-        "cwd": working_dir,
-        "capture_output": True,
-        "text": True,
-        "check": False,
-        "timeout": VERIFICATION_COMMAND_TIMEOUT_SECONDS,
-    }
-    if spec.requires_recipient_database:
-        # The migration runs against the running Compose database service as
-        # the sanctioned privileged command, so DDL runs through the superuser
-        # DATABASE_URL while the runtime-role URL is blanked.
-        environment = merge_project_verification_environment(
-            build_isolated_poetry_env(), report.recipient.path
-        )
-        environment["DATABASE_URL"] = _recipient_database_url(report.recipient.path)
-        environment["RUNTIME_DATABASE_URL"] = ""
-        environment["QUICKSCALE_PRIVILEGED_COMMAND"] = "migrate"
-        subprocess_kwargs["env"] = environment
-    elif (
-        len(spec.argv) >= 2
-        and spec.argv[0] == "poetry"
-        and spec.argv[1] in {"lock", "install", "run"}
-    ):
-        environment = merge_project_verification_environment(
-            build_isolated_poetry_env(), report.recipient.path
-        )
-        if spec.argv == ("poetry", "run", "pytest"):
-            # The generated project's `make test-backend` grants this allowance
-            # for the suite's privileged test connection; the tool's host-run
-            # suite matches that entrypoint.
-            environment["QUICKSCALE_ALLOW_BYPASSRLS"] = "1"
-        subprocess_kwargs["env"] = environment
-    return working_dir, subprocess_kwargs
-
-
-def _append_verification_result(
-    report: WebsiteMigrationReport,
-    spec: VerificationCommandSpec,
-    working_dir: Path,
-    *,
-    status: CheckStatus,
-    return_code: int | None,
-    stdout: str,
-    stderr: str,
-) -> None:
-    """Append one captured verification result to the report."""
-    report.verification_results.append(
-        VerificationCommandResult(
-            command=spec.display_command,
-            cwd=str(working_dir),
-            status=status,
-            return_code=return_code,
-            stdout=stdout,
-            stderr=stderr,
-            pre_port_surface=spec.pre_port_surface,
-        )
-    )
-
-
-def _run_verification_command(
-    report: WebsiteMigrationReport, spec: VerificationCommandSpec
-) -> None:
-    """Run one verification command and record its success or failure."""
-    working_dir, subprocess_kwargs = _build_verification_subprocess_context(
-        report, spec
-    )
-    try:
-        result = subprocess.run(list(spec.argv), **subprocess_kwargs)  # noqa: S603 - fixed argv list, shell disabled
-    except subprocess.TimeoutExpired as exc:
-        _append_verification_result(
-            report,
-            spec,
-            working_dir,
-            status="failed",
-            return_code=None,
-            stdout="",
-            stderr=(
-                f"Verification command timed out after "
-                f"{VERIFICATION_COMMAND_TIMEOUT_SECONDS}s: {spec.display_command}"
-            ),
-        )
-        raise ValueError(
-            f"Verification command timed out after "
-            f"{VERIFICATION_COMMAND_TIMEOUT_SECONDS}s: {spec.display_command} "
-            f"in {working_dir}. "
-            "Re-run the migration or increase VERIFICATION_COMMAND_TIMEOUT_SECONDS "
-            "if the command is legitimately slow."
-        ) from exc
-    except OSError as exc:
-        _append_verification_result(
-            report,
-            spec,
-            working_dir,
-            status="failed",
-            return_code=None,
-            stdout="",
-            stderr=str(exc),
-        )
-        raise ValueError(
-            f"Verification command failed to start: {spec.display_command}: {exc}"
-        ) from exc
-
-    verification_status: CheckStatus = "passed" if result.returncode == 0 else "failed"
-    _append_verification_result(
-        report,
-        spec,
-        working_dir,
-        status=verification_status,
-        return_code=result.returncode,
-        stdout=result.stdout or "",
-        stderr=result.stderr or "",
-    )
-    if result.returncode != 0:
-        if spec.pre_port_surface:
-            # The failure belongs to a donor application surface the migration
-            # prompt assigns to the manual port; the report records it and the
-            # handoff prompt names it instead of blocking the run. Timeouts and
-            # launch failures above still block.
-            return
-        raise ValueError(
-            f"Verification command failed with exit code {result.returncode}: {spec.display_command}"
-        )
-
-
-def _verification_command_specs(
-    report: WebsiteMigrationReport,
-) -> tuple[VerificationCommandSpec, ...]:
-    """Return the app-aware verification stack for the report's donor.
-
-    Planning renders its command list from the same builder, so the plan and
-    the executed stack agree on the app migration regeneration command.
-    """
-    return _verification_command_specs_for(report.donor)
-
-
-def _execute_verification_stack(report: WebsiteMigrationReport) -> None:
-    """Execute the shared verification stack and capture subprocess output.
-
-    The recipient's Compose database service is started lazily before the first
-    database-backed command and stopped after the stack (with the throwaway
-    volumes) even when a command fails, so a blocked run leaves no containers or
-    volumes behind. A command marked ``pre_port_surface`` records its non-zero
-    exit as a remaining manual action and the stack continues with the next
-    command; a non-zero exit from any other command still blocks.
-    """
-    if report.recipient is None:
-        raise ValueError("Recipient snapshot is unavailable.")
-
-    services_started = False
-    try:
-        for spec in _verification_command_specs(report):
-            if not services_started and _spec_needs_recipient_services(spec):
-                # Flag before starting so a partially started stack is still
-                # cleaned up by the finally block.
-                services_started = True
-                _append_completed_step(
-                    report,
-                    step="start-recipient-services",
-                    detail=_start_recipient_services(report),
-                )
-            _run_verification_command(report, spec)
-            if "makemigrations" in spec.argv:
-                # The regenerated initial migration exists now; append the carried
-                # donor operations before the stack's migrate command runs.
-                _execute_carry_project_app_migrations(report)
-    finally:
-        if services_started:
-            stop_failure = _stop_recipient_services(report)
-            if stop_failure is None:
-                _append_completed_step(
-                    report,
-                    step="stop-recipient-services",
-                    detail=(
-                        "Stopped the recipient Docker Compose stack and removed its "
-                        "throwaway volumes."
-                    ),
-                )
-            else:
-                _append_skipped_step(
-                    report,
-                    step="stop-recipient-services",
-                    detail=(
-                        "Recipient Docker Compose cleanup did not complete: "
-                        f"{stop_failure}"
-                    ),
-                )
-
-    failed_pre_port = [
-        result
-        for result in report.verification_results
-        if result.status == "failed" and result.pre_port_surface
-    ]
-    detail = f"Executed {len(report.verification_results)} verification commands."
-    if failed_pre_port:
-        detail += (
-            " Recorded pre-port surface failures as remaining manual actions: "
-            + ", ".join(result.command for result in failed_pre_port)
-            + "."
-        )
-    else:
-        detail += " Every command passed."
-    _append_completed_step(report, step="run-verification-stack", detail=detail)
 
 
 def _execute_write_handoff_prompt(report: WebsiteMigrationReport) -> None:

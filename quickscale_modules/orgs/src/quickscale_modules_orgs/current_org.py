@@ -158,7 +158,7 @@ def _set_current_org_for_context(*, org_id: uuid.UUID) -> None:
             # ... tenant-scoped queries and DB SET LOCAL are in sync ...
     """
     set_current_org_id(org_id)
-    _set_db_current_org_id(org_id)
+    set_db_current_org_id(org_id)
 
 
 # ---------------------------------------------------------------------------
@@ -265,12 +265,12 @@ def _tenant_context(org_id: uuid.UUID | None) -> Iterator[None]:
             if prior is None:
                 reset_db_current_org_id()
             else:
-                _set_db_current_org_id(prior)
+                set_db_current_org_id(prior)
         return
 
     set_current_org_id(org_id)
     try:
-        _set_db_current_org_id(org_id)
+        set_db_current_org_id(org_id)
         yield
     finally:
         set_current_org_id(prior)
@@ -342,7 +342,7 @@ def org_scope(organization: Any) -> Iterator[None]:
                     if organization is None:
                         reset_db_current_org_id()
                     else:
-                        _set_db_current_org_id(organization.pk)
+                        set_db_current_org_id(organization.pk)
                     yield
                 finally:
                     # Clear the context before cleanup SQL so the priming

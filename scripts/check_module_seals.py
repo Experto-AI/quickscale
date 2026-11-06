@@ -176,6 +176,48 @@ def _print_failures(failures: list[tuple[str, str]]) -> None:
     print(f"\nReseal path: {RESEAL_PATH}")
 
 
+def _branch_failures(
+    repo_root: Path,
+    inspectable: list[_status.ModuleSealInspection],
+    runner: _git.GitRunner,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Return moved-branch and unobservable-branch failures for sealed modules."""
+    branch_moved: list[tuple[str, str]] = []
+    failures: list[tuple[str, str]] = []
+    for inspection in inspectable:
+        if inspection.state == "unsealed":
+            continue
+        branch_state, branch_reason = _inspect_split_branch(repo_root, inspection, runner)
+        if branch_state == "ok":
+            continue
+        reason = branch_reason or "split branch could not be inspected"
+        if branch_state == "moved":
+            branch_moved.append((inspection.module, reason))
+        else:
+            failures.append((inspection.module, reason))
+    return branch_moved, failures
+
+
+def _report_seal_failures(stale: list[str], branch_moved: list[tuple[str, str]]) -> int:
+    """Print the stale-seal report and return the failing exit code."""
+    failed_modules = sorted({*stale, *(module for module, _ in branch_moved)})
+    print(f"\nSealed module check FAILED: {' '.join(failed_modules)}")
+    for _module, reason in branch_moved:
+        print(f"  {reason}")
+    if stale:
+        print(
+            "  A module changed after its seal. Delete each stale remote and "
+            "local split tag,\n  republish the split branch, then reseal."
+        )
+    else:
+        print(
+            "  A split branch changed after its seal. Republish the sealed "
+            "content or reseal the moved branch."
+        )
+    print(f"  Reseal path: {RESEAL_PATH}")
+    return 1
+
+
 def run_check(
     repo_root: Path,
     *,
@@ -197,40 +239,14 @@ def run_check(
         _print_inspection(inspection)
     stale = [item.module for item in inspectable if item.state == "stale"]
 
-    branch_moved: list[tuple[str, str]] = []
-    for inspection in inspectable:
-        if inspection.state == "unsealed":
-            continue
-        branch_state, branch_reason = _inspect_split_branch(repo_root, inspection, runner)
-        if branch_state == "ok":
-            continue
-        if branch_reason is None:
-            branch_reason = "split branch could not be inspected"
-        if branch_state == "moved":
-            branch_moved.append((inspection.module, branch_reason))
-        else:
-            failures.append((inspection.module, branch_reason))
+    branch_moved, branch_failures = _branch_failures(repo_root, inspectable, runner)
+    failures.extend(branch_failures)
 
     if failures:
         _print_failures(failures)
         return 1 if stale or branch_moved else 2
     if stale or branch_moved:
-        failed_modules = sorted({*stale, *(module for module, _ in branch_moved)})
-        print(f"\nSealed module check FAILED: {' '.join(failed_modules)}")
-        for _module, reason in branch_moved:
-            print(f"  {reason}")
-        if stale:
-            print(
-                "  A module changed after its seal. Delete each stale remote and "
-                "local split tag,\n  republish the split branch, then reseal."
-            )
-        else:
-            print(
-                "  A split branch changed after its seal. Republish the sealed "
-                "content or reseal the moved branch."
-            )
-        print(f"  Reseal path: {RESEAL_PATH}")
-        return 1
+        return _report_seal_failures(stale, branch_moved)
     print("\nEvery seal tag matches its split branch and current split (or is unsealed).")
     return 0
 

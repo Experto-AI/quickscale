@@ -228,7 +228,7 @@ _REVIEWED_PROMPTS = (
     # -- update -----------------------------------------------------------
     ReviewedPrompt(
         "update",
-        "_module_update.py",
+        "_module_update_flow.py",
         "update",
         "'\\n❓ Continue with update?'",
         1,
@@ -238,7 +238,7 @@ _REVIEWED_PROMPTS = (
     ),
     ReviewedPrompt(
         "update",
-        "_module_update.py",
+        "_module_update_flow.py",
         "update",
         "'\\n❓ Continue with update?'",
         2,

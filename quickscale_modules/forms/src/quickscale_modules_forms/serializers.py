@@ -57,6 +57,58 @@ def _accepts_choice_value(field: FormField, value: str) -> bool:
     )
 
 
+def _choice_error(field: FormField, value: str) -> str | None:
+    """Return the choice-validation error for *value*, if it is unsupported."""
+    if field.field_type not in _OPTION_FIELD_TYPES:
+        return None
+    if _accepts_choice_value(field, value):
+        return None
+    return f"Select a valid choice. {value} is not one of the available options."
+
+
+def _email_error(field: FormField, value: str) -> str | None:
+    """Return the email-format error for *value*, if it is malformed."""
+    if field.field_type != FormField.FieldType.EMAIL:
+        return None
+    email_pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    if re.match(email_pattern, value):
+        return None
+    return "Enter a valid email address."
+
+
+def _validator_errors(field: FormField, value: str) -> list[str]:
+    """Return the field-validator errors for *value*, or an empty list."""
+    try:
+        make_field_validator(field)(value)
+    except serializers.ValidationError as exc:
+        detail = exc.detail
+        if isinstance(detail, list):
+            return list(detail)
+        if isinstance(detail, tuple):
+            return [str(error) for error in detail]
+        return [str(detail)]
+    return []
+
+
+def _submitted_field_errors(field: FormField, submitted_value: Any) -> list[str]:
+    """Return every validation error for one submitted value."""
+    if submitted_value is None:
+        return ["This field is required."] if field.required else []
+    if not isinstance(submitted_value, str):
+        return ["This field must be text."]
+    if field.required and not submitted_value:
+        return ["This field is required."]
+    if not submitted_value:
+        return []
+    choice_error = _choice_error(field, submitted_value)
+    if choice_error is not None:
+        return [choice_error]
+    email_error = _email_error(field, submitted_value)
+    if email_error is not None:
+        return [email_error]
+    return _validator_errors(field, submitted_value)
+
+
 class FormFieldSerializer(serializers.ModelSerializer):
     """Read-only serializer for public form schema — omits server-side-only fields"""
 
@@ -211,62 +263,13 @@ class FormSubmissionCreateSerializer(serializers.Serializer):
 
         # Reject unknown field names (honeypot already handled in view)
         submitted_keys = {k for k in data if k != HONEYPOT_FIELD_NAME}
-        unknown_keys = submitted_keys - known_names
-        for key in unknown_keys:
+        for key in submitted_keys - known_names:
             errors[key] = ["Unknown field."]
 
         for field in active_fields:
-            submitted_value = data.get(field.name, "")
-
-            # Public forms must only accept text values for user-controlled
-            # fields. DRF JSON payloads can carry non-string primitives.
-            if submitted_value is None:
-                if field.required:
-                    errors[field.name] = ["This field is required."]
-                continue
-
-            if not isinstance(submitted_value, str):
-                errors[field.name] = ["This field must be text."]
-                continue
-
-            # Check required fields
-            if field.required and not submitted_value:
-                errors[field.name] = ["This field is required."]
-                continue
-
-            if not submitted_value:
-                continue
-
-            # Choice fields accept only a supported value: a declared option,
-            # or the optionless checkbox toggle's "true"/"false".
-            if field.field_type in _OPTION_FIELD_TYPES and not _accepts_choice_value(
-                field, submitted_value
-            ):
-                errors[field.name] = [
-                    f"Select a valid choice. {submitted_value} is not one of the "
-                    "available options."
-                ]
-                continue
-
-            # Email type validation
-            if field.field_type == FormField.FieldType.EMAIL:
-                email_pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-                if not re.match(email_pattern, submitted_value):
-                    errors[field.name] = ["Enter a valid email address."]
-                    continue
-
-            # Apply validation_rules
-            try:
-                validator = make_field_validator(field)
-                validator(submitted_value)
-            except serializers.ValidationError as e:
-                errors[field.name] = (
-                    list(e.detail)
-                    if isinstance(e.detail, list)
-                    else [str(error) for error in e.detail]
-                    if isinstance(e.detail, tuple)
-                    else [str(e.detail)]
-                )
+            field_errors = _submitted_field_errors(field, data.get(field.name, ""))
+            if field_errors:
+                errors[field.name] = field_errors
 
         if errors:
             raise serializers.ValidationError(errors)

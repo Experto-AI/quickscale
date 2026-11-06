@@ -94,7 +94,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          F            G           H             I            J*     K*      L*     M
-Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► ✓SA339(b1)* ───────────────────────► SA361
+Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► ✓SA339(b1)* ──────────► ✓SA362 ─► SA361
 Track 2: ✓SA356 ────────────────────────────────────────► ✓SA339(b2)
 Track 3: ✓SA357 ────► ✓SA359 ─────────────────────────────────────── SA339(c1)* ► (c2)*
 Next ready work: SA361 (track 1) and SA339 (c1)* (track 3)
@@ -120,7 +120,7 @@ Mark landed tasks with ✓.
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA361 | yes: SA360 and SA339 (b1) merged | yes | after the release gate passes | after review, serialized queue | — |
+| 1 | SA361 | yes: quality debt cleared | yes | after the release gate passes | after review, serialized queue | — |
 | 2 | — (queue empty) | no: queue empty | — | — | — | — |
 | 3 | SA339 (c1)* | yes: SA339 (b2) merged | yes | after pre-restore refusal and dry-run replay-plan controls pass | after review, serialized queue | — |
 
@@ -144,12 +144,14 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2) | K* |
 | SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1) | L* |
 | SA361 | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
+| SA362 ✓ | quality gate: dead code, complexity, file size, duplication | 2-full | 1 | — | M |
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
 that independent defects share a root cause. Ticket-table dependencies are functional only. SA349,
-SA356, SA359 and SA360 are closed; SA339 (b1) ✓ and (b2) ✓ carry the port/schema and recorded-intent
-semantics into (c1). These are the complete task dependencies.
+SA356, SA359, SA360 and SA362 are closed; SA361 remains the release closeout. SA339 (b1) ✓ and
+(b2) ✓ carry the port/schema and recorded-intent semantics into (c1). These are the complete task
+dependencies.
 
 ### Ownership and merge coordination
 
@@ -166,7 +168,8 @@ semantics into (c1). These are the complete task dependencies.
   `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
   generated-project locks. Shared documentation, contract-vintage and release bookkeeping serialize at
   merge even when implementation files are disjoint. SA349 owned orgs manifests/API/theme; track 2 owns
-  social tests. The closeout task SA361 owns shared guides, CHANGELOG, audit status, this roadmap and generated docs.
+  social tests. The closeout task SA361 owns shared guides, CHANGELOG, audit status, this roadmap and
+  generated docs.
   Inspect precise write sets before co-dispatch.
 - Parallel work requires disjoint write ownership and isolated mutable resources. PostgreSQL/browser/
   Docker checks use distinct databases, Compose projects and ports, or serialize the resource.
@@ -212,16 +215,12 @@ a finding closes after its last slice, not its first.
   required finding is closed or recorded as a watch with a trigger.
   **Dependencies:** every required ticket.
   **Sizing:** shared release infrastructure and bookkeeping.
-  **Progress (2026-11-06):** audit status, CHANGELOG, this roadmap and the v0.90.0 release note are
-  reconciled; the roadmap-consistency and documentation suites pass, and the generated gate
-  documentation is current. The release gate is red on pre-existing quality debt: `make quality`
-  reports the same 20 fail-column findings on the base `v90` (1 dead code, 10 functions at CC >= 21,
-  7 files at >= 800 lines, 2 duplication blocks), so `make ci-e2e` exits 2 at its static fan-out and
-  `make release-gate` cannot pass. Clearing that debt is behavior-preserving product work outside
-  this ticket's bookkeeping scope and needs its own authorized task before SA361 can close. The
-  `test_repository_head_range_is_clean` timeout on the uncommitted merge tip is expected to clear
-  once this progress commit exists.
+  **Progress (2026-11-06):** the 20 pre-existing quality fail-column findings are cleared and
+  `make quality` is green; `make ci-e2e` and `make release-gate` remain to be run on the final
+  candidate before this ticket closes.
   why → release closeout
+
+- [x] **SA362 — Clear the pre-existing quality-gate debt.**
 
 ### Track 2 — Module service and model behavior
 

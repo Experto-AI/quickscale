@@ -2,7 +2,7 @@
 Behavioral controls for the ``rules_routes`` split (SA267).
 
 The route detectors' mechanics live in private siblings (``_routes_urls``,
-``_routes_templates``, ``_routes_http_apis``, ``_routes_view_index``,
+``_routes_templates``, ``_routes_http_api_rules``, ``_routes_http_apis``, ``_routes_view_index``,
 ``_routes_authorization``, ``_routes_theme_seam``, ``_routes_throttles``)
 behind the ``rules_routes`` facade.  SA267 has closed, so SA279 retired the
 pre-split surface pins; these controls keep the split's structural invariants
@@ -22,6 +22,7 @@ import pytest
 from scripts.check_module_conventions import Corpus
 from scripts.module_conventions import (
     _routes_authorization,
+    _routes_http_api_rules,
     _routes_http_apis,
     _routes_templates,
     _routes_theme_seam,
@@ -41,6 +42,7 @@ from scripts.tests_module_conventions._support import (
 
 SPLIT_SIBLINGS = {
     "_routes_authorization": _routes_authorization,
+    "_routes_http_api_rules": _routes_http_api_rules,
     "_routes_http_apis": _routes_http_apis,
     "_routes_templates": _routes_templates,
     "_routes_theme_seam": _routes_theme_seam,

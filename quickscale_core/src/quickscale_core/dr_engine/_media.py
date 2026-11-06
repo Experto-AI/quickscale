@@ -522,19 +522,10 @@ def _copy_media_item(
     return True
 
 
-def sync_backup_snapshot_media(
-    snapshot_id: str,
-    *,
-    dry_run: bool = False,
-    target_runtime_settings: dict[str, str],
-) -> dict[str, Any]:
-    """Validate or restore one snapshot's media set against target env overrides.
-
-    A captured media set is copied from the snapshot, so the restored files
-    match the frozen recovery point.  A legacy snapshot without captured media
-    falls back to the live source backend and names that source in the result.
-    """
-    snapshot = _state.get_backup_snapshot(snapshot_id)
+def _load_media_sync_manifest(
+    snapshot: Any,
+) -> tuple[dict[str, Any], list[Any]]:
+    """Load a ready media manifest and validate its inventory."""
     media_manifest = _sidecar._load_snapshot_sidecar_payload(
         snapshot, _primitives._MEDIA_SYNC_MANIFEST_FILENAME
     )
@@ -544,19 +535,14 @@ def sync_backup_snapshot_media(
             "Media sync requires a ready media manifest, found status "
             f"'{manifest_status or 'unknown'}'."
         )
-
     inventory = media_manifest.get("inventory", [])
     if not isinstance(inventory, list):
         raise _primitives.BackupError("Media manifest inventory must be a list")
+    return media_manifest, inventory
 
-    target_runtime = _resolve_media_runtime(
-        target_runtime_settings,
-        require_s3_compatible=(
-            str(target_runtime_settings.get(_types._ROUTE_KIND_KEY, "")).strip()
-            == "railway"
-        ),
-    )
 
+def _media_manifest_version(media_manifest: dict[str, Any]) -> int:
+    """Return the supported manifest version or refuse the sync."""
     manifest_version = media_manifest.get("manifest_version")
     if isinstance(manifest_version, bool) or not isinstance(manifest_version, int):
         manifest_version = None
@@ -565,7 +551,11 @@ def sync_backup_snapshot_media(
             "Media sync requires a supported media manifest version, found "
             f"'{manifest_version if manifest_version is not None else 'unknown'}'."
         )
+    return manifest_version
 
+
+def _media_capture_status(media_manifest: dict[str, Any], manifest_version: int) -> str:
+    """Return a ready capture status, or refuse an incomplete capture."""
     capture = media_manifest.get("capture")
     capture_status = (
         str(capture.get("status", "")).strip() if isinstance(capture, dict) else ""
@@ -580,30 +570,39 @@ def sync_backup_snapshot_media(
             "Media sync refuses a version "
             f"{manifest_version} manifest without a completed captured media set."
         )
+    return capture_status
 
-    if capture_status:
-        capture_issues = _collect_snapshot_media_capture_issues(
-            snapshot,
-            verify_checksums=True,
-        )
-        if capture_issues:
-            raise _primitives.BackupError(
-                "Media sync cannot restore the captured set: "
-                + "; ".join(capture_issues)
-            )
-        source_runtime = _resolve_captured_media_source(snapshot)
-        source_kind = "snapshot"
-    else:
+
+def _media_sync_source(
+    snapshot: Any, capture_status: str
+) -> tuple[dict[str, Any], str]:
+    """Return the source runtime and its reported kind."""
+    if not capture_status:
         # Only a validated version 1 snapshot may read the media that is live
         # now; a version 2 manifest without a capture is a damaged backup.
-        source_runtime = _resolve_media_runtime(_conf.settings)
-        source_kind = "live"
+        return _resolve_media_runtime(_conf.settings), "live"
+    capture_issues = _collect_snapshot_media_capture_issues(
+        snapshot,
+        verify_checksums=True,
+    )
+    if capture_issues:
+        raise _primitives.BackupError(
+            "Media sync cannot restore the captured set: " + "; ".join(capture_issues)
+        )
+    return _resolve_captured_media_source(snapshot), "snapshot"
 
-    strategy = f"{source_runtime['backend']}_to_{target_runtime['backend']}"
+
+def _media_sync_counts(
+    inventory: list[Any],
+    *,
+    source_runtime: dict[str, Any],
+    target_runtime: dict[str, Any],
+    dry_run: bool,
+) -> tuple[int, int, list[str]]:
+    """Count planned, copied, and missing media items for one sync."""
     planned_count = 0
     copied_count = 0
     missing_paths: list[str] = []
-
     for entry in inventory:
         if not isinstance(entry, dict):
             continue
@@ -613,7 +612,6 @@ def sync_backup_snapshot_media(
             raise _primitives.BackupError(str(exc)) from exc
         if not relative_path:
             continue
-
         planned_count += 1
         if dry_run:
             if (
@@ -622,16 +620,48 @@ def sync_backup_snapshot_media(
             ):
                 missing_paths.append(relative_path)
             continue
-
-        copied = _copy_media_item(
+        if _copy_media_item(
             relative_path=relative_path,
             source_runtime=source_runtime,
             target_runtime=target_runtime,
-        )
-        if copied:
+        ):
             copied_count += 1
         else:
             missing_paths.append(relative_path)
+    return planned_count, copied_count, missing_paths
+
+
+def sync_backup_snapshot_media(
+    snapshot_id: str,
+    *,
+    dry_run: bool = False,
+    target_runtime_settings: dict[str, str],
+) -> dict[str, Any]:
+    """Validate or restore one snapshot's media set against target env overrides.
+
+    A captured media set is copied from the snapshot, so the restored files
+    match the frozen recovery point.  A legacy snapshot without captured media
+    falls back to the live source backend and names that source in the result.
+    """
+    snapshot = _state.get_backup_snapshot(snapshot_id)
+    media_manifest, inventory = _load_media_sync_manifest(snapshot)
+    target_runtime = _resolve_media_runtime(
+        target_runtime_settings,
+        require_s3_compatible=(
+            str(target_runtime_settings.get(_types._ROUTE_KIND_KEY, "")).strip()
+            == "railway"
+        ),
+    )
+    manifest_version = _media_manifest_version(media_manifest)
+    capture_status = _media_capture_status(media_manifest, manifest_version)
+    source_runtime, source_kind = _media_sync_source(snapshot, capture_status)
+    strategy = f"{source_runtime['backend']}_to_{target_runtime['backend']}"
+    planned_count, copied_count, missing_paths = _media_sync_counts(
+        inventory,
+        source_runtime=source_runtime,
+        target_runtime=target_runtime,
+        dry_run=dry_run,
+    )
 
     status = "ready" if dry_run else "completed"
     if missing_paths:

@@ -423,15 +423,12 @@ __all__ = [
 ]
 
 
-def _merge_commit_violations(
+def _merge_contract_paths(
     commit: str,
     parents: tuple[str, ...],
-    pre_baseline: bool,
     runtime_watched: bool,
-    step_classes_checked: bool,
-) -> list[Violation]:
-    """Violations for one merge commit, against every parent."""
-    violations: list[Violation] = []
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], bool]:
+    """Return resolution paths, template/runtime contract paths, and mapping flag."""
     # A merge resolution can introduce contract bytes that no
     # non-merge commit carries; inherited changes are not resolutions.
     resolution_paths = _merge_resolution_paths(commit)
@@ -453,62 +450,141 @@ def _merge_commit_violations(
         if runtime_watched
         else ()
     )
+    return resolution_paths, template_paths, runtime_paths, mapping_changed
+
+
+def _merge_contract_violation(
+    commit: str,
+    parents: tuple[str, ...],
+    resolution_paths: tuple[str, ...],
+    contract_paths: tuple[str, ...],
+    mapping_changed: bool,
+    pre_baseline: bool,
+) -> Violation | None:
+    """Return the missing-adoption-step violation for one merge resolution."""
+    if pre_baseline or not (contract_paths or mapping_changed):
+        return None
+    if _merge_declares_new_step(commit, parents):
+        return None
+    subject = _git("show", "-s", "--format=%s", commit).strip()
+    return Violation(
+        commit,
+        subject,
+        contract_paths or _generator_paths(resolution_paths),
+        reason="merge resolution with no new adoption step id",
+    )
+
+
+def _merge_collision_violation(
+    commit: str,
+    parents: tuple[str, ...],
+    resolution_paths: tuple[str, ...],
+    pre_baseline: bool,
+) -> Violation | None:
+    """Return the id-collision violation for one merge resolution."""
+    if pre_baseline or DECLARATION_PATH not in resolution_paths:
+        return None
+    if not _merge_declaration_id_collision(commit, parents):
+        return None
+    subject = _git("show", "-s", "--format=%s", commit).strip()
+    return Violation(
+        commit,
+        subject,
+        (DECLARATION_PATH,),
+        reason="step id collides with another declaration",
+    )
+
+
+def _merge_manifest_violations(
+    commit: str,
+    parents: tuple[str, ...],
+    resolution_paths: tuple[str, ...],
+    pre_baseline: bool,
+) -> list[Violation]:
+    """Return manifest-identity violations among a merge's resolution paths."""
+    if pre_baseline:
+        return []
+    violations: list[Violation] = []
+    for path in resolution_paths:
+        if _is_module_manifest_path(path):
+            violation = _merge_manifest_violation(commit, path, parents)
+            if violation is not None:
+                violations.append(violation)
+    return violations
+
+
+def _merge_step_class_violations(
+    commit: str,
+    parents: tuple[str, ...],
+    resolution_paths: tuple[str, ...],
+    template_paths: tuple[str, ...],
+    runtime_paths: tuple[str, ...],
+    mapping_changed: bool,
+    step_classes_checked: bool,
+) -> list[Violation]:
+    """Return step-class violations for one merge resolution."""
+    if not step_classes_checked or DECLARATION_PATH not in resolution_paths:
+        return []
+    return _step_class_violations(
+        commit=commit,
+        subject=_git("show", "-s", "--format=%s", commit).strip(),
+        steps=_declared_step_bodies_at(commit),
+        new_ids=_merge_new_declaration_step_ids(commit, parents),
+        template_paths=template_paths,
+        runtime_paths=runtime_paths,
+        mapping_changed=mapping_changed,
+        revisions=(*parents, commit),
+        region_confined=region_changes_confined(
+            template_paths,
+            revisions=(*parents, commit),
+            before_text=lambda path: tuple(_file_at_commit(parent, path) for parent in parents),
+            after_text=lambda path: _file_at_commit(commit, path),
+        ),
+    )
+
+
+def _merge_commit_violations(
+    commit: str,
+    parents: tuple[str, ...],
+    pre_baseline: bool,
+    runtime_watched: bool,
+    step_classes_checked: bool,
+) -> list[Violation]:
+    """Violations for one merge commit, against every parent."""
+    resolution_paths, template_paths, runtime_paths, mapping_changed = _merge_contract_paths(
+        commit, parents, runtime_watched
+    )
     contract_paths = template_paths + runtime_paths
-    if (
-        (contract_paths or mapping_changed)
-        and not _merge_declares_new_step(commit, parents)
-        and not pre_baseline
-    ):
-        subject = _git("show", "-s", "--format=%s", commit).strip()
-        violations.append(
-            Violation(
-                commit,
-                subject,
-                contract_paths or _generator_paths(resolution_paths),
-                reason="merge resolution with no new adoption step id",
-            )
-        )
+    violations: list[Violation] = []
+    contract_violation = _merge_contract_violation(
+        commit,
+        parents,
+        resolution_paths,
+        contract_paths,
+        mapping_changed,
+        pre_baseline,
+    )
+    if contract_violation is not None:
+        violations.append(contract_violation)
     if not pre_baseline:
         violations.extend(_merge_combined_id_violations(commit, parents))
-    if not pre_baseline and DECLARATION_PATH in resolution_paths:
-        collision = _merge_declaration_id_collision(commit, parents)
-        if collision:
-            subject = _git("show", "-s", "--format=%s", commit).strip()
-            violations.append(
-                Violation(
-                    commit,
-                    subject,
-                    (DECLARATION_PATH,),
-                    reason="step id collides with another declaration",
-                )
-            )
-    if not pre_baseline:
-        for path in resolution_paths:
-            if _is_module_manifest_path(path):
-                violation = _merge_manifest_violation(commit, path, parents)
-                if violation is not None:
-                    violations.append(violation)
-    if step_classes_checked and DECLARATION_PATH in resolution_paths:
-        violations.extend(
-            _step_class_violations(
-                commit=commit,
-                subject=_git("show", "-s", "--format=%s", commit).strip(),
-                steps=_declared_step_bodies_at(commit),
-                new_ids=_merge_new_declaration_step_ids(commit, parents),
-                template_paths=template_paths,
-                runtime_paths=runtime_paths,
-                mapping_changed=mapping_changed,
-                revisions=(*parents, commit),
-                region_confined=region_changes_confined(
-                    template_paths,
-                    revisions=(*parents, commit),
-                    before_text=lambda path: tuple(
-                        _file_at_commit(parent, path) for parent in parents
-                    ),
-                    after_text=lambda path: _file_at_commit(commit, path),
-                ),
-            )
+    collision_violation = _merge_collision_violation(
+        commit, parents, resolution_paths, pre_baseline
+    )
+    if collision_violation is not None:
+        violations.append(collision_violation)
+    violations.extend(_merge_manifest_violations(commit, parents, resolution_paths, pre_baseline))
+    violations.extend(
+        _merge_step_class_violations(
+            commit,
+            parents,
+            resolution_paths,
+            template_paths,
+            runtime_paths,
+            mapping_changed,
+            step_classes_checked,
         )
+    )
     return violations
 
 

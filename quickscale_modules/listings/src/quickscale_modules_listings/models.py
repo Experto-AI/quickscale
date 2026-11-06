@@ -2,49 +2,25 @@
 
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from django.db import models
 from django.db.models.fields.files import ImageFieldFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
-from PIL import Image, UnidentifiedImageError
 
 from quickscale_modules_orgs.models import TenantModel
 
 from . import _storage
 
-#: The fixed extension for each Pillow format listings accepts. A stored name
-#: never takes its extension from the client-supplied filename.
-_IMAGE_EXTENSION_BY_FORMAT: dict[str, str] = {
-    "JPEG": ".jpg",
-    "PNG": ".png",
-    "WEBP": ".webp",
-    "GIF": ".gif",
-    "BMP": ".bmp",
-    "TIFF": ".tif",
-}
-
 
 def _content_image_format(content: Any) -> str | None:
     """Return the Pillow format of an incoming upload, or ``None`` if unreadable."""
-    if content is None:
-        return None
     try:
-        content.seek(0)
-        with Image.open(content) as image:
-            image_format = str(image.format or "").upper()
-    except (
-        Image.DecompressionBombError,
-        UnidentifiedImageError,
-        OSError,
-        ValueError,
-    ):
+        return _storage.media_helpers().detect_image_format(content)
+    except _storage.media_helpers().StorageError:
         return None
-    finally:
-        content.seek(0)
-    return image_format or None
 
 
 class _ListingImageFieldFile(ImageFieldFile):
@@ -70,47 +46,27 @@ class ListingImageField(models.ImageField):
 
 def _owner_identifier(owner: Any) -> str:
     """Return a path-safe identity for a saved owner instance or primary key."""
-    owner_state = getattr(owner, "_state", None)
-    if owner_state is not None and getattr(owner_state, "adding", False):
-        raise ValueError("A media owner must be saved before media is stored")
-
-    identifier = getattr(owner, "pk", owner)
-    if identifier is None:
-        raise ValueError("A media owner requires a saved primary key")
-
-    if isinstance(identifier, UUID):
-        return identifier.hex
-
-    text = str(identifier).strip()
     try:
-        return UUID(text).hex
-    except AttributeError, ValueError:
-        pass
-
-    if not (text.isascii() and text.isalnum()):
-        raise ValueError("A media owner identifier must be path-safe")
-    return text
+        return _storage.media_helpers().media_owner_identifier(owner, strict=True)
+    except _storage.media_helpers().StorageError as error:
+        raise ValueError(str(error)) from error
 
 
 def _owner_reference(instance: Any, field_name: str) -> Any:
-    """Return the cached related owner, else the instance's foreign-key id.
-
-    A related instance assigned in memory is cached on the model state, so an
-    unsaved owner (an ``Organization`` receives its UUID in ``__init__``) is
-    still visible to storage's saved-owner check without a database query.
-    A row loaded with only its foreign-key id falls back to that id.
-    """
-    fields_cache = getattr(getattr(instance, "_state", None), "fields_cache", None)
-    if fields_cache is not None:
-        cached = fields_cache.get(field_name)
-        if cached is not None:
-            return cached
-    return getattr(instance, f"{field_name}_id")
+    """Return the cached related owner, else the instance's foreign-key id."""
+    return _storage.media_helpers().media_owner_reference(
+        instance, field_name=field_name
+    )
 
 
 def _owner_segment(owner_id: Any) -> str:
     """Return the leading ``org/<id>`` segment for a listing owner."""
-    return f"org/{_owner_identifier(owner_id)}"
+    try:
+        return _storage.media_helpers().media_owner_segment(
+            owner_kind="org", owner=owner_id, strict=True
+        )
+    except _storage.media_helpers().StorageError as error:
+        raise ValueError(str(error)) from error
 
 
 def listing_featured_image_upload_to(instance: "AbstractListing", filename: str) -> str:
@@ -128,7 +84,7 @@ def listing_featured_image_upload_to(instance: "AbstractListing", filename: str)
             organization=_owner_reference(instance, "organization"),
         )
 
-    extension = _IMAGE_EXTENSION_BY_FORMAT.get(image_format or "", ".bin")
+    extension = _storage.media_helpers().image_extension_for_format(image_format)
     stem = slugify(Path(filename).stem) or "image"
     owner_segment = _owner_segment(_owner_reference(instance, "organization"))
     return (

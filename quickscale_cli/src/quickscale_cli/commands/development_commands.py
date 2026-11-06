@@ -21,11 +21,11 @@ from quickscale_core.utils.theme_validation import (
     validate_theme_preflight,
 )
 from quickscale_cli.utils.docker_utils import (
+    find_stale_project_volumes as find_stale_project_volumes,
     BackendImageIdentityError,
     DockerComposePluginRequiredError,
     build_backend_child_environment,
     build_backend_image_identity,
-    find_stale_project_volumes,
     get_compose_project_name,
     get_docker_compose_command,
     get_port_from_env,
@@ -45,6 +45,13 @@ from quickscale_cli.utils.project_manager import (
     get_project_config,
     is_in_quickscale_project,
     ProjectConfigLoadError,
+)
+from quickscale_cli.commands._development_up_errors import (
+    _command_contains as _command_contains,
+    _handle_up_error as _handle_up_error,
+    _handle_up_process_error as _handle_up_process_error,
+    _is_inconsistent_migration_history as _is_inconsistent_migration_history,
+    _show_inconsistent_migration_history_help as _show_inconsistent_migration_history_help,
 )
 
 
@@ -256,48 +263,6 @@ def _execute_compose_up(
     )
 
 
-def _handle_up_error(error: subprocess.CalledProcessError) -> None:
-    """Handle docker compose up errors with user-friendly messages."""
-    error_output = error.stderr if error.stderr else ""
-    stdout_output = error.stdout if error.stdout else ""
-    full_output = error_output + stdout_output
-
-    port_conflict_match = re.search(
-        r"Bind for [\d.]+:(\d+) failed: port is already allocated",
-        full_output,
-        re.IGNORECASE,
-    )
-
-    if port_conflict_match:
-        conflict_port = port_conflict_match.group(1)
-        click.secho(
-            f"❌ Error: Port {conflict_port} is already in use",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            f"\n💡 To resolve this issue, try one of the following:\n"
-            f"   1. Stop existing containers: quickscale down\n"
-            f"   2. Remove orphaned containers: docker compose down --remove-orphans\n"
-            f"   3. Find and kill the process: lsof -ti:{conflict_port} | xargs kill -9\n"
-            f"   4. Find process details: sudo lsof -i:{conflict_port}\n"
-            f"   5. Or use: sudo fuser -k {conflict_port}/tcp",
-            err=True,
-        )
-    else:
-        click.secho(
-            f"❌ Error: Failed to start services (exit code: {error.returncode})",
-            fg="red",
-            err=True,
-        )
-        if full_output:
-            click.echo(f"\nError output:\n{full_output}", err=True)
-        click.echo(
-            "💡 Tip: Check Docker logs with 'quickscale logs' for details",
-            err=True,
-        )
-
-
 def _run_migrations_after_up() -> None:
     """Run Django migrations in backend container after services start"""
     click.echo("⏳ Applying database migrations...")
@@ -395,87 +360,6 @@ def _handle_superuser_after_up(config: QuickScaleConfig | None) -> None:
         ["python", "manage.py", "createsuperuser"],
         capture=False,
     )
-
-
-def _command_contains(error: subprocess.CalledProcessError, *tokens: str) -> bool:
-    """Check whether error command contains all tokens"""
-    cmd = error.cmd
-    if isinstance(cmd, list):
-        cmd_text = " ".join(str(part) for part in cmd)
-    else:
-        cmd_text = str(cmd)
-    return all(token in cmd_text for token in tokens)
-
-
-def _is_inconsistent_migration_history(error: subprocess.CalledProcessError) -> bool:
-    """Return whether a failed migrate reported InconsistentMigrationHistory."""
-    output = (error.stderr or "") + (error.stdout or "")
-    return "InconsistentMigrationHistory" in output
-
-
-def _show_inconsistent_migration_history_help() -> None:
-    """Explain the leftover-volume cause of an inconsistent migration history.
-
-    Compose names volumes after the project directory, so a project reusing an
-    earlier project's directory name attaches to that project's database.  Its
-    recorded migration history predates the modules embedded now (a swapped
-    ``AUTH_USER_MODEL`` in particular), and Django refuses to continue.
-    """
-    stale_volumes = find_stale_project_volumes(Path.cwd())
-    click.echo(
-        "\n💡 This usually means the database predates the modules embedded in "
-        "this project.\n"
-        "   Docker volumes are named after the project directory, so a new "
-        "project reuses\n"
-        "   the database of any earlier project with the same name.",
-        err=True,
-    )
-    if stale_volumes:
-        click.echo("\n   Volumes currently attached to this project:", err=True)
-        for volume in stale_volumes:
-            click.echo(f"     • {volume}", err=True)
-    click.echo(
-        "\n   To start from a clean database (destroys its contents):\n"
-        "     quickscale down\n"
-        "     docker volume rm "
-        + (" ".join(stale_volumes) if stale_volumes else "<project>_postgres_data")
-        + "\n"
-        "     quickscale up\n"
-        "\n   To keep the data instead, inspect it with 'quickscale logs backend' "
-        "and reconcile\n   the migration history manually.",
-        err=True,
-    )
-
-
-def _handle_up_process_error(error: subprocess.CalledProcessError) -> None:
-    """Report a failed post-start action or Compose invocation."""
-    if _command_contains(error, "manage.py", "migrate"):
-        click.secho(
-            "❌ Error: Services started but database migration failed",
-            fg="red",
-            err=True,
-        )
-        if error.stderr:
-            click.echo(f"\nError output:\n{error.stderr}", err=True)
-        if _is_inconsistent_migration_history(error):
-            _show_inconsistent_migration_history_help()
-        else:
-            click.echo(
-                "💡 Tip: Run 'quickscale manage migrate' and inspect logs with 'quickscale logs backend'",
-                err=True,
-            )
-        return
-
-    if _command_contains(error, "manage.py", "createsuperuser"):
-        click.secho(
-            "❌ Error: Services started but superuser creation failed",
-            fg="red",
-            err=True,
-        )
-        click.echo("💡 Tip: Run 'quickscale manage createsuperuser' manually", err=True)
-        return
-
-    _handle_up_error(error)
 
 
 def _load_up_config(build: bool) -> tuple[QuickScaleConfig | None, bool]:

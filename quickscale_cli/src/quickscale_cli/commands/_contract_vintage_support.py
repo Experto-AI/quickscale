@@ -1,0 +1,492 @@
+"""Leaf helpers for the generated-project contract-vintage checks.
+
+The public entry points stay in :mod:`quickscale_cli.commands.contract_vintage`,
+which re-exports these names.  Keeping the declaration comparison, formatting,
+and adoption-result helpers here keeps the facade under the repository's
+file-size limit without changing its import surface.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+import click
+
+from quickscale_core.contracts.adoption_checks import (
+    ContentCheckResult,
+    failed_content_checks,
+    satisfied_package_step_ids as _satisfied_package_step_ids,
+)
+from quickscale_core.contracts.adoption_verification import (
+    manual_content_failures as _manual_content_failures,
+    recordable_manual_step_ids as _recordable_manual_step_ids,
+)
+from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
+from quickscale_core.generator.project_blocks import (
+    REGION_FILE_MISSING,
+    REGION_MARKERS_PRESENT,
+    inspect_project_block_regions,
+)
+from quickscale_core.manifest import (
+    MECHANICAL_CONTRACT_STEP_CLASSES,
+    ContractVintage,
+    ModuleManifest,
+    ProjectContractStep,
+    parse_version_tuple,
+)
+from quickscale_core.schema.state_schema import QuickScaleState
+
+
+ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION = "--acknowledge-contract-vintage"
+CONFIRM_CONTRACT_ADOPTION_OPTION = "--confirm-contract-adoption"
+
+
+def declared_project_vintage(steps: Sequence[ProjectContractStep]) -> str:
+    """Return the highest declared step minimum — the recordable vintage."""
+    if not steps:
+        raise click.ClickException(
+            "The generated-project contract declaration declares no steps; "
+            "there is nothing to record."
+        )
+    return max(steps, key=lambda step: parse_version_tuple(step.minimum)).minimum
+
+
+def check_contract_vintage(
+    project_contract: str | None,
+    manifests: Mapping[str, ModuleManifest] | None,
+    *,
+    requirements: Mapping[str, ContractVintage] | None = None,
+    project_steps: Sequence[ProjectContractStep] = (),
+    adopted_steps: Sequence[str] | None = None,
+) -> dict[str, object]:
+    """Compare declared requirements with a project's recorded contract."""
+    adopted = set(adopted_steps or ())
+
+    declared: dict[str, ContractVintage] = {}
+    for module_name, manifest in (manifests or {}).items():
+        if manifest.contract_vintage is not None:
+            declared[module_name] = manifest.contract_vintage
+    declared.update(requirements or {})
+
+    project_steps_behind: list[dict[str, object]] = []
+    for step in project_steps:
+        if step.id not in adopted:
+            project_steps_behind.append(
+                {
+                    "id": step.id,
+                    "class": step.step_class,
+                    "minimum": step.minimum,
+                    "package_minimum": step.package_minimum,
+                    "title": step.title,
+                    "manual_adoption_steps": list(step.manual_adoption_steps),
+                }
+            )
+
+    consumers_behind: list[dict[str, object]] = []
+    for consumer, vintage in declared.items():
+        # Every declared vintage carries an id; it is satisfied only while
+        # the project records that id.  An id-less vintage (refused by the
+        # loader, constructible only by a caller) is never recorded and so
+        # stays behind instead of passing on a version comparison.
+        if vintage.id not in adopted:
+            consumers_behind.append(
+                {
+                    "module": consumer,
+                    "minimum": vintage.minimum,
+                    "manual_adoption_steps": list(vintage.manual_adoption_steps),
+                }
+            )
+
+    return {
+        "project_contract": project_contract,
+        "project_steps_behind": project_steps_behind,
+        "project_step_count": len(project_steps),
+        "project_steps_behind_count": len(project_steps_behind),
+        "modules_behind": consumers_behind,
+        "module_count": len(declared),
+        "modules_behind_count": len(consumers_behind),
+    }
+
+
+def load_shipped_contract_manifests(
+    module_names: Iterable[str],
+) -> dict[str, ModuleManifest]:
+    """Load current shipped manifests rather than a project's older copies."""
+    manifests: dict[str, ModuleManifest] = {}
+    for module_name in sorted(set(module_names)):
+        try:
+            manifests[module_name] = load_module_manifest_with_fallback(module_name)
+        except Exception as error:
+            raise click.ClickException(
+                f"Unable to check the contract vintage for module {module_name!r}: "
+                f"{error}"
+            ) from error
+    return manifests
+
+
+def _failure_lines(failures: Sequence[ContentCheckResult]) -> list[str]:
+    """Name each failing manual step and its target."""
+    lines: list[str] = []
+    for failure in failures:
+        target = failure.path or "<unresolved target>"
+        lines.append(f"  • {failure.step_id}: {target}")
+        lines.append(f"    - {failure.reason}")
+    return lines
+
+
+def _format_content_check_failures(
+    failures: Sequence[ContentCheckResult],
+) -> str:
+    """Name every manual step whose target does not carry its declared change."""
+    lines = [
+        "Cannot record generated-project contract adoption: a manual step "
+        "target does not carry the declared change.",
+        *_failure_lines(failures),
+        (
+            "\nComplete every named adoption step, then retry. "
+            f"{CONFIRM_CONTRACT_ADOPTION_OPTION} records only the steps whose "
+            "check passes, proceeds for this invocation, and leaves these "
+            f"steps unrecorded; {ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION} also "
+            "proceeds for one invocation without recording."
+        ),
+    ]
+    return "\n".join(lines)
+
+
+def _format_adopted_check_failures(
+    failures: Sequence[ContentCheckResult],
+) -> str:
+    """Name an already-recorded step whose safety check no longer verifies."""
+    lines = [
+        "Cannot continue: a recorded generated-project contract step no longer "
+        "carries its declared safety contract.",
+        *_failure_lines(failures),
+        (
+            "\nRestore every named target before retrying. A recorded step's "
+            f"check is re-verified on every contract check; "
+            f"{CONFIRM_CONTRACT_ADOPTION_OPTION} never records over a failing "
+            "adopted check."
+        ),
+    ]
+    return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class _ContractAdoption:
+    """The in-memory adoption outcome, reported by the caller after its save."""
+
+    target_contract: str | None
+    adopted_steps: tuple[str, ...]
+    recorded_steps: tuple[str, ...]
+    already_recorded: bool
+    automatic: bool = False
+    outstanding_steps: tuple[str, ...] = ()
+    failed_checks: tuple[ContentCheckResult, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        """Return whether every declared project step is now recorded."""
+        return not self.outstanding_steps
+
+
+def applied_mechanical_step_classes(project_path: object) -> frozenset[str]:
+    """Return the mechanical classes this project can actually write.
+
+    A region file that exists without a complete marker pair cannot be
+    refreshed by the sync, so a region step stays blocking until the operator
+    adds the pair.  A missing file is ignored: the sync leaves it untouched,
+    and a project may deliberately remove a user-owned root file.  Loose test
+    doubles may pass a non-path object; the pessimistic full set keeps the
+    helper callable without weakening production behavior.
+    """
+    if not isinstance(project_path, (str, Path)):
+        return MECHANICAL_CONTRACT_STEP_CLASSES
+    missing = any(
+        inspection.state not in {REGION_FILE_MISSING, REGION_MARKERS_PRESENT}
+        for inspection in inspect_project_block_regions(project_path)
+    )
+    if missing:
+        return frozenset({"managed"})
+    return MECHANICAL_CONTRACT_STEP_CLASSES
+
+
+def _unadopted_manual_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+) -> tuple[ContentCheckResult, ...]:
+    """Return the unrecorded manual steps whose declared check fails now."""
+    return failed_content_checks(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=state.project.adopted_contract_steps or (),
+    )
+
+
+def _automatic_step_ids(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+    *,
+    writes_managed_files: bool,
+) -> frozenset[str]:
+    """Return the unrecorded steps an automatic run records without a flag.
+
+    An ``informational`` step changes no runtime behavior and records with no
+    check; a ``manual`` step records only while every applicable target
+    verifies, or while the pending deterministic write can install the target
+    (SA336c4).  A package step is recorded separately from its pin proof.
+    """
+    adopted = set(state.project.adopted_contract_steps or ())
+    recordable_manual = set(
+        _recordable_manual_step_ids(
+            state,
+            steps,
+            project_path,
+            writes_managed_files=writes_managed_files,
+        )
+    )
+    return frozenset(
+        step.id
+        for step in steps
+        if step.id not in adopted
+        and (step.step_class == "informational" or step.id in recordable_manual)
+    )
+
+
+def _filter_mechanical_steps(
+    steps_behind: list[dict[str, object]],
+    allow_mechanical_steps: bool,
+    applied_mechanical_classes: frozenset[str] | None,
+) -> list[dict[str, object]]:
+    """Drop the mechanical steps a plain apply/update writes itself."""
+    if not allow_mechanical_steps:
+        return steps_behind
+    applied_classes = applied_mechanical_classes or MECHANICAL_CONTRACT_STEP_CLASSES
+    return [
+        entry for entry in steps_behind if entry.get("class") not in applied_classes
+    ]
+
+
+def _filter_satisfied_package_steps(
+    steps_behind: list[dict[str, object]],
+    declared_steps: Sequence[ProjectContractStep],
+    project_path: Path | None,
+) -> list[dict[str, object]]:
+    """Drop package-only steps the installed lockstep pin already satisfies."""
+    if project_path is None:
+        return steps_behind
+    satisfied_package_steps = set(
+        _satisfied_package_step_ids(declared_steps, project_path)
+    )
+    if not satisfied_package_steps:
+        return steps_behind
+    return [
+        entry
+        for entry in steps_behind
+        if entry.get("id") not in satisfied_package_steps
+    ]
+
+
+def _filter_automatic_steps(
+    steps_behind: list[dict[str, object]],
+    declared_steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path | None,
+    *,
+    writes_managed_files: bool,
+    records_verified_steps: bool,
+) -> list[dict[str, object]]:
+    """Drop steps the run records automatically without a flag."""
+    if not records_verified_steps:
+        return steps_behind
+    automatic_steps = (
+        _automatic_step_ids(
+            declared_steps,
+            state,
+            project_path,
+            writes_managed_files=writes_managed_files,
+        )
+        if project_path is not None
+        else frozenset(
+            step.id for step in declared_steps if step.step_class == "informational"
+        )
+    )
+    return [entry for entry in steps_behind if entry.get("id") not in automatic_steps]
+
+
+def _raise_adopted_check_failures(
+    state: QuickScaleState,
+    declared_steps: Sequence[ProjectContractStep],
+    project_path: Path | None,
+    manifests: Mapping[str, ModuleManifest] | None,
+    *,
+    confirming: bool,
+    acknowledged: bool,
+    writes_managed_files: bool,
+) -> None:
+    """Refuse a recorded step whose declared safety check no longer verifies."""
+    if project_path is None:
+        return
+    failures = _manual_content_failures(
+        state,
+        declared_steps,
+        project_path,
+        writes_managed_files=writes_managed_files,
+        include_unadopted=False,
+        region_modules=(set(manifests) if manifests is not None else None),
+    )
+    adopted_steps = set(state.project.adopted_contract_steps or ())
+    adopted_failures = tuple(
+        failure for failure in failures if failure.step_id in adopted_steps
+    )
+    if adopted_failures and (confirming or not acknowledged):
+        raise click.ClickException(_format_adopted_check_failures(adopted_failures))
+
+
+def _print_behind_steps(
+    steps_behind: list[dict[str, object]],
+    consumers_behind: list[dict[str, object]],
+    project_contract: str,
+    operation: str,
+) -> None:
+    """Print the contract-vintage gap that blocks *operation*."""
+    click.secho(
+        f"\n❌ Cannot run {operation}: project contract {project_contract} is behind.",
+        fg="red",
+        err=True,
+        bold=True,
+    )
+    for entry in steps_behind:
+        if entry.get("class") == "package":
+            click.echo(
+                f"  • generated project ({entry['id']}) requires quickscale-core"
+                f" >= {entry['package_minimum']}",
+                err=True,
+            )
+        else:
+            click.echo(
+                f"  • generated project ({entry['id']}) requires project_contract"
+                f" >= {entry['minimum']}",
+                err=True,
+            )
+        click.echo(f"    - {entry['title']}", err=True)
+        for step in cast(list[str], entry["manual_adoption_steps"]):
+            click.echo(f"    - {step}", err=True)
+    for entry in consumers_behind:
+        click.echo(
+            f"  • {entry['module']} requires project_contract >= {entry['minimum']}",
+            err=True,
+        )
+        adoption_steps = cast(list[str], entry["manual_adoption_steps"])
+        for step in adoption_steps:
+            click.echo(f"    - {step}", err=True)
+    click.echo(
+        "\nComplete every adoption step before retrying. If those files are already "
+        f"updated, re-run with {CONFIRM_CONTRACT_ADOPTION_OPTION} to record the "
+        f"verified adoption in .quickscale/state.yml and proceed, or with "
+        f"{ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION} to acknowledge the compatibility "
+        "boundary for this invocation only. A failing manual target stays "
+        "unrecorded either way.",
+        err=True,
+    )
+
+
+def _report_failed_checks(failures: Sequence[ContentCheckResult]) -> None:
+    """Name each manual step whose check failed and stayed unrecorded."""
+    click.secho(
+        "⚠️  These manual steps stay unrecorded:",
+        fg="yellow",
+        err=True,
+    )
+    for failure in failures:
+        target = failure.path or "<unresolved target>"
+        click.echo(f"  • {failure.step_id}: {target}", err=True)
+        click.echo(f"    - {failure.reason}", err=True)
+
+
+def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
+    """Print the outcome of an adoption applied to already-saved state."""
+    if adoption.failed_checks:
+        _report_failed_checks(adoption.failed_checks)
+
+    if adoption.already_recorded:
+        if adoption.automatic:
+            return adoption.target_contract
+        if adoption.complete:
+            click.secho(
+                f"✅ Project contract already recorded as {adoption.target_contract}.",
+                fg="green",
+            )
+            return adoption.target_contract
+        click.secho(
+            "ℹ️  No new generated-project contract steps verified; the project "
+            "is still behind.",
+            fg="yellow",
+        )
+        click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
+        return adoption.target_contract
+
+    click.secho(
+        "✅ Recorded generated-project contract steps: "
+        + ", ".join(adoption.recorded_steps),
+        fg="green",
+    )
+    if not adoption.complete:
+        click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
+    return adoption.target_contract
+
+
+def _confirmed_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+) -> tuple[tuple[ContentCheckResult, ...], tuple[ContentCheckResult, ...]]:
+    """Return (unadopted failures, adopted failures) for a confirmation."""
+    adopted_set = set(state.project.adopted_contract_steps or ())
+    failures = failed_content_checks(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=list(state.project.adopted_contract_steps or ()),
+        include_adopted_module_checks=True,
+    )
+    adopted_failures = tuple(
+        failure for failure in failures if failure.step_id in adopted_set
+    )
+    failed_checks = tuple(
+        failure for failure in failures if failure.step_id not in adopted_set
+    )
+    return failed_checks, adopted_failures
+
+
+def _confirmed_selected_ids(
+    steps: Sequence[ProjectContractStep],
+    failed_step_ids: set[str],
+    applied_mechanical: frozenset[str],
+    project_path: Path,
+) -> set[str]:
+    """Return the step ids a confirmation records."""
+    selected_ids = {
+        step.id
+        for step in steps
+        if step.step_class == "informational" or step.step_class in applied_mechanical
+    }
+    # A manual step records only while every applicable target verifies; a
+    # failing one stays outstanding even with the flag (SA336c4).
+    selected_ids.update(
+        step.id
+        for step in steps
+        if step.step_class == "manual" and step.id not in failed_step_ids
+    )
+    # A satisfied package-only step is recorded on the confirmation path too;
+    # an unsatisfied one stays outstanding even with the flag, because the pin
+    # is its proof and the project does not carry it (SA336c2).
+    selected_ids.update(_satisfied_package_step_ids(steps, project_path))
+    return selected_ids

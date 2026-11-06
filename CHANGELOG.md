@@ -75,6 +75,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     unchanged manual target still blocks adoption and stays unrecorded; a step that changes a
     project-owned file is `informational` when it has no runtime behavior or `manual` with a
     content check, never `package`.
+  - **Shared media helpers are published.** `quickscale_modules_storage.services` exposes the
+    decoded-image format, fixed-extension, and media-owner helpers that the blog and listings
+    fallbacks use, so the fallback and storage-backed paths share one implementation.
   - **Informational steps record automatically.** A contract step that changes no generated-project
     runtime behavior records itself on the next `quickscale apply` or `quickscale update` with no
     confirmation flag.

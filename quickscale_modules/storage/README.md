@@ -114,6 +114,12 @@ provider-specific URL behavior. Use `quickscale_modules_storage.services`:
   optionally narrowed by module; it deletes files only and never touches rows.
 - `validate_file_upload()` for shared validation rules.
 - `make_cache_friendly_name()` for immutable-style asset naming.
+- `detect_image_format()` and `image_extension_for_format()` for the shared uploaded-image
+  contract: the stored extension comes from the decoded Pillow format, never the filename.
+- `media_owner_identifier()`, `media_owner_reference()` and `media_owner_segment()` for the
+  owner-scoped key helpers a module fallback shares with its storage-backed path; the
+  services raise `StorageError`, and a fallback that historically raised `ValueError`
+  translates it at its own boundary.
 - `select_storage_backend()` when backend-aware branching is required.
 - `StorageError` for the one error base the failing services raise (validation and
   inventory failures), so callers catch the module's error instead of a built-in.
