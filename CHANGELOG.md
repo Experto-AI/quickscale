@@ -147,6 +147,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
     report a failed status when the operator declines a preflight or confirmation prompt, matching
     the documented CLI contract; an optional choice or a completed no-op still succeeds.
+  - **Billing reconciliation reports provider failures.** `quickscale_billing_reconcile_checkouts`
+    keeps later organizations' progress and prints its summary before reporting a failed status
+    when a Stripe lookup fails or a malformed provider response occurs; live or pending
+    reservations and successful dry runs remain successful outcomes.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

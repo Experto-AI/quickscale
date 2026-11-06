@@ -91,14 +91,13 @@ acceptance.
 |---|---|---|---|---|
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
-| SA350 | Make terminal CLI and batch outcomes truthful | 3 | — | Required |
 | SA355 | Validate blog and listing publication bounds | 2 | — | Required |
 | SA356 | Keep social destinations and cached payloads current | 2 | — | Required |
 | SA357 | Allow Compose to reconcile its own running backend | 3 | — | Required |
 | SA358 | Correct module admission guidance and its review step | 1 | — | Required |
-| SA359 | Close automated-prompt and documentation discovery gaps | 3 | SA350, SA358 | Required |
+| SA359 | Close automated-prompt and documentation discovery gaps | 3 | SA358 | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA350, SA355, SA356, SA357, SA358, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA355, SA356, SA357, SA358, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -111,8 +110,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          C          D           E            F            G           H            I            J*     K*      L*     M
 Track 1:          SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
 Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
-Track 3:                       ✓SA347(b) ──► ✓SA350(a) ──► SA350(b) ─► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA358 (track 1), SA355 (track 2), SA350 (b) (track 3)
+Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
+Next ready work: SA358 (track 1), SA355 (track 2), SA357 (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -128,8 +127,8 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → ✓ SA354 → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests while SA350 (b) owns billing command tests |
-| 3 | ✓ SA347 (b) → ✓ SA350 (a) → SA350 (b) → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
+| 2 | ✓ SA348 (b) → ✓ SA354 → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests |
+| 3 | ✓ SA347 (b) → ✓ SA350 → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
@@ -137,7 +136,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|---|---|
 | 1 | SA358 | yes: SA353 merged | yes | after module admission guidance and linked-guide review controls pass | after review, serialized queue | — |
 | 2 | SA355 | yes: SA354 merged | yes | after publication-boundary controls pass | after review, serialized queue | — |
-| 3 | SA350 (b) | yes: SA350 (a) merged | yes | after provider batch completion controls pass | after review, serialized queue | — |
+| 3 | SA357 | yes: SA350 merged | yes | after Compose reconciliation controls pass | after review, serialized queue | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -162,7 +161,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA350 (a) ✓ | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
 | SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
-| SA350 (b) | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
+| SA350 (b) ✓ | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
 | SA356 (a) | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
 | SA357 | tech `cli-up-rejects-own-running-port` | 2-full | 3 | SA350 (b) | H |
 | SA356 (b) | tech `social-cache-bulk-invalidation` | 2-full | 2 | SA356 (a) | I |
@@ -176,7 +175,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
 that independent defects share a root cause. Ticket-table dependencies are functional only. SA348 (c)
-completes SA348; SA350 (b) and SA356 (b) complete their umbrellas. SA349 consumes
+completes SA348; SA356 (b) completes its umbrella. SA349 consumes
 the settled org UI; SA359 consumes settled cancellation semantics and corrected module guidance; SA360
 waits for track 3's DR changes; SA339 slices hand port/schema (b1 → b2) and recorded-intent semantics
 (b2 → c1) forward. These are the complete task dependencies.
@@ -198,7 +197,7 @@ waits for track 3's DR changes; SA339 slices hand port/schema (b1 → b2) and re
   `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
   generated-project locks. Shared documentation, contract-vintage and release bookkeeping serialize at
   merge even when implementation files are disjoint. SA348 and SA349 own orgs manifests/API/theme at
-  different times; SA350 (b) owns billing command tests only while track 2 owns social tests. The
+  different times; track 2 owns social tests. The
   closeout task SA361 owns shared guides, CHANGELOG, audit status, this roadmap and generated docs.
   Inspect precise write sets before co-dispatch.
 - Parallel work requires disjoint write ownership and isolated mutable resources. PostgreSQL/browser/
@@ -343,20 +342,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA347 — Bind interrupted apply progress to immutable intent.**
 
-- [ ] **SA350 — Make terminal CLI and batch outcomes truthful. Tier 2-full; Track 3.**
-  **Scope:** separate outcome families with their own controls, following existing rules.
-  - [x] (a) **Terminal cancellation.**
-  - (b) **Provider batch completion.** Retain later organization progress and the summary, then raise
-    `CommandError` for actual operational errors. Inspect the two unknown forms helper boundaries
-    before claiming all seventeen commands conform; report unrelated defects separately.
-  **Files:** push/deploy callbacks, CLI interaction tests; billing reconciliation command, tests, README.
-  **Acceptance:** (a) terminal declines exit 1 across all six reviewed workflows; completed/no-op exit
-  0, usage errors 2. (b) provider failure followed by successful work completes nonzero; live/pending
-  findings, no outstanding work, successful reconciliation and dry-run stay valid; dry-run lookup
-  failure is still failure.
-  **Dependencies:** (a) queued after SA347; (b) after (a).
-  **Sizing:** user-visible exit-code contract change.
-  why → coherence `deploy-cancellation-exit-code`, `command-failure-exit-contract`; gaps 35, 38
+- [x] **SA350 — Make terminal CLI and batch outcomes truthful.**
 
 - [ ] **SA357 — Allow Compose to reconcile its own running backend. Tier 2-full; Track 3.**
   **Scope:** identify the same Compose project's port owner or let Compose perform conflict detection;
