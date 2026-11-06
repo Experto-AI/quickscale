@@ -123,7 +123,7 @@ def _worker_resource_scope() -> str:
         os.environ.get("QS_E2E_CONTAINER_PREFIX", "e2e_cli_test"),
     )
     worker = os.environ.get("PYTEST_XDIST_WORKER")
-    if worker:
+    if worker and not base.endswith(f"-{worker}"):
         return f"{base}-{worker}"[:63]
     return base
 
@@ -1197,7 +1197,7 @@ class TestDevelopmentCommandsE2E:
         """A mutable option change applies while this stack keeps its port."""
         runner = CliRunner()
         scope = self._container_prefix()
-        project_slug = f"{scope}_opt_{int(time.time())}"
+        project_slug = f"{scope}_opt_{int(time.time())}".replace("-", "_")
         app_port, frontend_port = _e2e_host_ports(self._get_free_port)
         original_cwd = os.getcwd()
 
