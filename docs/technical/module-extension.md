@@ -255,6 +255,15 @@ restore cannot erase the fact that the organization was purged. A destructive
 purge must be a top-level transaction; a caller-owned outer transaction or
 disabled autocommit is refused before any provider or destructive work.
 
+The shared core also exposes the module-neutral purge-authority port
+(`quickscale_core.runtime.PurgeAuthorityPort`) and its append-only filesystem
+journal under `.quickscale/backups/purge-authority/`. The journal records
+approved intent, pending and terminal outcomes, and retries without rewriting
+prior events; the existing `.quickscale/backups/purge-records/` records remain
+readable as legacy terminal history. The port is the module-neutral path for
+recording approved deletion intent without naming a `dr_engine` internal, and
+an unavailable or malformed journal fails closed.
+
 A project app (or a module) also declares the personal-data treatment of each of
 its own user-linked fields, beside its anonymization handler where it has one,
 through the `personal_data_declarations` capability

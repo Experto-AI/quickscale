@@ -31,6 +31,10 @@ adapters.  It re-exports all symbols from its sub-modules:
 * ``runtime.purge_records`` — the durable organization-purge record surface
   (write, commit, read committed and provisional, and remove, plus the fixed
   project-state path), loaded only when one of its symbols is requested.
+* ``runtime.purge_authority`` — the module-neutral deletion-intent port and
+  its append-only filesystem journal (intent and terminal events, pending and
+  terminal reads, and legacy v1 history), loaded only when one of its symbols
+  is requested.
 
 Module-owned adapters (e.g. ``quickscale_modules_social.adapter``) should
 import from ``quickscale_core.runtime.manifest`` directly to avoid pulling
@@ -121,6 +125,22 @@ _LAZY_PURGE_RECORD_SYMBOLS: frozenset[str] = frozenset(
         "read_purge_records",
         "remove_canonical_purge_record",
         "write_canonical_purge_record",
+    }
+)
+
+#: Symbols served lazily by ``runtime.purge_authority``.  A process that never
+#: records deletion intent never imports the append-only authority helpers.
+_LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "PURGE_AUTHORITY_SCHEMA_VERSION",
+        "FilesystemPurgeAuthority",
+        "PurgeAuthorityError",
+        "PurgeAuthorityPort",
+        "PurgeIntent",
+        "PurgeIntentState",
+        "PurgeTerminal",
+        "get_purge_authority",
+        "get_purge_authority_directory",
     }
 )
 
@@ -268,6 +288,16 @@ __all__ = [
     "read_purge_records",
     "remove_canonical_purge_record",
     "write_canonical_purge_record",
+    # Durable purge-authority surface (from purge_authority)
+    "PURGE_AUTHORITY_SCHEMA_VERSION",
+    "FilesystemPurgeAuthority",
+    "PurgeAuthorityError",
+    "PurgeAuthorityPort",
+    "PurgeIntent",
+    "PurgeIntentState",
+    "PurgeTerminal",
+    "get_purge_authority",
+    "get_purge_authority_directory",
 ]
 
 
@@ -301,6 +331,11 @@ def _load_purge_records() -> typing.Any:
     return importlib.import_module("quickscale_core.runtime.purge_records")
 
 
+def _load_purge_authority() -> typing.Any:
+    """Load and return the durable purge-authority surface on first access."""
+    return importlib.import_module("quickscale_core.runtime.purge_authority")
+
+
 def __getattr__(name: str) -> typing.Any:
     """Resolve a facade attribute from the matching lazy sub-module."""
     if name == "manifest":
@@ -328,6 +363,10 @@ def __getattr__(name: str) -> typing.Any:
         return _load_purge_records()
     if name in _LAZY_PURGE_RECORD_SYMBOLS:
         return getattr(_load_purge_records(), name)
+    if name == "purge_authority":
+        return _load_purge_authority()
+    if name in _LAZY_PURGE_AUTHORITY_SYMBOLS:
+        return getattr(_load_purge_authority(), name)
     dr_module = _load_dr()
     if name == "dr":
         return dr_module

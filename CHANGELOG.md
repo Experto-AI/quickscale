@@ -94,6 +94,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     record under `.quickscale/backups/purge-records/` inside its row transaction and marks it
     committed at the commit boundary, so a write failure rolls the purge back and an aborted purge is
     never read as committed; a caller-owned outer transaction or disabled autocommit is refused.
+  - **Purge authority records intent outside the database.** `quickscale_core.runtime` exposes a
+    module-neutral purge-authority port whose append-only journal under
+    `.quickscale/backups/purge-authority/` records pending and terminal deletion intent, fails closed
+    on unavailable or malformed storage, and keeps the existing `purge-records/` entries readable as
+    legacy history.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`
