@@ -128,6 +128,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `/orgs/api/` succeeds only while the account has no organization membership; a second create
     returns a shaped validation error, writes no organization or membership rows, and leaves the
     active-organization session unchanged.
+  - **Organization selection keeps the server in sync.** The generated SaaS shell no longer
+    offers a workspace switcher or a second-organization create action; opening a workspace is a
+    full document navigation through `/orgs/<slug>/select/`, which records the active organization
+    before the SPA loads so flat blog, listings, and CRM content follow it.
   - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
     that declares local and hosted contexts without the publish context, and the publish workflow
     runs the module app-declaration check and the registered script-gate suites.
@@ -144,13 +148,24 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.
+  - **Publication fields are bounded before persistence.** Blog and listing publish requests
+    validate titles, tag names, featured-image alt text, locations and generated slugs against
+    their model-declared lengths and answer a shaped `400` field error instead of a failed
+    database write; a duplicate slug still answers `409`.
   - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
     report a failed status when the operator declines a preflight or confirmation prompt, matching
     the documented CLI contract; an optional choice or a completed no-op still succeeds.
+  - **Module admission guidance agrees with the loader.** The architecture and extension guides state
+    that a present module directory requires its manifest and adapter while an absent directory
+    remains a valid subset, and a named review step checks the linked guides against those four
+    admission cases.
   - **Billing reconciliation reports provider failures.** `quickscale_billing_reconcile_checkouts`
     keeps later organizations' progress and prints its summary before reporting a failed status
     when a Stripe lookup fails or a malformed provider response occurs; live or pending
     reservations and successful dry runs remain successful outcomes.
+  - **Partial social saves keep derived values current.** Saving a social link or embed with
+    `update_fields` that names `url` also writes the normalized URL, detected provider and refreshed
+    embed preview metadata, so the public payload never serves the previous destination.
   - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
     port already published by this project's own Compose backend and let Compose restart or
     recreate it; a port held by an unrelated process still fails with the conflict guidance.

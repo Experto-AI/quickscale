@@ -12,10 +12,11 @@
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
 owner-aware media deletion (SA338), the read-only media inventory (SA339 a), immutable apply intent
 (SA347), publish-context gate coverage (SA351), publication-recovery preservation (SA352),
-first-organization-only SaaS creation (SA348 b), blank optional form fields (SA353) and same-project
-Compose reconciliation (SA357) are complete.
+first-organization-only SaaS creation and policy-aligned selection (SA348 b, c), blank optional
+form fields (SA353), corrected module admission guidance (SA358) and same-project Compose
+reconciliation (SA357) are complete.
 
-1. The open architecture finding, seven technical findings, five coherence items and seven open
+1. The open architecture finding, seven technical findings, two coherence items and four open
    enforcement gaps from the three audits are closed by the required tickets below.
 2. SA339 remains optional until the first real upload or erasure; its production activation has a
    separate safety boundary (see [SA339](#track-3--lifecycle-dr-and-cli-contracts)).
@@ -90,14 +91,11 @@ acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
-| SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
-| SA355 | Validate blog and listing publication bounds | 2 | — | Required |
+| SA349 | Paginate organizations and migrate every consumer together | 1 | — | Required |
 | SA356 | Keep social destinations and cached payloads current | 2 | — | Required |
-| SA358 | Correct module admission guidance and its review step | 1 | — | Required |
-| SA359 | Close automated-prompt and documentation discovery gaps | 3 | SA358 | Required |
+| SA359 | Close automated-prompt and documentation discovery gaps | 3 | — | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA355, SA356, SA358, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA349, SA356, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -108,10 +106,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          C          D           E            F            G           H            I            J*     K*      L*     M
-Track 1:          SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
-Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
+Track 1:          ✓SA358 ────► ✓SA348 ────► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
+Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► ✓SA355 ────► ✓SA356(a) ──► SA356(b) ──► SA339(b2)*
 Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► ✓SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA358 (track 1), SA355 (track 2); SA359 (track 3) waits for SA358
+Next ready work: SA349 (track 1), SA356 (b) (track 2), SA359 (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -126,17 +124,17 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → ✓ SA354 → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests |
-| 3 | ✓ SA347 (b) → ✓ SA350 → ✓ SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
+| 1 | ✓ SA358 → ✓ SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme now settle through SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
+| 2 | ✓ SA348 (b) → ✓ SA354 → ✓ SA355 → ✓ SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
+| 3 | ✓ SA347 (b) → ✓ SA350 → ✓ SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358 ✓; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA358 | yes: SA353 merged | yes | after module admission guidance and linked-guide review controls pass | after review, serialized queue | — |
-| 2 | SA355 | yes: SA354 merged | yes | after publication-boundary controls pass | after review, serialized queue | — |
-| 3 | SA359 | no: SA358 open | yes | after automated-prompt and documentation discovery controls pass | after review, serialized queue | SA358 |
+| 1 | SA349 | yes: SA348 merged | yes | after the coordinated organization pagination controls pass | after review, serialized queue | — |
+| 2 | SA356 (b) | yes: SA356 (a) merged | yes | after social bulk-invalidation controls pass | after review, serialized queue | — |
+| 3 | SA359 | yes: SA357 merged | yes | after automated-prompt and documentation discovery controls pass | after review, serialized queue | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -152,17 +150,17 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA348 (a) ✓ | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | — | C |
-| SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | — | D |
+| SA358 ✓ | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | — | D |
 | SA348 (b) ✓ | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
-| SA348 (c) | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
+| SA348 (c) ✓ | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
 | SA354 (a) ✓ | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
 | SA354 (b) ✓ | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
 | SA350 (a) ✓ | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
-| SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
+| SA355 ✓ | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) ✓ | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
-| SA356 (a) | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
+| SA356 (a) ✓ | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
 | SA357 ✓ | tech `cli-up-rejects-own-running-port` | 2-full | 3 | SA350 (b) | H |
 | SA356 (b) | tech `social-cache-bulk-invalidation` | 2-full | 2 | SA356 (a) | I |
 | SA359 | coherence gaps 32 and 34 | 2-full | 3 | SA357, SA350, SA358 | I |
@@ -230,16 +228,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA353 — Accept blank optional form fields.**
 
-- [ ] **SA358 — Correct module admission guidance and its review step. Tier 1; Track 1.**
-  **Scope:** correct the obsolete manifest-less promise and add the named linked-guide admission review
-  to the contributor/module-contract guide. No new loader fallback.
-  **Files:** `docs/technical/module_architecture.md`, the contributor/module-contract guide.
-  **Acceptance:** valid-present, incomplete-present, absent-directory and historical-content cases are
-  reviewed against loader behavior and the extension checklist; mandatory manifest/adapter rules agree.
-  Doc checks pass; existing loader negative controls are supporting evidence.
-  **Dependencies:** independent of every other delivery.
-  **Sizing:** one low-risk documentation concern.
-  why → coherence `module-manifest-absence-guidance`; gap 39
+- [x] **SA358 — Correct module admission guidance and its review step.**
 
 - [ ] **SA349 — Paginate organizations and migrate every consumer together. Tier 2-full; Track 1.**
   **Scope:** one coordinated API-contract delivery: orgs manifest/page-size setting,
@@ -285,40 +274,13 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA354 — Bound CRM list queries and preserve contact recency.**
 
-- [ ] **SA348 — Align SaaS creation and selection with the recorded policy. Tier 2-full; Track 2.**
-  **Scope:** follow the one-organization/no-ordinary-switcher decision and resolve the session-staleness
-  defect instead of preserving conflicting selection UI. Three ordered slices:
-  - [x] (a) **Caller/data-policy discovery.** Recorded in the
-    [caller matrix and first-creation contract](../planning/saas-organization-policy-discovery.md).
-  - [x] (b) **First-creation invariant.**
-  - (c) **Policy-aligned UI and session authority (Track 1).** Remove ordinary SaaS switch/create
-    controls from Sidebar/OrgSwitcher and OrgListPage while retaining first onboarding and separately
-    sanctioned operator context. Any retained authorized selection uses full document navigation
-    through the existing session-writing view.
-  **Files:** Sidebar/OrgSwitcher, OrgListPage, their tests, theme adoption instructions.
-  **Acceptance:** both ordinary entry surfaces match the policy; first selection without a session and
-  retained A→B operator/legacy paths reach flat blog/listings/CRM with the selected session and content,
-  tested through actual document/backend behavior, not route changes alone. Negative controls:
-  unresolved existing-member selection refuses clearly, never silently chooses another tenant or
-  rewrites memberships. Positive controls keep onboarding/operator paths for gap 40.
-  **Dependencies:** (c) consumes (b)'s creation/error contract and SA358.
-  **Sizing:** session/authorization behavior across browser and backend.
-  why → coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; gaps 40, 41; tech `spa-org-selection-session-stale`
+- [x] **SA348 — Align SaaS creation and selection with the recorded policy.**
 
-- [ ] **SA355 — Validate blog and listing publication bounds. Tier 2-full; Track 2.**
-  **Scope:** validate constrained titles, tags, featured alt, location and generated slugs before
-  persistence, reusing model-owned bounds. No schema change or content rewrite.
-  **Files:** blog and listings services, their API tests.
-  **Acceptance:** named 200/201 and tag 50/51 boundaries yield success or shaped 400 field errors;
-  generated slug limits are covered. Positive control: duplicate-slug 409 remains unchanged.
-  **Dependencies:** queued after SA354 (b).
-  **Sizing:** one bounded validation class across two modules.
-  why → tech `publication-model-bounds`
+- [x] **SA355 — Validate blog and listing publication bounds.**
 
 - [ ] **SA356 — Keep social destinations and cached payloads current. Tier 2-full; Track 2.**
   **Scope:** two slices that serialize social model/admin tests; invalidation remains commit-aware.
-  - (a) **Derived partial saves.** Extend `update_fields` only for derived values whose input is being
-    persisted.
+  - [x] (a) **Derived partial saves.**
   - (b) **Bulk-delete invalidation.** Invalidate affected org cache keys on commit through the actual
     admin queryset deletion or a justified model signal.
   **Files:** social models/admin, their tests.

@@ -7,7 +7,7 @@ import { OrgStatePanel } from '@/components/orgs/OrgStatePanel'
 import { getApiErrorMessage } from '@/hooks/useApi'
 import { useOrgNavigation } from '@/hooks/useOrgNavigation'
 import { useOrgs } from '@/hooks/useOrgs'
-import { buildOrgPath } from '@/hooks/useModules'
+import { buildOrgSelectPath } from '@/hooks/useModules'
 
 export function OrgListPage() {
   const { appPaths } = useOrgNavigation()
@@ -16,8 +16,8 @@ export function OrgListPage() {
   if (orgsQuery.isError) {
     return (
       <OrgStatePanel
-        actionHref={appPaths.orgCreate}
-        actionLabel="Create an organization"
+        actionHref={appPaths.dashboard}
+        actionLabel="Back to workspace"
         description={getApiErrorMessage(
           orgsQuery.error,
           'Your organizations could not be loaded right now.',
@@ -29,22 +29,17 @@ export function OrgListPage() {
   }
 
   const organizations = orgsQuery.data?.organizations ?? []
+  const hasMultipleMemberships = organizations.length > 1
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Organizations</h1>
-          <p className="mt-1 text-muted-foreground">
-            Pick a workspace to open its org-scoped dashboard, members, settings, and module pages.
-          </p>
-        </div>
-        <Button asChild>
-          <Link to={appPaths.orgCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            Create organization
-          </Link>
-        </Button>
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">Organizations</h1>
+        <p className="mt-1 text-muted-foreground">
+          {hasMultipleMemberships
+            ? 'Your account has more than one organization membership. Opening a workspace records it as this session’s organization before the workspace loads.'
+            : 'Your organization workspace, with its dashboard, members, settings, and module pages.'}
+        </p>
       </div>
 
       {orgsQuery.isLoading ? (
@@ -84,10 +79,10 @@ export function OrgListPage() {
                     : 'Shared organization workspace'}
                 </div>
                 <Button asChild className="w-full justify-between">
-                  <Link to={buildOrgPath(organization.slug)}>
+                  <a href={buildOrgSelectPath(organization.slug)}>
                     Open workspace
                     <Building2 className="h-4 w-4" />
-                  </Link>
+                  </a>
                 </Button>
               </CardContent>
             </Card>

@@ -128,9 +128,9 @@ class TenantMiddleware:
 
     Orgs-module management paths (``/orgs/``, ``/orgs/new/``,
     ``/orgs/invitations/...``, ``/orgs/<slug>/``, ``/orgs/<slug>/members/...``,
-    ``/orgs/<slug>/settings/``, and all ``/orgs/api/...``) pass through
-    without org resolution — the views own membership and access control
-    for those routes.
+    ``/orgs/<slug>/settings/``, ``/orgs/<slug>/select/``, and all
+    ``/orgs/api/...``) pass through without org resolution — the views own
+    membership and access control for those routes.
 
     All other paths under ``/orgs/<slug>/`` go through org resolution
     (fail-closed).  Unknown segments are not treated as management bypass.
@@ -317,7 +317,7 @@ class TenantMiddleware:
             # segments[0] is the slug; segments[1] follows it.
             next_segment = segments[1]
             # Known management sub-paths.
-            if next_segment in ("members", "settings"):
+            if next_segment in ("members", "settings", "select"):
                 return True
             # VIEW-AS debug paths — bypass org resolution so the debug
             # views can activate/exit without an active session org.

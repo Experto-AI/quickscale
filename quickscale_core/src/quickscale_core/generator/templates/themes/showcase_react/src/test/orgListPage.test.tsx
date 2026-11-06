@@ -63,13 +63,13 @@ describe('OrgListPage', () => {
 
     expect(await screen.findByText('Unable to load organizations')).toBeInTheDocument()
     expect(screen.getByText('API Error: 500')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /create an organization/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /back to workspace/i })).toHaveAttribute(
       'href',
-      '/orgs/new',
+      '/orgs',
     )
   })
 
-  it('renders each organization with its role and workspace entry points', async () => {
+  it('opens each workspace through the session-writing document route', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, {
         organizations: [
@@ -97,10 +97,29 @@ describe('OrgListPage', () => {
     expect(screen.getByText('/acme')).toBeInTheDocument()
     expect(screen.getByText('Shared organization workspace')).toBeInTheDocument()
     expect(screen.getByText('Admin')).toBeInTheDocument()
+    expect(screen.getByText(/more than one organization membership/i)).toBeInTheDocument()
 
     const openLinks = screen.getAllByRole('link', { name: /open workspace/i })
-    expect(openLinks[0]).toHaveAttribute('href', '/orgs/personal-space')
-    expect(openLinks[1]).toHaveAttribute('href', '/orgs/acme')
+    expect(openLinks[0]).toHaveAttribute('href', '/orgs/personal-space/select/')
+    expect(openLinks[1]).toHaveAttribute('href', '/orgs/acme/select/')
+    expect(screen.queryByRole('link', { name: /create organization/i })).toBeNull()
+  })
+
+  it('shows a single organization without offering a second creation', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, {
+        organizations: [{ id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false }],
+      }),
+    )
+    renderPage()
+
+    expect(await screen.findByText('Acme Inc')).toBeInTheDocument()
+    expect(screen.queryByText(/more than one organization membership/i)).toBeNull()
+    expect(screen.queryByRole('link', { name: /create/i })).toBeNull()
+    expect(screen.getByRole('link', { name: /open workspace/i })).toHaveAttribute(
+      'href',
+      '/orgs/acme/select/',
+    )
   })
 
   it('renders the empty state when no organizations exist', async () => {

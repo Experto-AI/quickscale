@@ -84,8 +84,9 @@ org-scoped views and APIs:
 - `resolve_request_org(request, route_kwargs)`, which returns the request's organization from
   the active context or the routed `org_slug`.
 
-Per-action minimums: organization reads (the organization API detail and the dashboard) require
-the `viewer` role; member, settings, and invitation management require the `admin` role.
+Per-action minimums: organization reads (the organization API detail, the dashboard, and the document
+selection route) require the `viewer` role; member, settings, and invitation management require the
+`admin` role.
 
 ### Tenancy helpers
 
@@ -157,6 +158,7 @@ refused.
 | `quickscale_orgs:new` | `orgs/new/` | Create an organization (saas only) |
 | `quickscale_orgs:invitation_accept` | `orgs/invitations/<uuid:token>/accept/` | Accept an invitation |
 | `quickscale_orgs:detail` | `orgs/<slug>/` | Organization dashboard (saas only) |
+| `quickscale_orgs:select` | `orgs/<slug>/select/` | Record the session's active organization and redirect (saas only) |
 | `quickscale_orgs:members` | `orgs/<slug>/members/` | Member list (saas only) |
 | `quickscale_orgs:members_invite` | `orgs/<slug>/members/invite/` | Invite a member (saas only) |
 | `quickscale_orgs:members_invitation_revoke` | `orgs/<slug>/members/invitations/<uuid>/revoke/` | Revoke an invitation (saas only) |

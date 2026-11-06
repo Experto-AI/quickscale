@@ -20,6 +20,7 @@ from quickscale_modules_blog.exceptions import (
     BlogPublishError,
     BlogPublishValidationError,
 )
+from quickscale_modules_blog.models import BlogMediaAsset, Post, Tag
 
 #: Exactly the names rule 23 makes the module's public service surface.
 SERVICE_SURFACE = [
@@ -124,6 +125,203 @@ class TestCreatePublishedPostFromPayload:
         assert error.value.errors == {
             "title": "This field is required",
             "content": "This field is required",
+        }
+
+    def test_title_at_the_model_bound_creates_a_post(
+        self,
+        org,
+        author_user,
+        blog_org_scope,
+    ) -> None:
+        title_max_length = Post._meta.get_field("title").max_length
+        slug_max_length = Post._meta.get_field("slug").max_length
+        title = "a" * title_max_length
+
+        with blog_org_scope(org):
+            post = services.create_published_post_from_payload(
+                {"title": title, "content": "Body text"},
+                author=author_user,
+                organization=org,
+            )
+
+        assert post.title == title
+        assert len(post.slug) == title_max_length
+        assert len(post.slug) <= slug_max_length
+
+    def test_title_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+        author_user,
+    ) -> None:
+        title_max_length = Post._meta.get_field("title").max_length
+        title = "a" * (title_max_length + 1)
+
+        with pytest.raises(BlogPublishValidationError) as error:
+            services.create_published_post_from_payload(
+                {"title": title, "content": "Body text"},
+                author=author_user,
+                organization=org,
+            )
+
+        assert error.value.errors == {
+            "title": f"Must be {title_max_length} characters or fewer"
+        }
+
+    def test_tag_at_the_model_bound_is_created(
+        self,
+        org,
+        author_user,
+        blog_org_scope,
+    ) -> None:
+        tag_name = "a" * Tag._meta.get_field("name").max_length
+
+        with blog_org_scope(org):
+            post = services.create_published_post_from_payload(
+                {"title": "Bounded Tag", "content": "Body text", "tags": [tag_name]},
+                author=author_user,
+                organization=org,
+            )
+            tag = Tag.all_objects.get(organization=org, slug=tag_name)
+            assert post.tags.filter(pk=tag.pk).exists()
+
+        assert tag.name == tag_name
+
+    def test_tag_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+        author_user,
+    ) -> None:
+        tag_name_max_length = Tag._meta.get_field("name").max_length
+        tag_name = "a" * (tag_name_max_length + 1)
+
+        with pytest.raises(BlogPublishValidationError) as error:
+            services.create_published_post_from_payload(
+                {"title": "Bounded Tag", "content": "Body text", "tags": [tag_name]},
+                author=author_user,
+                organization=org,
+            )
+
+        assert error.value.errors == {
+            "tags": f"Each tag must be {tag_name_max_length} characters or fewer"
+        }
+
+    def test_tag_slug_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+        author_user,
+    ) -> None:
+        tag_slug_max_length = Tag._meta.get_field("slug").max_length
+        generated_slug = "x" * (tag_slug_max_length + 1)
+
+        with patch.object(
+            services,
+            "slugify",
+            side_effect=["valid-title", generated_slug],
+        ):
+            with pytest.raises(BlogPublishValidationError) as error:
+                services.create_published_post_from_payload(
+                    {
+                        "title": "Valid Title",
+                        "content": "Body text",
+                        "tags": ["Valid Tag"],
+                    },
+                    author=author_user,
+                    organization=org,
+                )
+
+        assert error.value.errors == {
+            "tags": (
+                "Each tag must generate a slug of "
+                f"{tag_slug_max_length} characters or fewer"
+            )
+        }
+
+    def test_featured_image_alt_at_the_model_bound_creates_a_post(
+        self,
+        org,
+        author_user,
+        blog_org_scope,
+    ) -> None:
+        alt_max_length = Post._meta.get_field("featured_image_alt").max_length
+        alt = "a" * alt_max_length
+
+        with blog_org_scope(org):
+            asset = BlogMediaAsset.objects.create(
+                file="blog/uploads/featured.png",
+                alt="Cover",
+                original_filename="featured.png",
+                uploaded_by=author_user,
+                organization=org,
+            )
+            post = services.create_published_post_from_payload(
+                {
+                    "title": "Bounded Alt",
+                    "content": "Body text",
+                    "featured_image_id": asset.pk,
+                    "featured_image_alt": alt,
+                },
+                author=author_user,
+                organization=org,
+            )
+
+        assert post.featured_image_alt == alt
+
+    def test_featured_image_alt_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+        author_user,
+        blog_org_scope,
+    ) -> None:
+        alt_max_length = Post._meta.get_field("featured_image_alt").max_length
+        alt = "a" * (alt_max_length + 1)
+
+        with blog_org_scope(org):
+            asset = BlogMediaAsset.objects.create(
+                file="blog/uploads/featured.png",
+                alt="Cover",
+                original_filename="featured.png",
+                uploaded_by=author_user,
+                organization=org,
+            )
+
+            with pytest.raises(BlogPublishValidationError) as error:
+                services.create_published_post_from_payload(
+                    {
+                        "title": "Bounded Alt",
+                        "content": "Body text",
+                        "featured_image_id": asset.pk,
+                        "featured_image_alt": alt,
+                    },
+                    author=author_user,
+                    organization=org,
+                )
+
+        assert error.value.errors == {
+            "featured_image_alt": (f"Must be {alt_max_length} characters or fewer")
+        }
+
+    def test_generated_slug_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+        author_user,
+    ) -> None:
+        slug_max_length = Post._meta.get_field("slug").max_length
+        generated_slug = "x" * (slug_max_length + 1)
+
+        with patch.object(
+            services,
+            "slugify",
+            side_effect=["valid-title", generated_slug],
+        ):
+            with pytest.raises(BlogPublishValidationError) as error:
+                services.create_published_post_from_payload(
+                    {"title": "Valid Title", "content": "Body text"},
+                    author=author_user,
+                    organization=org,
+                )
+
+        assert error.value.errors == {
+            "title": (f"Must generate a slug of {slug_max_length} characters or fewer")
         }
 
     def test_duplicate_slug_raises_the_module_conflict_error(

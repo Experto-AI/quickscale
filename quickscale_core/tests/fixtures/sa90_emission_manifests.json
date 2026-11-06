@@ -105,7 +105,8 @@
     "sa321": "Regenerated 2026-10-29 \u2014 the generated production deployment contract becomes an artifact (SA321): railway.json runs ./predeploy.sh as deploy.preDeployCommand and gates on /ready/; start.sh keeps runtime-role provisioning and no longer runs migrations or createcachetable; the new predeploy.sh owns both privileged schema commands. urls.py gains readiness (database reached, no pending migrations), production.py exempts /ready/ from the HTTPS redirect and refuses FileSystemStorage while serving unless QUICKSCALE_ALLOW_LOCAL_MEDIA=1, and README, OPERATIONS, .env.example, Dockerfile, and tests/test_example.py describe the contract. New generated path in all three variants: predeploy.sh. Re-hashed per variant: .env.example, Dockerfile, OPERATIONS.md, README.md, railway.json, start.sh, testproject/settings/production.py, testproject/urls.py, and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa328-action-pins": "Regenerated 2026-10-31 \u2014 the v0.89.0 release refreshed the generated CI action pins but left this fixture stale, and the orgs module's managed tenant-isolation job now pins the same refreshed actions (checkout v7.0.1, setup-python v7.1.0, cache v6.1.0). 1 fixture hash updated per variant: .github/workflows/ci.yml (react_empty and react_selected to the v0.89.0 template bytes; react_default additionally to the orgs tenant-job pins). All unrelated paths, hashes, and modes remain authoritative.",
     "sa333": "Regenerated 2026-11-02 \u2014 the showcase_react lock refreshes zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, and minimatch 11.0.3 through the workspace override, and the form schema ports to the zod 4 API. 4 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml, frontend/pnpm-workspace.yaml, and frontend/src/components/forms/FormRenderer.tsx. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa353": "Regenerated 2026-11-06 \u2014 the React form schema permits an untouched non-required field to submit as the empty string while non-empty values keep their typed/length/regex validation (SA353). 2 fixture hashes updated per variant: frontend/src/components/forms/FormRenderer.tsx and frontend/src/test/formFields.test.tsx. All unrelated paths, hashes, and modes remain authoritative."
+    "sa353": "Regenerated 2026-11-06 \u2014 the React form schema permits an untouched non-required field to submit as the empty string while non-empty values keep their typed/length/regex validation (SA353). 2 fixture hashes updated per variant: frontend/src/components/forms/FormRenderer.tsx and frontend/src/test/formFields.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa348c": "Regenerated 2026-11-06 \u2014 SA348 (c) removes the ordinary SaaS workspace selector and member-account create action, and opens workspaces through the orgs module document selection route before flat content. 5 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useModules.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -262,7 +263,7 @@
     },
     "frontend/src/components/orgs/OrgSwitcher.tsx": {
       "mode": "644",
-      "sha256": "8caa566ccb977d80682ccd441874e1dd26d37841a1c1b3eca0288e416e77e59f"
+      "sha256": "bbc0757da9118b1ebd3f587242d8ad59be8dc032e749950ecbe8184d09883ccc"
     },
     "frontend/src/components/social/PublicSocialShell.tsx": {
       "mode": "644",
@@ -326,7 +327,7 @@
     },
     "frontend/src/hooks/useModules.ts": {
       "mode": "644",
-      "sha256": "0ff0c9d9b21fded3cbd5ea4f9c4add2b9b652724613e3622e79ba962f0268c7f"
+      "sha256": "70d246bbd6bfb0bc362832c0e5513fb36db6344206bed32a7b36ef32590574ce"
     },
     "frontend/src/hooks/useOrgNavigation.ts": {
       "mode": "644",
@@ -418,7 +419,7 @@
     },
     "frontend/src/pages/orgs/OrgListPage.tsx": {
       "mode": "644",
-      "sha256": "9cb57744ff72cfb2b56120b9c7f33e220b62e0794a54d09a3afae1a83518ea1c"
+      "sha256": "a30afba2484ff448f056081b5abdcc82ea640a19ee5c55da11edd220c171db61"
     },
     "frontend/src/pages/orgs/OrgMembersPage.tsx": {
       "mode": "644",
@@ -490,11 +491,11 @@
     },
     "frontend/src/test/orgComponents.test.tsx": {
       "mode": "644",
-      "sha256": "9ebf0f5583b183609fa1a88373ce781668d280a1c0578134ed1aefe3588730a5"
+      "sha256": "da29ae55950b0bfa54973b033083831a135606253c45426600e0ab464ae2d4d0"
     },
     "frontend/src/test/orgListPage.test.tsx": {
       "mode": "644",
-      "sha256": "28398d4781b0f53907c627f9a5ee434ac066b1d8351e1d6841c57869019c6f9b"
+      "sha256": "59c7a1629143119ce32f3cd739118a709c630f2ebfa46434e940567aa9c80c30"
     },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
@@ -844,7 +845,7 @@
     },
     "frontend/src/components/orgs/OrgSwitcher.tsx": {
       "mode": "644",
-      "sha256": "8caa566ccb977d80682ccd441874e1dd26d37841a1c1b3eca0288e416e77e59f"
+      "sha256": "bbc0757da9118b1ebd3f587242d8ad59be8dc032e749950ecbe8184d09883ccc"
     },
     "frontend/src/components/social/PublicSocialShell.tsx": {
       "mode": "644",
@@ -908,7 +909,7 @@
     },
     "frontend/src/hooks/useModules.ts": {
       "mode": "644",
-      "sha256": "0ff0c9d9b21fded3cbd5ea4f9c4add2b9b652724613e3622e79ba962f0268c7f"
+      "sha256": "70d246bbd6bfb0bc362832c0e5513fb36db6344206bed32a7b36ef32590574ce"
     },
     "frontend/src/hooks/useOrgNavigation.ts": {
       "mode": "644",
@@ -1000,7 +1001,7 @@
     },
     "frontend/src/pages/orgs/OrgListPage.tsx": {
       "mode": "644",
-      "sha256": "9cb57744ff72cfb2b56120b9c7f33e220b62e0794a54d09a3afae1a83518ea1c"
+      "sha256": "a30afba2484ff448f056081b5abdcc82ea640a19ee5c55da11edd220c171db61"
     },
     "frontend/src/pages/orgs/OrgMembersPage.tsx": {
       "mode": "644",
@@ -1072,11 +1073,11 @@
     },
     "frontend/src/test/orgComponents.test.tsx": {
       "mode": "644",
-      "sha256": "9ebf0f5583b183609fa1a88373ce781668d280a1c0578134ed1aefe3588730a5"
+      "sha256": "da29ae55950b0bfa54973b033083831a135606253c45426600e0ab464ae2d4d0"
     },
     "frontend/src/test/orgListPage.test.tsx": {
       "mode": "644",
-      "sha256": "28398d4781b0f53907c627f9a5ee434ac066b1d8351e1d6841c57869019c6f9b"
+      "sha256": "59c7a1629143119ce32f3cd739118a709c630f2ebfa46434e940567aa9c80c30"
     },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
@@ -1426,7 +1427,7 @@
     },
     "frontend/src/components/orgs/OrgSwitcher.tsx": {
       "mode": "644",
-      "sha256": "8caa566ccb977d80682ccd441874e1dd26d37841a1c1b3eca0288e416e77e59f"
+      "sha256": "bbc0757da9118b1ebd3f587242d8ad59be8dc032e749950ecbe8184d09883ccc"
     },
     "frontend/src/components/social/PublicSocialShell.tsx": {
       "mode": "644",
@@ -1490,7 +1491,7 @@
     },
     "frontend/src/hooks/useModules.ts": {
       "mode": "644",
-      "sha256": "0ff0c9d9b21fded3cbd5ea4f9c4add2b9b652724613e3622e79ba962f0268c7f"
+      "sha256": "70d246bbd6bfb0bc362832c0e5513fb36db6344206bed32a7b36ef32590574ce"
     },
     "frontend/src/hooks/useOrgNavigation.ts": {
       "mode": "644",
@@ -1582,7 +1583,7 @@
     },
     "frontend/src/pages/orgs/OrgListPage.tsx": {
       "mode": "644",
-      "sha256": "9cb57744ff72cfb2b56120b9c7f33e220b62e0794a54d09a3afae1a83518ea1c"
+      "sha256": "a30afba2484ff448f056081b5abdcc82ea640a19ee5c55da11edd220c171db61"
     },
     "frontend/src/pages/orgs/OrgMembersPage.tsx": {
       "mode": "644",
@@ -1654,11 +1655,11 @@
     },
     "frontend/src/test/orgComponents.test.tsx": {
       "mode": "644",
-      "sha256": "9ebf0f5583b183609fa1a88373ce781668d280a1c0578134ed1aefe3588730a5"
+      "sha256": "da29ae55950b0bfa54973b033083831a135606253c45426600e0ab464ae2d4d0"
     },
     "frontend/src/test/orgListPage.test.tsx": {
       "mode": "644",
-      "sha256": "28398d4781b0f53907c627f9a5ee434ac066b1d8351e1d6841c57869019c6f9b"
+      "sha256": "59c7a1629143119ce32f3cd739118a709c630f2ebfa46434e940567aa9c80c30"
     },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",

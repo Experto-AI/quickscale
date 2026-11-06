@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { Building2, Info } from 'lucide-react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -141,7 +140,42 @@ describe('OrgSwitcher', () => {
     expect(screen.queryByText(/choose an organization to unlock/i)).toBeNull()
   })
 
-  it('lists organizations and switches to the chosen one', async () => {
+  it('shows the active organization without a switcher or create action', async () => {
+    window.__QUICKSCALE__ = buildConfig('saas', 'acme')
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, {
+        organizations: [
+          { id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false },
+          { id: '2', name: 'Beta Co', slug: 'beta', is_personal: false },
+        ],
+      }),
+    )
+    renderSwitcher()
+
+    expect(await screen.findByText('Acme Inc')).toBeInTheDocument()
+    expect(screen.getByText('Workspace shown in this view.')).toBeInTheDocument()
+    expect(screen.queryByText(/active for the session/i)).toBeNull()
+    expect(screen.queryByText('Beta Co')).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('link', { name: /^new$/i })).toBeNull()
+    expect(screen.queryByRole('link', { name: /create/i })).toBeNull()
+    expect(screen.getByTestId('location')).toHaveTextContent('/orgs')
+  })
+
+  it('reports a failed organization lookup without offering creation', async () => {
+    window.__QUICKSCALE__ = buildConfig('saas', 'acme')
+    fetchMock.mockResolvedValue(jsonResponse(500, { error: { code: 'server_error' } }))
+    renderSwitcher()
+
+    expect(await screen.findByText('Organization unavailable')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /create/i })).toBeNull()
+    expect(screen.getByRole('link', { name: /open organizations/i })).toHaveAttribute(
+      'href',
+      '/orgs',
+    )
+  })
+
+  it('links to the organization list when no session organization is active', async () => {
     window.__QUICKSCALE__ = buildConfig('saas')
     fetchMock.mockResolvedValue(
       jsonResponse(200, {
@@ -153,28 +187,9 @@ describe('OrgSwitcher', () => {
     )
     renderSwitcher()
 
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('combobox'))
-    expect(await screen.findByRole('option', { name: 'Acme Inc' })).toBeInTheDocument()
-    expect(screen.getByText(/choose an organization to unlock/i)).toBeInTheDocument()
-
-    await user.click(screen.getByRole('option', { name: 'Beta Co' }))
-
-    expect(screen.getByTestId('location')).toHaveTextContent('/orgs/beta')
-  })
-
-  it('hides the unlock note once an organization is current', async () => {
-    window.__QUICKSCALE__ = buildConfig('saas', 'acme')
-    fetchMock.mockResolvedValue(
-      jsonResponse(200, {
-        organizations: [{ id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false }],
-      }),
-    )
-    renderSwitcher()
-
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('combobox'))
-    expect(await screen.findByRole('option', { name: 'Acme Inc' })).toBeInTheDocument()
-    expect(screen.queryByText(/choose an organization to unlock/i)).toBeNull()
+    const open = await screen.findByRole('link', { name: /open your organization/i })
+    expect(open).toHaveAttribute('href', '/orgs')
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('link', { name: /^new$/i })).toBeNull()
   })
 })

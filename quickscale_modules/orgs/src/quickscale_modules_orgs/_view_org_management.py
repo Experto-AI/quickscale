@@ -338,6 +338,19 @@ class OrgListView(SaasModeRequiredMixin, LoginRequiredMixin, ListView):
         )
 
 
+def _remember_active_org(
+    request: HttpRequest,
+    organization: Organization,
+) -> None:
+    """Record *organization* as the session's active organization.
+
+    The session key is the sole ordinary-org authority, so both the
+    dashboard document and the explicit selection route write it through this
+    one helper.
+    """
+    request.session[ACTIVE_ORG_SESSION_KEY] = str(organization.pk)
+
+
 class OrgDashboardView(
     LoginRequiredMixin, OrgRoleMixin, OrganizationContextMixin, TemplateView
 ):
@@ -364,11 +377,10 @@ class OrgDashboardView(
         *args: Any,
         **kwargs: Any,
     ) -> HttpResponse:
-        # Org-switcher: record the active org in the session so the middleware
-        # can resolve it for content routes.
+        # Document navigation records the active org in the session so the
+        # middleware can resolve it for flat content routes.
         if _is_saas_mode():
-            organization = self.get_organization()
-            request.session[ACTIVE_ORG_SESSION_KEY] = str(organization.pk)
+            _remember_active_org(request, self.get_organization())
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -387,3 +399,42 @@ class OrgDashboardView(
             }
         )
         return context
+
+
+class OrgSelectView(LoginRequiredMixin, OrgRoleMixin, OrganizationContextMixin, View):
+    """Record a document-navigation workspace selection before the SPA loads.
+
+    The generated SaaS theme serves ``/orgs/<slug>/`` from its React shell, so
+    the dashboard's session write is not reachable by a document navigation.
+    This route accepts the same membership-scoped GET, records the selected
+    organization as the session's active organization, and redirects to the
+    organization page.  Flat module content then resolves the selected
+    organization through the ordinary session authority.
+    """
+
+    min_org_role = OrgRole.VIEWER
+
+    def dispatch(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        if not _is_saas_mode():
+            raise Http404("Org routes are hidden in solo mode.")
+        return cast(HttpResponse, super().dispatch(request, *args, **kwargs))
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        organization = self.get_organization()
+        _remember_active_org(request, organization)
+        return redirect(
+            reverse(
+                "quickscale_orgs:detail",
+                kwargs={"org_slug": organization.slug},
+            )
+        )

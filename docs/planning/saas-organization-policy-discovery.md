@@ -187,9 +187,11 @@ owning focused pytest runs during development.
 - Add browser/session coverage crossing the retained authorized selection into flat
   blog/listings/CRM content, plus a first selection with no active session
   (`tech-audit.md:410`).
-- Decide and implement the reachable session-writing route described under Session authority.
-- Validate with the generated theme's `pnpm test`/`pnpm test:e2e` lane and the React theme
-  integration tests.
+- The reachable session-writing route is `orgs/<slug>/select/` (`OrgSelectView`): it resolves
+the route membership, writes `ACTIVE_ORG_SESSION_KEY` and redirects to the organization page, so a
+full document navigation reaches the session writer despite the shell reservation. The generated
+theme opens workspaces through it with a document anchor.
+- Validate with the generated theme's `pnpm test` lane and the React theme integration tests.
 
 ### Documentation and release notes
 
@@ -202,9 +204,9 @@ owning focused pytest runs during development.
 
 ## Open decisions and risks
 
-1. **Reachable session writer in the generated SaaS theme.** The shell route shadowing above means
-   "full document navigation" alone does not reach `OrgDashboardView`. SA348 (c) must choose the
-   route or shell behavior; the audit's fix needs that integration detail.
+1. **Reachable session writer in the generated SaaS theme.** Decided in SA348 (c): the shell route
+   shadowing above is bypassed by the module-owned `orgs/<slug>/select/` route, which writes the
+   session and redirects. The generated theme links to it with a full document navigation.
 2. **Cross-org invitation acceptance.** An ordinary member can gain a second membership through an
    invitation (`_view_invitation.py:147-154`). SA348 (b) owns ordinary creation, not invitation
    policy. Leave acceptance unchanged and pin it with tests, or extend the refusal under an
