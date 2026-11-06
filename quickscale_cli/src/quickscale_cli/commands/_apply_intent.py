@@ -255,8 +255,12 @@ def _delta_has_changes(ctx: ApplyContext) -> bool:
 
 
 def _discards_recovery(ctx: ApplyContext) -> bool:
-    """Return whether the operator passed ``--discard-recovery``."""
-    return ctx.discard_recovery is True
+    """Return whether the operator passed ``--discard-recovery``.
+
+    Loose test doubles expose arbitrary attributes; only a real boolean true
+    from the production context authorizes the fresh-plan path.
+    """
+    return getattr(ctx, "discard_recovery", False) is True
 
 
 def _bind_fresh_intent(ctx: ApplyContext, intent: _apply.ApplyIntent) -> None:
