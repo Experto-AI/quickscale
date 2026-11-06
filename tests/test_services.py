@@ -105,6 +105,108 @@ class TestCreatePublishedListingFromPayload:
             "description": "This field is required",
         }
 
+    def test_title_at_the_model_bound_creates_a_listing(
+        self,
+        org,
+    ) -> None:
+        from quickscale_modules_orgs.current_org import org_scope
+
+        title_max_length = Listing._meta.get_field("title").max_length
+        slug_max_length = Listing._meta.get_field("slug").max_length
+        title = "a" * title_max_length
+
+        with org_scope(org):
+            listing = services.create_published_listing_from_payload(
+                {"title": title, "description": "Body text"},
+                organization=org,
+            )
+
+        assert listing.title == title
+        assert len(listing.slug) == title_max_length
+        assert len(listing.slug) <= slug_max_length
+
+    def test_title_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+    ) -> None:
+        title_max_length = Listing._meta.get_field("title").max_length
+
+        with pytest.raises(ListingPublishValidationError) as error:
+            services.create_published_listing_from_payload(
+                {
+                    "title": "a" * (title_max_length + 1),
+                    "description": "Body text",
+                },
+                organization=org,
+            )
+
+        assert error.value.errors == {
+            "title": f"Must be {title_max_length} characters or fewer"
+        }
+
+    def test_location_at_the_model_bound_creates_a_listing(
+        self,
+        org,
+    ) -> None:
+        from quickscale_modules_orgs.current_org import org_scope
+
+        location_max_length = Listing._meta.get_field("location").max_length
+        location = "a" * location_max_length
+
+        with org_scope(org):
+            listing = services.create_published_listing_from_payload(
+                {
+                    "title": "Bounded Location",
+                    "description": "Body text",
+                    "location": location,
+                },
+                organization=org,
+            )
+
+        assert listing.location == location
+
+    def test_location_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+    ) -> None:
+        location_max_length = Listing._meta.get_field("location").max_length
+
+        with pytest.raises(ListingPublishValidationError) as error:
+            services.create_published_listing_from_payload(
+                {
+                    "title": "Bounded Location",
+                    "description": "Body text",
+                    "location": "a" * (location_max_length + 1),
+                },
+                organization=org,
+            )
+
+        assert error.value.errors == {
+            "location": f"Must be {location_max_length} characters or fewer"
+        }
+
+    def test_generated_slug_over_the_model_bound_raises_the_module_validation_error(
+        self,
+        org,
+    ) -> None:
+        slug_max_length = Listing._meta.get_field("slug").max_length
+        generated_slug = "x" * (slug_max_length + 1)
+
+        with patch.object(
+            services,
+            "slugify",
+            side_effect=["valid-title", generated_slug],
+        ):
+            with pytest.raises(ListingPublishValidationError) as error:
+                services.create_published_listing_from_payload(
+                    {"title": "Valid Title", "description": "Body text"},
+                    organization=org,
+                )
+
+        assert error.value.errors == {
+            "title": (f"Must generate a slug of {slug_max_length} characters or fewer")
+        }
+
     def test_duplicate_slug_raises_the_module_conflict_error(
         self,
         org,

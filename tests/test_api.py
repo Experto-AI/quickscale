@@ -387,6 +387,91 @@ class TestPublishListingApi:
             "price": ["Must be a number or numeric string"]
         }
 
+    def test_publish_listing_api_title_at_model_bound_creates_published_listing(
+        self,
+        client,
+        staff_user,
+    ):
+        """A title exactly at the model bound is published."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps({"title": "a" * 200, "description": "Body"}),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 201
+        assert response.json()["slug"] == "a" * 200
+
+    def test_publish_listing_api_title_over_model_bound_returns_400(
+        self,
+        client,
+        staff_user,
+    ):
+        """A title above the model bound is a shaped field error, not a 500."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps({"title": "a" * 201, "description": "Body"}),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "title": ["Must be 200 characters or fewer"]
+        }
+        assert not Listing.all_objects.exists()
+
+    def test_publish_listing_api_location_at_model_bound_creates_published_listing(
+        self,
+        client,
+        staff_user,
+    ):
+        """A location exactly at the model bound is published."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps(
+                {
+                    "title": "Bounded Location",
+                    "description": "Body",
+                    "location": "a" * 200,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 201
+        assert Listing.all_objects.get(slug="bounded-location").location == "a" * 200
+
+    def test_publish_listing_api_location_over_model_bound_returns_400(
+        self,
+        client,
+        staff_user,
+    ):
+        """A location above the model bound is a shaped field error."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps(
+                {
+                    "title": "Bounded Location",
+                    "description": "Body",
+                    "location": "a" * 201,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "location": ["Must be 200 characters or fewer"]
+        }
+
     def test_publish_listing_api_valid_payload_creates_published_listing(
         self,
         client,
