@@ -9,7 +9,7 @@
 
 ## Goal and finish line
 
-1. The two open technical findings, the open coherence item and three open enforcement gaps are
+1. The open technical finding, the open coherence item and three open enforcement gaps are
    closed by the required tickets below.
 2. SA339 remains optional until the first real upload or erasure; its production activation has a
    separate safety boundary (see [SA339](#track-3--lifecycle-dr-and-cli-contracts)).
@@ -85,10 +85,9 @@ acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA349 | Paginate organizations and migrate every consumer together | 1 | — | Required |
-| SA356 | Keep social destinations and cached payloads current | 2 | — | Required |
 | SA359 | Close automated-prompt and documentation discovery gaps | 3 | — | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA349, SA356, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA349, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -100,9 +99,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          F            G           H             I            J*     K*      L*     M
 Track 1: ✓SA348(c) ─► SA349 ─────► SA360 ─────► SA339(b1)* ──────────────────────────► SA361
-Track 2: ✓SA356(a) ─► SA356(b) ──────────────────────────► SA339(b2)*
+Track 2: ✓SA356 ────────────────────────────────────────► SA339(b2)*
 Track 3: ✓SA357 ────► SA359 ─────────────────────────────────────── SA339(c1)* ► (c2)*
-Next ready work: SA349 (track 1), SA356 (b) (track 2), SA359 (track 3)
+Next ready work: SA349 (track 1), SA359 (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -118,7 +117,7 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA349 → SA360 → SA339 (b1)* → SA361 | SA361 ← all required | SA339 (b2), SA339 (c2) | Orgs manifests/API/theme (SA349); `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
+| 2 | SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
 | 3 | SA359 → SA339 (c1)* → SA339 (c2)* | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
@@ -126,7 +125,7 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA349 | yes: no open dependency | yes | after the coordinated organization pagination controls pass | after review, serialized queue | — |
-| 2 | SA356 (b) | yes: SA356 (a) merged | yes | after social bulk-invalidation controls pass | after review, serialized queue | — |
+| 2 | SA339 (b2)* | no: SA339 (b1) not merged | yes | after isolated purge-writer controls pass | after review, serialized queue | SA339 (b1) |
 | 3 | SA359 | yes: SA357 merged | yes | after automated-prompt and documentation discovery controls pass | after review, serialized queue | — |
 
 Column meanings:
@@ -144,19 +143,20 @@ These are scheduling states, not claims that checks passed. Recompute them after
 |---|---|---|---|---|---|
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
-| SA356 (b) | tech `social-cache-bulk-invalidation` | 2-full | 2 | — | F |
+| SA356 (b) ✓ | tech `social-cache-bulk-invalidation` | 2-full | 2 | — | F |
 | SA359 | coherence gaps 32 and 34 | 2-full | 3 | — | F |
 | SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | SA360 | H* |
-| SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1), SA356 (b) | J* |
+| SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1) | J* |
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2), SA359 | K* |
 | SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA360 | L* |
 | SA361 | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
-that independent defects share a root cause. Ticket-table dependencies are functional only. SA356 (b) completes its umbrella. SA349,
-SA356 (b) and SA359 are independent; SA360 queues behind SA349 on track 1; SA339 slices hand
-port/schema (b1 → b2) and recorded-intent semantics (b2 → c1) forward. These are the complete task dependencies.
+that independent defects share a root cause. Ticket-table dependencies are functional only. SA356
+completed its umbrella. SA349 and SA359 are independent; SA360 queues behind SA349 on track 1; SA339
+slices hand port/schema (b1 → b2) and recorded-intent semantics (b2 → c1) forward. These are the
+complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -256,19 +256,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA355 — Validate blog and listing publication bounds.**
 
-- [ ] **SA356 — Keep social destinations and cached payloads current. Tier 2-full; Track 2.**
-  **Scope:** two slices that serialize social model/admin tests; invalidation remains commit-aware.
-  - [x] (a) **Derived partial saves.**
-  - (b) **Bulk-delete invalidation.** Invalidate affected org cache keys on commit through the actual
-    admin queryset deletion or a justified model signal.
-  **Files:** social models/admin, their tests.
-  **Acceptance:** (a) `save(update_fields=['url'])`, reload and inspect public link/embed records: new
-  destination/provider metadata is current; empty update_fields is a no-op and unrelated unsaved
-  changes stay unsaved. (b) warm public payload, invoke Django's real bulk action, commit: no deleted
-  link/embed remains; rollback retains valid cache semantics; another org's cache is unaffected.
-  **Dependencies:** independent of every other delivery.
-  **Sizing:** cache/transaction interaction.
-  why → tech `social-save-update-fields-derived-state`, `social-cache-bulk-invalidation`
+- [x] **SA356 — Keep social destinations and cached payloads current.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 

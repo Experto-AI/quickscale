@@ -166,6 +166,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Partial social saves keep derived values current.** Saving a social link or embed with
     `update_fields` that names `url` also writes the normalized URL, detected provider and refreshed
     embed preview metadata, so the public payload never serves the previous destination.
+  - **Admin bulk deletes clear social caches.** Deleting social links or embeds from the Django
+    admin clears the affected organization's public cache keys on commit, so the public payload
+    never serves deleted entries.
   - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
     port already published by this project's own Compose backend and let Compose restart or
     recreate it; a port held by an unrelated process still fails with the conflict guidance.

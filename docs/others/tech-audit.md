@@ -68,23 +68,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       ]
     },
     {
-      "id": "social-cache-bulk-invalidation",
-      "severity": "S3",
-      "category": "I",
-      "title": "Admin bulk deletion leaves deleted social content cached",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_modules/social/src/quickscale_modules_social/admin.py",
-        "quickscale_modules/social/src/quickscale_modules_social/models.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-03",
-      "last_verified": "2026-11-04"
-    },
-    {
       "id": "dr-password-whitespace-stripped",
       "severity": "S3",
       "category": "I",
@@ -216,11 +199,10 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 2 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 0 · S3 1 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
-| `social-cache-bulk-invalidation` | S3 | I | Admin bulk deletion leaves deleted social content cached | Small | High | carried (promoted) |
 | `dr-password-whitespace-stripped` | S3 | I | Backup subprocess changes valid database passwords | Trivial · quick win | High | new |
 
 ## Findings
@@ -245,16 +227,7 @@ Open: **S1 0 · S2 0 · S3 2 · S4 0**. Ten new IDs; one prior watchlist ID prom
 - **Deliberate?** No justification found; directory hashing is deliberate, its equivalence to applied state is not. Long-standing collector behavior.
 
 
-### Finding 2: Admin bulk deletion leaves deleted social content cached
-
-**ID:** `social-cache-bulk-invalidation` · **Status:** open
-
-**S3 · Moderate × Common · generated social admin/public payload.** `admin.py:43–108` inherits the standard `delete_selected` action; invalidation exists only in model instance `save/delete` (`models.py:143–155`). Warm a published list, bulk-delete its links/embeds in admin, and the public payload continues returning deleted entries until cache TTL (default300 seconds). Django's queryset delete bypasses the instance delete override; no social delete signal or admin queryset invalidation fills the gap.
-
-**Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
-
-
-### Finding 3: Backup subprocess changes valid database passwords
+### Finding 2: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -279,7 +252,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | CRM7 viewsets + stats/actions | V shared session/role + explicit org filtering; related FK/owner membership | V ModelSerializer types/allowlists, CSRF; JSON encoding | V page25/50; V bounded list queries; U bulk input/outer gateway max | V bulk SQL update; V monotonic note recency; U audit promise |
 | Forms public schema/submit | V deliberately anonymous; always System org | V Mapping/text/choices/required/custom validators/honeypot, including blank optional values; N/A ambient CSRF auth | V submit throttle/generated body cap; U gateway rates | V submission/value atomic writes, on_commit side effects; U exact external delivery |
 | Forms admin/export/retention | V viewer/member, target-org scope; audited operator escape | V patch allowlist; CSV formula neutralization incl headers | V pagination/iterator200; U historical-field cardinality | V iterator restores scope; V retention anonymizes IP+agent; U comprehensive deletion obligations |
-| Social public/admin/model | V public System-org payload and org cache keys; operator admin policy | V URL/provider/model validation, safe payload; V admin CSRF | V configured TTL; N/A public list remote fetch | V partial-save derived fields; `social-cache-bulk-invalidation`; V ordinary save/delete on_commit cache invalidation |
+| Social public/admin/model | V public System-org payload and org cache keys; operator admin policy | V URL/provider/model validation, safe payload; V admin CSRF | V configured TTL; N/A public list remote fetch | V partial-save derived fields; V admin bulk-delete on_commit cache invalidation; V ordinary save/delete on_commit cache invalidation |
 | Analytics | V viewer dashboard; anonymous-ID configuration; no tenant data query | V startup config, JSON HTML escaping; N/A safe read CSRF | U vendor shutdown/aggregate deadline | N/A once-only: explicitly best effort; V initialization/capture failure log |
 | Storage/inventory | V staff-only Markdownx; owner keys; inventory single capability + command-only audited scope | V safe paths/formats/size/dimensions/symlink checks; N/A web CSRF on local command | V streaming/spooling; U live cloud IAM/limits | V partial provider-delete errors fail; V report-only inventory; U row-level media lifecycle |
 | Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`; V metadata relink errors visible |
@@ -292,8 +265,7 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 ## Fix order and batching
 
 1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
-2. Social bulk-delete cache invalidation is the remaining social work and touches the same model tests as the resolved partial-save change.
-3. Password preservation is the Trivial quick win.
+2. Password preservation is the Trivial quick win.
 
 No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
 
@@ -306,7 +278,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - **CRM:** exposed files/serializers read; no open CRM finding at the inspected layers.
 - **Forms:** backend paths clean at inspected validation/CSV/retention safeguards; the frontend optional-blank defect is fixed, with component and generated-project browser regression coverage.
 - **Notifications/analytics:** no new qualifying defect in fully read views/services and delivery/webhook/settings paths; provider runtime/retention remains partial/unverified.
-- **Social:** model/admin/public paths read; partial-save derived fields are fixed, and the bulk-delete invalidation finding remains open.
+- **Social:** model/admin/public paths read; partial-save derived fields and admin bulk-delete cache invalidation are fixed; no open social finding at the inspected layers.
 - **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity and password findings; large report/admin portions partial.
 - **CLI/core generator:** removal dependency cleanup inspected and fixed with an applied-project regression; own-project port reconciliation inspected and fixed with a running-stack fixture; recovery/adoption mechanisms inspected, several internals sampled.
 - **Maintainer/release:** workflow trust checks clean for inspected source; external policy unverified.
@@ -342,7 +314,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - The running-stack fixture covers own-project port reconciliation, a mutable-option re-apply and preservation of a foreign container and volume.
 - The orgs middleware suite crosses first and retained document selection into flat blog, listings and CRM content; the generated-theme Vitest suite pins the no-switcher surfaces. Table-driven blank/required/typed field tests cover the form class.
 - Constant query-count checks plus timestamp interleaving assertion catch the two CRM findings. Boundary-field tests cover the collapsed publication class.
-- Public-model save(update_fields) regressions now cover the derived partial-save finding; an actual default admin delete action regression is still needed for the remaining bulk-delete invalidation finding. The synthetic password-preservation check catches the remaining local defect.
+- Public-model save(update_fields) regressions cover the derived partial-save finding, and an end-to-end default admin `delete_selected` regression covers the bulk-delete invalidation finding. The synthetic password-preservation check catches the remaining local defect.
 
 ## Watchlist and accepted trade-offs
 
@@ -606,3 +578,5 @@ Post-delivery reconciliation: `spa-org-selection-session-stale` **resolved** by 
 Post-delivery reconciliation: `cli-up-rejects-own-running-port` **resolved** by SA357 — `quickscale up` now inspects the running containers that publish the requested host port and proceeds when the container's Compose project label matches the Compose project the invocation will start, letting Compose restart or recreate the container; an unrelated process, a foreign Compose project, malformed Docker output or a failed bounded probe keeps the explicit port-conflict refusal, and no container or volume is removed. Registering the apply intent no longer counts as a user working-tree change during module embedding, so a first apply with modules still embeds them. Unit regressions cover the Compose-project match, the foreign/exposed/other-port negatives, malformed mixed output and probe failure; the isolated Compose fixture starts the stack, reconciles it with `up --build` and the apply startup adapter, changes a mutable module option and runs a real re-apply that reaches Docker startup while the backend holds the port, exercises a listening unrelated-socket control and preserves a foreign container and volume. Current open **3** (S1 0 · S2 1 · S3 2 · S4 0).
 
 Post-delivery reconciliation: `dr-capture-records-unapplied-migrations` **resolved** by SA342 — backup capture refuses before writing a dump while the database has an unapplied migration, so recorded migration identity describes the captured schema; `test_dr_engine_orchestration.py` covers the refusal. Current open **2** (S1 0 · S2 0 · S3 2 · S4 0).
+
+Post-delivery reconciliation: `social-cache-bulk-invalidation` **resolved** by SA356 (b) — each social admin's `delete_queryset` captures the affected organization IDs, lets Django delete the selected rows, and purges those organizations' cache partitions on commit through the same model helper the instance save/delete path uses; a real admin `delete_selected` regression warms the public payload and asserts the deleted link/embed is gone, another organization's partition stays warm, and a rolled-back bulk delete leaves both the rows and the warm entry intact. Current open **1** (S1 0 · S2 0 · S3 1 · S4 0).
