@@ -216,7 +216,7 @@ items:
   - id: saas-organization-creation-cardinality
     kind: rule-violation
     status: resolved
-    verification: unknown
+    verification: confirmed
     aspect: D
     cost: ["defect", "ambiguity"]
     population: organization-creation-transports
@@ -226,7 +226,7 @@ items:
     handoff: []
     first_seen: "2026-11-04"
     last_verified: "2026-11-06"
-    verification_limit: "source fix and focused regression controls present; full orgs-suite acceptance pending"
+    resolution: "The shared creation guard and its two-transport, concurrency, invitation and operator controls passed the full orgs integration suite on 2026-11-06."
   - id: module-manifest-absence-guidance
     kind: rule-violation
     status: open
@@ -1015,7 +1015,7 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 **Declared/recommended rule (existing):** Ordinary-user SaaS organization-creation entry points must allow first-organization onboarding and must not add another organization membership to an already-member user. Apply this invariant at the shared mutation boundary, including concurrent attempts. Platform/operator membership rules and future-capable storage remain separate; no global single-column user uniqueness constraint is prescribed.
 
-**Enforcement:** `quickscale_modules/orgs/tests/test_org_creation_policy.py` covers the accepting first create, both transports' rejecting second create, the per-user concurrency case, cross-organization invitation acceptance and admin membership add. Pair uniqueness remains `(user, organization)`; no global user-membership constraint is added. Acceptance is the full owning orgs integration suite; this entry records implementation and the focused controls, not a passed full run.
+**Enforcement:** `quickscale_modules/orgs/tests/test_org_creation_policy.py` covers the accepting first create, both transports' rejecting second create, the per-user concurrency case, cross-organization invitation acceptance and admin membership add. Pair uniqueness remains `(user, organization)`; no global user-membership constraint is added. Acceptance is the full owning orgs integration suite, which passed with these controls on 2026-11-06.
 
 **Hand-off:** none — resolved. The original 2026-11-04 observation and its `last_verified` remain in the reconciliation log. **Confidence:** high; source, focused controls and independent review inspected.
 
@@ -1131,7 +1131,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
-| 2026-11-06 — `saas-organization-creation-cardinality` | resolved — shared `OrgCreateForm.save` locks the acting user row, rechecks membership and refuses an existing member; both transports map the refusal; first-create, second-create/concurrency, invitation and admin controls landed; full orgs-suite acceptance pending; original last_verified "2026-11-04" |
+| 2026-11-06 — `saas-organization-creation-cardinality` | resolved — shared `OrgCreateForm.save` locks the acting user row, rechecks membership and refuses an existing member; both transports map the refusal; first-create, second-create/concurrency, invitation and admin controls landed; the full orgs integration suite passed on 2026-11-06; original last_verified "2026-11-04" |
 | 2026-11-04 — `planning-naming-doc-unindexed` | unverified — prior resolved retained; docs/index.md:48 link present; gap 34 proposed guard unrun; original last_verified "2026-11-04" |
 | 2026-11-04 — `generated-module-branches` | unverified — prior resolved retained; generic admin tag, module project_blocks, base settings MODULE_SETTINGS; emitted-output guard unrun; original last_verified "2026-11-03" |
 | 2026-11-04 — `notifications-anymail-wiring-split` | unverified — prior resolved retained; notifications adapter:117-155 owns ANYMAIL; base template:232 generic; guard unrun; original last_verified "2026-11-03" |
