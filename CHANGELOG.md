@@ -172,6 +172,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A first apply with modules embeds them.** The module embed check ignores QuickScale's own
     `.quickscale/apply-recovery.yml`, so recording the apply intent no longer reports a false
     "uncommitted changes" error before the first subtree embed.
+  - **Automated prompts and documentation are discovered.** The non-interactive CLI contract
+    derives the `plan`, `apply`, `update` and `remove` call trees, so a new direct prompt fails
+    unless it routes through the shared helper or a reviewed manifest-default owner; every tracked
+    content document under `docs/` is required to be linked from `docs/index.md`, with the release
+    directory and the Adaptive include documented as exceptions.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

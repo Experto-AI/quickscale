@@ -1,8 +1,17 @@
-"""Authoritative docs state binding rules, not soft recommendations or dated logs."""
+"""Tracked docs must be indexed; authoritative docs state binding rules.
+
+The index check discovers every tracked Markdown file under ``docs/`` and
+accepts only a directory link or a documented agent-include exception for the
+ones the human index does not name. The prose checks stay limited to the
+**A**-marked authoritative documents; audits and archives keep their own
+non-binding wording.
+"""
 
 from __future__ import annotations
 
 import re
+import subprocess
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import pytest
@@ -17,6 +26,15 @@ SOFT_WORDS = re.compile(
 DATED_LOG = re.compile(r"^(Audited:|>\s*\*\*Re-run pass)", re.MULTILINE)
 INDEX = ROOT / "docs/index.md"
 MAX_AUTHORITATIVE_LINES = 1000
+
+#: Tracked docs that are agent-hydration includes rather than index targets.
+#: Their include graph is documented in docs/technical/ai_hydration_topology.md.
+_INCLUDE_EXCEPTIONS = {
+    "adaptive.rules.md": (
+        "Adaptive role include (docs/technical/ai_hydration_topology.md); "
+        "it is not a human navigation target in docs/index.md."
+    ),
+}
 
 
 def _authoritative_docs() -> list[Path]:
@@ -47,6 +65,48 @@ def _prose(text: str) -> str:
         flags=re.DOTALL,
     )
     return re.sub(r"`[^`\n]*`|\"[^\"\n]*\"", "", text)
+
+
+def _tracked_docs() -> list[Path]:
+    """Return every tracked Markdown file under ``docs/``."""
+    listing = subprocess.run(
+        ["git", "ls-files", "-z", "--", "docs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return sorted(ROOT / name for name in listing.split("\0") if name.endswith(".md"))
+
+
+def _linked_docs(index_text: str) -> tuple[set[str], set[str]]:
+    """Return the index's direct document links and its directory links."""
+    direct: set[str] = set()
+    directories: set[str] = set()
+    for target in re.findall(r"\]\(([^)#]+)\)", index_text):
+        target = target.strip()
+        if target.endswith("/"):
+            directories.add(target.rstrip("/"))
+        elif target.endswith(".md"):
+            direct.add(target)
+    return direct, directories
+
+
+def _unindexed_docs(
+    index_text: str,
+    docs: Iterable[str],
+    include_exceptions: Mapping[str, str] = _INCLUDE_EXCEPTIONS,
+) -> set[str]:
+    """Return tracked docs that ``docs/index.md`` neither links nor documents away."""
+    direct, directories = _linked_docs(index_text)
+    unindexed: set[str] = set()
+    for doc in docs:
+        if doc == "index.md" or doc in include_exceptions or doc in direct:
+            continue
+        if any(doc.startswith(f"{directory}/") for directory in directories):
+            continue
+        unindexed.add(doc)
+    return unindexed
 
 
 def test_ownership_map_names_authoritative_docs() -> None:
@@ -88,3 +148,52 @@ def test_index_marks_the_same_authoritative_docs() -> None:
         )
     }
     assert marked == {path.resolve() for path in _authoritative_docs()}
+
+
+def test_every_tracked_content_doc_is_indexed() -> None:
+    docs = {path.relative_to(INDEX.parent).as_posix() for path in _tracked_docs()}
+    unindexed = _unindexed_docs(INDEX.read_text(encoding="utf-8"), docs)
+
+    assert not unindexed, (
+        "link each tracked content document from docs/index.md or add a "
+        f"documented directory/include exception: {sorted(unindexed)}"
+    )
+
+
+def test_an_orphan_doc_fails_without_editing_an_index_list() -> None:
+    index = "# Docs\n\n- [Roadmap](technical/roadmap.md)\n"
+
+    assert _unindexed_docs(
+        index, {"technical/roadmap.md", "planning/new-orphan.md"}
+    ) == {"planning/new-orphan.md"}
+
+
+def test_release_notes_are_covered_by_their_directory_link() -> None:
+    index = "- [releases/](releases/): one note per version\n\n"
+
+    assert (
+        _unindexed_docs(
+            index,
+            {"releases/release-v0.90.0.md", "releases/release-v0.91.0.md"},
+        )
+        == set()
+    )
+
+
+def test_agent_include_exceptions_are_documented_and_tracked() -> None:
+    docs = {path.relative_to(INDEX.parent).as_posix() for path in _tracked_docs()}
+
+    assert set(_INCLUDE_EXCEPTIONS) <= docs
+    assert all(reason for reason in _INCLUDE_EXCEPTIONS.values())
+    assert _unindexed_docs("", {"adaptive.rules.md"}) == set()
+
+
+def test_prose_checks_stay_limited_to_authoritative_docs() -> None:
+    authoritative = {path.name for path in _authoritative_docs()}
+
+    assert not authoritative & {
+        "arch-audit.md",
+        "tech-audit.md",
+        "coherence-audit.md",
+    }
+    assert "adaptive.rules.md" not in authoritative
