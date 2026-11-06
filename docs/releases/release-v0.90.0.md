@@ -37,6 +37,12 @@ major-version change that touches the generated form schema.
   or lockfile will fail type-checking or keep resolving the advisory-affected packages; adopt the
   four dependency files together.
 
+- **An account creates one organization.** Ordinary organization creation through `/orgs/new/` or
+  `/orgs/api/` succeeds only while the account has no organization membership; a second create
+  returns a validation error, writes no organization or membership rows, and leaves the
+  active-organization session unchanged. Invitation acceptance, Django admin, and
+  `quickscale_orgs_create_site_org` remain separate operator or invitation paths.
+
 ## Upgrade steps
 
 1. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,

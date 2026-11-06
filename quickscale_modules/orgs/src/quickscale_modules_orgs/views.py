@@ -330,7 +330,11 @@ class OrgCreateView(SaasModeRequiredMixin, LoginRequiredMixin, FormView):
     template_name = "quickscale_orgs/org_create.html"
 
     def form_valid(self, form: OrgCreateForm) -> HttpResponse:
-        organization = form.save(user=self.request.user)
+        try:
+            organization = form.save(user=self.request.user)
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
         # The handoff lands on a flat billing route, which TenantMiddleware
         # resolves from the session, so record the new organization as active
         # before redirecting; solo mode ignores the key.
@@ -448,7 +452,12 @@ class OrgApiListCreateView(OrgApiBaseView):
         if not form.is_valid():
             raise DRFValidationError(_view_serialization._form_error_data(form))
 
-        organization = form.save(user=request.user)
+        try:
+            organization = form.save(user=request.user)
+        except ValidationError as error:
+            raise DRFValidationError(
+                _view_serialization._validation_error_data(error)
+            ) from error
         # See OrgCreateView.form_valid: the flat-route handoff resolves its
         # organization from the session, so the new organization becomes active.
         request.session[ACTIVE_ORG_SESSION_KEY] = str(organization.pk)

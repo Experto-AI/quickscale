@@ -216,17 +216,18 @@ items:
     last_verified: "2026-11-04"
   - id: saas-organization-creation-cardinality
     kind: rule-violation
-    status: open
-    verification: confirmed
+    status: resolved
+    verification: unknown
     aspect: D
     cost: ["defect", "ambiguity"]
     population: organization-creation-transports
-    members_affected: ["OrgCreateView", "OrgApiListCreateView.post"]
+    members_affected: null
     rule_ref: "decisions.md:164; organizations.md:155"
-    check: {kind: conformance, state: proposed, model: contract-based}
-    handoff: ["tech"]
+    check: {kind: conformance, state: observed-in-source, model: contract-based}
+    handoff: []
     first_seen: "2026-11-04"
-    last_verified: "2026-11-04"
+    last_verified: "2026-11-06"
+    verification_limit: "source fix and focused regression controls present; full orgs-suite acceptance pending"
   - id: module-manifest-absence-guidance
     kind: rule-violation
     status: open
@@ -659,20 +660,19 @@ gaps:
   - {id: 38, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 39, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 40, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 41, state: open, evidence: observed-in-source, remedy: proposed}
 counts:
-  confirmed_open: 7
+  confirmed_open: 6
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 9
+  open_enforcement_gaps: 8
   collisions: 0
 ```
 
-`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All seven open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
+`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All six open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
 
 ## 3. Summary table
 
-**Seven unique confirmed open items**; overlapping cost totals: **defect 3, collision 0, tax 4, ambiguity 7**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Nine unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
+**Six unique confirmed open items**; overlapping cost totals: **defect 2, collision 0, tax 4, ambiguity 6**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Eight unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---:|---|
@@ -681,7 +681,6 @@ counts:
 | 3 `publish-context-conformance` | rule-violation | U / scripts-gates | tax, ambiguity | 2 / 20 applicable gates | open / high |
 | 4 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
 | 5 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
-| 6 `saas-organization-creation-cardinality` | rule-violation | D / organization-creation-transports | defect, ambiguity | 2 / 2 creation transports | open / high |
 | 7 `module-manifest-absence-guidance` | rule-violation | O / authoring-guides | tax, ambiguity | 1 / 2 linked guides | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; change set not prescribed | accepted / source-confirmed |
 
@@ -737,12 +736,12 @@ The leading item has directly reachable false-success exits across two operator 
 
 | Effective ordinary SaaS creation / state | Members / count | Source |
 |---|---|---|
-| present: creates owner membership without checking existing user memberships | HTML OrgCreateView, JSON OrgApiListCreateView.post / 2 | `orgs/views.py:326-337,438-464`; shared `forms.py:102-129` |
-| present: existing uniqueness is per user/organization pair, not user cardinality | Applies to both / 2 | `orgs/models.py:153-159`; initial migration; model save/manager/receivers inspected |
+| present: first creation creates an owner membership; an existing ordinary member is refused at the shared boundary | HTML OrgCreateView, JSON OrgApiListCreateView.post / 2 | `orgs/forms.py:123-132`; `orgs/views.py:332-338,451-458`; `orgs/tests/test_org_creation_policy.py` |
+| present: pair uniqueness is per user/organization; ordinary creation additionally refuses any existing membership | Applies to both / 2 | `orgs/models.py:153-159`; `orgs/forms.py:131-132` |
 
-**Already consistent:** both transports share the same creation form and transactional persistence. **Item:** `saas-organization-creation-cardinality`. **Exceptions / unknowns:** future-capable multi-membership storage is explicit; do not impose global database user uniqueness. First-organization onboarding is valid. Other acquisition paths (invitations, signup and project-owned services) were not fully censused for this invariant.
+**Already consistent:** both transports share the same creation form, transactional persistence and first-organization-only guard. **Items:** none. **Exceptions / unknowns:** future-capable multi-membership storage is explicit; do not impose global database user uniqueness. First-organization onboarding is valid. Invitation acceptance, admin membership add and signup remain separate sanctioned acquisition paths.
 
-**Probe — add another organization after onboarding:** authenticated ordinary SaaS user already belongs to one organization, submits a distinct valid creation name through either transport, and the shared form adds a second owner membership. Supported policy defect established from source, not a request sent or a security claim. Both SaaS/login gates and model/manager/signal counterevidence were read.
+**Probe — add another organization after onboarding:** authenticated ordinary SaaS user already belongs to one organization, submits a distinct valid creation name through either transport, and the shared form refuses the request without adding a row; a membership-free user's first create still succeeds. Source and focused controls establish the outcome; no request was sent.
 
 ### E — Authorization and trust
 
@@ -1012,15 +1011,15 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ### Item 6: D — ordinary-user organization creation must preserve the membership policy
 
-**ID / kind / status:** `saas-organization-creation-cardinality` · rule-violation · open. **Population/context:** two public creation transports in ordinary authenticated SaaS context; Table D.2. Both affected, zero unknown for this bounded path. This is the membership invariant, independent of Item 5's presentation rule: hiding a picker does not prevent another membership.
+**ID / kind / status:** `saas-organization-creation-cardinality` · rule-violation · resolved (2026-11-06). **Population/context:** two public creation transports in ordinary authenticated SaaS context; Table D.2. Both affected at the original audit, zero unknown for this bounded path. This is the membership invariant, independent of Item 5's presentation rule: hiding a picker does not prevent another membership.
 
-**Difference and cost — defect, ambiguity.** Both `OrgCreateView.form_valid` and `OrgApiListCreateView.post` call `OrgCreateForm.save`, which creates a new organization and owner membership even when the user already belongs to an organization. `decisions.md:164` explicitly requires exactly one organization for a regular SaaS user. A supported repeated creation violates that policy, so authors/callers cannot rely on single-membership semantics. No authorization or data-isolation consequence is asserted. Current tests exercise successful creation; they do not supply a documented exception to the membership rule.
+**Current state — resolved.** Both `OrgCreateView.form_valid` and `OrgApiListCreateView.post` call the shared `OrgCreateForm.save`, which locks the acting user row inside its transaction, rechecks the membership set, and raises a validation refusal when the user already belongs to an organization. The HTML view re-renders the form with a non-field error; the JSON view returns a 400 field map. The refusal creates no organization or membership row and leaves the active-organization session unchanged. The guard is exercised for both transports, for two concurrent first creations, and alongside unchanged invitation acceptance and operator membership add. `decisions.md:164` remains the rule.
 
 **Declared/recommended rule (existing):** Ordinary-user SaaS organization-creation entry points must allow first-organization onboarding and must not add another organization membership to an already-member user. Apply this invariant at the shared mutation boundary, including concurrent attempts. Platform/operator membership rules and future-capable storage remain separate; no global single-column user uniqueness constraint is prescribed.
 
-**Enforcement:** source inspection found no guard in the two views, SaaS/login mixins, shared form, managers, model-save hooks or creation receivers. Model/migration uniqueness covers the pair `(user, organization)`, intentionally permitting future capability. Proposed contract-based tests exercise both transports: accept a new user's first organization; reject an existing ordinary member's second creation without adding a row; concurrent first-create attempts must not create multiple memberships. Do not assume a UI-only check holds direct JSON callers. Existing source tests are unrun; new controls proposed; gap 41.
+**Enforcement:** `quickscale_modules/orgs/tests/test_org_creation_policy.py` covers the accepting first create, both transports' rejecting second create, the per-user concurrency case, cross-organization invitation acceptance and admin membership add. Pair uniqueness remains `(user, organization)`; no global user-membership constraint is added. Acceptance is the full owning orgs integration suite; this entry records implementation and the focused controls, not a passed full run.
 
-**Migration / acceptance:** orgs boundary/command maintainer role holds the existing invariant in shared creation behavior and updates both transport tests and caller error handling. Preserve onboarding and separately reviewed operator actions. Review existing multi-membership data and any invitation/signup callers before broader enforcement; do not delete memberships or invent a migration policy. No database/data mutation is authorized by this report. Release notes should describe refusal for formerly accepted second creations. Acceptance requires the two-transport positive/negative/concurrency controls and review of neighboring acquisition flows before claiming repository-wide single-membership conformance. **Confidence:** high; direct mutation and hidden-guard counterevidence independently cold-verified. **Hand-off:** technical live product-policy defect; broader acquisition coverage remains partial.
+**Hand-off:** none — resolved. The original 2026-11-04 observation and its `last_verified` remain in the reconciliation log. **Confidence:** high; source, focused controls and independent review inspected.
 
 ### Item 7: O — module admission guidance must not promise manifest-less compatibility
 
@@ -1036,19 +1035,18 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ## 6. Proposed rules
 
-No new behavioral convention is proposed: all seven items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
+No new behavioral convention is proposed: the open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
 
 - Classify and check terminal CLI cancellation separately from optional choices and completed no-ops, across registered commands.
 - A batch may preserve independent success while reporting aggregate operational failure; tests must distinguish provider failure from a valid business blocker.
 - Enforce local+hosted ⇒ publish directly in registry validation, in addition to projection currency.
 - Discover/classify first-class collection GETs and verify paging outcomes, rather than validating only paginator declarations that happen to exist.
-- Enforce ordinary-user first-organization-only creation at its shared mutation boundary, preserving onboarding and independently specified operator contexts.
 - Require theme review/tests to bind ordinary-user organization controls to the recorded membership policy.
 - Add a named module-contract review step that checks linked admission guidance against supported loader contexts.
 
 ## 7. Enforcement gaps
 
-**Nine unique open rule/check gaps**, no multiplication by affected member. Each is `observed-in-source`; remedies/controls are `proposed`. No proposed control is a passed guard. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**Eight unique open rule/check gaps**, no multiplication by affected member. Each is `observed-in-source`; remedies/controls are `proposed`. No proposed control is a passed guard. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1060,11 +1058,10 @@ No new behavioral convention is proposed: all seven items audit existing recorde
 | 38 | open | Raised-type syntax check cannot detect provider error flattened into success. Test final batch status with later progress and valid business outcomes | command-failure-exit-contract |
 | 39 | open | No located semantic guide-review control rejects the obsolete manifest compatibility claim. Named admission-contract review must hold the meaning | module-manifest-absence-guidance |
 | 40 | open | UI tests require ordinary switcher rendering in conflict with the recorded decision. Bind tests/review to policy with onboarding/operator positive controls | saas-workspace-selection-policy |
-| 41 | open | Both creation transports reach a form with no existing-membership guard; pair uniqueness cannot hold single-membership policy. Reject second/concurrent ordinary creates, accept first onboarding | saas-organization-creation-cardinality |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these nine.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these eight.
 
 ## 8. Consistent by design
 
@@ -1085,7 +1082,6 @@ Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-con
 ### To the technical audit — linked live defects
 
 - **deploy-cancellation-exit-code:** push/deploy terminal refusal reports success; Table J.2 and Item 1 provide verified source context and future acceptance. Preserves/promotes the prior standalone lead. No command was invoked.
-- **saas-organization-creation-cardinality:** both ordinary creation transports permit a second owner membership under an explicit one-organization policy; Table D.2/Item 6. No security consequence asserted; invitation/join paths need separate coverage.
 - **command-failure-exit-contract:** actual provider lookup failure is printed but process completion remains successful; Table J.1 and Item 2. Preserve useful batch progress and distinguish business blockers from provider errors. Source test evidence only.
 
 `http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish omission is a policy/latent guard hazard, not a demonstrated bad artifact. These remain coherence items without pretending technical incidents were reproduced.
@@ -1138,6 +1134,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
+| 2026-11-06 — `saas-organization-creation-cardinality` | resolved — shared `OrgCreateForm.save` locks the acting user row, rechecks membership and refuses an existing member; both transports map the refusal; first-create, second-create/concurrency, invitation and admin controls landed; full orgs-suite acceptance pending; original last_verified "2026-11-04" |
 | 2026-11-04 — `planning-naming-doc-unindexed` | unverified — prior resolved retained; docs/index.md:48 link present; gap 34 proposed guard unrun; original last_verified "2026-11-04" |
 | 2026-11-04 — `generated-module-branches` | unverified — prior resolved retained; generic admin tag, module project_blocks, base settings MODULE_SETTINGS; emitted-output guard unrun; original last_verified "2026-11-03" |
 | 2026-11-04 — `notifications-anymail-wiring-split` | unverified — prior resolved retained; notifications adapter:117-155 owns ANYMAIL; base template:232 generic; guard unrun; original last_verified "2026-11-03" |
@@ -1193,7 +1190,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | 2026-11-04 — `constraint-purpose-tokens` | unverified — prior resolved retained; approved abstract/concrete naming and controls; all-name token recount unrun; original last_verified unavailable |
 | 2026-11-04 — `contract-vintage-identity` | unverified — prior resolved retained; four module vintage IDs and 73-step namespace inspected; adoption/rollback unrun; original last_verified unavailable |
 
-New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved.
+New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolution of `saas-organization-creation-cardinality` is recorded in §12.
 
 ### Retained historical reconciliation (verbatim archival context)
 
