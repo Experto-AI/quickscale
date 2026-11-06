@@ -246,7 +246,11 @@ absence only once the organization's latest customer-resolution attempt
 completed and is older than that lag; while the window is open, and while an
 attempt has no recorded outcome, the reservation stays open. A reference that
 resolves to more than one customer fails closed instead of binding the first.
-The command reports every organization it cannot clear.
+The command reports every organization it cannot clear. A provider lookup
+failure or malformed provider response keeps later organizations' progress and
+prints the summary, then reports a failed command status; a live or pending
+reservation, a successful reconciliation, and a successful dry run remain
+successful outcomes. A dry-run lookup failure is still a failure.
 
 ```bash
 python manage.py quickscale_billing_reconcile_checkouts

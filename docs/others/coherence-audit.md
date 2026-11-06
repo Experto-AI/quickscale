@@ -22,7 +22,7 @@ All modules share the explicit extension contract, not merely a directory. `docs
 |---|---|---:|---|
 | modules | Real directories with `quickscale_modules/*/module.yml`; reconciled with `contracts/module_catalog.py:52`, `module_discovery.py:43`, root editable dependencies | 12 / 12 / 0 | Complete baseline manifest/package/AppConfig census; deep semantics partial |
 | packages | Four workspace distributions plus M; common VERSION-derived stamp | 16 / 16 / 0 | Metadata complete; artifact execution unassessed |
-| commands | Public `quickscale_*.py` command modules in five module packages | 17 / 17 / 0 | Backups 9, orgs 4, forms 2, billing 1, storage 1; excludes two forms `_` support files. Error-path closure partial |
+| commands | Public `quickscale_*.py` command modules in five module packages | 17 / 17 / 0 | Backups 9, orgs 4, forms 2, billing 1, storage 1; excludes two forms `_` support files. Error-path closure complete for the named command paths |
 | cli-commands | Terminal proceed/save/cancel workflows registered in CLI | 6 / 6 / 0 | plan, apply, update, remove, push, deploy railway; only four promise `--yes` |
 | json-collections | First-class routed GET resource collections, rather than every document containing an array | 12 / 12 / 0 | CRM 7, forms 2, billing 2, orgs 1; composite/detail/schema arrays excluded |
 | scripts-gates | Every row of `scripts/gate_registry.json` | 25 / 25 / 0 | Local-and-hosted applicability subgroup 20; publish execution unknown |
@@ -56,7 +56,7 @@ Reference members: CRM/forms illustrate paged collections and tenant tests; bill
 
 The prior header names `9b337c33`, while its content already includes later 2026-11-04 resolutions. The current-state comparison and actual `git diff 9b337c33..6d6f1f86` were inspected rather than treating the old header as a complete source manifest. Fourteen non-merge commits fall in that range. Classification: convention-applying changes include generic read-scope capability wiring, owner-scoped media support/removal, additional manifest assertions, managed/verified contract adoption, status diagnostics, and the documentation-index repair. Related model migrations and storage command additions change population membership. Roadmap/changelog closeout is unrelated to conformance evidence. No claimed seven-item divergence depends on a commit message or a newly introduced source regression. The current source, including formerly dirty edits, is authoritative for this report.
 
-Corrections to the previous report: the public command population is now 17, not 16; CLI terminal-cancellation population includes push as well as deploy. Registry/projection agreement does not prove publish-policy coverage. The previous `http-api-shape` closure omitted orgs. Not every provider failure reaches `CommandError`, and four modules have no local `logging.getLogger` declaration; logger absence is not itself drift. Current adoption census is 75/138 (55 manual, 13 informational, 5 package, 2 managed, 0 region); historical 72/135 prose is not a current-total claim. English-only module policy is explicit at convention rule 14, so absence of gettext is not used to invent a translation requirement.
+Corrections to the previous report: the public command population is now 17, not 16; CLI terminal-cancellation population includes push as well as deploy. Registry/projection agreement does not prove publish-policy coverage. The previous `http-api-shape` closure omitted orgs. Provider failures were flattened into success before SA350 (b); four modules have no local `logging.getLogger` declaration, and logger absence is not itself drift. Current adoption census is 75/138 (55 manual, 13 informational, 5 package, 2 managed, 0 region); historical 72/135 prose is not a current-total claim. English-only module policy is explicit at convention rule 14, so absence of gettext is not used to invent a translation requirement.
 
 ### Aspect × population activation / coverage
 
@@ -68,7 +68,7 @@ Complete means the **named source census**, never runtime success. Unlisted popu
 | modules | B, C, D, E, F, G | active / partial each | Twelve baseline declarations; bounded runtime/import/service/authorization/effect/model paths |
 | modules | H | active / partial | Routed endpoint-type census; collection subgroup below complete |
 | modules | I | active / partial | Five direct-provider/DR roles; SDK defaults unknown |
-| commands | J | active / partial | All 17 flags; expected-error paths 15 inspected, two helper paths unknown |
+| commands | J | active / partial | All 17 flags; expected-error paths 17 inspected, no helper path unknown |
 | cli-commands | J | active / complete for terminal cancellation | Six effective terminal-decline paths and wrappers |
 | modules | K | active / partial | Logger/event examples, no full audit-event review |
 | modules | L | active / complete for required module files | Generation/package output remains partial under packages/U |
@@ -163,17 +163,18 @@ items:
     resolution: "SA350 (a) routes the push and deploy railway declines through the shared abort and adds the reviewed six-workflow terminal-cancellation suite; the focused CLI controls pass."
   - id: command-failure-exit-contract
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: J
     cost: ["defect", "ambiguity"]
     population: commands
-    members_affected: ["quickscale_billing_reconcile_checkouts"]
+    members_affected: null
     rule_ref: "module_conventions.md rule 17"
-    check: {kind: conformance, state: proposed, model: contract-based}
-    handoff: ["tech"]
+    check: {kind: conformance, state: observed-in-source, model: contract-based}
+    handoff: []
     first_seen: "2026-11-04"
-    last_verified: "2026-11-04"
+    last_verified: "2026-11-06"
+    resolution: "SA350 (b) keeps later organization progress and the summary, then raises CommandError after actual provider or reconciliation errors; live and pending reservations remain successful outcomes. The forms helper boundaries were inspected and have no expected-failure normal return."
   - id: publish-context-conformance
     kind: rule-violation
     status: resolved
@@ -656,30 +657,28 @@ gaps:
   - {id: 32, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 34, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 37, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 38, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 40, state: open, evidence: observed-in-source, remedy: proposed}
 counts:
-  confirmed_open: 3
+  confirmed_open: 2
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 5
+  open_enforcement_gaps: 4
   collisions: 0
 ```
 
-`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All three open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
+`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. Both open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
 
 ## 3. Summary table
 
-**Three unique confirmed open items**; overlapping cost totals: **defect 1, collision 0, tax 2, ambiguity 3**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Five unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
+**Two unique confirmed open items**; overlapping cost totals: **defect 0, collision 0, tax 2, ambiguity 2**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Four unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---:|---|
-| 1 `command-failure-exit-contract` | rule-violation | J / commands | defect, ambiguity | 1 / 17 commands; 2 deeper failure paths unknown | open / high for provider-error path |
-| 2 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
-| 3 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
+| 1 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
+| 2 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; change set not prescribed | accepted / source-confirmed |
 
-Billing's actual provider-failure exit now leads the open set. Terminal cancellation, publish-context coverage, first-organization creation and module admission guidance are resolved (SA350 a, SA351, SA348 b, SA358) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
+The organization collection contract now leads the open set. Terminal cancellation, failed provider reconciliation, publish-context coverage, first-organization creation and module admission guidance are resolved (SA350, SA351, SA348 b, SA358) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
 
 ## 4. Aspect sections
 
@@ -804,12 +803,12 @@ Public command membership is explicit: backups create, dr_adapter_call, pin, pru
 | present trigger manual by default; shared scheduled-off helper first | backups create/prune, forms anonymize_submissions / 3 | Command files:78,36,39; `runtime/_scheduled_off.py` |
 | not-applicable scheduled promise | Remaining public commands / 14 | Flag census; operator/manual roles |
 | present expected-error translation in inspected paths | Backups 9, orgs 4, storage 1 / 14 | Commands, e.g. backups validate:21-25; orgs isolation:382-386; storage inventory:254-255 |
-| present caught provider errors then normal return | billing reconcile_checkouts / 1 | Command:64-90,126-148 |
-| unknown deeper expected-error translation | forms two commands / 2 | Private `_presets`/`_retention` delegate paths not fully closed |
+| present caught provider errors then CommandError after the summary | billing reconcile_checkouts / 1 | Command:68-176 |
+| not-applicable deeper expected-error translation | forms two commands / 2 | Private `_presets`/`_retention` helpers have no expected-failure branch; unexpected database errors propagate with a nonzero exit |
 
-**Already consistent:** all 17 command flags censused, seven explicit `--json` commands, no `--format`/retired selector spellings found. Always-JSON DR bridge is a transport role, not a conflicting flag. **Item:** `command-failure-exit-contract`. **Unknowns / exceptions:** the error table certifies only named paths. A successful reconciliation that finds a live/pending reservation is not itself failure. Scheduled-off applies to scheduled provenance, not manual/admin use.
+**Already consistent:** all 17 command flags censused, seven explicit `--json` commands, no `--format`/retired selector spellings found. Always-JSON DR bridge is a transport role, not a conflicting flag. **Resolved:** `command-failure-exit-contract` (SA350 b). **Unknowns / exceptions:** the error table certifies only named paths. A successful reconciliation that finds a live/pending reservation is not itself failure. Scheduled-off applies to scheduled provenance, not manual/admin use.
 
-**Probe — provider fails mid-batch:** billing retains later progress but ends normally after a provider lookup error; validating a backup reports expected failure as `CommandError`. Keeping useful progress and signaling an aggregate failure are compatible.
+**Probe (historical) — provider fails mid-batch:** before SA350 (b), billing retained later progress but ended normally after a provider lookup error. It now prints the summary and raises `CommandError`; validating a backup reports expected failure as `CommandError`. Keeping useful progress and signaling an aggregate failure are compatible.
 
 ### J — CLI terminal cancellation: Table J.2
 
@@ -957,15 +956,17 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ### Item 2: J — failed provider reconciliation needs a failed final status
 
-**ID / kind / status:** `command-failure-exit-contract` · rule-violation · open. **Population/context:** all 17 first-party commands under rule 17; Table J.1. One affected; fourteen selected expected-error translations observed; two forms helper boundaries unknown. A cold comparison directly closed the narrower provider/adapter subgroup of eleven: ten `CommandError` translations versus one normal return.
+**ID / kind / status:** `command-failure-exit-contract` · rule-violation · resolved 2026-11-06. **Population/context:** all 17 first-party commands under rule 17; Table J.1. One was affected; fourteen commands translated selected expected failures to `CommandError`, and the two forms helpers have no expected-failure branch. All seventeen conform.
 
-**Difference and cost — defect, ambiguity.** [Billing reconciliation](../../quickscale_modules/billing/src/quickscale_modules_billing/management/commands/quickscale_billing_reconcile_checkouts.py#L64) catches actual provider `BillingError` at :133/:140, flattens it into refusal text, then ends normally after the :87 summary. Cron/shell or pre-removal orchestration cannot carry the promised nonzero expected-failure meaning. Test `billing/tests/test_management_commands.py:345-382` demonstrates this supported failure input in source; it was not run. Continuing later organizations is useful and need not imply a successful final exit.
+**Post-snapshot resolution.** SA350 (b) separates informational refusals from operational errors in `quickscale_billing_reconcile_checkouts`. The purchase pass returns its provider errors instead of flattening them into refusals, pending customer-resolution states are classified as refusals, and the command keeps processing later organizations, prints the summary, then raises one `CommandError` when any actual provider lookup, malformed response, configuration or reconciliation error occurred. `billing/tests/test_management_commands.py` exercises provider failure followed by later organization progress, a dry-run lookup failure, a malformed provider status, and the no-work, live/pending, successful-reconciliation and successful-dry-run positive controls.
+
+**Difference and cost — defect, ambiguity (historical).** [Billing reconciliation](../../quickscale_modules/billing/src/quickscale_modules_billing/management/commands/quickscale_billing_reconcile_checkouts.py#L68) caught actual provider `BillingError` at :133/:140, flattened it into refusal text, then ended normally after the :87 summary. Cron/shell or pre-removal orchestration could not carry the promised nonzero expected-failure meaning. Test `billing/tests/test_management_commands.py:345-382` demonstrated this supported failure input in source; it was not run. Continuing later organizations is useful and need not imply a successful final exit.
 
 **Declared/recommended rule (existing):** Under convention rule 17 (:444-447,:470), a command that encounters an actual operational failure reports it by `CommandError` and nonzero completion. A batch may retain independent successful progress and report aggregate failure after its summary. A successful provider inspection finding a live/pending reservation is a valid business outcome, not automatically a failed command.
 
-**Enforcement:** `_package_commands.py:_raise_findings` checks raised exception types; it does not prove caught failures eventually affect completion. Proposed behavioral control injects a provider failure followed by a successful organization, asserts later progress remains, then expects final `CommandError`/nonzero status. Accept no outstanding work, successfully reconciled results, legitimate live-session reports, and successful dry-run; a dry-run lookup error is still failure. Existing/proposed checks are observed-in-source/proposed respectively; gap 38.
+**Enforcement:** `_package_commands.py:_raise_findings` checks raised exception types; it does not prove caught failures eventually affect completion, so the behavioural control lives in `billing/tests/test_management_commands.py`: it injects a provider failure followed by a successful organization, asserts later progress remains, then expects final `CommandError`; it accepts no outstanding work, successfully reconciled results, legitimate live-session reports, and successful dry-run, while a dry-run lookup error is still failure. State observed-in-source; gap 38 closed.
 
-**Migration / acceptance:** billing/command maintainer role separates actual errors from informational refusals, preserves partial progress, updates source test and README completion semantics. No rollback of previously successful organizations merely to change status; no schema/identity migration. Release notes should explain newly visible failures to automation. Acceptance is the failure/continuation/positive-control run above. **Confidence:** high for provider-error path; broad unknown paths remain explicit. **Hand-off:** technical live process-status defect.
+**Migration / acceptance:** the billing/command maintainer role separated actual errors from informational refusals, preserved partial progress, and updated the source test and README completion semantics. No rollback of previously successful organizations merely to change status; no schema/identity migration. Release notes explain newly visible failures to automation. Acceptance: the focused billing command suite passed on 2026-11-06. **Confidence:** high for the provider-error path; broad unknown paths remain explicit. **Hand-off:** none — resolved.
 
 ### Item 3: U — publish membership must follow the full-coverage policy
 
@@ -1023,7 +1024,7 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 **Post-snapshot resolution.** SA358 replaces the obsolete all-immutable promise with the presence-state admission rule and adds the named §8 Module Admission Contract Review to `module-extension.md`. The review records the valid-present, incomplete-present, absent-directory and historical-content cases against the supported loader and the extension checklist; the doc checks pass and the existing loader negative controls support the rule.
 
-**Difference and cost — tax, ambiguity (historical).** `module_architecture.md:206` promised modules without manifests were all-immutable directly beside its mandatory-manifest constraint at :192; the extension checklist requires manifest-derived adapters with no fallback (:540-546). Authors following that checklist were sent to contradictory authoritative instructions. The supported embedded loader (`manifest/loader.py:513-545`) always errors for a present module directory lacking its manifest; a low-level delta helper's missing-map behavior is not an admission exception.
+**Difference and cost — tax, ambiguity (historical).** The former `module_architecture.md:206` promised modules without manifests were all-immutable directly beside its mandatory-manifest constraint at :192; the extension checklist requires manifest-derived adapters with no fallback (:540-546). Authors following that checklist were sent to contradictory authoritative instructions. The supported embedded loader (`manifest/loader.py:513-545`) always errors for a present module directory lacking its manifest; a low-level delta helper's missing-map behavior is not an admission exception.
 
 **Declared/recommended rule (existing):** Every present managed first-party/embedded module requires a valid `module.yml` and its required adapter; missing manifest is an explicit error. Non-strict inspection may return no module for an absent directory. Historical manifest-content exceptions, such as a missing vintage ID, do not permit a missing manifest file.
 
@@ -1033,15 +1034,14 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ## 6. Proposed rules
 
-No new behavioral convention is proposed: the three open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
+No new behavioral convention is proposed: the two open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
 
-- A batch may preserve independent success while reporting aggregate operational failure; tests must distinguish provider failure from a valid business blocker.
 - Discover/classify first-class collection GETs and verify paging outcomes, rather than validating only paginator declarations that happen to exist.
 - Require theme review/tests to bind ordinary-user organization controls to the recorded membership policy.
 
 ## 7. Enforcement gaps
 
-**Five unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 39 with the corrected guide and named admission-contract review, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**Four unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 38 with the billing command behavioural controls, gap 39 with the corrected guide and named admission-contract review, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1050,17 +1050,17 @@ No new behavioral convention is proposed: the three open items audit existing re
 | 35 | closed | The reviewed six-workflow contract discovers every prompt call site and requires a terminal/optional/action semantic case. It rejects an unclassified prompt, an unregistered workflow and a zero terminal exit, while accepting optional declines/no-op success | deploy-cancellation-exit-code |
 | 36 | closed | The registry schema rejects a local+hosted omission before projection; accepting controls cover all-four membership and valid single-context gates, and both formerly omitted commands run in the publish workflow | publish-context-conformance |
 | 37 | open | Pagination checks validate only declared classes/attributes; omission passes. Discover collection roles and test empty-past-end, accept composite documents | http-api-shape |
-| 38 | open | Raised-type syntax check cannot detect provider error flattened into success. Test final batch status with later progress and valid business outcomes | command-failure-exit-contract |
+| 38 | closed | The billing command returns operational errors after the retained progress and summary, while live/pending refusals stay successful; the command suite covers provider failure followed by later progress, dry-run failure and the positive controls | command-failure-exit-contract |
 | 40 | open | UI tests require ordinary switcher rendering in conflict with the recorded decision. Bind tests/review to policy with onboarding/operator positive controls | saas-workspace-selection-policy |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35 and 36 closed on 2026-11-06 with passing focused controls. Gap 39 closes with the corrected architecture guide and the named admission-contract review; the doc checks pass. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35, 36, 38 and 39 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these five.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these four.
 
 ## 8. Consistent by design
 
 - Foundations publish approved extension bases; features consume services/capabilities. Required-module selection cycles and Python import cycles have different meanings.
-- Analytics capture is explicitly best effort. Notifications accepts a logical durable message and tracks recipient delivery separately; forms/orgs nonfatal post-commit sender behavior follows the recorded Notifications Contract. This is not the billing command's failed-lookup exit problem.
+- Analytics capture is explicitly best effort. Notifications accepts a logical durable message and tracks recipient delivery separately; forms/orgs nonfatal post-commit sender behavior follows the recorded Notifications Contract. Billing's failed-lookup exit is a separate, resolved command-outcome rule.
 - Backups' private snapshot builder constructs a core-owned immutable policy; other modules own local dataclass snapshots. Revisit if ownership changes or another module copies it with actual contributor cost.
 - Only scheduled provenance is refused when a module is off; manual/admin command use differs deliberately. Three commands claim scheduling, not seventeen.
 - A deploy/push operator workflow may remain prompted without `--yes`. This does **not** waive the global terminal-cancellation exit meaning; the previous report conflated these scopes.
@@ -1075,9 +1075,9 @@ Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-con
 
 ### To the technical audit — linked live defects
 
-- **command-failure-exit-contract:** actual provider lookup failure is printed but process completion remains successful; Table J.1 and Item 2. Preserve useful batch progress and distinguish business blockers from provider errors. Source test evidence only.
+No live technical defect is handed off: `command-failure-exit-contract` is resolved by SA350 (b), and Table J.1 and Item 2 carry the evidence.
 
-`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage, terminal cancellation and module admission guidance were policy/latent guard hazards, not demonstrated bad artifacts, and SA351, SA350 (a) and SA358 now close them. The remaining items stay coherence items without pretending technical incidents were reproduced.
+`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage, terminal cancellation, failed provider reconciliation and module admission guidance were policy/latent guard hazards, not demonstrated bad artifacts, and SA351, SA350 and SA358 now close them. The remaining items stay coherence items without pretending technical incidents were reproduced.
 
 ### To the architectural audit — structural roots / standalone leads
 
@@ -1185,8 +1185,9 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | 2026-11-04 — `contract-vintage-identity` | unverified — prior resolved retained; four module vintage IDs and 73-step namespace inspected; adoption/rollback unrun; original last_verified unavailable |
 | 2026-11-06 — `deploy-cancellation-exit-code` | resolved — push and deploy railway terminal declines use the shared abort; the reviewed six-workflow suite and focused CLI controls pass; original last_verified "2026-11-04" |
 | 2026-11-06 — `publish-context-conformance` | resolved — SA351 added both publish memberships and metadata; the schema implication, projection currency, gate-suite, and roadmap controls pass; both commands are in the tagged publish path |
+| 2026-11-06 — `command-failure-exit-contract` | resolved — billing keeps later organization progress and the summary, then raises `CommandError` for provider lookup failures, malformed provider responses and other actual errors; live/pending reservations and successful dry-run remain successful outcomes; the focused command suite passes |
 
-New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `saas-organization-creation-cardinality` and `module-manifest-absence-guidance` are recorded in §12.
+New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `command-failure-exit-contract`, `saas-organization-creation-cardinality` and `module-manifest-absence-guidance` are recorded in §12.
 
 ### Retained historical reconciliation (verbatim archival context)
 

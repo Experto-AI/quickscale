@@ -151,6 +151,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     that a present module directory requires its manifest and adapter while an absent directory
     remains a valid subset, and a named review step checks the linked guides against those four
     admission cases.
+  - **Billing reconciliation reports provider failures.** `quickscale_billing_reconcile_checkouts`
+    keeps later organizations' progress and prints its summary before reporting a failed status
+    when a Stripe lookup fails or a malformed provider response occurs; live or pending
+    reservations and successful dry runs remain successful outcomes.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
