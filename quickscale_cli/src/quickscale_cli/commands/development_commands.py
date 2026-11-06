@@ -21,7 +21,6 @@ from quickscale_core.utils.theme_validation import (
     validate_theme_preflight,
 )
 from quickscale_cli.utils.docker_utils import (
-    find_stale_project_volumes as find_stale_project_volumes,
     BackendImageIdentityError,
     DockerComposePluginRequiredError,
     build_backend_child_environment,

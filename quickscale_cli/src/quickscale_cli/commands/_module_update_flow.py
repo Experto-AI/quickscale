@@ -28,7 +28,12 @@ import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_seal as _module_update_seal
-import quickscale_cli.commands.contract_vintage as _contract_vintage
+from quickscale_cli.commands._contract_vintage_support import (
+    applied_mechanical_step_classes,
+)
+from quickscale_cli.commands.contract_vintage import (
+    enforce_shipped_contract_vintage,
+)
 import quickscale_cli.commands.interaction as _interaction
 
 
@@ -111,15 +116,13 @@ def _validate_update_preconditions(
     state: Any, project_path: Path, *, acknowledged: bool, confirming: bool
 ) -> None:
     """Enforce contract vintage, warn on drift, and validate module readiness."""
-    _contract_vintage.enforce_shipped_contract_vintage(
+    enforce_shipped_contract_vintage(
         state,
         state.modules,
         operation="'quickscale update'",
         acknowledged=acknowledged,
         allow_mechanical_steps=True,
-        applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
-            project_path
-        ),
+        applied_mechanical_classes=applied_mechanical_step_classes(project_path),
         confirming=confirming,
         project_path=project_path,
         writes_managed_files=True,

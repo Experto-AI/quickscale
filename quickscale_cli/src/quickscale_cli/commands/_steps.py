@@ -30,9 +30,19 @@ import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._embedding as _embedding
-import quickscale_cli.commands.contract_vintage as _contract_vintage
+from quickscale_cli.commands._contract_vintage_support import (
+    applied_mechanical_step_classes,
+)
+from quickscale_cli.commands.contract_vintage import (
+    record_automatic_contract_adoption,
+    record_contract_adoption,
+)
 import quickscale_cli.commands._runtime as _runtime
 import quickscale_core.project_state_manager as _project_state_manager
+from quickscale_cli.commands._steps_helpers import (
+    _dependency_setup_flags as _dependency_setup_flags,
+    _run_mutable_config_step as _run_mutable_config_step,
+)
 
 
 def _execute_apply_steps(
@@ -164,19 +174,15 @@ def _execute_apply_steps(
                 ctx.output_path
             ).load_state()
             if _context._context_confirms_contract_adoption(ctx):
-                _contract_vintage.record_contract_adoption(
+                record_contract_adoption(
                     current_state,
                     ctx.output_path,
                     mechanical_classes=(
-                        _contract_vintage.applied_mechanical_step_classes(
-                            ctx.output_path
-                        )
+                        applied_mechanical_step_classes(ctx.output_path)
                     ),
                 )
             else:
-                _contract_vintage.record_automatic_contract_adoption(
-                    current_state, ctx.output_path
-                )
+                record_automatic_contract_adoption(current_state, ctx.output_path)
     finally:
         lock.release()
 
@@ -438,15 +444,6 @@ def _run_module_dependency_steps(
         checkpoint_step(_apply.APPLY_STEPS[8])  # step 9
 
 
-def _dependency_setup_flags(ctx: ApplyContext, *, no_docker: bool) -> tuple[bool, bool]:
-    """Return the destructive-phase docker/migration flags for steps 10-13."""
-    should_auto_start_docker = not no_docker and ctx.qs_config.docker.start
-    should_run_local_migrations = (ctx.existing_state is not None) and (
-        not ctx.qs_config.docker.start or no_docker
-    )
-    return should_auto_start_docker, should_run_local_migrations
-
-
 def _run_dependency_setup_step(
     ctx: ApplyContext,
     *,
@@ -469,18 +466,6 @@ def _run_dependency_setup_step(
                 reason="Poetry lock refresh or dependency installation failed after module dependency sync.",
             )
         checkpoint_step(_apply.APPLY_STEPS[9])  # step 10
-
-
-def _run_mutable_config_step(
-    ctx: ApplyContext,
-    *,
-    should_run: Callable[[int], bool],
-    checkpoint_step: Callable[..., None],
-) -> None:
-    """Run step 11: apply the mutable project configuration."""
-    if should_run(11):
-        _finalize._exec_step_apply_mutable_config(ctx)
-        checkpoint_step(_apply.APPLY_STEPS[10])  # step 11
 
 
 def _run_docker_startup_step(

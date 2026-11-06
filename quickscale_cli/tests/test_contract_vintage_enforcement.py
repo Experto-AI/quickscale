@@ -7,12 +7,14 @@ import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_update as _module_update
+import quickscale_cli.commands._module_update_flow as _module_update_flow
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 from quickscale_cli.commands._module_update_journal import _ModuleUpdateTarget
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_cli.commands._state as _state_2
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._context_contract as _context_contract
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._steps as _steps
 import quickscale_cli.commands._generation as _generation
@@ -1694,7 +1696,7 @@ def test_update_enforces_vintage_before_module_mutation(
         _module_shared, "_validate_module_readiness", Mock(return_value=True)
     )
     monkeypatch.setattr(
-        _contract_vintage,
+        _module_update_flow,
         "enforce_shipped_contract_vintage",
         lambda current_state, module_names, **kwargs: enforce_contract_vintage(
             current_state,
@@ -1774,6 +1776,16 @@ def test_apply_enforces_vintage_before_execution(
     monkeypatch.setattr(_context, "_prepare_apply_context", Mock(return_value=context))
     monkeypatch.setattr(
         _contract_vintage,
+        "enforce_shipped_contract_vintage",
+        lambda current_state, module_names, **kwargs: enforce_contract_vintage(
+            current_state,
+            {"orgs": _orgs_manifest()},
+            operation=kwargs["operation"],
+            acknowledged=kwargs["acknowledged"],
+        ),
+    )
+    monkeypatch.setattr(
+        _context_contract,
         "enforce_shipped_contract_vintage",
         lambda current_state, module_names, **kwargs: enforce_contract_vintage(
             current_state,

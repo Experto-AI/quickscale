@@ -809,7 +809,7 @@ class TestCaptureResumeOrchestration:
                 return_value="checksum",
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._collect_local_backup_validation_issues",
+                "quickscale_core.dr_engine._capture._collect_local_backup_validation_issues",
                 return_value=[],
             ),
             patch(

@@ -30,7 +30,7 @@ import quickscale_core.dr_engine.primitives as _primitives
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._lock as _lock
-import quickscale_core.dr_engine.recovery as _recovery
+from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
 import django
 import shutil
 
@@ -412,7 +412,7 @@ def _resume_existing_artifact(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because the original authoritative dump file is missing."
         )
 
-    validation_issues = _recovery._collect_local_backup_validation_issues(
+    validation_issues = _collect_local_backup_validation_issues(
         local_path,
         backup_format=artifact.backup_format,
         expected_checksum=artifact.checksum_sha256,

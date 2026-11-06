@@ -90,7 +90,7 @@ class TestRestoreResolutionAndGuards:
                 },
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._get_restore_compatibility_issues",
+                "quickscale_core.dr_engine._restore._core_get_restore_compatibility_issues",
                 return_value=["issue"],
             ) as checker,
         ):
@@ -150,7 +150,7 @@ class TestRestoreResolutionAndGuards:
         with (
             patch("django.conf.settings", SimpleNamespace(DEBUG=False)),
             patch(
-                "quickscale_core.dr_engine.recovery._restore_execution_allowed",
+                "quickscale_core.dr_engine._restore._core_restore_execution_allowed",
                 return_value=False,
             ) as allowed,
         ):
@@ -162,7 +162,9 @@ class TestRestoreResolutionAndGuards:
     ) -> None:
         artifact = _artifact(local_path="/tmp/source.dump")
         with (
-            patch("quickscale_core.dr_engine.recovery._resolve_restore_source") as core,
+            patch(
+                "quickscale_core.dr_engine._restore._core_resolve_restore_source"
+            ) as core,
             patch(
                 "quickscale_core.dr_engine._policy._load_active_policy_snapshot",
                 return_value="policy",
@@ -215,7 +217,7 @@ class TestRestoreResolutionAndGuards:
                 return_value=tmp_path,
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             ) as core,
             patch(
@@ -272,7 +274,7 @@ class TestRestoreResolutionAndGuards:
                 return_value=None,
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             ),
             patch(
@@ -320,7 +322,7 @@ class TestRestoreResolutionAndGuards:
                 return_value=None,
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             ) as core,
         ):
@@ -717,7 +719,7 @@ class TestRestoreLeaseAndMediaWarnings:
         )
         stack.enter_context(
             patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             )
         )
@@ -1063,7 +1065,7 @@ class TestRestoreLockDirectory:
                     return_value={},
                 ),
                 patch(
-                    "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                    "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                     return_value=result,
                 ),
                 patch(

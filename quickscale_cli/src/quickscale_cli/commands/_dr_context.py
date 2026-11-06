@@ -14,7 +14,7 @@ import click
 from quickscale_core.utils.project_identity import ProjectIdentity
 from quickscale_core.utils.theme_validation import ThemeValidationError
 
-import quickscale_cli.commands.development_commands as _development_commands
+from quickscale_cli.commands.development_commands import _validate_project_and_docker
 import quickscale_core.utils.project_identity as _project_identity
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_core.utils.theme_validation as _theme_validation
@@ -161,7 +161,7 @@ def _build_context(
             "configuration files before running DR commands."
         ) from exc
 
-    _development_commands._validate_project_and_docker()
+    _validate_project_and_docker()
     route = _resolve_route(route_label)
     _validate_route_services(
         route,

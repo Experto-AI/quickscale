@@ -18,7 +18,12 @@ import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine.verification as _verification
 import quickscale_core.dr_engine._sidecar as _sidecar
-import quickscale_core.dr_engine.recovery as _recovery
+from quickscale_core.dr_engine._recovery_compatibility import (
+    _collect_artifact_manifest_version,
+    _collect_artifact_migration_hashes,
+    _collect_artifact_project_migration_hashes,
+)
+from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
 import quickscale_core.dr_engine.persistence as _persistence
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._metadata as _metadata
@@ -116,15 +121,11 @@ def _snapshot_database_contract(
             "size_bytes": authoritative_dump.size_bytes,
             "module_versions": _collect_artifact_module_versions(authoritative_dump)
             or {},
-            "migration_hashes": _recovery._collect_artifact_migration_hashes(
-                authoritative_dump
-            )
+            "migration_hashes": _collect_artifact_migration_hashes(authoritative_dump)
             or {},
-            "manifest_version": _recovery._collect_artifact_manifest_version(
-                authoritative_dump
-            ),
+            "manifest_version": _collect_artifact_manifest_version(authoritative_dump),
             "project_migration_hashes": (
-                _recovery._collect_artifact_project_migration_hashes(authoritative_dump)
+                _collect_artifact_project_migration_hashes(authoritative_dump)
             ),
         }
 
@@ -421,15 +422,11 @@ def build_backup_snapshot_report(
             "size_bytes": authoritative_dump.size_bytes,
             "module_versions": _collect_artifact_module_versions(authoritative_dump)
             or {},
-            "migration_hashes": _recovery._collect_artifact_migration_hashes(
-                authoritative_dump
-            )
+            "migration_hashes": _collect_artifact_migration_hashes(authoritative_dump)
             or {},
-            "manifest_version": _recovery._collect_artifact_manifest_version(
-                authoritative_dump
-            ),
+            "manifest_version": _collect_artifact_manifest_version(authoritative_dump),
             "project_migration_hashes": (
-                _recovery._collect_artifact_project_migration_hashes(authoritative_dump)
+                _collect_artifact_project_migration_hashes(authoritative_dump)
             ),
             "created_at": authoritative_dump.created_at.astimezone(
                 timezone.utc
@@ -613,7 +610,7 @@ def validate_backup_artifact(artifact: Any) -> list[str]:
         )
 
     local_path = Path(artifact.local_path) if artifact.local_path else None
-    issues = _recovery._collect_local_backup_validation_issues(
+    issues = _collect_local_backup_validation_issues(
         local_path,
         backup_format=artifact.backup_format,
         expected_checksum=artifact.checksum_sha256,

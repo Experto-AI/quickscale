@@ -65,7 +65,14 @@ import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_seal as _module_update_seal
-import quickscale_cli.commands.contract_vintage as _contract_vintage
+from quickscale_cli.commands._contract_vintage_support import (
+    applied_mechanical_step_classes,
+    report_contract_adoption,
+)
+from quickscale_cli.commands.contract_vintage import (
+    apply_automatic_contract_adoption,
+    apply_contract_adoption,
+)
 import quickscale_cli.utils.module_provenance as _module_provenance
 
 
@@ -588,15 +595,13 @@ def _finalize_update_set(
     # informational step.  A confirmation records the same verified set and
     # reports any failing manual target without recording it.
     adoption = (
-        _contract_vintage.apply_contract_adoption(
+        apply_contract_adoption(
             state,
             project_path=project_path,
-            mechanical_classes=(
-                _contract_vintage.applied_mechanical_step_classes(project_path)
-            ),
+            mechanical_classes=(applied_mechanical_step_classes(project_path)),
         )
         if confirm_contract_adoption
-        else _contract_vintage.apply_automatic_contract_adoption(state, project_path)
+        else apply_automatic_contract_adoption(state, project_path)
     )
     _project_state_manager.ProjectStateManager(project_path).save_state(state)
     _module_update_io._commit_module_update_set(
@@ -607,7 +612,7 @@ def _finalize_update_set(
     if adoption is not None and (
         confirm_contract_adoption or not adoption.already_recorded
     ):
-        _contract_vintage.report_contract_adoption(adoption)
+        report_contract_adoption(adoption)
     _module_update_journal._clear_update_journal(project_path)
     return _UpdateOutcome([], [target.name for target in targets], False, False)
 

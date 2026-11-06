@@ -239,7 +239,7 @@ class TestUpMigrationFailureRemediation:
 
         monkeypatch.setattr(f"{module}._run_migrations_after_up", _raise_migrate)
         monkeypatch.setattr(
-            f"{module}.find_stale_project_volumes",
+            "quickscale_cli.commands._development_up_errors.find_stale_project_volumes",
             lambda path: ["test87_postgres_data"],
         )
 

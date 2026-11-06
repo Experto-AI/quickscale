@@ -8,6 +8,8 @@ from pathlib import Path
 
 import click
 
+from quickscale_cli.utils.docker_utils import find_stale_project_volumes
+
 
 def _handle_up_error(error: subprocess.CalledProcessError) -> None:
     """Handle docker compose up errors with user-friendly messages."""
@@ -75,9 +77,8 @@ def _show_inconsistent_migration_history_help() -> None:
     recorded migration history predates the modules embedded now (a swapped
     ``AUTH_USER_MODEL`` in particular), and Django refuses to continue.
     """
-    from quickscale_cli.commands import development_commands as _facade
 
-    stale_volumes = _facade.find_stale_project_volumes(Path.cwd())
+    stale_volumes = find_stale_project_volumes(Path.cwd())
     click.echo(
         "\n💡 This usually means the database predates the modules embedded in "
         "this project.\n"

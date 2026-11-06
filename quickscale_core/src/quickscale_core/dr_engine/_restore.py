@@ -12,12 +12,14 @@ from pathlib import Path
 from quickscale_core.dr_engine._lock import StagedAdminRestoreUpload
 from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
 from quickscale_core.dr_engine.primitives import ShellCommandRunner
-from quickscale_core.dr_engine.recovery import ArtifactLike
-from quickscale_core.dr_engine.recovery import RemoteMaterializer
-from quickscale_core.dr_engine.recovery import ResolvedRestoreSource
-from quickscale_core.dr_engine.recovery import RestoreResult
-from quickscale_core.dr_engine.recovery import RestoreSourceResolutionMode
-from quickscale_core.dr_engine.recovery import RestoreWarning
+from quickscale_core.dr_engine._recovery_compatibility import ArtifactLike
+from quickscale_core.dr_engine._recovery_compatibility import RemoteMaterializer
+from quickscale_core.dr_engine._recovery_compatibility import ResolvedRestoreSource
+from quickscale_core.dr_engine._recovery_compatibility import RestoreResult
+from quickscale_core.dr_engine._recovery_compatibility import (
+    RestoreSourceResolutionMode,
+)
+from quickscale_core.dr_engine._recovery_compatibility import RestoreWarning
 from typing import Any
 from typing import Mapping
 from typing import cast
@@ -30,7 +32,16 @@ if TYPE_CHECKING:
 
 
 import quickscale_core.dr_engine._connection as _connection
-import quickscale_core.dr_engine.recovery as _recovery
+from quickscale_core.dr_engine._recovery_compatibility import (
+    _collect_artifact_manifest_version,
+)
+from quickscale_core.dr_engine.recovery import (
+    BackupRestoreBlocked,
+    _execute_restore_for_resolved_source as _core_execute_restore_for_resolved_source,
+    _get_restore_compatibility_issues as _core_get_restore_compatibility_issues,
+    _resolve_restore_source as _core_resolve_restore_source,
+    _restore_execution_allowed as _core_restore_execution_allowed,
+)
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
@@ -89,7 +100,7 @@ def _collect_media_restore_warnings(
 ) -> tuple[RestoreWarning, ...]:
     """Warn when a restore covers the database without a usable media set."""
     manifest_version = (
-        _recovery._collect_artifact_manifest_version(artifact)
+        _collect_artifact_manifest_version(artifact)
         if artifact is not None
         else recorded_manifest_version
     )
@@ -159,7 +170,7 @@ def _get_restore_compatibility_issues(artifact: Any) -> list[str]:
     current_engine = str(
         django.db.connections["default"].settings_dict.get("ENGINE") or ""
     ).strip()
-    return _recovery._get_restore_compatibility_issues(
+    return _core_get_restore_compatibility_issues(
         artifact,
         current_engine,
         installed_migration_hashes=_metadata._collect_module_migration_hashes(),
@@ -172,7 +183,7 @@ def _resolve_restore_source(
     artifact: Any = None,
     file_path: str | Path | None = None,
     snapshot_id: str | None = None,
-    resolution_mode: RestoreSourceResolutionMode = _recovery.RestoreSourceResolutionMode.REMOTE_FALLBACK,
+    resolution_mode: RestoreSourceResolutionMode = RestoreSourceResolutionMode.REMOTE_FALLBACK,
     policy: BackupPolicySnapshot | None = None,
     remote_materializer: RemoteMaterializer | None = None,
 ) -> Iterator[ResolvedRestoreSource]:
@@ -187,7 +198,7 @@ def _resolve_restore_source(
         )
         return resolved_policy
 
-    with _recovery._resolve_restore_source(
+    with _core_resolve_restore_source(
         artifact=artifact,
         file_path=file_path,
         snapshot_id=snapshot_id,
@@ -204,13 +215,13 @@ def _resolve_authoritative_snapshot_dump(snapshot_id: str) -> Any:
     """Resolve a snapshot id to its authoritative database dump artifact."""
     snapshot = _state.get_backup_snapshot(snapshot_id)
     if snapshot.status == "deleted":
-        raise _recovery.BackupRestoreBlocked(
+        raise BackupRestoreBlocked(
             f"Restore blocked because snapshot '{snapshot.snapshot_id}' has been deleted or pruned."
         )
 
     artifact = snapshot.authoritative_dump
     if artifact is None:
-        raise _recovery.BackupRestoreBlocked(
+        raise BackupRestoreBlocked(
             "Restore blocked because the requested snapshot does not have an "
             "authoritative database dump artifact."
         )
@@ -232,7 +243,7 @@ def _ensure_postgresql_18_restore_runtime(current_engine: str) -> None:
 
 def _restore_execution_allowed() -> bool:
     """Return whether destructive restore execution is permitted (Django-backed)."""
-    return _recovery._restore_execution_allowed(is_debug=_conf.settings.DEBUG)
+    return _core_restore_execution_allowed(is_debug=_conf.settings.DEBUG)
 
 
 def _execute_restore_for_resolved_source(
@@ -272,7 +283,7 @@ def _execute_restore_for_resolved_source(
     )
 
     def _run() -> RestoreResult:
-        result = _recovery._execute_restore_for_resolved_source(
+        result = _core_execute_restore_for_resolved_source(
             restore_source,
             confirmation=confirmation,
             dry_run=dry_run,
@@ -327,7 +338,7 @@ def restore_backup_source(
     dry_run: bool = False,
     allow_production: bool = False,
     resolution_mode: RestoreSourceResolutionMode = (
-        _recovery.RestoreSourceResolutionMode.REMOTE_FALLBACK
+        RestoreSourceResolutionMode.REMOTE_FALLBACK
     ),
     shell_runner: ShellCommandRunner | None = None,
     policy: BackupPolicySnapshot | None = None,
@@ -376,7 +387,7 @@ def restore_backup_artifact(
     dry_run: bool = False,
     allow_production: bool = False,
     resolution_mode: RestoreSourceResolutionMode = (
-        _recovery.RestoreSourceResolutionMode.REMOTE_FALLBACK
+        RestoreSourceResolutionMode.REMOTE_FALLBACK
     ),
     shell_runner: ShellCommandRunner | None = None,
     policy: BackupPolicySnapshot | None = None,
@@ -421,7 +432,7 @@ def _stage_admin_restore_upload(
         ) from exc
 
     if size_bytes < 1:
-        raise _recovery.BackupRestoreBlocked(
+        raise BackupRestoreBlocked(
             "Restore blocked because the uploaded backup file is empty."
         )
 
@@ -549,20 +560,20 @@ def restore_admin_uploaded_backup(
                 trusted_artifact.restore_started_at is not None
                 and trusted_artifact.restore_started_at < stale_threshold
             ):
-                raise _recovery.BackupRestoreBlocked(
+                raise BackupRestoreBlocked(
                     "This backup artifact's restore appears stale "
                     f"(started at {trusted_artifact.restore_started_at:%Y-%m-%d %H:%M:%S} UTC) — "
                     "the child process likely died. Reset the artifact status "
                     "from the BackupArtifact admin list to retry."
                 )
-            raise _recovery.BackupRestoreBlocked(
+            raise BackupRestoreBlocked(
                 "This backup artifact is currently being "
                 "restored. Wait for the restore to "
                 "complete before retrying."
             )
 
         result = _execute_restore_for_resolved_source(
-            _recovery.ResolvedRestoreSource(
+            ResolvedRestoreSource(
                 confirmation_value=trusted_artifact.filename,
                 local_path=staged_upload.local_path,
                 backup_format=trusted_artifact.backup_format,
@@ -591,7 +602,7 @@ def restore_admin_uploaded_backup(
         result,
         warnings=(
             *result.warnings,
-            _recovery.RestoreWarning(
+            RestoreWarning(
                 code="admin_restore_upload_cleanup_failed",
                 message=(
                     "Restore completed, but the staged admin upload directory "

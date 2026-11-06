@@ -29,7 +29,6 @@ from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAM
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands.interaction as _interaction
-import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._state as _state
@@ -39,16 +38,27 @@ import quickscale_core.apply.steps as _steps
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_core.utils.theme_validation as _theme_validation
-import quickscale_cli.commands.contract_vintage as _contract_vintage
+from quickscale_cli.commands._contract_vintage_support import (
+    applied_mechanical_step_classes,
+)
+from quickscale_cli.commands.contract_vintage import (
+    enforce_adoption_content,
+    pending_automatic_step_ids,
+    pending_mechanical_step_ids,
+    pending_package_step_ids,
+    record_automatic_contract_adoption,
+    record_contract_adoption,
+)
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
-import quickscale_core.schema.config_schema as _config_schema
-import quickscale_core.manifest.required_modules as _required_modules
 import quickscale_core.utils.git_repo as _git_repo
 import quickscale_core.manifest.loader as _loader
 import quickscale_cli.utils.module_wiring_manager as _module_wiring_manager
 import quickscale_core.project_state_hashes as _project_state_hashes
 import quickscale_core.config as _config_2
+from quickscale_cli.commands._context_contract import (
+    _enforce_apply_contract_vintage_preflight as _enforce_apply_contract_vintage_preflight,
+)
 
 
 def _provenance_repair_might_be_needed(ctx: ApplyContext) -> bool:
@@ -501,84 +511,6 @@ def _resolve_apply_preflight(config_path: Path) -> Path:
     return resolve_root
 
 
-def _enforce_apply_contract_vintage_preflight(
-    config_path: Path,
-    output_path: Path,
-    *,
-    acknowledged: bool,
-    confirmed: bool = False,
-) -> None:
-    """Refuse incompatible existing projects before config normalization writes."""
-    if not output_path.exists():
-        return
-
-    # An update journal means a module-set transaction was interrupted.  Apply
-    # would finalize state over the mixed set and the next update would then
-    # undo it by restoring the journal's pre-update content, so recover first.
-    if _module_update_journal._update_journal_path(output_path).exists():
-        click.secho(
-            "\n❌ An interrupted module update is pending.",
-            fg="red",
-            bold=True,
-            err=True,
-        )
-        click.echo(
-            "💡 Run 'quickscale update' to restore or finish the recorded module "
-            "set before applying.",
-            err=True,
-        )
-        raise click.Abort()
-
-    try:
-        existing_state = _project_state_manager.ProjectStateManager(
-            output_path
-        ).load_state()
-        # Validate the ledger too: a malformed resume pointer must fail before
-        # any mutation even though it owns no applied state.
-        recovery_ledger = _state._load_apply_recovery_ledger(output_path)
-        legacy_state = (
-            _state._load_legacy_ledger_state(output_path)
-            if recovery_ledger is not None
-            else None
-        )
-    except _state_schema.StateError as error:
-        click.secho(
-            f"\n❌ Failed to load existing project state: {error}",
-            fg="red",
-            err=True,
-        )
-        raise click.Abort() from error
-    existing_state = _state._merge_legacy_recovery_state(
-        existing_state, legacy_state, project_path=output_path
-    )
-    if existing_state is None:
-        return
-
-    module_names = set(existing_state.modules)
-    try:
-        preflight_config = _config_schema.validate_config(config_path.read_text())
-    except _config_schema.ConfigValidationError, OSError:
-        return
-    configured_modules = set(preflight_config.modules)
-    module_names.update(configured_modules)
-    module_names.update(_required_modules.resolve_required_modules(configured_modules))
-
-    _contract_vintage.enforce_shipped_contract_vintage(
-        existing_state,
-        module_names,
-        operation="'quickscale apply'",
-        acknowledged=acknowledged or confirmed,
-        allow_mechanical_steps=True,
-        applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
-            output_path
-        ),
-        confirming=confirmed,
-        project_path=output_path,
-        writes_managed_files=True,
-        records_verified_steps=True,
-    )
-
-
 def _record_regenerated_wiring_hashes(ctx: ApplyContext) -> None:
     """Record the regenerated managed wiring's hashes in applied state.
 
@@ -634,21 +566,17 @@ def _regenerate_and_record_adoption(
         ctx.output_path
     ).load_state()
     if automatic:
-        _contract_vintage.record_automatic_contract_adoption(
-            current_state, ctx.output_path
-        )
+        record_automatic_contract_adoption(current_state, ctx.output_path)
         # A plain run may defer a manual check to this write; if the write
         # could not satisfy it, stop before the destructive phase.  The
         # operator's one-invocation acknowledgement explicitly permits the
         # run, so it keeps the preflight's bypass (SA336c4).
         _enforce_post_write_adoption(ctx)
     else:
-        _contract_vintage.record_contract_adoption(
+        record_contract_adoption(
             current_state,
             ctx.output_path,
-            mechanical_classes=(
-                _contract_vintage.applied_mechanical_step_classes(ctx.output_path)
-            ),
+            mechanical_classes=(applied_mechanical_step_classes(ctx.output_path)),
         )
     return True
 
@@ -665,7 +593,7 @@ def _enforce_adoption_content(ctx: Any) -> None:
     if not isinstance(output_path, Path):
         return
     state = _project_state_manager.ProjectStateManager(output_path).load_state()
-    _contract_vintage.enforce_adoption_content(state, output_path)
+    enforce_adoption_content(state, output_path)
 
 
 def _enforce_post_write_adoption(ctx: Any) -> None:
@@ -696,12 +624,12 @@ def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
         return False
     output_path = getattr(ctx, "output_path", None)
     step_classes = (
-        _contract_vintage.applied_mechanical_step_classes(output_path)
+        applied_mechanical_step_classes(output_path)
         if isinstance(output_path, Path)
         else None
     )
     return bool(
-        _contract_vintage.pending_mechanical_step_ids(
+        pending_mechanical_step_ids(
             existing_state,
             step_classes=step_classes,
         )
@@ -716,7 +644,7 @@ def _context_has_pending_package_adoption(ctx: Any) -> bool:
     output_path = getattr(ctx, "output_path", None)
     if not isinstance(output_path, Path):
         return False
-    return bool(_contract_vintage.pending_package_step_ids(existing_state, output_path))
+    return bool(pending_package_step_ids(existing_state, output_path))
 
 
 def _context_has_pending_automatic_adoption(ctx: Any) -> bool:
@@ -727,9 +655,7 @@ def _context_has_pending_automatic_adoption(ctx: Any) -> bool:
     output_path = getattr(ctx, "output_path", None)
     if not isinstance(output_path, Path):
         return False
-    return bool(
-        _contract_vintage.pending_automatic_step_ids(existing_state, output_path)
-    )
+    return bool(pending_automatic_step_ids(existing_state, output_path))
 
 
 def _context_has_region_refresh(ctx: Any) -> bool:

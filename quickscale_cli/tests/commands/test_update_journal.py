@@ -18,6 +18,7 @@ from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_cli.commands import _context
 from quickscale_cli.commands import _module_update
+import quickscale_cli.commands.contract_vintage as contract_vintage
 from quickscale_cli.commands import _module_update_guard
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands import _module_update_journal as journal
@@ -856,7 +857,7 @@ def test_noop_transaction_is_not_mistaken_for_an_already_committed_set(
     _git(project, "commit", "-qm", "operator note")
 
     monkeypatch.setattr(
-        _module_update._contract_vintage,
+        contract_vintage,
         "load_declared_project_steps",
         lambda: (
             ProjectContractStep(

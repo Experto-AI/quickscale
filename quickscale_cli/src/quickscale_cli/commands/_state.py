@@ -46,7 +46,7 @@ import quickscale_core.config as _config_2
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.contracts.module_options as _module_options
 import quickscale_core as _quickscale_core
-import quickscale_cli.commands.contract_vintage as _contract_vintage
+from quickscale_cli.commands.contract_vintage import declared_adoption_step_ids
 
 
 def _resolve_managed_wiring_paths(
@@ -224,9 +224,7 @@ def _build_project_state_snapshot(
                 project_contract=_quickscale_core.__version__,
                 # A fresh generation carries the current templates, so it has
                 # adopted every declared step (SA207).
-                adopted_contract_steps=_contract_vintage.declared_adoption_step_ids(
-                    embedded_modules
-                ),
+                adopted_contract_steps=declared_adoption_step_ids(embedded_modules),
                 created_at=timestamp,
                 last_applied=timestamp,
             ),
