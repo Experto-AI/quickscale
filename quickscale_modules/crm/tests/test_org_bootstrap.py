@@ -5,11 +5,25 @@ from __future__ import annotations
 import json
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.test import override_settings
 
 from quickscale_modules_crm.models import Company, Contact, Deal, Stage
 from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
 from quickscale_modules_orgs.models import OrgRole, Organization, OrganizationMembership
+
+
+@pytest.fixture
+def orgless_staff_user(db):
+    """Return a staff user with no organization for the one-org creation policy."""
+    user = get_user_model().objects.create_user(
+        username="orgless-staff",
+        email="orgless-staff@example.com",
+        password="TestPass123!",
+    )
+    user.is_staff = True
+    user.save(update_fields=["is_staff"])
+    return user
 
 
 def _activate_org_in_session(client, organization):
@@ -96,11 +110,11 @@ def test_solo_personal_org_has_stages_at_creation(client, staff_user) -> None:
 
 @pytest.mark.django_db
 def test_org_new_flow_can_use_crm_without_manual_stage_seeding(
-    client, staff_user, django_capture_on_commit_callbacks
+    client, orgless_staff_user, django_capture_on_commit_callbacks
 ) -> None:
     """The /orgs/new/ flow should make CRM immediately usable with seeded stages."""
 
-    client.force_login(staff_user)
+    client.force_login(orgless_staff_user)
 
     with django_capture_on_commit_callbacks(execute=True):
         create_response = client.post("/orgs/new/", {"name": "Fresh Org"})
@@ -108,7 +122,7 @@ def test_org_new_flow_can_use_crm_without_manual_stage_seeding(
     assert create_response.status_code == 302
     organization = Organization.objects.get(slug="fresh-org")
     membership = OrganizationMembership.objects.get(
-        user=staff_user,
+        user=orgless_staff_user,
         organization=organization,
     )
     assert membership.role == OrgRole.OWNER
@@ -164,11 +178,11 @@ def test_org_new_flow_can_use_crm_without_manual_stage_seeding(
 
 @pytest.mark.django_db
 def test_api_org_create_flow_seeds_canonical_stages(
-    client, staff_user, django_capture_on_commit_callbacks
+    client, orgless_staff_user, django_capture_on_commit_callbacks
 ) -> None:
     """The /orgs/api/ flow should seed exactly one canonical local stage set."""
 
-    client.force_login(staff_user)
+    client.force_login(orgless_staff_user)
 
     with django_capture_on_commit_callbacks(execute=True):
         create_response = client.post(
@@ -190,7 +204,7 @@ def test_api_org_create_flow_seeds_canonical_stages(
 
 @pytest.mark.django_db
 def test_new_org_form_flow_seeds_stages_without_crm_endpoint(
-    client, staff_user, django_capture_on_commit_callbacks
+    client, orgless_staff_user, django_capture_on_commit_callbacks
 ) -> None:
     """Prove installed-app wiring: stages exist immediately after org creation,
     before any CRM API access.
@@ -201,7 +215,7 @@ def test_new_org_form_flow_seeds_stages_without_crm_endpoint(
     masking by checking the database directly — no CRM endpoint is touched,
     so the seeding must come from the signal/receiver path alone.
     """
-    client.force_login(staff_user)
+    client.force_login(orgless_staff_user)
 
     with django_capture_on_commit_callbacks(execute=True):
         create_response = client.post("/orgs/new/", {"name": "Wiring Proof Org"})
