@@ -840,3 +840,14 @@ steps:
     title: "Adopt the completed durable purge-record surface"
     adoption_steps:
       - "Update the QuickScale dependency to this release: `quickscale_core.runtime` also exposes `PURGE_RECORD_SCHEMA_VERSION`, and the purge-record state sidecar is published atomically, so an interruption can no longer leave an empty canonical state file that readers and retries reject. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: sa353-blank-optional-form-fields
+    class: manual
+    content_check:
+      path: "frontend/src/components/forms/FormRenderer.tsx"
+      contains: "typedSchema.safeParse(value)"
+    minimum: "0.89.0"
+    title: "Adopt empty-string submission for untouched optional form fields"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/src/components/forms/FormRenderer.tsx: an untouched non-required field seeded with the empty string passes validation, while every non-empty value still runs its email, URL, number, min_length, max_length and regex rules; a required field still rejects a blank. Without the update, an untouched optional email, URL, min-length or regex field blocks the form before it reaches the server."
+      - "Optionally copy the current frontend/src/test/formFields.test.tsx cases that pin the blank-optional payload and the non-empty validation controls. Rebuild the frontend (`pnpm build`) after adopting."

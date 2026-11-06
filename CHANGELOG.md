@@ -131,6 +131,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/publish.sh` run restores each prepared `pyproject.toml` from its backup, so path
     dependencies survive a retry; the prepare helper refuses to overwrite an outstanding backup that
     matches neither the original file nor its prepared form.
+  - **Blank optional form fields submit.** An untouched optional email, URL, minimum-length or
+    regex field in the generated React form submits as an empty string instead of blocking
+    validation, while required blanks and invalid non-empty values still fail.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

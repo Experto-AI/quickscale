@@ -52,7 +52,8 @@ The count is declared adoption steps per release, measured from
 their nested `adoption_steps`. It went 58 steps on 2026-10-23 (61 at the 2026-10-29 audit), 68
 steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **72 steps / 135
 sub-steps** after SA333 and SA334 slices 1, 2 and 5; SA339(a) and SA339(b) add the operator-read-scope
-and durable-purge-record package steps, bringing the current count to **75 steps / 138 sub-steps**.
+and durable-purge-record package steps; SA353 adds the blank-optional form-field manual step, bringing the
+current count to **76 steps / 140 sub-steps**.
 SA336(a) adds each step's ownership class and
 the manual content/hash-check rule, SA336(b) makes a managed/region step's deterministic write its
 adoption, SA336(c1) verifies every manual check before recording it and refuses an unchecked

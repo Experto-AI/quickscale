@@ -196,6 +196,122 @@ describe('form field rendering', () => {
     expect(await screen.findByText('Invalid format')).toBeInTheDocument()
   })
 
+  it('submits untouched optional typed and constrained fields as empty strings', async () => {
+    const schema = buildSchema({
+      fields: [
+        field('full_name', 'text', 0, { label: 'Full name', required: true }),
+        field('email', 'email', 1, { label: 'Email' }),
+        field('website', 'url', 2, { label: 'Website' }),
+        field('code', 'text', 3, {
+          label: 'Code',
+          validation_rules: { min_length: 2, regex: '^[a-z]+$' },
+        }),
+        field('bio', 'textarea', 4, {
+          label: 'Bio',
+          validation_rules: { min_length: 3 },
+        }),
+        field('age', 'number', 5, { label: 'Age' }),
+        field('topic', 'select', 6, {
+          label: 'Topic',
+          options: [{ value: 'a', label: 'Topic A' }],
+        }),
+      ],
+    })
+    await loadForm(schema)
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, {}))
+
+    fill(/full name/i, 'Alice')
+    submit()
+
+    expect(await screen.findByText('Thanks for your message.')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `/forms/api/${FORMS_RESOURCE_PATHS.submit('contact')}`,
+      expect.objectContaining({
+        body: JSON.stringify({
+          full_name: 'Alice',
+          email: '',
+          website: '',
+          code: '',
+          bio: '',
+          age: '',
+          topic: '',
+        }),
+      }),
+    )
+  })
+
+  it('still rejects invalid non-empty optional values', async () => {
+    const schema = buildSchema({
+      fields: [
+        field('full_name', 'text', 0, { label: 'Full name', required: true }),
+        field('email', 'email', 1, { label: 'Email' }),
+        field('website', 'url', 2, { label: 'Website' }),
+        field('code', 'text', 3, {
+          label: 'Code',
+          validation_rules: { min_length: 2, regex: '^[a-z]+$' },
+        }),
+      ],
+    })
+    await loadForm(schema)
+
+    fill(/full name/i, 'Alice')
+    fill(/email/i, 'not-an-email')
+    fill(/website/i, 'not-a-url')
+    fill(/code/i, 'A')
+    // Submit the form directly: jsdom's native constraint validation blocks a
+    // submit-button click for an invalid email/URL input before React sees it.
+    const form = screen.getByLabelText(/full name/i).closest('form')
+    if (!form) {
+      throw new Error('FormRenderer did not render a form')
+    }
+    fireEvent.submit(form)
+
+    expect(await screen.findByText('Please enter a valid email address')).toBeInTheDocument()
+    expect(screen.getByText('Please enter a valid URL')).toBeInTheDocument()
+    expect(screen.getByText('Minimum 2 characters')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps valid values typed in the submitted string payload', async () => {
+    await loadForm()
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, {}))
+
+    fill(/full name/i, 'Alice')
+    fill(/email/i, 'alice@example.com')
+    fill(/website/i, 'https://example.com')
+    fill(/code/i, 'abc')
+    submit()
+
+    expect(await screen.findByText('Thanks for your message.')).toBeInTheDocument()
+    const submitCall = fetchMock.mock.calls.find(
+      ([url]) => url === `/forms/api/${FORMS_RESOURCE_PATHS.submit('contact')}`,
+    )
+    expect(JSON.parse(String(submitCall?.[1]?.body))).toMatchObject({
+      full_name: 'Alice',
+      email: 'alice@example.com',
+      website: 'https://example.com',
+      code: 'abc',
+    })
+  })
+
+  it('rejects a blank required number before submitting', async () => {
+    const schema = buildSchema({
+      fields: [
+        field('full_name', 'text', 0, { label: 'Full name', required: true }),
+        field('age', 'number', 1, { label: 'Age', required: true }),
+      ],
+    })
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, schema))
+    renderForm()
+    await screen.findByLabelText(/full name/i)
+
+    fill(/full name/i, 'Alice')
+    submit()
+
+    expect(await screen.findByText('Age is required')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('drives select, checkbox, and radio controls from user input', async () => {
     await loadForm()
     const user = userEvent.setup()
