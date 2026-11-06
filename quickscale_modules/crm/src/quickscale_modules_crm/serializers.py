@@ -71,6 +71,24 @@ def _is_foreign_org_related(
     return getattr(related_obj, "organization_id", None) != org_id
 
 
+def _scoped_tag_names(
+    obj: models.Model, org_id: int | str | None, relation: str
+) -> list[str]:
+    """Return same-org tag names for a contact or deal.
+
+    Consumes the ``tags`` prefetch cache when the list queryset supplied one;
+    direct serializer use falls back to one explicitly scoped query.
+    """
+    prefetched = getattr(obj, "_prefetched_objects_cache", {}).get("tags")
+    if prefetched is not None:
+        tags = prefetched
+    else:
+        tags = Tag.all_objects.filter(**{relation: obj})
+        if org_id is not None:
+            tags = tags.filter(organization_id=org_id)
+    return [tag.name for tag in tags if org_id is None or tag.organization_id == org_id]
+
+
 class TagSerializer(serializers.ModelSerializer):
     """Serializer for Tag model"""
 
@@ -127,7 +145,14 @@ class CompanySerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def get_contact_count(self, obj: Company) -> int:
-        """Return the number of contacts for this company, scoped to active org."""
+        """Return the number of contacts for this company, scoped to active org.
+
+        Consumes the same-org annotation supplied by the list queryset;
+        direct serializer use falls back to one scoped count query.
+        """
+        annotated = getattr(obj, "contact_count", None)
+        if annotated is not None:
+            return int(annotated)
         org_id = _read_org_id(self)
         if org_id is not None:
             return Contact.all_objects.filter(
@@ -244,18 +269,8 @@ class ContactListSerializer(serializers.ModelSerializer):
         return company.name if company else ""
 
     def get_tag_names(self, obj: Contact) -> list[str]:
-        """Return list of tag names.
-
-        Scoped to the active organization.
-        """
-        org_id = _read_org_id(self)
-        if org_id is not None:
-            return list(
-                Tag.all_objects.filter(
-                    contacts=obj, organization_id=org_id
-                ).values_list("name", flat=True)
-            )
-        return list(Tag.all_objects.filter(contacts=obj).values_list("name", flat=True))
+        """Return same-org tag names, using the prefetched cache when present."""
+        return _scoped_tag_names(obj, _read_org_id(self), "contacts")
 
 
 class ContactDetailSerializer(serializers.ModelSerializer):
@@ -302,7 +317,14 @@ class ContactDetailSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "full_name", "created_at", "updated_at"]
 
     def get_deal_count(self, obj: Contact) -> int:
-        """Return the number of deals for this contact, scoped to active org."""
+        """Return the number of deals for this contact, scoped to active org.
+
+        Consumes the same-org annotation supplied by the list queryset;
+        direct serializer use falls back to one scoped count query.
+        """
+        annotated = getattr(obj, "deal_count", None)
+        if annotated is not None:
+            return int(annotated)
         org_id = _read_org_id(self)
         if org_id is not None:
             return Deal.all_objects.filter(contact=obj, organization_id=org_id).count()
@@ -390,9 +412,13 @@ class StageSerializer(serializers.ModelSerializer):
     def get_deal_count(self, obj: Stage) -> int:
         """Return the number of deals in this stage, scoped to the active org.
 
-        Uses ``all_objects`` to bypass TenantManager auto-scoping; the
-        explicit ``organization_id`` filter handles scoping.
+        Consumes the same-org annotation supplied by the list queryset;
+        direct serializer use falls back to one ``all_objects`` count query
+        with an explicit organization filter.
         """
+        annotated = getattr(obj, "deal_count", None)
+        if annotated is not None:
+            return int(annotated)
         org_id = _read_org_id(self)
         if org_id is not None:
             return Deal.all_objects.filter(stage=obj, organization_id=org_id).count()
@@ -523,29 +549,20 @@ class DealListSerializer(serializers.ModelSerializer):
         org_id = _read_org_id(self)
         if obj.owner is None:
             return ""
-        if (
-            org_id is not None
-            and not OrganizationMembership.objects.filter(
-                organization_id=org_id,
-                user=obj.owner,
-            ).exists()
-        ):
-            return ""
+        if org_id is not None:
+            is_member = getattr(obj, "owner_is_member", None)
+            if is_member is None:
+                is_member = OrganizationMembership.objects.filter(
+                    organization_id=org_id,
+                    user=obj.owner,
+                ).exists()
+            if not is_member:
+                return ""
         return str(obj.owner)
 
     def get_tag_names(self, obj: Deal) -> list[str]:
-        """Return list of tag names.
-
-        Scoped to the active organization.
-        """
-        org_id = _read_org_id(self)
-        if org_id is not None:
-            return list(
-                Tag.all_objects.filter(deals=obj, organization_id=org_id).values_list(
-                    "name", flat=True
-                )
-            )
-        return list(Tag.all_objects.filter(deals=obj).values_list("name", flat=True))
+        """Return same-org tag names, using the prefetched cache when present."""
+        return _scoped_tag_names(obj, _read_org_id(self), "deals")
 
 
 class DealDetailSerializer(serializers.ModelSerializer):
