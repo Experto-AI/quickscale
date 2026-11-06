@@ -27,6 +27,18 @@ def storage_services() -> Any | None:
     return services
 
 
+def media_helpers() -> Any:
+    """Return storage's pure media helpers regardless of enablement.
+
+    The format and owner helpers read no setting, so the local fallback uses
+    them even while storage is switched off; the import stays lazy so the
+    module stays importable without storage on the Python path.
+    """
+    import quickscale_modules_storage.services as services
+
+    return services
+
+
 def deletion_services() -> Any:
     """Return storage's public service module for post-removal media cleanup.
 
