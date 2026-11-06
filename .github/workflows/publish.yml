@@ -210,6 +210,14 @@ jobs:
       - name: Run module seal freshness check
         run: |
           make release-check-module-seals
+
+      - name: Run module app declaration gate
+        run: |
+          make check-module-app-declaration
+
+      - name: Run registered scripts test suites
+        run: |
+          make check-gate-suites
       # END GENERATED: publish-gate-steps
 
       - name: Run linting (ruff)

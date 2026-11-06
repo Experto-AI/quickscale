@@ -175,17 +175,16 @@ items:
     last_verified: "2026-11-04"
   - id: publish-context-conformance
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: U
     cost: ["tax", "ambiguity"]
     population: scripts-gates
     members_affected: ["check-module-app-declaration", "check-gate-suites"]
     rule_ref: "release_gates_policy.md:101-115"
-    check: {kind: conformance, state: proposed, model: contract-based}
-    handoff: []
     first_seen: "2026-11-04"
-    last_verified: "2026-11-04"
+    last_verified: "2026-11-06"
+    resolution: "SA351 added both publish memberships and metadata, and the registry schema rejects local+hosted without publish before projection; implication and projection controls pass."
   - id: http-api-shape
     kind: rule-violation
     status: open
@@ -655,36 +654,34 @@ gaps:
   - {id: 32, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 34, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 35, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 36, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 37, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 38, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 39, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 40, state: open, evidence: observed-in-source, remedy: proposed}
 counts:
-  confirmed_open: 6
+  confirmed_open: 5
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 8
+  open_enforcement_gaps: 7
   collisions: 0
 ```
 
-`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All six open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
+`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All five open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
 
 ## 3. Summary table
 
-**Six unique confirmed open items**; overlapping cost totals: **defect 2, collision 0, tax 4, ambiguity 6**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Eight unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
+**Five unique confirmed open items**; overlapping cost totals: **defect 2, collision 0, tax 3, ambiguity 5**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Seven unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---:|---|
 | 1 `deploy-cancellation-exit-code` | rule-violation | J / cli-commands | defect, ambiguity | 2 / 6 workflows | open / high |
 | 2 `command-failure-exit-contract` | rule-violation | J / commands | defect, ambiguity | 1 / 17 commands; 2 deeper failure paths unknown | open / high for provider-error path |
-| 3 `publish-context-conformance` | rule-violation | U / scripts-gates | tax, ambiguity | 2 / 20 applicable gates | open / high |
-| 4 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
-| 5 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
-| 7 `module-manifest-absence-guidance` | rule-violation | O / authoring-guides | tax, ambiguity | 1 / 2 linked guides | open / high |
+| 3 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
+| 4 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
+| 5 `module-manifest-absence-guidance` | rule-violation | O / authoring-guides | tax, ambiguity | 1 / 2 linked guides | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; change set not prescribed | accepted / source-confirmed |
 
-The leading item has directly reachable false-success exits across two operator workflows, affecting shell callers without requiring provider failure or a future invalid release. Billing's actual provider-failure exit is next; release-gate coverage is consequential at the explicit publication boundary but does not establish a shipped bad artifact. No numerical severity or blast-radius estimate is invented.
+The leading item has directly reachable false-success exits across two operator workflows, affecting shell callers without requiring provider failure or a future invalid release. Billing's actual provider-failure exit is next. Publish-context coverage and first-organization creation are resolved (SA351, SA348 b) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
 
 ## 4. Aspect sections
 
@@ -863,18 +860,17 @@ Public command membership is explicit: backups create, dr_adapter_call, pin, pru
 
 | Declared effective contexts | Named gates / count | Source |
 |---|---|---|
-| local serial+parallel, hosted, publish | core-compat, module-core-imports, org-context-primitives, csrf-exempt, project-contract-vintage, dependency-vulnerabilities, security-static-analysis, website-migration-smoke, generated-deploy-posture, generated-project-automation, workflow-security, secret-scanning, module-conventions, split-facade-imports, migration-freeze, security-negative-probes, generated-workflow-lint, migration-hashes / 18 | `scripts/gate_registry.json`, names prefixed `check-`; publish workflow gate region |
-| local serial+parallel, hosted; publish absent | check-module-app-declaration, check-gate-suites / 2 | Registry:105-138,374-402; complete publish workflow read |
+| local serial+parallel, hosted, publish | core-compat, module-core-imports, module-app-declaration, org-context-primitives, csrf-exempt, project-contract-vintage, gate-suites, dependency-vulnerabilities, security-static-analysis, website-migration-smoke, generated-deploy-posture, generated-project-automation, workflow-security, secret-scanning, module-conventions, split-facade-imports, migration-freeze, security-negative-probes, generated-workflow-lint, migration-hashes / 20 | `scripts/gate_registry.json`, names prefixed `check-`; publish workflow gate region |
 | hosted only | check-commit-testimony / 1 | Registry |
 | local only | quality / 1 | Registry, recorded policy distinction |
 | publish + e2e-trigger | frontend-proof, smoke-install / 2 | Registry |
 | publish only | check-module-seals / 1 | Registry; release policy:118-124 |
 
-All 25 partition 18+2+1+1+2+1. Applicable local+hosted subgroup: 20 = 18 publish present + 2 absent. **Already consistent:** generated projections follow declared membership; the problem is the membership policy implication. **Item:** `publish-context-conformance`. **Exceptions:** local-only quality, hosted-only testimony and publish-only seals have different contexts. **Unknowns:** actual CI runs/branch protection; no bad release established.
+All 25 partition 20+1+1+2+1. **Already consistent:** generated projections follow declared membership, and the schema now rejects any local+hosted omission before projection. **Resolved:** `publish-context-conformance` (SA351). **Exceptions:** local-only quality, hosted-only testimony and publish-only seals have different contexts. **Unknowns:** actual CI runs/branch protection; no bad release established.
 
 **Tooling/package source table:** all 16 version/Python constraints align at 0.90.0/Python 3.14; all 12 modules use their fixed pytest/coverage template and root mypy sections. Fifteen package pyprojects explicitly use the narrower recorded Ruff selection; the convenience `quickscale` package inherits root Ruff. This variation is explicitly documented in `implementation_contract.md:487`, not an audit preference. Backups keeps stricter mypy; allowed relaxations govern other modules. **Release classes:** core/CLI/convenience package (3) use coordinated public wheel publication; devtools (1) is maintainer-only; modules (12) use immutable split tags/embed. Capability/trust classes justify distinct artifact paths. Actual built artifact binding is unknown.
 
-**Probe — add gate and release:** registry-only omission of publish can be faithfully generated into every station. Local preflight is compensation, but policy explicitly requires re-verification on the publication path; it does not waive the missing stations.
+**Probe (historical) — add gate and release:** before SA351, a registry-only omission of publish could be faithfully generated into every station. The schema now rejects the omission before projection, and both formerly affected gates run on the publication path; local preflight is no longer asked to compensate.
 
 ### O — Documentation/governance: Tables O.1/O.2
 
@@ -975,15 +971,17 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ### Item 3: U — publish membership must follow the full-coverage policy
 
-**ID / kind / status:** `publish-context-conformance` · rule-violation · open. **Population/context:** 20 registry gates required locally and hosted, within 25 total; Table U.1. Two affected, eighteen conforming, zero unknown declaration values.
+**ID / kind / status:** `publish-context-conformance` · rule-violation · resolved 2026-11-06. **Population/context:** 20 registry gates required locally and hosted, within 25 total; Table U.1. Two were affected, eighteen conformed, zero unknown declaration values.
 
-**Difference and cost — tax, ambiguity.** Registry rows for app declaration and gate suites omit publish, and the full publish workflow invokes neither indirectly nor directly. Release authors must independently establish verdicts that the stated full-coverage tag run appears to supply. This is a supported policy/guard hazard, not proof a failing artifact shipped. Local preflight is real counterevidence but [release policy:101-115](../technical/release_gates_policy.md#publish-path-gate-coverage) explicitly requires publish re-verification instead of trusting upstream.
+**Post-snapshot resolution.** SA351 added the publish context and metadata to `check-module-app-declaration` and `check-gate-suites`, and the registry schema now rejects any local+hosted gate that omits publish before projection generation. Controls cover the rejection, the projection-regeneration case, all-four membership, the valid single-context gates, and both commands in the publish workflow; `make check-gate-suites`, `make check-gate-parity`, and `make check-ci-gate-generation` pass.
 
-**Declared/recommended rule (existing):** Every conformance gate required in local and hosted contexts also belongs to publish and is projected into that workflow. Exceptions require recorded capability-specific policy and metadata; redundancy/cost cannot waive publish. None is recorded for these two rows. Publish-only seals and separately scoped quality/testimony remain valid variants.
+**Difference and cost — tax, ambiguity (historical).** Registry rows for app declaration and gate suites omitted publish, and the full publish workflow invoked neither indirectly nor directly. Release authors had to independently establish verdicts that the stated full-coverage tag run appeared to supply. This was a supported policy/guard hazard, not proof a failing artifact shipped. Local preflight was real counterevidence, but [release policy:101-115](../technical/release_gates_policy.md#publish-path-gate-coverage) explicitly requires publish re-verification instead of trusting upstream.
 
-**Enforcement:** `_gate_registry_schema.py:276-314` validates context spellings; `_sync_ci_gate_publish.py:36-58` projects declared membership. Projection-currency tests can accept a registry and regenerated workflow that agree on the same omission. Proposed contract-based schema/parity implication rejects local+hosted without publish. Accept all-four membership and the valid single-context gates. No new station is required merely to check the existing registry. State observed-in-source/proposed; gap 36.
+**Declared/recommended rule (existing):** Every conformance gate required in local and hosted contexts also belongs to publish and is projected into that workflow. Exceptions require recorded capability-specific policy and metadata; redundancy/cost cannot waive publish. Publish-only seals and separately scoped quality/testimony remain valid variants.
 
-**Migration / acceptance:** release/gate maintainer role adds both publish context/metadata rows and regenerates established projections in a future implementation. Do not hand-maintain another list. No runtime API or persisted-name migration. Acceptance: implication controls pass and the exact tagged-commit publish path executes both commands; this audit did neither. **Confidence:** high, cold-verified all rows and full workflow. **Hand-off:** no live technical defect asserted; release-contract remediation remains here.
+**Enforcement:** `_gate_registry_schema.py` now validates the implication directly: a gate declaring local and hosted contexts without publish fails before projection, even when a regenerated workflow would agree with the omission. Accepting controls cover all-four membership and the valid single-context gates; projection controls assert both commands on the publication path. No new station was added merely to check the existing registry. State observed-in-source; gap 36 closed.
+
+**Migration / acceptance:** the release/gate maintainer role added both publish context/metadata rows and regenerated the established projections; no second hand-maintained list was introduced. No runtime API or persisted-name migration. Acceptance: implication controls pass and the exact tagged-commit publish path executes both commands; the schema, projection, gate-suite, and roadmap controls supply that evidence. **Confidence:** high, cold-verified all rows and full workflow. **Hand-off:** no live technical defect asserted; release-contract remediation is complete.
 
 ### Item 4: H — the organization collection must satisfy the shared list contract
 
@@ -1035,33 +1033,32 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ## 6. Proposed rules
 
-No new behavioral convention is proposed: the open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
+No new behavioral convention is proposed: the five open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
 
 - Classify and check terminal CLI cancellation separately from optional choices and completed no-ops, across registered commands.
 - A batch may preserve independent success while reporting aggregate operational failure; tests must distinguish provider failure from a valid business blocker.
-- Enforce local+hosted ⇒ publish directly in registry validation, in addition to projection currency.
 - Discover/classify first-class collection GETs and verify paging outcomes, rather than validating only paginator declarations that happen to exist.
 - Require theme review/tests to bind ordinary-user organization controls to the recorded membership policy.
 - Add a named module-contract review step that checks linked admission guidance against supported loader contexts.
 
 ## 7. Enforcement gaps
 
-**Eight unique open rule/check gaps**, no multiplication by affected member. Each is `observed-in-source`; remedies/controls are `proposed`. No proposed control is a passed guard. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**Seven unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 36 is closed with passing schema and projection controls, and gap 41 closes with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
 | 32 | open, retained | `test_cli_non_interactive.py:41-56` handlists 15 prompt-owning files; new files need explicit list edits. Discover the four automated command call trees or require reviewed prompt-owner inclusion; reject an unlisted automated prompt, accept equivalent manifest default handling and separately scoped operator commands | Standalone enforcement weakness |
 | 34 | open, retained | Doc phrasing check discovers only A-marked authority docs, not all 40 content docs. Discover tracked docs plus documented directory/include exceptions; reject an orphan, accept releases directory and agent include | Historical planning-naming-doc-unindexed |
 | 35 | open | Cancellation tests assert both 1 and 0 for equivalent terminal cancellation; no six-workflow contract control. Reject zero terminal exits, accept optional declines/no-op success | deploy-cancellation-exit-code |
-| 36 | open | Registry context schema/projection checks do not enforce policy implication. Reject local+hosted omission even after projection regeneration; accept valid single-context gates | publish-context-conformance |
+| 36 | closed | The registry schema rejects a local+hosted omission before projection; accepting controls cover all-four membership and valid single-context gates, and both formerly omitted commands run in the publish workflow | publish-context-conformance |
 | 37 | open | Pagination checks validate only declared classes/attributes; omission passes. Discover collection roles and test empty-past-end, accept composite documents | http-api-shape |
 | 38 | open | Raised-type syntax check cannot detect provider error flattened into success. Test final batch status with later progress and valid business outcomes | command-failure-exit-contract |
 | 39 | open | No located semantic guide-review control rejects the obsolete manifest compatibility claim. Named admission-contract review must hold the meaning | module-manifest-absence-guidance |
 | 40 | open | UI tests require ordinary switcher rendering in conflict with the recorded decision. Bind tests/review to policy with onboarding/operator positive controls | saas-workspace-selection-policy |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gap 36 closed on 2026-11-06 with passing schema and projection controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these eight.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these seven.
 
 ## 8. Consistent by design
 
@@ -1084,7 +1081,7 @@ Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-con
 - **deploy-cancellation-exit-code:** push/deploy terminal refusal reports success; Table J.2 and Item 1 provide verified source context and future acceptance. Preserves/promotes the prior standalone lead. No command was invoked.
 - **command-failure-exit-contract:** actual provider lookup failure is printed but process completion remains successful; Table J.1 and Item 2. Preserve useful batch progress and distinguish business blockers from provider errors. Source test evidence only.
 
-`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish omission is a policy/latent guard hazard, not a demonstrated bad artifact. These remain coherence items without pretending technical incidents were reproduced.
+`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage was a policy/latent guard hazard, not a demonstrated bad artifact, and SA351 now closes it. The remaining items stay coherence items without pretending technical incidents were reproduced.
 
 ### To the architectural audit — structural roots / standalone leads
 
@@ -1189,8 +1186,9 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | 2026-11-04 — `ticket-ids-in-shipped-source` | unverified — prior resolved retained; rule 29 source detector; whole-language/source acceptance unavailable; original last_verified unavailable |
 | 2026-11-04 — `constraint-purpose-tokens` | unverified — prior resolved retained; approved abstract/concrete naming and controls; all-name token recount unrun; original last_verified unavailable |
 | 2026-11-04 — `contract-vintage-identity` | unverified — prior resolved retained; four module vintage IDs and 73-step namespace inspected; adoption/rollback unrun; original last_verified unavailable |
+| 2026-11-06 — `publish-context-conformance` | resolved — SA351 added both publish memberships and metadata; the schema implication, projection currency, gate-suite, and roadmap controls pass; both commands are in the tagged publish path |
 
-New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolution of `saas-organization-creation-cardinality` is recorded in §12.
+New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `publish-context-conformance` and `saas-organization-creation-cardinality` are recorded in §12.
 
 ### Retained historical reconciliation (verbatim archival context)
 

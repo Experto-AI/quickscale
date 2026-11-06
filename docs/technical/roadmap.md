@@ -5,9 +5,10 @@
 ## Goal and finish line
 
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
-owner-aware media deletion (SA338), and the read-only media inventory (SA339 a) are complete.
+owner-aware media deletion (SA338), the read-only media inventory (SA339 a), publish-context
+gate coverage (SA351), and first-organization-only SaaS creation (SA348 b) are complete.
 The current implementation queue integrates the two open architecture findings, eleven technical
-findings, six coherence items and eight open enforcement gaps from the three audits.
+findings, five coherence items and seven open enforcement gaps from the three audits.
 Required tickets below close the unconditional findings for 0.90.0. SA339 remains optional until
 the first real upload or erasure; its production activation has a separate safety boundary below.
 The property portal stays [deferred](#deferred-property-portal).
@@ -49,7 +50,6 @@ production operations keep their existing gates.
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
 | SA350 | Make terminal CLI and batch outcomes truthful | 3 | — | Required |
-| SA351 | Enforce publish membership for local and hosted gates | 1 | — | Required |
 | SA352 | Preserve publication recovery files across retries and interrupts | 1 | — | Required |
 | SA353 | Accept blank optional form fields | 1 | — | Required |
 | SA354 | Bound CRM list queries and preserve contact recency | 2 | — | Required |
@@ -68,8 +68,7 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA351 | coherence `publish-context-conformance`; gap 36 | 2-full | 1 | — | A |
-| SA352 | tech `publish-prepare-overwrites-recovery-backup` | 2-full | 1 | SA351 | B |
+| SA352 | tech `publish-prepare-overwrites-recovery-backup` | 2-full | 1 | — | B |
 | SA353 | tech `optional-blank-form-fields` | 2-full | 1 | SA352 | C |
 | SA348 (a) | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | — | C |
 | SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | SA353 | D |
@@ -100,7 +99,7 @@ SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrella
 
 Waves A–I are earliest scheduling batches, not estimates of equal duration. Within a wave, different
 tracks can run together once their own predecessors are satisfied; no global wait for unrelated
-tracks is required. For example, A runs SA351 concurrently. B runs SA352.
+tracks is required. For example, B runs SA352. D runs SA358.
 An optional `*` wave can overlap required work on other tracks; an unactivated optional item never
 blocks a required item. A failed prerequisite skips only its dependents; continue ready independent
 work. There is one active delivery candidate per track and one serialized merge queue into `v90`.
@@ -109,7 +108,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 
 | Track | Next task | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA351 | yes | after registry/projection controls | after review and gates |
+| 1 | SA352 | yes | after publication-recovery controls | after review and gates |
 | 2 | SA354 (a) | yes | after CRM query and contact-recency controls | after review and gates |
 | 3 | SA347 (b) | yes | after intent/ledger controls | after review and gates |
 
@@ -158,14 +157,7 @@ resolved merely because these tasks pass.
 
 ### Track 1
 
-- [ ] **SA351 — Enforce publish membership for local and hosted gates.**
-
-  Own the gate registry/schema and generated publish projections. Enforce local + hosted ⇒ publish
-  under the existing policy; add publish metadata for the app-declaration and gate-suite rows and
-  regenerate projections through the established entrypoint. Accept valid single-context exceptions;
-  reject an omitted publish context even when projections have been regenerated to match it.
-  Acceptance: registry/schema controls, projection currency and gate suites pass; the exact tagged
-  publish path contains both commands. Do not publish a release as part of this implementation.
+- [x] **SA351 — Enforce publish membership for local and hosted gates.**
 
 - [ ] **SA352 — Preserve publication recovery files across retries and interrupts.**
 

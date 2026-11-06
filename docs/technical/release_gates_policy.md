@@ -100,7 +100,9 @@ it to be deliberate — the tooling never moves a tag on its own.
 
 **Rule:** The publish path is a **full-coverage** gate context. Every
 repository conformance gate required in local and hosted contexts is also required in
-`.github/workflows/publish.yml`. Publish is not a narrower context.
+`.github/workflows/publish.yml`. Publish is not a narrower context. The gate registry schema
+enforces this implication directly: a gate declaring both local and hosted contexts without
+`publish` fails validation even when its generated projections agree with the omission.
 
 **Why:** publish is the only irreversible step, so it re-verifies instead of trusting upstream runs.
 

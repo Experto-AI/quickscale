@@ -124,6 +124,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `/orgs/api/` succeeds only while the account has no organization membership; a second create
     returns a shaped validation error, writes no organization or membership rows, and leaves the
     active-organization session unchanged.
+  - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
+    that declares local and hosted contexts without the publish context, and the publish workflow
+    runs the module app-declaration check and the registered script-gate suites.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
