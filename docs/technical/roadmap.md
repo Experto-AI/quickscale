@@ -10,11 +10,11 @@
 ## Goal and finish line
 
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
-owner-aware media deletion (SA338), the read-only media inventory (SA339 a), publish-context gate
-coverage (SA351), publication-recovery preservation (SA352), first-organization-only SaaS
-creation (SA348 b) and blank optional form fields (SA353) are complete.
+owner-aware media deletion (SA338), the read-only media inventory (SA339 a), immutable apply intent
+(SA347), publish-context gate coverage (SA351), publication-recovery preservation (SA352),
+first-organization-only SaaS creation (SA348 b) and blank optional form fields (SA353) are complete.
 
-1. The two open architecture findings, nine technical findings, five coherence items and seven open
+1. The open architecture finding, eight technical findings, five coherence items and seven open
    enforcement gaps from the three audits are closed by the required tickets below.
 2. SA339 remains optional until the first real upload or erasure; its production activation has a
    separate safety boundary (see [SA339](#track-3--lifecycle-dr-and-cli-contracts)).
@@ -89,7 +89,6 @@ acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA347 | Bind interrupted apply progress to immutable intent | 3 | — | Required |
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
 | SA350 | Make terminal CLI and batch outcomes truthful | 3 | — | Required |
@@ -100,7 +99,7 @@ acceptance.
 | SA358 | Correct module admission guidance and its review step | 1 | — | Required |
 | SA359 | Close automated-prompt and documentation discovery gaps | 3 | SA350, SA358 | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA347, SA348, SA349, SA350, SA354, SA355, SA356, SA357, SA358, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA350, SA354, SA355, SA356, SA357, SA358, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -112,9 +111,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          C          D           E            F            G           H            I            J*     K*      L*     M
 Track 1:          SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
-Track 2: ✓SA348(b) ──────────► SA354(a) ──► SA354(b) ──► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
-Track 3:                       SA347(b) ──► SA350(a) ──► SA350(b) ─► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA358 (track 1), SA354 (a) (track 2), SA347 (b) (track 3)
+Track 2: ✓SA348(b) ──────────► ✓SA354(a) ──► SA354(b) ──► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
+Track 3:                       ✓SA347(b) ──► SA350(a) ──► SA350(b) ─► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
+Next ready work: SA358 (track 1), SA354 (b) (track 2), SA350 (a) (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -130,16 +129,16 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → SA354 (a) → SA354 (b) → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests while SA350 (b) owns billing command tests |
-| 3 | SA347 (b) → SA350 (a) → SA350 (b) → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
+| 2 | ✓ SA348 (b) → ✓ SA354 (a) → SA354 (b) → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests while SA350 (b) owns billing command tests |
+| 3 | ✓ SA347 (b) → SA350 (a) → SA350 (b) → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA358 | yes: SA353 merged | yes | after module admission guidance and linked-guide review controls pass | after review, serialized queue | — |
-| 2 | SA354 (a) | yes: SA348 (b) merged | yes | after CRM query-count and redaction controls pass | after review, serialized queue | — |
-| 3 | SA347 (b) | yes: SA347 (a) merged | yes | after intent/ledger and recovery controls pass | after review, serialized queue | — |
+| 2 | SA354 (b) | yes: SA354 (a) merged | yes | after note-recency interleaving controls pass | after review, serialized queue | — |
+| 3 | SA350 (a) | yes: SA347 merged | yes | after cancellation controls pass | after review, serialized queue | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -158,11 +157,10 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | — | D |
 | SA348 (b) ✓ | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
 | SA348 (c) | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
-| SA354 (a) | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
-| SA347 (b) | arch `apply-resume-unbound-intent` — pre-effect enforcement and recovery | 2-full | 3 | — | E |
+| SA354 (a) ✓ | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
 | SA354 (b) | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
-| SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | SA347 (b) | F |
+| SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
 | SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
@@ -179,7 +177,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
 that independent defects share a root cause. Ticket-table dependencies are functional only. SA348 (c)
-completes SA348; SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their umbrellas. SA349 consumes
+completes SA348; SA350 (b), SA354 (b) and SA356 (b) complete their umbrellas. SA349 consumes
 the settled org UI; SA359 consumes settled cancellation semantics and corrected module guidance; SA360
 waits for track 3's DR changes; SA339 slices hand port/schema (b1 → b2) and recorded-intent semantics
 (b2 → c1) forward. These are the complete task dependencies.
@@ -310,7 +308,7 @@ a finding closes after its last slice, not its first.
 - [ ] **SA354 — Bound CRM list queries and preserve contact recency. Tier 2-full; Track 2.**
   **Scope:** two slices that serialize shared model/test resources; neither defect depends on the
   other. No unrelated CRM refactor.
-  - (a) **List query shape.** Preserve scoped prefetches when rebuilding querysets; annotate
+  - [x] (a) **List query shape.** Preserve scoped prefetches when rebuilding querysets; annotate
     counts/membership and consume scoped cached tags.
   - (b) **Monotonic note recency.** A conditional atomic update in `ContactNote.save` advances only a
     null/older timestamp.
@@ -357,20 +355,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA346 — Remove embedded dependencies with rollback.**
 
-- [ ] **SA347 — Bind interrupted apply progress to immutable intent. Tier 2-full; Track 3.**
-  **Scope:** the audit's bounded immutable-intent option.
-  - [x] (a) **Intent value/ledger contract.** Delivered additively in core.
-  - (b) **Pre-effect resume enforcement.** One gate before embedding or any skip/finalization, carrying
-    the bound intent through every recovery-ledger rewrite. Refuse changed/unidentified intent with an
-    explicit recover-original or checked fresh-plan path; never auto-reset uncertain effects.
-  **Files:** CLI apply context/steps/finalization, end-to-end recovery fixtures, operator guidance.
-  **Acceptance:** interrupted-boundary tests for mutable option, added module and changed execution
-  choice cannot reach suffix effects or success under old intent. Positive controls: same-intent
-  retries preserve state hashes, user edits, adoption IDs and late confirmation. Legacy-ledger and
-  downgrade refusal controls included.
-  **Dependencies:** independent of every other delivery.
-  **Sizing:** interrupted-state recovery across local/remote effects.
-  why → arch `apply-resume-unbound-intent`
+- [x] **SA347 — Bind interrupted apply progress to immutable intent.**
 
 - [ ] **SA350 — Make terminal CLI and batch outcomes truthful. Tier 2-full; Track 3.**
   **Scope:** separate outcome families with their own controls, following existing rules.
@@ -385,7 +370,7 @@ a finding closes after its last slice, not its first.
   0, usage errors 2. (b) provider failure followed by successful work completes nonzero; live/pending
   findings, no outstanding work, successful reconciliation and dry-run stay valid; dry-run lookup
   failure is still failure.
-  **Dependencies:** (a) queued after SA347 (b); (b) after (a).
+  **Dependencies:** (a) queued after SA347; (b) after (a).
   **Sizing:** user-visible exit-code contract change.
   why → coherence `deploy-cancellation-exit-code`, `command-failure-exit-contract`; gaps 35, 38
 

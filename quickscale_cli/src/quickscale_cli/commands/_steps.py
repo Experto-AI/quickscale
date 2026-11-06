@@ -20,6 +20,7 @@ from quickscale_core.apply import (
 # AF6 Phase 2 — core step bodies
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 
+import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._state as _state
 import quickscale_core.advisory_lock as _advisory_lock
@@ -50,25 +51,16 @@ def _execute_apply_steps(
     click.echo("🔧 Starting apply process...")
     click.echo("=" * 50)
 
-    has_pending_post_embed_recovery = _context._context_has_pending_post_embed_recovery(
-        ctx
-    )
+    # A pending recovery without authoritative state must be explicitly
+    # discarded before regeneration can delete its record and local edits.
+    _apply_intent.enforce_pending_recovery_before_regeneration(ctx)
 
     # Surface module version drift between state and legacy config early.
     # Drift is non-fatal: apply reconciles the two at finalize time.
     _state._warn_version_drift_for_apply(ctx.output_path, ctx.qs_config)
 
-    # Generate project (only for new projects)
-    project_generated = False
-    if ctx.existing_state is None:
-        _generation._generate_new_project(ctx.qs_config, ctx.output_path, force)
-        project_generated = True
-    else:
-        click.echo("⏭️  Skipping project generation (project already exists)")
-
-    # Initialize git (only for new projects)
-    if project_generated:
-        _git_ops._init_git_with_config(ctx.output_path)
+    # Generate and initialize the project before any state mutation (new only).
+    project_generated = _generation._prepare_apply_project(ctx, force)
 
     # Acquire advisory lock after project directory exists but before any
     # state mutation. For new projects, the directory was just created by
@@ -81,6 +73,11 @@ def _execute_apply_steps(
         raise click.Abort() from error
 
     try:
+        # A legacy ledger has no intent, so the authoritative gate cannot
+        # authorize the refresh's snapshot migration.  Refuse it here before
+        # any state write; an explicit discard keeps the compatibility path.
+        _apply_intent.enforce_legacy_recovery_before_refresh(ctx)
+
         # Re-read authoritative state and recompute delta after acquiring
         # the lock so that planning uses fresh state, not a stale snapshot
         # taken before the lock was held.
@@ -94,6 +91,16 @@ def _execute_apply_steps(
             ctx,
             split_ref_overrides,
             no_modules=no_modules,
+        )
+
+        # SA347b: bind this invocation's intent, or refuse progress recorded
+        # for a different/unidentified one, before provenance repair/step 1.
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
         )
 
         # Phase 3: Attempt bounded provenance repair before no-op detection
@@ -142,7 +149,7 @@ def _execute_apply_steps(
             no_modules,
             verbose_docker,
             project_generated=project_generated,
-            has_pending_post_embed_recovery=has_pending_post_embed_recovery,
+            has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
             split_ref_overrides=split_ref_overrides,
             non_interactive=non_interactive,
         )

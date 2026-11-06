@@ -187,6 +187,15 @@ import quickscale_cli.commands._steps as _steps
     help="Skip module embedding",
 )
 @click.option(
+    "--discard-recovery",
+    is_flag=True,
+    help=(
+        "Discard an interrupted apply's recovery pointer and run a fresh "
+        "apply from the first step. Review the project first; no local or "
+        "remote effect is rolled back."
+    ),
+)
+@click.option(
     "--split-ref",
     "split_refs",
     metavar="MODULE=REF",
@@ -228,6 +237,7 @@ def apply(
     force: bool,
     no_docker: bool,
     no_modules: bool,
+    discard_recovery: bool,
     split_refs: tuple[str, ...],
     split_refs_from_branches: bool,
     verbose_docker: bool,
@@ -242,7 +252,11 @@ def apply(
     embeds selected modules, and optionally starts Docker services.
 
     Apply is resumable from the first unsatisfied step when a
-    recovery checkpoint exists (.quickscale/apply-recovery.yml).
+    recovery checkpoint exists (.quickscale/apply-recovery.yml) and the
+    current desired configuration and invocation options match the
+    interrupted run. A changed or unidentified recovery is refused before
+    any step; --discard-recovery removes only the recovery pointer and
+    starts a fresh apply after the operator reviews the project.
     Steps 11-16 are gated behind a destructive/remote confirmation
     prompt: the operator must explicitly confirm before Docker startup,
     database migrations, Railway deploy, or state finalization proceed;
@@ -286,6 +300,7 @@ def apply(
     ctx = _context._prepare_apply_context(config_path)
     ctx.confirm_contract_adoption = confirm_contract_adoption
     ctx.acknowledge_contract_vintage = acknowledge_contract_vintage
+    ctx.discard_recovery = discard_recovery
     _contract_vintage.enforce_shipped_contract_vintage(
         ctx.existing_state,
         set(ctx.qs_config.modules)

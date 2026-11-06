@@ -413,6 +413,26 @@ class TestIntentLedgerRetention:
         assert loaded.resume_checkpoint is not None
         assert loaded.resume_checkpoint.resume_step_id == APPLY_STEPS[1].step_id
 
+    @pytest.mark.parametrize("step", APPLY_STEPS, ids=lambda item: item.step_id)
+    def test_every_checkpoint_boundary_preserves_intent(
+        self, tmp_path: Path, step: Any
+    ) -> None:
+        intent = build_apply_intent(_config(modules=_analytics_modules()))
+        manager = LedgerManager(tmp_path)
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint="abc123",
+                intent=intent.to_record(),
+            )
+        )
+
+        ApplyExecutor(tmp_path).checkpoint_step(step)
+
+        loaded = manager.load()
+        assert loaded is not None
+        assert loaded.intent == intent.to_record()
+        assert loaded.resume_checkpoint is not None
+
     def test_completion_removes_intent_with_the_ledger(self, tmp_path: Path) -> None:
         intent = build_apply_intent(_config())
         manager = LedgerManager(tmp_path)

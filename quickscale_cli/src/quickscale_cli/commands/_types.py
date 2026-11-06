@@ -42,6 +42,7 @@ class ApplyContext:
     had_existing_state: bool = False
     confirm_contract_adoption: bool = False
     acknowledge_contract_vintage: bool = False
+    discard_recovery: bool = False
 
 
 @dataclass

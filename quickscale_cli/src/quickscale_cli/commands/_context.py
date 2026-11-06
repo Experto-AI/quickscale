@@ -186,7 +186,8 @@ def _handle_delta_and_existing_state(
         if has_pending_post_embed_recovery:
             click.echo(
                 "\n♻️  Pending post-embed apply recovery detected. "
-                "Re-running the remaining apply steps."
+                "Checking it against the current intent before running the "
+                "remaining steps."
             )
             return
         if has_pending_provenance_repair:
@@ -364,12 +365,6 @@ def _regenerate_managed_wiring_for_apply(
         f"❌ Managed wiring regeneration failed: {outcome.message}", fg="red", err=True
     )
     return False
-
-
-def _context_has_pending_post_embed_recovery(ctx: Any) -> bool:
-    """Safely read the recovery flag from real contexts and loose test doubles."""
-    value = getattr(ctx, "has_pending_post_embed_recovery", False)
-    return value if isinstance(value, bool) else False
 
 
 def _context_had_existing_state(ctx: Any) -> bool:

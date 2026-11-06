@@ -80,13 +80,26 @@ def _module_names_to_embed(ctx: ApplyContext) -> set[str]:
     return set(ctx.delta.modules_to_add)
 
 
+def _installed_module_names(ctx: ApplyContext) -> set[str]:
+    """Return installed module names when the context carries real state."""
+    state = getattr(ctx, "existing_state", None)
+    modules = getattr(state, "modules", None)
+    return set(modules) if isinstance(modules, dict) else set()
+
+
 def _validate_split_ref_override_coverage(
     ctx: ApplyContext,
     split_ref_overrides: Mapping[str, str] | None,
     *,
     no_modules: bool,
 ) -> None:
-    """Require explicit overrides to cover exactly the modules being added."""
+    """Require explicit overrides to cover exactly the modules being added.
+
+    A recovery resume has already embedded some modules, so they are no longer
+    in the delta; the identical explicit map must remain acceptable so the
+    intent gate can compare it.  Unknown modules and missing coverage of the
+    current embed set stay refused.
+    """
     overrides = split_ref_overrides or {}
     if not overrides:
         return
@@ -94,12 +107,16 @@ def _validate_split_ref_override_coverage(
         raise click.UsageError("--split-ref cannot be combined with --no-modules")
 
     target_modules = _module_names_to_embed(ctx)
-    if not target_modules:
+    pending_recovery = getattr(ctx, "has_pending_post_embed_recovery", False) is True
+    known_modules = target_modules | (
+        _installed_module_names(ctx) if pending_recovery else set()
+    )
+    if not target_modules and not (pending_recovery and overrides):
         raise click.UsageError(
             "--split-ref cannot be used when this apply has no modules to embed"
         )
 
-    unknown = sorted(set(overrides) - target_modules)
+    unknown = sorted(set(overrides) - known_modules)
     missing = sorted(target_modules - set(overrides))
     if unknown or missing:
         details: list[str] = []
