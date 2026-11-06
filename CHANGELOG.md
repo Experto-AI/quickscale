@@ -151,6 +151,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     keeps later organizations' progress and prints its summary before reporting a failed status
     when a Stripe lookup fails or a malformed provider response occurs; live or pending
     reservations and successful dry runs remain successful outcomes.
+  - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
+    port already published by this project's own Compose backend and let Compose restart or
+    recreate it; a port held by an unrelated process still fails with the conflict guidance.
+  - **A first apply with modules embeds them.** The module embed check ignores QuickScale's own
+    `.quickscale/apply-recovery.yml`, so recording the apply intent no longer reports a false
+    "uncommitted changes" error before the first subtree embed.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

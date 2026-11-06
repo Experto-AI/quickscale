@@ -83,6 +83,21 @@ class TestValidateGitEnvironment:
         assert result is True
         mock_repo.assert_called_once()
         mock_clean.assert_called_once()
+        assert mock_clean.call_args.kwargs["ignored_paths"] == (
+            ".quickscale/apply-recovery.yml",
+        )
+
+    @patch("quickscale_core.utils.git_repo.is_git_repo")
+    @patch("quickscale_core.utils.git_repo.is_working_directory_clean")
+    def test_apply_recovery_pointer_does_not_block_embed(self, mock_clean, mock_repo):
+        """QuickScale's own recovery pointer is not a user working-tree change."""
+        mock_repo.return_value = True
+        mock_clean.return_value = True
+
+        assert _validate_git_environment() is True
+        assert mock_clean.call_args.kwargs["ignored_paths"] == (
+            ".quickscale/apply-recovery.yml",
+        )
 
     @patch("quickscale_core.utils.git_repo.is_git_repo")
     def test_not_git_repo(self, mock_repo):

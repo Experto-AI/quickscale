@@ -26,11 +26,13 @@ from quickscale_cli.utils.docker_utils import (
     build_backend_child_environment,
     build_backend_image_identity,
     find_stale_project_volumes,
+    get_compose_project_name,
     get_docker_compose_command,
     get_port_from_env,
     is_docker_running,
     is_interactive,
     is_port_available,
+    port_published_by_compose_project,
     wait_for_port_release,
 )
 from quickscale_cli.utils.development_state import (
@@ -175,6 +177,25 @@ def _backend_compose_environment(project_path: Path | None = None) -> dict[str, 
         click.secho("❌ Error: Docker resource prefix is invalid", fg="red", err=True)
         click.echo(str(error), err=True)
         sys.exit(1)
+
+
+def _port_owned_by_running_project(
+    port: int, compose_environment: dict[str, str]
+) -> bool:
+    """Return whether this project's running Compose stack publishes *port*.
+
+    The probe resolves the Compose project name from the same environment
+    Compose receives, so an explicit ``COMPOSE_PROJECT_NAME`` and the
+    verifier-owned ``--project-name`` are applied exactly as the upcoming
+    Compose invocation will see them.  Compose owns its project's containers,
+    so an already-running backend on the requested host port is reconcilable
+    rather than a conflict.  Probe failures report ``False`` and keep the
+    explicit port-conflict refusal.
+    """
+    project_name = _validated_verifier_compose_project()
+    if project_name is None:
+        project_name = get_compose_project_name(environment=compose_environment)
+    return port_published_by_compose_project(port, project_name)
 
 
 def _run_docker_compose_up(
@@ -540,11 +561,20 @@ def up(build: bool, no_cache: bool) -> None:
     compose_environment = _backend_compose_environment()
     _warn_about_changed_dependencies(should_build)
 
-    # Check if required port is available BEFORE calling docker compose.
+    # Check whether the required port is already published BEFORE calling
+    # docker compose.  This project's own running backend is not a conflict:
+    # Compose reconciles it by restarting or recreating the container.  Any
+    # other owner keeps the explicit refusal.
     port = get_port_from_env()
     if not is_port_available(port):
-        _show_port_conflict_error(port)
-        sys.exit(1)
+        if _port_owned_by_running_project(port, compose_environment):
+            click.echo(
+                f"ℹ️  Port {port} is held by this project's running backend; "
+                "letting Docker Compose reconcile it."
+            )
+        else:
+            _show_port_conflict_error(port)
+            sys.exit(1)
 
     _run_up_services(config, should_build, no_cache, compose_environment)
 

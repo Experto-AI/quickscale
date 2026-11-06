@@ -32,6 +32,7 @@ class TestUpCommand:
             "_dependencies_changed_since_last_build": Mock(return_value=False),
             "get_port_from_env": Mock(return_value=8000),
             "is_port_available": Mock(return_value=True),
+            "_port_owned_by_running_project": Mock(return_value=False),
             "_require_docker_compose_command": Mock(return_value=["docker", "compose"]),
             "_run_docker_compose_up": Mock(),
             "_update_last_build_timestamp": Mock(),

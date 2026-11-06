@@ -11,6 +11,7 @@ import pytest
 from quickscale_cli.utils.docker_utils import (
     BackendImageIdentity,
     BackendImageIdentityError,
+    COMPOSE_PROJECT_ENV_VAR,
     ContainerStatus,
     DockerContainerStatusError,
     DockerComposePluginRequiredError,
@@ -21,6 +22,7 @@ from quickscale_cli.utils.docker_utils import (
     build_backend_image_identity,
     exec_in_container,
     find_docker_compose,
+    get_compose_project_name,
     get_container_status,
     get_docker_compose_command,
     get_port_from_env,
@@ -28,6 +30,7 @@ from quickscale_cli.utils.docker_utils import (
     is_docker_running,
     is_interactive,
     is_port_available,
+    port_published_by_compose_project,
     wait_for_port_release,
 )
 
@@ -444,6 +447,159 @@ class TestIsPortAvailable:
         assert result is False
         mock_socket.bind.assert_called_once_with(("0.0.0.0", 54322))
         mock_socket.close.assert_called_once()
+
+
+class TestGetComposeProjectName:
+    """Tests for get_compose_project_name function."""
+
+    def test_environment_override_wins(self, tmp_path):
+        """COMPOSE_PROJECT_NAME selects the Compose identity directly."""
+        project = tmp_path / "directory-name"
+        project.mkdir()
+
+        assert (
+            get_compose_project_name(
+                project,
+                environment={COMPOSE_PROJECT_ENV_VAR: "explicit-scope"},
+            )
+            == "explicit-scope"
+        )
+
+    def test_empty_environment_override_uses_directory_name(self, tmp_path):
+        """An empty override leaves Compose's directory-derived name in place."""
+        project = tmp_path / "My_App"
+        project.mkdir()
+
+        assert (
+            get_compose_project_name(
+                project,
+                environment={COMPOSE_PROJECT_ENV_VAR: ""},
+            )
+            == "my_app"
+        )
+
+    def test_defaults_to_current_directory(self, tmp_path, monkeypatch):
+        """The current directory is the project path when none is supplied."""
+        project = tmp_path / "Some.Project"
+        project.mkdir()
+        monkeypatch.chdir(project)
+
+        assert get_compose_project_name(environment={}) == "someproject"
+
+
+def _port_owner_row(
+    *,
+    name: str = "myapp_backend",
+    project: str = "myapp",
+    ports: str = "0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp",
+) -> str:
+    """Format one ``docker ps`` row for the ownership probe."""
+    return f"{name}\t{project}\t{ports}"
+
+
+class TestPortPublishedByComposeProject:
+    """Tests for port_published_by_compose_project function."""
+
+    def test_matching_compose_project_publishing_port_is_owned(self):
+        """The Compose project label plus the host binding proves ownership."""
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=_port_owner_row())
+
+            assert port_published_by_compose_project(8000, "myapp") is True
+
+            command = mock_run.call_args.args[0]
+            assert command[:3] == ["docker", "ps", "--filter"]
+            assert "publish=8000" in command
+            assert command[command.index("--format") + 1] == (
+                '{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Ports}}'
+            )
+
+    def test_foreign_compose_project_publishing_port_is_not_owned(self):
+        """Another Compose project holding the same host port remains a conflict."""
+        row = _port_owner_row(project="other-project")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=row)
+
+            assert port_published_by_compose_project(8000, "myapp") is False
+
+    def test_empty_compose_project_label_is_not_owned(self):
+        """A container without the Compose project label is not our project."""
+        row = _port_owner_row(project="")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=row)
+
+            assert port_published_by_compose_project(8000, "myapp") is False
+
+    def test_exposed_port_without_host_publication_is_not_owned(self):
+        """An exposed-only port cannot be the process that binds the host port."""
+        row = _port_owner_row(ports="8000/tcp")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=row)
+
+            assert port_published_by_compose_project(8000, "myapp") is False
+
+    def test_other_published_port_is_not_owned(self):
+        """A matching project container must publish the exact requested port."""
+        row = _port_owner_row(ports="0.0.0.0:8001->8001/tcp")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=row)
+
+            assert port_published_by_compose_project(8000, "myapp") is False
+
+    @pytest.mark.parametrize(
+        "stdout",
+        [
+            "myapp_backend\t0.0.0.0:8000->8000/tcp",
+            f"malformed\n{_port_owner_row()}",
+            f"{_port_owner_row()}\nmalformed",
+        ],
+    )
+    def test_malformed_output_fails_closed(self, stdout):
+        """Malformed rows make the whole ownership result untrusted."""
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=stdout)
+
+            assert port_published_by_compose_project(8000, "myapp") is False
+
+    def test_any_matching_row_proves_ownership(self):
+        """Earlier foreign containers cannot shadow the project's own container."""
+        rows = "\n".join(
+            [
+                _port_owner_row(project="other-project"),
+                _port_owner_row(),
+            ]
+        )
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=rows)
+
+            assert port_published_by_compose_project(8000, "myapp") is True
+
+    def test_empty_result_is_not_owned(self):
+        """No published container means the port belongs to another process."""
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout="")
+
+            assert port_published_by_compose_project(8000, "myapp") is False
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            subprocess.CalledProcessError(1, "docker"),
+            subprocess.TimeoutExpired("docker", 5),
+            FileNotFoundError(),
+        ],
+    )
+    def test_docker_failure_is_not_owned(self, error):
+        """Query failures fail closed to the explicit conflict refusal."""
+        with patch("subprocess.run") as mock_run:
+            mock_run.side_effect = error
+
+            assert port_published_by_compose_project(8000, "myapp") is False
 
 
 class TestWaitForPortRelease:

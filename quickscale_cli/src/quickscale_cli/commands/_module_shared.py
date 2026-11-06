@@ -111,7 +111,14 @@ def _validate_git_environment() -> bool:
         click.echo("\n💡 Tip: Run 'git init' to initialize a git repository", err=True)
         return False
 
-    if not _git_repo.is_working_directory_clean():
+    # The apply command records its recovery pointer in the project before
+    # module embedding.  It is QuickScale-owned bookkeeping, not a user edit,
+    # so it must not block the subtree operation that follows it.
+    from quickscale_cli.commands._types import _APPLY_RECOVERY_FILENAME
+
+    if not _git_repo.is_working_directory_clean(
+        ignored_paths=(f".quickscale/{_APPLY_RECOVERY_FILENAME}",)
+    ):
         click.secho(
             "❌ Error: Working directory has uncommitted changes",
             fg="red",

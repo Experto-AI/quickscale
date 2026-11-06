@@ -65,6 +65,7 @@ class BackendImageIdentity:
 IMAGE_REFERENCE_ENV_VAR = "QUICKSCALE_BACKEND_IMAGE"
 IMAGE_DIGEST_ENV_VAR = "QUICKSCALE_BACKEND_IMAGE_DIGEST"
 RESOURCE_PREFIX_ENV_VAR = "QUICKSCALE_RESOURCE_PREFIX"
+COMPOSE_PROJECT_ENV_VAR = "COMPOSE_PROJECT_NAME"
 _IMAGE_CONTRACT_VERSION = b"quickscale-backend-image-v1"
 _MISSING_LOCK_MARKER = b"<missing-poetry-lock>"
 _DEFAULT_BUILD_ARGS = {"INSTALL_DEV": "true"}
@@ -182,6 +183,25 @@ def get_resource_prefix(
         return validate_resource_prefix(configured)
     path = project_path if project_path is not None else Path.cwd()
     return validate_resource_prefix(compose_project_name(path))
+
+
+def get_compose_project_name(
+    project_path: Path | None = None,
+    *,
+    environment: Mapping[str, str] | None = None,
+) -> str:
+    """Return the Compose project name Compose itself would use here.
+
+    ``COMPOSE_PROJECT_NAME`` overrides the directory-derived name.  A
+    verifier-owned ``--project-name`` is not an environment value; the caller
+    that builds the Compose command supplies that identity separately.
+    """
+    source_environment = os.environ if environment is None else environment
+    configured = source_environment.get(COMPOSE_PROJECT_ENV_VAR)
+    if configured:
+        return configured
+    path = project_path if project_path is not None else Path.cwd()
+    return compose_project_name(path)
 
 
 def _embedded_module_versions(modules_root: Path) -> list[tuple[str, str]]:
@@ -482,6 +502,65 @@ def is_port_available(port: int, host: str = "0.0.0.0") -> bool:  # noqa: S104 -
         return False
 
 
+def _publishes_host_port(ports: str, port: int) -> bool:
+    """Return whether one ``docker ps`` Ports cell publishes *port* on the host."""
+    for binding in ports.split(", "):
+        if "->" not in binding:
+            continue
+        host_side = binding.split("->", 1)[0]
+        if host_side.rpartition(":")[2] == str(port):
+            return True
+    return False
+
+
+def port_published_by_compose_project(
+    port: int,
+    project_name: str,
+    *,
+    timeout: float = 5.0,
+) -> bool:
+    """Return whether *project_name*'s running container publishes *port*.
+
+    Only a running container whose Compose project label equals
+    *project_name* proves that the upcoming Compose invocation owns the port.
+    A QuickScale resource-scope label is not Compose ownership and never
+    authorizes a different project's container.  Invocation failures,
+    timeouts, malformed output and every other project's containers report
+    ``False``, so the caller keeps its explicit conflict refusal instead of
+    silently starting a duplicate.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell never enabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "ps",
+                "--filter",
+                f"publish={port}",
+                "--format",
+                ('{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Ports}}'),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=timeout,
+        )
+    except subprocess.SubprocessError, FileNotFoundError:
+        return False
+
+    rows = result.stdout.splitlines()
+    if not rows:
+        return False
+    owned = False
+    for row in rows:
+        fields = row.split("\t")
+        if len(fields) != 3 or not fields[0]:
+            return False
+        _name, compose_project, ports = fields
+        if compose_project == project_name and _publishes_host_port(ports, port):
+            owned = True
+    return owned
+
+
 def wait_for_port_release(
     port: int, timeout: float = 5.0, interval: float = 0.2
 ) -> bool:
@@ -537,20 +616,19 @@ def get_port_from_env() -> int:
 
 
 def compose_project_name(project_path: Path) -> str:
-    """Return the Compose project name derived from *project_path*.
+    """Return the Compose project name Compose derives from *project_path*.
 
-    Mirrors Compose's normalization: lowercase, with every character outside
-    ``[a-z0-9_-]`` replaced by an underscore and leading separators dropped.
+    Mirrors Compose's normalization: lowercase, remove every character outside
+    ``[a-z0-9_-]``, and drop leading separators.  Docker Compose removes an
+    invalid character instead of replacing it, so ``my.project`` becomes
+    ``myproject`` and not ``my_project``.
     """
     resolved_name: object = project_path.resolve().name
     # Keep this helper friendly to callers that provide a lightweight Path
     # double; real Path objects always take the resolved branch.
     if not isinstance(resolved_name, str):
         resolved_name = project_path.name
-    normalized = "".join(
-        char if char.isalnum() or char in "_-" else "_"
-        for char in resolved_name.lower()
-    )
+    normalized = re.sub(r"[^a-z0-9_-]", "", resolved_name.lower())
     return normalized.lstrip("_-")
 
 

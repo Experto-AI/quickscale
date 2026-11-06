@@ -12,9 +12,10 @@
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
 owner-aware media deletion (SA338), the read-only media inventory (SA339 a), immutable apply intent
 (SA347), publish-context gate coverage (SA351), publication-recovery preservation (SA352),
-first-organization-only SaaS creation (SA348 b) and blank optional form fields (SA353) are complete.
+first-organization-only SaaS creation (SA348 b), blank optional form fields (SA353) and same-project
+Compose reconciliation (SA357) are complete.
 
-1. The open architecture finding, eight technical findings, five coherence items and seven open
+1. The open architecture finding, seven technical findings, five coherence items and seven open
    enforcement gaps from the three audits are closed by the required tickets below.
 2. SA339 remains optional until the first real upload or erasure; its production activation has a
    separate safety boundary (see [SA339](#track-3--lifecycle-dr-and-cli-contracts)).
@@ -93,11 +94,10 @@ acceptance.
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
 | SA355 | Validate blog and listing publication bounds | 2 | — | Required |
 | SA356 | Keep social destinations and cached payloads current | 2 | — | Required |
-| SA357 | Allow Compose to reconcile its own running backend | 3 | — | Required |
 | SA358 | Correct module admission guidance and its review step | 1 | — | Required |
 | SA359 | Close automated-prompt and documentation discovery gaps | 3 | SA358 | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA355, SA356, SA357, SA358, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA355, SA356, SA358, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -110,8 +110,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          C          D           E            F            G           H            I            J*     K*      L*     M
 Track 1:          SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
 Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
-Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA358 (track 1), SA355 (track 2), SA357 (track 3)
+Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► ✓SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
+Next ready work: SA358 (track 1), SA355 (track 2); SA359 (track 3) waits for SA358
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -128,7 +128,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|
 | 1 | SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
 | 2 | ✓ SA348 (b) → ✓ SA354 → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests |
-| 3 | ✓ SA347 (b) → ✓ SA350 → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
+| 3 | ✓ SA347 (b) → ✓ SA350 → ✓ SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
@@ -136,7 +136,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|---|---|
 | 1 | SA358 | yes: SA353 merged | yes | after module admission guidance and linked-guide review controls pass | after review, serialized queue | — |
 | 2 | SA355 | yes: SA354 merged | yes | after publication-boundary controls pass | after review, serialized queue | — |
-| 3 | SA357 | yes: SA350 merged | yes | after Compose reconciliation controls pass | after review, serialized queue | — |
+| 3 | SA359 | no: SA358 open | yes | after automated-prompt and documentation discovery controls pass | after review, serialized queue | SA358 |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -163,7 +163,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) ✓ | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
 | SA356 (a) | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
-| SA357 | tech `cli-up-rejects-own-running-port` | 2-full | 3 | SA350 (b) | H |
+| SA357 ✓ | tech `cli-up-rejects-own-running-port` | 2-full | 3 | SA350 (b) | H |
 | SA356 (b) | tech `social-cache-bulk-invalidation` | 2-full | 2 | SA356 (a) | I |
 | SA359 | coherence gaps 32 and 34 | 2-full | 3 | SA357, SA350, SA358 | I |
 | SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | SA360 | H* |
@@ -344,16 +344,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA350 — Make terminal CLI and batch outcomes truthful.**
 
-- [ ] **SA357 — Allow Compose to reconcile its own running backend. Tier 2-full; Track 3.**
-  **Scope:** identify the same Compose project's port owner or let Compose perform conflict detection;
-  retain clear refusal for an unrelated process. Bound container inspection/failure handling.
-  **Files:** `development_commands.py`, `docker_utils.py`, up/apply lifecycle tests.
-  **Acceptance:** in an isolated Compose project, running backend plus option-change apply and
-  `up --build` reconcile without manual stop. Negative control: unrelated port occupancy fails clearly.
-  Other projects' containers/volumes are preserved.
-  **Dependencies:** queued after SA350 (b).
-  **Sizing:** Docker integration.
-  why → tech `cli-up-rejects-own-running-port`
+- [x] **SA357 — Allow Compose to reconcile its own running backend.**
 
 - [ ] **SA359 — Close automated-prompt and documentation discovery gaps. Tier 2-full; Track 3.**
   **Scope:** derive the four automated command call trees or require reviewed prompt-owner

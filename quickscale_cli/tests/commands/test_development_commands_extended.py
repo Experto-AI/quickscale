@@ -12,6 +12,7 @@ from quickscale_cli.commands.development_commands import (
     _dependencies_changed_since_last_build,
     _handle_superuser_after_up,
     _handle_up_error,
+    _port_owned_by_running_project,
     _run_docker_compose_up,
     _run_docker_exec_command,
     _show_port_conflict_error,
@@ -816,6 +817,34 @@ class TestUpdateLastBuildTimestamp:
 class TestUpCommandExtended:
     """Extended tests for up command"""
 
+    @staticmethod
+    def _invoke_up_with_patched_steps(**overrides):
+        """Invoke up with its external steps isolated for error-path tests."""
+        from contextlib import ExitStack
+
+        targets = {
+            "_validate_theme_preflight_for_up": Mock(),
+            "_validate_project_and_docker": Mock(),
+            "get_project_config": Mock(return_value=None),
+            "_backend_compose_environment": Mock(return_value={}),
+            "_dependencies_changed_since_last_build": Mock(return_value=False),
+            "get_port_from_env": Mock(return_value=8000),
+            "is_port_available": Mock(return_value=True),
+            "_port_owned_by_running_project": Mock(return_value=False),
+            "_run_up_services": Mock(),
+        }
+        targets.update(overrides)
+        with ExitStack() as stack:
+            for name, replacement in targets.items():
+                stack.enter_context(
+                    patch(
+                        f"quickscale_cli.commands.development_commands.{name}",
+                        replacement,
+                    )
+                )
+            result = CliRunner().invoke(up)
+        return result, targets
+
     def test_up_identity_failure_happens_before_compose(self):
         """Malformed identity input prevents the Compose subprocess."""
         runner = CliRunner()
@@ -882,24 +911,71 @@ class TestUpCommandExtended:
         assert "registration_enabled" in result.output
 
     def test_up_port_conflict(self):
-        """Test up command when port is in use"""
-        runner = CliRunner()
+        """An unrelated port owner still refuses clearly."""
+        result, targets = self._invoke_up_with_patched_steps(
+            is_port_available=Mock(return_value=False),
+            _port_owned_by_running_project=Mock(return_value=False),
+        )
 
-        with patch(
-            "quickscale_cli.commands.development_commands.is_in_quickscale_project",
-            return_value=True,
-        ):
-            with patch(
-                "quickscale_cli.commands.development_commands.is_docker_running",
+        assert result.exit_code == 1
+        assert "already in use" in result.output
+        targets["_run_up_services"].assert_not_called()
+
+    def test_up_reconciles_own_running_backend(self):
+        """A port held by this project's running stack reaches Compose."""
+        result, targets = self._invoke_up_with_patched_steps(
+            is_port_available=Mock(return_value=False),
+            _port_owned_by_running_project=Mock(return_value=True),
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "held by this project's running backend" in result.output
+        targets["_port_owned_by_running_project"].assert_called_once_with(8000, {})
+        targets["_run_up_services"].assert_called_once_with(None, False, False, {})
+
+    def test_up_skips_ownership_probe_when_port_is_available(self):
+        """An available port needs no container inspection."""
+        result, targets = self._invoke_up_with_patched_steps()
+
+        assert result.exit_code == 0, result.output
+        targets["_port_owned_by_running_project"].assert_not_called()
+
+    def test_ownership_probe_uses_the_compose_project_name(self):
+        """The probe authorizes only the Compose project the CLI will start."""
+        compose_environment = {"COMPOSE_PROJECT_NAME": "compose-project"}
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.get_compose_project_name",
+                return_value="compose-project",
+            ) as compose_name,
+            patch(
+                "quickscale_cli.commands.development_commands.port_published_by_compose_project",
                 return_value=True,
-            ):
-                with patch(
-                    "quickscale_cli.commands.development_commands.is_port_available",
-                    return_value=False,
-                ):
-                    result = runner.invoke(up)
-                    assert result.exit_code == 1
-                    assert "already in use" in result.output
+            ) as probe,
+        ):
+            assert _port_owned_by_running_project(8123, compose_environment) is True
+
+        compose_name.assert_called_once_with(environment=compose_environment)
+        probe.assert_called_once_with(8123, "compose-project")
+
+    def test_ownership_probe_prefers_verifier_compose_project(self, monkeypatch):
+        """A verifier-owned Compose name overrides the environment otherwise."""
+        marker = "qs-sa117b-" + "c" * 32
+        compose_environment = {"COMPOSE_PROJECT_NAME": "compose-project"}
+        monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.get_compose_project_name",
+            ) as compose_name,
+            patch(
+                "quickscale_cli.commands.development_commands.port_published_by_compose_project",
+                return_value=True,
+            ) as probe,
+        ):
+            assert _port_owned_by_running_project(8123, compose_environment) is True
+
+        compose_name.assert_not_called()
+        probe.assert_called_once_with(8123, marker)
 
     def test_up_with_dependency_warning(self):
         """Test up with stale dependencies warning"""

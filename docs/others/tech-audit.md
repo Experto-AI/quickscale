@@ -92,23 +92,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       ]
     },
     {
-      "id": "cli-up-rejects-own-running-port",
-      "severity": "S3",
-      "category": "VI",
-      "title": "Incremental Docker apply rejects its own running backend",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_cli/src/quickscale_cli/commands/development_commands.py",
-        "quickscale_cli/src/quickscale_cli/utils/docker_utils.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04"
-    },
-    {
       "id": "publication-model-bounds",
       "severity": "S3",
       "category": "IX",
@@ -290,13 +273,12 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 2 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-capture-records-unapplied-migrations` | S2 | IX | Backup metadata claims installed migrations were applied | Small | High | new |
 | `spa-org-selection-session-stale` | S2 | I | Workspace navigation leaves the server using the previous organization | Small | High | new |
-| `cli-up-rejects-own-running-port` | S3 | VI | Incremental Docker apply rejects its own running backend | Small | High | new |
 | `publication-model-bounds` | S3 | IX | Publish endpoints turn overlong fields into HTTP 500 | Small | High | new |
 | `social-cache-bulk-invalidation` | S3 | I | Admin bulk deletion leaves deleted social content cached | Small | High | carried (promoted) |
 | `social-save-update-fields-derived-state` | S3 | I | Partial social URL saves retain stale public destinations | Small | High | new |
@@ -343,16 +325,7 @@ Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID prom
 - **Deliberate?** No justification for session/UI mismatch. The document view explicitly explains its session write. Existing route-only test masks the failure.
 
 
-### Finding 3: Incremental Docker apply rejects its own running backend
-
-**ID:** `cli-up-rejects-own-running-port` · **Status:** open
-
-**S3 · Moderate × Common · local development Compose.** `development_commands.py:528–549`, `up`, and `docker_utils.py:459–477`: the unconditional bind-only port check rejects an already running backend from this same project. Ordinary option change → `quickscale apply` with `docker.start=true`, or `quickscale up --build`, fails before Compose can reconcile; stop services and retry is the workaround. The apply startup adapter performs no regular shutdown first. The port-conflict test covers a busy port without ownership, whereas docs promise existing-project apply usually needs no manual restart.
-
-**Fix / verification:** Recognize the same project's existing port owner or delegate publication conflict detection to Compose; test running-own-backend succeeds and unrelated process conflict remains clear. **Effort:** Small. **Confidence:** High, source/paper trace; no Docker execution. **Depends on:** none. Long-standing port check (`3483bac43`).
-
-
-### Finding 4: Publish endpoints turn overlong fields into HTTP 500
+### Finding 3: Publish endpoints turn overlong fields into HTTP 500
 
 **ID:** `publication-model-bounds` · **Status:** open
 
@@ -361,7 +334,7 @@ Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Validate constrained scalar fields and generated slugs before persistence, returning shaped400 field errors; assert boundary200/201 and tag50/51. **Effort:** Small. **Confidence:** High, paper trace. **Depends on:** none. Do not change valid duplicate-slug409 handling. Full class locations: blog services/model fields above; listings services/model fields above.
 
 
-### Finding 5: Admin bulk deletion leaves deleted social content cached
+### Finding 4: Admin bulk deletion leaves deleted social content cached
 
 **ID:** `social-cache-bulk-invalidation` · **Status:** open
 
@@ -370,7 +343,7 @@ Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
 
 
-### Finding 6: Partial social URL saves retain stale public destinations
+### Finding 5: Partial social URL saves retain stale public destinations
 
 **ID:** `social-save-update-fields-derived-state` · **Status:** open
 
@@ -379,7 +352,7 @@ Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Include derived fields when their inputs are partially saved, respecting empty update_fields no-op; reload then assert public link/embed payload reflects the new URL. **Effort:** Small. **Confidence:** High, end-to-end source plus Django6.0 update_fields semantics. **Depends on:** none. Fix risk: avoid accidentally persisting unrelated in-memory edits.
 
 
-### Finding 7: Backup subprocess changes valid database passwords
+### Finding 6: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -408,7 +381,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | Analytics | V viewer dashboard; anonymous-ID configuration; no tenant data query | V startup config, JSON HTML escaping; N/A safe read CSRF | U vendor shutdown/aggregate deadline | N/A once-only: explicitly best effort; V initialization/capture failure log |
 | Storage/inventory | V staff-only Markdownx; owner keys; inventory single capability + command-only audited scope | V safe paths/formats/size/dimensions/symlink checks; N/A web CSRF on local command | V streaming/spooling; U live cloud IAM/limits | V partial provider-delete errors fail; V report-only inventory; U row-level media lifecycle |
 | Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`; V metadata relink errors visible |
-| CLI apply/update/remove/up/generator | N/A remote request auth; local operator; V config/module/path checks | V explicit argv, no shell in traced paths; V prompts/locks | V subprocess deadlines; U every Git/network subprocess deadline | V apply staging/update journal; V removal dependency prune and lock rollback; `cli-up-rejects-own-running-port`; V failure exit paths |
+| CLI apply/update/remove/up/generator | N/A remote request auth; local operator; V config/module/path checks | V explicit argv, no shell in traced paths; V prompts/locks | V subprocess deadlines; U every Git/network subprocess deadline | V apply staging/update journal; V removal dependency prune and lock rollback; V own-project port reconciliation; V failure exit paths |
 | Maintainer migration | N/A request auth; operator-controlled source/destination | V distinct roots, disposable-recipient/stage checks, static launcher grammar | V verification subprocess timeout | V clean-tree guard, partial-report failure; U hard-crash recovery outside staged regeneration |
 | CI / publish | V read token default; publish OIDC/job env; U external protections | V SHA-pinned actions, fixed-scope artifact; N/A browser CSRF | U full workflow total deadline; V scanner timeouts/checksums | V same-run build→artifact→publish; V publish preparation restores outstanding backups on failure/interrupt; V gates fail; U external publisher policy |
 
@@ -417,10 +390,9 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 ## Fix order and batching
 
 1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
-2. Busy-own-port handling is one independent CLI PR after removal dependency pruning/rollback landed with its applied-project regression.
-3. Workspace navigation is one frontend PR across both selectors.
-4. Batch blog/listings publication bounds as one class fix. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
-5. Password preservation is the Trivial quick win.
+2. Workspace navigation is one frontend PR across both selectors.
+3. Batch blog/listings publication bounds as one class fix. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
+4. Password preservation is the Trivial quick win.
 
 No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
 
@@ -435,7 +407,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - **Notifications/analytics:** no new qualifying defect in fully read views/services and delivery/webhook/settings paths; provider runtime/retention remains partial/unverified.
 - **Social:** model/admin/public paths read; partial-save and bulk-delete invalidation findings.
 - **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity and password findings; large report/admin portions partial.
-- **CLI/core generator:** own-port finding; removal dependency cleanup inspected and fixed with an applied-project regression; recovery/adoption mechanisms inspected, several internals sampled.
+- **CLI/core generator:** removal dependency cleanup inspected and fixed with an applied-project regression; own-project port reconciliation inspected and fixed with a running-stack fixture; recovery/adoption mechanisms inspected, several internals sampled.
 - **Maintainer/release:** workflow trust checks clean for inspected source; external policy unverified.
 - **Frontend/devtools:** traced org/form paths produce findings; remaining UI/AST rewrites sampled, no whole-subsystem clean claim.
 
@@ -466,7 +438,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 ## Tooling gaps
 
 - Real PostgreSQL role-separated recovery fixture coverage: applied migration identity and forward restore are now exercised in `quickscale_modules/backups/tests/test_restore_drill.py`.
-- Same-project running-container fixture covers `cli-up-rejects-own-running-port`.
+- The running-stack fixture covers own-project port reconciliation, a mutable-option re-apply and preservation of a foreign container and volume.
 - Browser/session test must cross SPA selection and flat backend content (`spa-org-selection-session-stale`); route-only assertions miss it. Table-driven blank/required/typed field tests cover the form class.
 - Constant query-count checks plus timestamp interleaving assertion catch the two CRM findings. Boundary-field tests cover the collapsed publication class.
 - Public-model save(update_fields) and actual default admin delete action regressions cover both social findings. The synthetic password-preservation check catches the remaining local defect.
@@ -723,3 +695,5 @@ Post-delivery reconciliation: `crm-list-n-plus-one` **resolved** by SA354 (a) �
 Post-delivery reconciliation: `optional-blank-form-fields` **resolved** by SA353 — `buildZodSchema` now lets a non-required field's seeded empty string bypass the typed, length and regex rules while those rules still run for every non-empty value, and a required number is rejected when blank; the generated form's payload keeps the empty string the API accepts. Vitest cases pin the blank optional email/URL/min-length/regex payload and the invalid non-empty controls, and a Chromium fixture against a generated project asserts the untouched optional fields reach the submit API as `""`. Current open **8** (S1 0 · S2 2 · S3 6 · S4 0).
 
 Post-delivery reconciliation: `crm-contact-timestamp-regresses` **resolved** by SA354 (b) — `ContactNote.save` now issues one conditional UPDATE that advances `last_contacted_at` only when it is unset or older than the note, so an interleaved earlier note cannot overwrite a newer interaction time; editing an existing note still leaves recency untouched, and model regressions replay A(t1) → B(t2) → delayed A plus the edit path. Current open **7** (S1 0 · S2 2 · S3 5 · S4 0).
+
+Post-delivery reconciliation: `cli-up-rejects-own-running-port` **resolved** by SA357 — `quickscale up` now inspects the running containers that publish the requested host port and proceeds when the container's Compose project label matches the Compose project the invocation will start, letting Compose restart or recreate the container; an unrelated process, a foreign Compose project, malformed Docker output or a failed bounded probe keeps the explicit port-conflict refusal, and no container or volume is removed. Unit regressions cover the Compose-project match, the foreign/exposed/other-port negatives, malformed mixed output and probe failure; the isolated Compose fixture starts the stack, reconciles it with `up --build`, changes a mutable module option and runs a real re-apply that reaches Docker startup while the backend holds the port, exercises a listening unrelated-socket control and preserves a foreign container and volume. The apply-owned recovery pointer no longer counts as a user working-tree change during module embedding. Current open **6** (S1 0 · S2 2 · S3 4 · S4 0).

@@ -250,18 +250,17 @@ quickscale manage createsuperuser
 
 ### "Port 8000 already in use"
 
-**Cause**: Another service using port 8000, or previous QuickScale instance still running.
+**Cause**: A process outside this Compose project holds port 8000. A backend that this project
+already runs is not a conflict: `quickscale up` and `quickscale apply` let Docker Compose
+reconcile it by restarting or recreating the container without a manual stop.
 
 **Solution:**
 ```bash
 # Check what's using port 8000
 lsof -i :8000
 
-# Stop QuickScale services
-quickscale down
-
-# Or kill process manually
-kill -9 <PID>
+# If another QuickScale project owns it, run 'quickscale down' in that project.
+# Otherwise stop the process, or set a different PORT in .env, then retry.
 ```
 
 ---

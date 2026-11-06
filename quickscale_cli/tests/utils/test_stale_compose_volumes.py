@@ -59,8 +59,9 @@ class TestComposeProjectName:
         [
             ("test87", "test87"),
             ("Test87", "test87"),
-            ("my.project", "my_project"),
-            ("my project", "my_project"),
+            ("my.project", "myproject"),
+            ("my project", "myproject"),
+            ("Some.Project", "someproject"),
             ("_leading", "leading"),
             ("keeps-dash_and_underscore", "keeps-dash_and_underscore"),
         ],

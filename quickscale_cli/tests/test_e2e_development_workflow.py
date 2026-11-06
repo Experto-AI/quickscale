@@ -18,7 +18,9 @@ from collections.abc import Callable
 import quickscale_cli.commands._types as _types
 import json
 import os
+from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import time
@@ -27,15 +29,19 @@ import urllib.request
 from unittest.mock import Mock, call
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
+from quickscale_cli.commands._runtime import _start_docker_impl
 from quickscale_cli.main import cli
 from quickscale_cli.utils.docker_utils import (
     ContainerStatus,
     DockerContainerStatusError,
     DockerComposePluginRequiredError,
+    compose_project_name,
     get_container_status,
     get_docker_compose_command,
+    is_port_available,
     wait_for_port_release,
 )
 from quickscale_core.generator import ProjectGenerator
@@ -50,6 +56,59 @@ _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS = True
 def _retain_e2e_resources() -> bool:
     """Return whether diagnostics intentionally retain Docker resources."""
     return os.environ.get("QS_E2E_NO_CLEANUP", "0") == "1"
+
+
+def _stage_module_split_refs(
+    output_dir: Path, module_names: list[str]
+) -> tuple[Path, dict[str, str]]:
+    """Build a hermetic Git remote whose split refs hold current module bytes."""
+    repo_root = Path(__file__).resolve().parents[2]
+    artifact_repo = output_dir / "module-artifacts"
+    artifact_repo.mkdir(parents=True, exist_ok=True)
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=artifact_repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    git("init", "--initial-branch=artifact-staging")
+    git("config", "user.name", "QuickScale E2E")
+    git("config", "user.email", "quickscale-e2e@example.invalid")
+
+    split_refs: dict[str, str] = {}
+    for module_name in module_names:
+        for entry in artifact_repo.iterdir():
+            if entry.name == ".git":
+                continue
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        shutil.copytree(
+            repo_root / "quickscale_modules" / module_name,
+            artifact_repo,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(
+                "__pycache__",
+                ".venv",
+                "build",
+                "dist",
+                "*.egg-info",
+                ".pytest_cache",
+                "htmlcov",
+                ".coverage*",
+            ),
+        )
+        git("add", "-A")
+        git("commit", "--allow-empty", "-m", f"Stage current {module_name} module")
+        split_ref = f"e2e/current/{module_name}"
+        git("branch", "--force", split_ref, "HEAD")
+        split_refs[module_name] = split_ref
+    return artifact_repo, split_refs
 
 
 def _stable_test_project_slug() -> str:
@@ -993,6 +1052,254 @@ class TestDevelopmentCommandsE2E:
         finally:
             os.chdir(original_cwd)
 
+    def test_up_reconciles_own_running_backend(
+        self, test_project, ensure_docker_running, docker_env, monkeypatch
+    ):
+        """Own running backend and foreign resources survive an up --build."""
+        runner = CliRunner()
+        project_path = test_project
+        stamp = int(time.time())
+        foreign_container = f"{self._container_prefix()}-foreign-{stamp}"
+        foreign_volume = f"{self._container_prefix()}-foreign-volume-{stamp}"
+        original_cwd = os.getcwd()
+        for name, value in docker_env.items():
+            monkeypatch.setenv(name, value)
+        os.chdir(project_path)
+
+        try:
+            result = runner.invoke(cli, ["up"], env=docker_env)
+            assert result.exit_code == 0, f"initial up failed: {result.output}"
+            if not self._wait_for_container_running(
+                self._backend_container_name(), timeout=40.0
+            ):
+                self._emit_container_diagnostics(str(project_path))
+                assert False, "Backend container did not become running within 40s"
+
+            backend_image = subprocess.run(
+                [
+                    "docker",
+                    "inspect",
+                    self._backend_container_name(),
+                    "--format",
+                    "{{.Config.Image}}",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            subprocess.run(
+                ["docker", "volume", "create", foreign_volume],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "-d",
+                    "--name",
+                    foreign_container,
+                    "--label",
+                    "com.quickscale.owner=foreign",
+                    "--label",
+                    "com.quickscale.scope=foreign-scope",
+                    "--entrypoint",
+                    "python",
+                    backend_image,
+                    "-c",
+                    "import time; time.sleep(900)",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            # This project's own backend is reconcilable, not a conflict.
+            result = runner.invoke(cli, ["up", "--build"], env=docker_env)
+            assert result.exit_code == 0, f"up --build failed: {result.output}"
+            assert "Services started successfully!" in result.output
+            assert "already in use" not in result.output
+            if not self._wait_for_container_running(
+                self._backend_container_name(), timeout=40.0
+            ):
+                self._emit_container_diagnostics(str(project_path))
+                assert False, "Reconciled backend did not become running"
+
+            # Apply reaches Docker through this adapter; with the stack already
+            # running it must reconcile instead of refusing its own port.
+            assert _start_docker_impl(project_path, build=True, verbose=False) is True
+
+            # An unrelated process on the requested port keeps its refusal.
+            blocked_port = self._get_free_port()
+            while str(blocked_port) in {
+                docker_env["PORT"],
+                docker_env["QUICKSCALE_FRONTEND_HOST_PORT"],
+            }:
+                blocked_port = self._get_free_port()
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
+                blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                blocker.bind(("0.0.0.0", blocked_port))
+                blocker.listen(1)
+                assert is_port_available(blocked_port) is False
+                result = runner.invoke(
+                    cli,
+                    ["up"],
+                    env={**docker_env, "PORT": str(blocked_port)},
+                )
+            assert result.exit_code == 1, result.output
+            assert f"Port {blocked_port} is already in use" in result.output
+
+            # Neither container nor volume belonging to another owner is touched.
+            foreign_state = subprocess.run(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    "{{.State.Running}}",
+                    foreign_container,
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            assert foreign_state == "true"
+            assert (
+                subprocess.run(
+                    ["docker", "volume", "inspect", foreign_volume],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                ).returncode
+                == 0
+            )
+
+        finally:
+            subprocess.run(
+                ["docker", "rm", "-f", foreign_container],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            subprocess.run(
+                ["docker", "volume", "rm", "-f", foreign_volume],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if not _retain_e2e_resources():
+                runner.invoke(cli, ["down"], env=docker_env)
+            os.chdir(original_cwd)
+
+    def test_option_change_apply_reconciles_running_backend(
+        self, tmp_path, ensure_docker_running, local_core_wheelhouse_env
+    ):
+        """A mutable option change applies while this stack keeps its port."""
+        runner = CliRunner()
+        scope = self._container_prefix()
+        project_slug = f"{scope}_opt_{int(time.time())}"
+        app_port, frontend_port = _e2e_host_ports(self._get_free_port)
+        original_cwd = os.getcwd()
+
+        with runner.isolated_filesystem(temp_dir=tmp_path):
+            base_env = {
+                "PORT": app_port,
+                "QUICKSCALE_FRONTEND_HOST_PORT": frontend_port,
+                "QUICKSCALE_FRONTEND_ORIGIN": f"http://127.0.0.1:{frontend_port}",
+                "QS_E2E_CONTAINER_PREFIX": scope,
+                "QS_E2E_RESOURCE_SCOPE": scope,
+                "QUICKSCALE_RESOURCE_PREFIX": scope,
+                "COMPOSE_PROJECT_NAME": scope,
+            }
+            result = runner.invoke(
+                cli,
+                ["plan", project_slug, "--package", project_slug],
+                input="1\nanalytics\ny\ny\nn\ny\n",
+                env=base_env,
+            )
+            assert result.exit_code == 0, f"plan failed: {result.output}"
+
+            project_path = Path(project_slug).resolve()
+            config_path = project_path / "quickscale.yml"
+            config = yaml.safe_load(config_path.read_text())
+            module_names = sorted(config["modules"])
+            artifact_repo, split_refs = _stage_module_split_refs(tmp_path, module_names)
+            env = {
+                **base_env,
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": (
+                    f"url.{artifact_repo.resolve().as_uri()}.insteadOf"
+                ),
+                "GIT_CONFIG_VALUE_0": "https://github.com/Experto-AI/quickscale.git",
+                "GIT_CONFIG_KEY_1": "protocol.file.allow",
+                "GIT_CONFIG_VALUE_1": "always",
+            }
+            os.chdir(project_path)
+            try:
+                apply_args = ["apply"]
+                for module_name in module_names:
+                    apply_args.extend(
+                        ["--split-ref", f"{module_name}={split_refs[module_name]}"]
+                    )
+                result = runner.invoke(cli, apply_args, input="n\ny\n", env=env)
+                if result.exit_code != 0:
+                    git_status = subprocess.run(
+                        ["git", "status", "--porcelain"],
+                        cwd=project_path,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    git_log = subprocess.run(
+                        ["git", "log", "--oneline", "-3"],
+                        cwd=project_path,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    print("GIT STATUS:\n" + git_status.stdout)
+                    print("GIT LOG:\n" + git_log.stdout)
+                assert result.exit_code == 0, f"first apply failed: {result.output}"
+                if not self._wait_for_container_running(
+                    self._backend_container_name(), timeout=60.0
+                ):
+                    self._emit_container_diagnostics(str(project_path))
+                    assert False, "Backend container did not start within 60s"
+
+                config = yaml.safe_load(config_path.read_text())
+                analytics_options = config["modules"]["analytics"] or {}
+                analytics_options["enabled"] = False
+                config["modules"]["analytics"] = analytics_options
+                config_path.write_text(yaml.safe_dump(config, sort_keys=False))
+
+                result = runner.invoke(cli, ["apply"], input="n\ny\n", env=env)
+                assert result.exit_code == 0, (
+                    f"option-change apply failed: {result.output}"
+                )
+                assert "Starting Docker services" in result.output
+                assert "Nothing to do" not in result.output
+
+                runtime = runner.invoke(
+                    cli,
+                    [
+                        "manage",
+                        "shell",
+                        "-c",
+                        (
+                            "from django.conf import settings; "
+                            "print('QS_ANALYTICS=%s' "
+                            "% settings.QUICKSCALE_ANALYTICS_ENABLED)"
+                        ),
+                    ],
+                    env=env,
+                )
+                assert runtime.exit_code == 0, runtime.output
+                assert "QS_ANALYTICS=False" in runtime.output
+            finally:
+                if not _retain_e2e_resources():
+                    runner.invoke(cli, ["down", "--volumes"], env=env)
+                os.chdir(original_cwd)
+
     def test_down_with_volumes(self, test_project, ensure_docker_running, docker_env):
         """Test down command with --volumes flag."""
         runner = CliRunner()
@@ -1194,6 +1501,31 @@ class TestDevelopmentCommandsIntegration:
             text=True,
         )
         assert result.returncode == 0, f"docker compose config invalid: {result.stderr}"
+
+    def test_compose_project_name_matches_compose(self, tmp_path):
+        """The CLI resolves the same default project name Docker Compose does."""
+        project = tmp_path / "Some.Project"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text(
+            "services:\n  probe:\n    image: alpine\n"
+        )
+        # The E2E runner exports COMPOSE_PROJECT_NAME for lane isolation.  A
+        # directory-default comparison must not inherit that override.
+        compose_environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key != "COMPOSE_PROJECT_NAME"
+        }
+        result = subprocess.run(
+            [*get_docker_compose_command(), "config", "--format", "json"],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=True,
+            env=compose_environment,
+        )
+
+        assert json.loads(result.stdout)["name"] == compose_project_name(project)
 
     def test_project_structure_supports_docker_workflow(self, generated_project):
         """Verify project has all files needed for Docker workflow."""
