@@ -20,6 +20,7 @@ from quickscale_core.apply import (
 # AF6 Phase 2 — core step bodies
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 
+import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._state as _state
 import quickscale_core.advisory_lock as _advisory_lock
@@ -49,10 +50,6 @@ def _execute_apply_steps(
     click.echo("\n" + "=" * 50)
     click.echo("🔧 Starting apply process...")
     click.echo("=" * 50)
-
-    has_pending_post_embed_recovery = _context._context_has_pending_post_embed_recovery(
-        ctx
-    )
 
     # Surface module version drift between state and legacy config early.
     # Drift is non-fatal: apply reconciles the two at finalize time.
@@ -94,6 +91,15 @@ def _execute_apply_steps(
             ctx,
             split_ref_overrides,
             no_modules=no_modules,
+        )
+
+        # SA347b: bind this invocation's intent, or refuse progress recorded
+        # for a different/unidentified one, before provenance repair/step 1.
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
         )
 
         # Phase 3: Attempt bounded provenance repair before no-op detection
@@ -142,7 +148,7 @@ def _execute_apply_steps(
             no_modules,
             verbose_docker,
             project_generated=project_generated,
-            has_pending_post_embed_recovery=has_pending_post_embed_recovery,
+            has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
             split_ref_overrides=split_ref_overrides,
             non_interactive=non_interactive,
         )

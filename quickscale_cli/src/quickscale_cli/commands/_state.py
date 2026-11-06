@@ -379,6 +379,35 @@ def _merge_legacy_recovery_state(
     return merged_state
 
 
+def _bind_apply_intent(
+    output_path: Path,
+    intent: _apply.ApplyIntentRecord,
+) -> bool:
+    """Write a fresh recovery ledger bound to *intent*.
+
+    Called before step 1 so a crash at any later boundary keeps the completed
+    prefix bound to the desired inputs and execution choices that produced it.
+    The ledger carries no resume checkpoint or progress; a stop immediately
+    after this write re-runs the workflow from the first step under the same
+    intent.
+    """
+    try:
+        mgr = _get_apply_recovery_manager(output_path)
+        mgr.save(
+            _apply.RecoveryLedger(
+                git_index_checkpoint="pending",
+                intent=intent,
+            )
+        )
+        return True
+    except (_apply.LedgerError, OSError) as e:
+        click.secho(f"❌ Failed to record the apply intent: {e}", fg="red", err=True)
+        return False
+    except Exception as e:
+        click.secho(f"❌ Failed to record the apply intent: {e}", fg="red", err=True)
+        return False
+
+
 def _save_apply_recovery_state(
     output_path: Path,
     *,

@@ -5,12 +5,12 @@
 ## Goal and finish line
 
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
-owner-aware media deletion (SA338), and the read-only media inventory (SA339 a) are complete.
-The current implementation queue integrates the two open architecture findings, eleven technical
-findings, seven coherence items and nine open enforcement gaps from the three audits.
-Required tickets below close the unconditional findings for 0.90.0. SA339 remains optional until
-the first real upload or erasure; its production activation has a separate safety boundary below.
-The property portal stays [deferred](#deferred-property-portal).
+owner-aware media deletion (SA338), the read-only media inventory (SA339 a), and immutable apply
+intent (SA347) are complete. The current implementation queue integrates the open architecture
+finding, eleven technical findings, seven coherence items and nine open enforcement gaps from the
+three audits. Required tickets below close the unconditional findings for 0.90.0. SA339 remains
+optional until the first real upload or erasure; its production activation has a separate safety
+boundary below. The property portal stays [deferred](#deferred-property-portal).
 
 The scheduling table owns ticket-level functional dependencies and release requirements. The slice
 table owns executable task sizes, tracks, readiness dependencies and earliest waves. Ticket bodies
@@ -45,7 +45,6 @@ production operations keep their existing gates.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA347 | Bind interrupted apply progress to immutable intent | 3 | — | Required |
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
 | SA350 | Make terminal CLI and batch outcomes truthful | 3 | — | Required |
@@ -76,10 +75,9 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 | SA348 (b) | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
 | SA348 (c) | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
 | SA354 (a) | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
-| SA347 (b) | arch `apply-resume-unbound-intent` — pre-effect enforcement and recovery | 2-full | 3 | — | E |
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
 | SA354 (b) | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
-| SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | SA347 (b) | F |
+| SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
 | SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
@@ -96,7 +94,7 @@ The slice table is a dependency DAG: every listed predecessor must merge and pas
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not
 claim that independent defects share a root cause. Ticket-table dependencies are functional only.
 For a ticket used as a predecessor, all its open slices must finish. SA348 (c) completes SA348;
-SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrellas.
+SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrellas.
 
 Waves A–I are earliest scheduling batches, not estimates of equal duration. Within a wave, different
 tracks can run together once their own predecessors are satisfied; no global wait for unrelated
@@ -111,7 +109,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 |---|---|---|---|---|
 | 1 | SA351 | yes | after registry/projection controls | after review and gates |
 | 2 | SA348 (b) | yes | after SaaS creation/selection controls | after review and gates |
-| 3 | SA347 (b) | yes | after intent/ledger controls | after review and gates |
+| 3 | SA350 (a) | yes | after cancellation controls | after review and gates |
 
 ### Ownership and merge coordination
 
@@ -288,22 +286,7 @@ resolved merely because these tasks pass.
 
 - [x] **SA346 — Remove embedded dependencies with rollback.**
 
-- [ ] **SA347 — Bind interrupted apply progress to immutable intent.**
-
-  Use the architecture audit's bounded immutable-intent option, not a new per-step workflow engine.
-  Two tasks separate compatible metadata preparation from caller enforcement:
-
-  - [x] (a) **Intent value/ledger contract (Tier 2-full).** Delivered additively in core:
-    manifest-resolved desired/execution digest, format-versioned ledger record, writer
-    retention and schema tests.
-  - (b) **Pre-effect resume enforcement.** Own CLI context/steps/finalization and end-to-end recovery
-    fixtures, including carrying the bound intent through every recovery-ledger rewrite. Use one gate
-    before embedding or any skip/finalization. Refuse changed/unidentified intent with an explicit
-    recover-original or checked fresh-plan path; do not auto-reset uncertain local/remote effects.
-    Acceptance: interrupted-boundary tests for mutable option, added module and changed execution
-    choice cannot reach suffix effects or success under old intent. Same-intent retries preserve state
-    hashes, user edits, adoption IDs and late confirmation. Include legacy-ledger and downgrade refusal
-    controls, and operator recovery guidance.
+- [x] **SA347 — Bind interrupted apply progress to immutable intent.**
 
 - [ ] **SA350 — Make terminal CLI and batch outcomes truthful.**
 
