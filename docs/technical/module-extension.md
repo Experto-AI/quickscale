@@ -719,6 +719,21 @@ closed; their final and retained-partial evidence is archived in [CHANGELOG.md](
 - [ ] At release time this branch is published and sealed as part of the ordered release sequence in
       [publish_procedure.md](publish_procedure.md); do not seal or publish a module on its own.
 
+**8. Module Admission Contract Review (required for a module-contract change):**
+
+A change to this checklist, [module_architecture.md §Module Manifest Architecture](module_architecture.md#module-manifest-architecture), or a module's admission behavior is reviewed against the supported loader before merge. Walk the linked architecture guide and this checklist together and record these four admission cases:
+
+| Case | Physical shape | Required outcome |
+|---|---|---|
+| **Valid-present** | module directory with a valid `module.yml` | Admitted; `adapter.py` exposes `get_manifest_adapter()` and `refresh_managed_adapters()` imports it |
+| **Incomplete-present** | module directory without `module.yml` | Fails hard before adapter import; no fallback and no all-immutable interpretation |
+| **Absent-directory** | no module directory | Legitimate subset; non-strict inspection returns no module, and strict inspection raises |
+| **Historical-content** | embedded manifest from an older release | Read with the vintage-id requirement opted out; a missing manifest file is still an error |
+
+A present but malformed `module.yml` is a separate fail-hard case: presence discovery sees the file and classifies the directory ACTIVE, so the adapter import may succeed before the manifest loader refuses the malformed content when it reads it. No fallback applies.
+
+The review confirms that both guides state the same mandatory manifest and adapter rules and that neither promises manifest-less compatibility. Record the review with the change; a string scan alone cannot establish semantic consistency.
+
 ## References
 
 ### Internal QuickScale References

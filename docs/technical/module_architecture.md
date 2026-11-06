@@ -203,7 +203,7 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
 - ✅ Immutable options MUST NOT have `django_setting`
 - ✅ Package `pyproject.toml` version metadata and exported `__version__` values MUST match `module.yml` when present
 - ✅ Module code MUST read configurable values from settings (not hardcoded)
-- ✅ Backward compatible: modules without manifest treated as all-immutable
+- ✅ A present module directory MUST have a valid `module.yml` and its required adapter. A directory without a manifest is INCOMPLETE and fails hard, with no fallback and no all-immutable interpretation; a present module whose adapter is missing or unimportable fails hard at adapter import. Only an absent directory is a legitimate subset: non-strict inspection returns no module and strict inspection raises. Historical manifest-content exceptions do not permit a missing manifest file; `compute_delta`'s missing-map default is not an admission exception
 - ✅ Options that would require rewriting generated theme-owned frontend routes, navigation, or page registries are not valid mutable plan/apply config; use fixed built-in routes or treat the frontend change as fresh-generation/manual-adoption work
 - ✅ A module whose theme page calls its API declares the resource subpaths and payload types in
   `frontend_resources`; a `{parameter}` path segment renders a typed builder, and a payload type may
