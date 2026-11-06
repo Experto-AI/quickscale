@@ -104,7 +104,8 @@
     "sa320c": "Regenerated 2026-10-26 \u2014 module-specific generated-project blocks move into module-declared managed regions (SA320 slice c): the Makefile, CI workflow, and docker-compose backend environment carry marker-paired regions rendered from each module declaration, the admin templates render a module-owned shortcut through a generic runtime tag, the notifications adapter writes ANYMAIL instead of the base settings template, and the generated admin templates name no module. All three variants re-hashed for the changed paths (Makefile, .github/workflows/ci.yml, docker-compose.yml, templates/admin/index.html, templates/admin/app_index.html, testproject/settings/base.py, README.md). All unrelated paths, hashes, and modes remain authoritative.",
     "sa321": "Regenerated 2026-10-29 \u2014 the generated production deployment contract becomes an artifact (SA321): railway.json runs ./predeploy.sh as deploy.preDeployCommand and gates on /ready/; start.sh keeps runtime-role provisioning and no longer runs migrations or createcachetable; the new predeploy.sh owns both privileged schema commands. urls.py gains readiness (database reached, no pending migrations), production.py exempts /ready/ from the HTTPS redirect and refuses FileSystemStorage while serving unless QUICKSCALE_ALLOW_LOCAL_MEDIA=1, and README, OPERATIONS, .env.example, Dockerfile, and tests/test_example.py describe the contract. New generated path in all three variants: predeploy.sh. Re-hashed per variant: .env.example, Dockerfile, OPERATIONS.md, README.md, railway.json, start.sh, testproject/settings/production.py, testproject/urls.py, and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa328-action-pins": "Regenerated 2026-10-31 \u2014 the v0.89.0 release refreshed the generated CI action pins but left this fixture stale, and the orgs module's managed tenant-isolation job now pins the same refreshed actions (checkout v7.0.1, setup-python v7.1.0, cache v6.1.0). 1 fixture hash updated per variant: .github/workflows/ci.yml (react_empty and react_selected to the v0.89.0 template bytes; react_default additionally to the orgs tenant-job pins). All unrelated paths, hashes, and modes remain authoritative.",
-    "sa333": "Regenerated 2026-11-02 \u2014 the showcase_react lock refreshes zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, and minimatch 11.0.3 through the workspace override, and the form schema ports to the zod 4 API. 4 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml, frontend/pnpm-workspace.yaml, and frontend/src/components/forms/FormRenderer.tsx. All unrelated paths, hashes, and modes remain authoritative."
+    "sa333": "Regenerated 2026-11-02 \u2014 the showcase_react lock refreshes zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, and minimatch 11.0.3 through the workspace override, and the form schema ports to the zod 4 API. 4 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml, frontend/pnpm-workspace.yaml, and frontend/src/components/forms/FormRenderer.tsx. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa353": "Regenerated 2026-11-06 \u2014 the React form schema permits an untouched non-required field to submit as the empty string while non-empty values keep their typed/length/regex validation (SA353). 2 fixture hashes updated per variant: frontend/src/components/forms/FormRenderer.tsx and frontend/src/test/formFields.test.tsx. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -237,7 +238,7 @@
     },
     "frontend/src/components/forms/FormRenderer.tsx": {
       "mode": "644",
-      "sha256": "2adcbf763f7949871e91a88ff8ac756fc1b0944f342eee8a3ba0bde3a9d1db6b"
+      "sha256": "ef045a64e397624b70b8a0296f22bc019fabf3d197a1dc465286f4aaef83f85a"
     },
     "frontend/src/components/forms/FormSuccess.tsx": {
       "mode": "644",
@@ -481,7 +482,7 @@
     },
     "frontend/src/test/formFields.test.tsx": {
       "mode": "644",
-      "sha256": "aa2f1d06907528e701db0946f729945ab9a212353906a189a7c82e0caf263382"
+      "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
     },
     "frontend/src/test/layoutComponents.test.tsx": {
       "mode": "644",
@@ -819,7 +820,7 @@
     },
     "frontend/src/components/forms/FormRenderer.tsx": {
       "mode": "644",
-      "sha256": "2adcbf763f7949871e91a88ff8ac756fc1b0944f342eee8a3ba0bde3a9d1db6b"
+      "sha256": "ef045a64e397624b70b8a0296f22bc019fabf3d197a1dc465286f4aaef83f85a"
     },
     "frontend/src/components/forms/FormSuccess.tsx": {
       "mode": "644",
@@ -1063,7 +1064,7 @@
     },
     "frontend/src/test/formFields.test.tsx": {
       "mode": "644",
-      "sha256": "aa2f1d06907528e701db0946f729945ab9a212353906a189a7c82e0caf263382"
+      "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
     },
     "frontend/src/test/layoutComponents.test.tsx": {
       "mode": "644",
@@ -1401,7 +1402,7 @@
     },
     "frontend/src/components/forms/FormRenderer.tsx": {
       "mode": "644",
-      "sha256": "2adcbf763f7949871e91a88ff8ac756fc1b0944f342eee8a3ba0bde3a9d1db6b"
+      "sha256": "ef045a64e397624b70b8a0296f22bc019fabf3d197a1dc465286f4aaef83f85a"
     },
     "frontend/src/components/forms/FormSuccess.tsx": {
       "mode": "644",
@@ -1645,7 +1646,7 @@
     },
     "frontend/src/test/formFields.test.tsx": {
       "mode": "644",
-      "sha256": "aa2f1d06907528e701db0946f729945ab9a212353906a189a7c82e0caf263382"
+      "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
     },
     "frontend/src/test/layoutComponents.test.tsx": {
       "mode": "644",
