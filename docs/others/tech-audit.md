@@ -109,23 +109,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       "last_verified": "2026-11-04"
     },
     {
-      "id": "publication-model-bounds",
-      "severity": "S3",
-      "category": "IX",
-      "title": "Publish endpoints turn overlong fields into HTTP 500",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_modules/blog/src/quickscale_modules_blog/services.py",
-        "quickscale_modules/listings/src/quickscale_modules_listings/services.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04"
-    },
-    {
       "id": "social-cache-bulk-invalidation",
       "severity": "S3",
       "category": "I",
@@ -290,14 +273,13 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 2 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-capture-records-unapplied-migrations` | S2 | IX | Backup metadata claims installed migrations were applied | Small | High | new |
 | `spa-org-selection-session-stale` | S2 | I | Workspace navigation leaves the server using the previous organization | Small | High | new |
 | `cli-up-rejects-own-running-port` | S3 | VI | Incremental Docker apply rejects its own running backend | Small | High | new |
-| `publication-model-bounds` | S3 | IX | Publish endpoints turn overlong fields into HTTP 500 | Small | High | new |
 | `social-cache-bulk-invalidation` | S3 | I | Admin bulk deletion leaves deleted social content cached | Small | High | carried (promoted) |
 | `social-save-update-fields-derived-state` | S3 | I | Partial social URL saves retain stale public destinations | Small | High | new |
 | `dr-password-whitespace-stripped` | S3 | I | Backup subprocess changes valid database passwords | Trivial · quick win | High | new |
@@ -352,16 +334,7 @@ Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Recognize the same project's existing port owner or delegate publication conflict detection to Compose; test running-own-backend succeeds and unrelated process conflict remains clear. **Effort:** Small. **Confidence:** High, source/paper trace; no Docker execution. **Depends on:** none. Long-standing port check (`3483bac43`).
 
 
-### Finding 4: Publish endpoints turn overlong fields into HTTP 500
-
-**ID:** `publication-model-bounds` · **Status:** open
-
-**S3 · Moderate × Common · generated blog/listings publish APIs.** Blog `services.py:221–243,301–319,335–347,415–425`; listings `services.py:82–130`. An authenticated member submits title length201 with nonempty content/description. Type/nonempty validation passes; PostgreSQL varchar200 rejects insertion; the declared publish error maps it to500. Blog tags>50, featured alt>200 and listing location>200 share the class. Model constraints prevent corruption, so this is recoverable bad input and false incident noise. No upstream serializer/full_clean fills the gap; independently cold-verified.
-
-**Fix / verification:** Validate constrained scalar fields and generated slugs before persistence, returning shaped400 field errors; assert boundary200/201 and tag50/51. **Effort:** Small. **Confidence:** High, paper trace. **Depends on:** none. Do not change valid duplicate-slug409 handling. Full class locations: blog services/model fields above; listings services/model fields above.
-
-
-### Finding 5: Admin bulk deletion leaves deleted social content cached
+### Finding 4: Admin bulk deletion leaves deleted social content cached
 
 **ID:** `social-cache-bulk-invalidation` · **Status:** open
 
@@ -370,7 +343,7 @@ Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
 
 
-### Finding 6: Partial social URL saves retain stale public destinations
+### Finding 5: Partial social URL saves retain stale public destinations
 
 **ID:** `social-save-update-fields-derived-state` · **Status:** open
 
@@ -379,7 +352,7 @@ Open: **S1 0 · S2 2 · S3 5 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Include derived fields when their inputs are partially saved, respecting empty update_fields no-op; reload then assert public link/embed payload reflects the new URL. **Effort:** Small. **Confidence:** High, end-to-end source plus Django6.0 update_fields semantics. **Depends on:** none. Fix risk: avoid accidentally persisting unrelated in-memory edits.
 
 
-### Finding 7: Backup subprocess changes valid database passwords
+### Finding 6: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -399,7 +372,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | Auth profile/delete | V self-object + login; deletion owner/provider guards | V profile allowlist, allauth email route, CSRF; deliberate reauth watch | U external allauth/proxy throttles not re-proven; provider deadlines sampled | V deletion coordination/owner locks; U full retention/provider policy |
 | Billing APIs | V session + owner permission; organization-filtered reads/writes | V explicit payload handling, CSRF; N/A caller price authority (plan loaded server-side) | V pagination; U complete SDK/proxy total deadlines | V credit/org locks, reference uniqueness, checkout reservations/provider keys; event history |
 | Stripe / Resend webhook | V raw-byte signature; no ambient session authority | V signature TTL/constant-time where local; malformed payload handling; N/A CSRF for signed transport | V generated Django body default; deliberate no webhook throttle; U external ingress limits | V event ID uniqueness + locks, forward-only status; V event history; pre-signature settings watch |
-| Blog/listings publish + uploads | V member role, resolved org FK/scope | V Mapping/type/image byte+dimension checks; `publication-model-bounds`; V sanitized Markdown, CSRF | V publish throttle, upload caps | V transaction + scoped slug uniqueness; U failed-file-write ownership cleanup; U promised write audit absent |
+| Blog/listings publish + uploads | V member role, resolved org FK/scope | V Mapping/type/image byte+dimension and model-bound length checks; V sanitized Markdown, CSRF | V publish throttle, upload caps | V transaction + scoped slug uniqueness; U failed-file-write ownership cleanup; U promised write audit absent |
 | Blog/listings public page/feed | V explicit public System-org or active-org context | V eager template render and sanitized output; safe GET so CSRF N/A | V pagination/feed20 | N/A idempotency for read; U service runtime cache behavior |
 | CRM7 viewsets + stats/actions | V shared session/role + explicit org filtering; related FK/owner membership | V ModelSerializer types/allowlists, CSRF; JSON encoding | V page25/50; V bounded list queries; U bulk input/outer gateway max | V bulk SQL update; V monotonic note recency; U audit promise |
 | Forms public schema/submit | V deliberately anonymous; always System org | V Mapping/text/choices/required/custom validators/honeypot, including blank optional values; N/A ambient CSRF auth | V submit throttle/generated body cap; U gateway rates | V submission/value atomic writes, on_commit side effects; U exact external delivery |
@@ -419,7 +392,7 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
 2. Busy-own-port handling is one independent CLI PR after removal dependency pruning/rollback landed with its applied-project regression.
 3. Workspace navigation is one frontend PR across both selectors.
-4. Batch blog/listings publication bounds as one class fix. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
+4. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
 5. Password preservation is the Trivial quick win.
 
 No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
@@ -429,7 +402,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - **Org/tenant core:** exposed scope/permission/middleware/control-plane files read fully; UI session-binding defect. Deletion internals only partially read.
 - **Auth:** profile/deletion entry paths clean for inspected invariants; underlying provider cleanup sampled, no blanket whole-module verdict.
 - **Billing:** no new closeable defect in fully read credits/locks/webhook/view paths; provider transformations/retries partially read.
-- **Blog/listings:** exposed production files read; `publication-model-bounds`; updated media ownership/purge delta has no new confirmed defect.
+- **Blog/listings:** exposed production files read; publish fields now validate against model-declared lengths; updated media ownership/purge delta has no new confirmed defect.
 - **CRM:** exposed files/serializers read; no open CRM finding at the inspected layers.
 - **Forms:** backend paths clean at inspected validation/CSV/retention safeguards; the frontend optional-blank defect is fixed, with component and generated-project browser regression coverage.
 - **Notifications/analytics:** no new qualifying defect in fully read views/services and delivery/webhook/settings paths; provider runtime/retention remains partial/unverified.
@@ -723,3 +696,5 @@ Post-delivery reconciliation: `crm-list-n-plus-one` **resolved** by SA354 (a) �
 Post-delivery reconciliation: `optional-blank-form-fields` **resolved** by SA353 — `buildZodSchema` now lets a non-required field's seeded empty string bypass the typed, length and regex rules while those rules still run for every non-empty value, and a required number is rejected when blank; the generated form's payload keeps the empty string the API accepts. Vitest cases pin the blank optional email/URL/min-length/regex payload and the invalid non-empty controls, and a Chromium fixture against a generated project asserts the untouched optional fields reach the submit API as `""`. Current open **8** (S1 0 · S2 2 · S3 6 · S4 0).
 
 Post-delivery reconciliation: `crm-contact-timestamp-regresses` **resolved** by SA354 (b) — `ContactNote.save` now issues one conditional UPDATE that advances `last_contacted_at` only when it is unset or older than the note, so an interleaved earlier note cannot overwrite a newer interaction time; editing an existing note still leaves recency untouched, and model regressions replay A(t1) → B(t2) → delayed A plus the edit path. Current open **7** (S1 0 · S2 2 · S3 5 · S4 0).
+
+Post-delivery reconciliation: `publication-model-bounds` **resolved** by SA355 — the blog and listings publish services validate titles, tag names, featured-image alt text, locations and generated slugs against the writing model's declared `max_length` before persistence and answer shaped 400 field errors; boundary 200/201, tag 50/51 and generated-slug regressions cover the class, and duplicate-slug 409 handling is unchanged. Current open **6** (S1 0 · S2 2 · S3 4 · S4 0).

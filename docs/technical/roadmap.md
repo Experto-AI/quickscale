@@ -92,12 +92,11 @@ acceptance.
 |---|---|---|---|---|
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
-| SA355 | Validate blog and listing publication bounds | 2 | — | Required |
 | SA356 | Keep social destinations and cached payloads current | 2 | — | Required |
 | SA357 | Allow Compose to reconcile its own running backend | 3 | — | Required |
 | SA359 | Close automated-prompt and documentation discovery gaps | 3 | — | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA355, SA356, SA357, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA356, SA357, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -109,9 +108,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          C          D           E            F            G           H            I            J*     K*      L*     M
 Track 1:          ✓SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
-Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
+Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► ✓SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
 Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA348 (c) (track 1), SA355 (track 2), SA357 (track 3)
+Next ready work: SA348 (c) (track 1), SA356 (a) (track 2), SA357 (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -127,7 +126,7 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | ✓ SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → ✓ SA354 → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests |
+| 2 | ✓ SA348 (b) → ✓ SA354 → ✓ SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests |
 | 3 | ✓ SA347 (b) → ✓ SA350 → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358 ✓; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
@@ -135,7 +134,7 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA348 (c) | yes: SA358 merged | yes | after policy-aligned org UI and session authority controls pass | after review, serialized queue | — |
-| 2 | SA355 | yes: SA354 merged | yes | after publication-boundary controls pass | after review, serialized queue | — |
+| 2 | SA356 (a) | yes: SA355 merged | yes | after social derived-save controls pass | after review, serialized queue | — |
 | 3 | SA357 | yes: SA350 merged | yes | after Compose reconciliation controls pass | after review, serialized queue | — |
 
 Column meanings:
@@ -160,7 +159,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
 | SA350 (a) ✓ | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
-| SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
+| SA355 ✓ | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) ✓ | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
 | SA356 (a) | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
 | SA357 | tech `cli-up-rejects-own-running-port` | 2-full | 3 | SA350 (b) | H |
@@ -296,15 +295,7 @@ a finding closes after its last slice, not its first.
   **Sizing:** session/authorization behavior across browser and backend.
   why → coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; gaps 40, 41; tech `spa-org-selection-session-stale`
 
-- [ ] **SA355 — Validate blog and listing publication bounds. Tier 2-full; Track 2.**
-  **Scope:** validate constrained titles, tags, featured alt, location and generated slugs before
-  persistence, reusing model-owned bounds. No schema change or content rewrite.
-  **Files:** blog and listings services, their API tests.
-  **Acceptance:** named 200/201 and tag 50/51 boundaries yield success or shaped 400 field errors;
-  generated slug limits are covered. Positive control: duplicate-slug 409 remains unchanged.
-  **Dependencies:** queued after SA354 (b).
-  **Sizing:** one bounded validation class across two modules.
-  why → tech `publication-model-bounds`
+- [x] **SA355 — Validate blog and listing publication bounds.**
 
 - [ ] **SA356 — Keep social destinations and cached payloads current. Tier 2-full; Track 2.**
   **Scope:** two slices that serialize social model/admin tests; invalidation remains commit-aware.
