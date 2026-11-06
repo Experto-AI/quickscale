@@ -65,6 +65,10 @@ def _view(request: HttpRequest) -> HttpResponse:
     return HttpResponse("view")
 
 
+def _select_view(request: HttpRequest, org_slug: str) -> HttpResponse:
+    return HttpResponse(f"select:{org_slug}")
+
+
 @pytest.fixture(autouse=True)
 def _configured_django() -> Iterator[None]:
     """Configure minimal Django settings and clear URLconf caches per test."""
@@ -166,6 +170,55 @@ def test_shell_routes_exclude_the_orgs_api_prefix() -> None:
     shell_paths = ["orgs/acme/", "orgs/acme/members/", "orgs/acme/settings/"]
     for shell_path in shell_paths:
         assert any(regex.match(shell_path) for regex in shell_regexes), shell_path
+
+
+def test_org_select_route_is_not_shadowed_by_the_shell() -> None:
+    """The document selection route reaches the orgs module, not the shell."""
+    patterns = compose_managed_urlpatterns(
+        pre_home=[],
+        post_home=[
+            path(
+                "orgs/",
+                include(
+                    (
+                        [
+                            path(
+                                "<slug:org_slug>/select/",
+                                _select_view,
+                                name="select",
+                            )
+                        ],
+                        "quickscale_modules_orgs",
+                    )
+                ),
+            )
+        ],
+        spa=[],
+        react_shell_view=_view,
+        orgs_shell_view=_view,
+    )
+    shell_regexes = [
+        pattern.pattern.regex
+        for pattern in patterns
+        if _marker(pattern).startswith("^orgs")
+    ]
+    assert not any(regex.match("orgs/acme/select/") for regex in shell_regexes)
+
+    root = types.ModuleType(_SHELL_ROOT)
+    root.urlpatterns = patterns  # type: ignore[attr-defined]
+    sys.modules[_SHELL_ROOT] = root
+    set_urlconf(root)
+    clear_url_caches()
+    try:
+        resolved = resolve("/orgs/acme/select/")
+        assert resolved.kwargs == {"org_slug": "acme"}
+        response = resolved.func(
+            RequestFactory().get("/orgs/acme/select/"), **resolved.kwargs
+        )
+        assert response.content.decode() == "select:acme"
+    finally:
+        set_urlconf(None)
+        clear_url_caches()
 
 
 def _shell_route_patterns() -> list[Any]:

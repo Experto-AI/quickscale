@@ -77,3 +77,10 @@ export function buildOrgPath(orgSlug: string, path = ''): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   return `/orgs/${orgSlug}${path ? normalizedPath : ''}`
 }
+
+//: The orgs module's document-navigation selection route records the chosen
+//: organization in the server session before the SPA loads.  A workspace
+//: choice is a full document load, never a client-side route change.
+export function buildOrgSelectPath(orgSlug: string): string {
+  return buildOrgPath(orgSlug, 'select/')
+}

@@ -12,8 +12,8 @@
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
 owner-aware media deletion (SA338), the read-only media inventory (SA339 a), immutable apply intent
 (SA347), publish-context gate coverage (SA351), publication-recovery preservation (SA352),
-first-organization-only SaaS creation (SA348 b), blank optional form fields (SA353) and corrected
-module admission guidance (SA358) are complete.
+first-organization-only SaaS creation and policy-aligned selection (SA348 b, c), blank optional
+form fields (SA353) and corrected module admission guidance (SA358) are complete.
 
 1. The open architecture finding, eight technical findings, two coherence items and four open
    enforcement gaps from the three audits are closed by the required tickets below.
@@ -90,13 +90,12 @@ acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
-| SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
+| SA349 | Paginate organizations and migrate every consumer together | 1 | — | Required |
 | SA356 | Keep social destinations and cached payloads current | 2 | — | Required |
 | SA357 | Allow Compose to reconcile its own running backend | 3 | — | Required |
 | SA359 | Close automated-prompt and documentation discovery gaps | 3 | — | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA356, SA357, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA349, SA356, SA357, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -107,10 +106,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          C          D           E            F            G           H            I            J*     K*      L*     M
-Track 1:          ✓SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
+Track 1:          ✓SA358 ────► ✓SA348 ────► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
 Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► ✓SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
 Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA348 (c) (track 1), SA356 (a) (track 2), SA357 (track 3)
+Next ready work: SA349 (track 1), SA356 (a) (track 2), SA357 (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -125,15 +124,15 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓ SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → ✓ SA354 → ✓ SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests |
+| 1 | ✓ SA358 → ✓ SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme now settle through SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
+| 2 | ✓ SA348 (b) → ✓ SA354 → ✓ SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
 | 3 | ✓ SA347 (b) → ✓ SA350 → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358 ✓; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA348 (c) | yes: SA358 merged | yes | after policy-aligned org UI and session authority controls pass | after review, serialized queue | — |
+| 1 | SA349 | yes: SA348 merged | yes | after the coordinated organization pagination controls pass | after review, serialized queue | — |
 | 2 | SA356 (a) | yes: SA355 merged | yes | after social derived-save controls pass | after review, serialized queue | — |
 | 3 | SA357 | yes: SA350 merged | yes | after Compose reconciliation controls pass | after review, serialized queue | — |
 
@@ -153,7 +152,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA348 (a) ✓ | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | — | C |
 | SA358 ✓ | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | — | D |
 | SA348 (b) ✓ | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
-| SA348 (c) | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
+| SA348 (c) ✓ | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
 | SA354 (a) ✓ | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
 | SA354 (b) ✓ | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
@@ -275,25 +274,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA354 — Bound CRM list queries and preserve contact recency.**
 
-- [ ] **SA348 — Align SaaS creation and selection with the recorded policy. Tier 2-full; Track 2.**
-  **Scope:** follow the one-organization/no-ordinary-switcher decision and resolve the session-staleness
-  defect instead of preserving conflicting selection UI. Three ordered slices:
-  - [x] (a) **Caller/data-policy discovery.** Recorded in the
-    [caller matrix and first-creation contract](../planning/saas-organization-policy-discovery.md).
-  - [x] (b) **First-creation invariant.**
-  - (c) **Policy-aligned UI and session authority (Track 1).** Remove ordinary SaaS switch/create
-    controls from Sidebar/OrgSwitcher and OrgListPage while retaining first onboarding and separately
-    sanctioned operator context. Any retained authorized selection uses full document navigation
-    through the existing session-writing view.
-  **Files:** Sidebar/OrgSwitcher, OrgListPage, their tests, theme adoption instructions.
-  **Acceptance:** both ordinary entry surfaces match the policy; first selection without a session and
-  retained A→B operator/legacy paths reach flat blog/listings/CRM with the selected session and content,
-  tested through actual document/backend behavior, not route changes alone. Negative controls:
-  unresolved existing-member selection refuses clearly, never silently chooses another tenant or
-  rewrites memberships. Positive controls keep onboarding/operator paths for gap 40.
-  **Dependencies:** (c) consumes (b)'s creation/error contract and SA358.
-  **Sizing:** session/authorization behavior across browser and backend.
-  why → coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; gaps 40, 41; tech `spa-org-selection-session-stale`
+- [x] **SA348 — Align SaaS creation and selection with the recorded policy.**
 
 - [x] **SA355 — Validate blog and listing publication bounds.**
 

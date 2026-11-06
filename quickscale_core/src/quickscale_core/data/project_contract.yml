@@ -851,3 +851,19 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current frontend/src/components/forms/FormRenderer.tsx: an untouched non-required field seeded with the empty string passes validation, while every non-empty value still runs its email, URL, number, min_length, max_length and regex rules; a required field still rejects a blank. Without the update, an untouched optional email, URL, min-length or regex field blocks the form before it reaches the server."
       - "Optionally copy the current frontend/src/test/formFields.test.tsx cases that pin the blank-optional payload and the non-empty validation controls. Rebuild the frontend (`pnpm build`) after adopting."
+
+  - id: sa348c-session-backed-org-selection
+    class: manual
+    content_check:
+      targets:
+        - path: "frontend/src/components/orgs/OrgSwitcher.tsx"
+          contains: "Workspace shown in this view."
+        - path: "frontend/src/pages/orgs/OrgListPage.tsx"
+          contains: "buildOrgSelectPath(organization.slug)"
+        - path: "frontend/src/hooks/useModules.ts"
+          contains: "export function buildOrgSelectPath"
+    minimum: "0.89.0"
+    title: "Adopt session-backed organization selection"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/pages/orgs/OrgListPage.tsx, and frontend/src/hooks/useModules.ts: the sidebar shows the organization workspace without a selector or a second-organization create action, and the organizations page opens each workspace through a full document navigation to `/orgs/<slug>/select/` instead of a client-side route change. The select route records the active organization in the server session before flat blog, listings, and CRM content loads."
+      - "Update the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded) so the module's `/orgs/<slug>/select/` route exists, then rebuild the frontend with `pnpm build`. A project that keeps its user-owned surfaces without these checks retains the previous client-side switching behavior and its stale flat-content session."

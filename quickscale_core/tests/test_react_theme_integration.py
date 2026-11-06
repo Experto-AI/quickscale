@@ -403,6 +403,12 @@ class TestReactThemeGeneration:
         org_members = (
             output_path / "frontend" / "src" / "pages" / "orgs" / "OrgMembersPage.tsx"
         ).read_text()
+        org_switcher = (
+            output_path / "frontend" / "src" / "components" / "orgs" / "OrgSwitcher.tsx"
+        ).read_text()
+        org_list = (
+            output_path / "frontend" / "src" / "pages" / "orgs" / "OrgListPage.tsx"
+        ).read_text()
         seam_hooks = (
             output_path / "frontend" / "src" / "quickscaleSeam.hooks.ts"
         ).read_text()
@@ -443,6 +449,15 @@ class TestReactThemeGeneration:
         assert "buildOrgPath" in use_org_navigation
         assert "OrgSwitcher" in sidebar
         assert "useOrgNavigation" in sidebar
+        # The ordinary SaaS surfaces expose no switcher or
+        # second-organization create control.  Opening a workspace is a
+        # document navigation through the session-writing select route.
+        assert "SelectTrigger" not in org_switcher
+        assert "useNavigate" not in org_switcher
+        assert "Create your first organization" in org_switcher
+        assert "buildOrgSelectPath" in org_list
+        assert "href={buildOrgSelectPath(organization.slug)}" in org_list
+        assert "Create organization" not in org_list
         assert 'path="/orgs"' in app_tsx
         assert 'path="/orgs/new"' in app_tsx
         assert 'path="/orgs/:orgSlug"' in app_tsx

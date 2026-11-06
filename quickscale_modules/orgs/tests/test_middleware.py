@@ -15,6 +15,9 @@ from django.test import RequestFactory
 from django.test import override_settings
 from django.utils import timezone
 
+from quickscale_modules_blog.models import Post
+from quickscale_modules_crm.models import Company, Contact
+from quickscale_modules_listings.models import Listing
 from quickscale_modules_orgs._constants import (
     ACTIVE_ORG_SESSION_KEY,
     PENDING_ORG_INVITATION_TOKEN_SESSION_KEY,
@@ -22,6 +25,7 @@ from quickscale_modules_orgs._constants import (
 from quickscale_modules_orgs.current_org import (
     clear_current_org,
     get_current_org,
+    org_scope,
     set_current_org,
 )
 from quickscale_modules_orgs.middleware import TenantMiddleware
@@ -1290,7 +1294,7 @@ def test_org_dashboard_sets_session_org(client, settings) -> None:
 
 
 @pytest.mark.django_db
-def test_org_switcher_updates_session_org(client, settings) -> None:
+def test_org_dashboard_updates_session_org(client, settings) -> None:
     """Navigating between org dashboards updates the session active org."""
     settings.QUICKSCALE_ORGS_MODE = "saas"
     user = get_user_model().objects.create_user(
@@ -1319,6 +1323,174 @@ def test_org_switcher_updates_session_org(client, settings) -> None:
     assert client.session.get(ACTIVE_ORG_SESSION_KEY) == str(org_b.pk)
 
 
+def _seed_flat_content(organization: Organization, label: str) -> None:
+    """Seed one blog, listing, and CRM row under *organization*."""
+    with org_scope(organization):
+        Post.objects.create(
+            organization=organization,
+            title=f"{label} post",
+            content=f"{label} story",
+            status=Post.Status.PUBLISHED,
+        )
+        Listing.objects.create(
+            organization=organization,
+            title=f"{label} listing",
+            status=Listing.Status.PUBLISHED,
+        )
+        company = Company.objects.create(
+            organization=organization,
+            name=f"{label} company",
+        )
+        Contact.objects.create(
+            organization=organization,
+            first_name=label,
+            last_name="Contact",
+            email=f"{label.lower()}@example.com",
+            company=company,
+        )
+
+
+@pytest.mark.django_db
+def test_org_select_route_records_session_before_flat_content(client, settings) -> None:
+    """Document selection sets the session and flat blog/listings/CRM follow it."""
+    settings.QUICKSCALE_ORGS_MODE = "saas"
+    user = get_user_model().objects.create_user(
+        username="selector",
+        email="selector@example.com",
+        password="secret123",
+    )
+    org_a = Organization.objects.create(name="Alpha", slug="alpha")
+    org_b = Organization.objects.create(name="Beta", slug="beta")
+    for organization in (org_a, org_b):
+        OrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role=OrgRole.MEMBER,
+        )
+    _seed_flat_content(org_a, "Alpha")
+    _seed_flat_content(org_b, "Beta")
+    client.force_login(user)
+
+    # First selection: no active organization in the session yet.
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) is None
+    response = client.get(f"/orgs/{org_b.slug}/select/")
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == f"/orgs/{org_b.slug}/"
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) == str(org_b.pk)
+
+    blog = client.get("/blog/")
+    assert blog.status_code == 200
+    assert "Beta post" in blog.content.decode()
+    assert "Alpha post" not in blog.content.decode()
+    listings = client.get("/listings/")
+    assert listings.status_code == 200
+    assert "Beta listing" in listings.content.decode()
+    assert "Alpha listing" not in listings.content.decode()
+    crm = client.get("/crm/dashboard/")
+    assert crm.status_code == 200
+    assert "Beta Contact" in crm.content.decode()
+    assert "Alpha Contact" not in crm.content.decode()
+
+    # Retained legacy A -> B selection: the same document route moves the
+    # session, and the flat content follows it without a client-side org
+    # parameter.
+    response = client.get(f"/orgs/{org_a.slug}/select/")
+
+    assert response.status_code == 302
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) == str(org_a.pk)
+    assert "Alpha post" in client.get("/blog/").content.decode()
+    assert "Beta post" not in client.get("/blog/").content.decode()
+
+
+@pytest.mark.django_db
+def test_org_select_route_refuses_non_member_without_changing_session(
+    client, settings
+) -> None:
+    """A non-member selection is refused and never rewrites the active org."""
+    settings.QUICKSCALE_ORGS_MODE = "saas"
+    user = get_user_model().objects.create_user(
+        username="non-member-selector",
+        email="non-member-selector@example.com",
+        password="secret123",
+    )
+    org_a = Organization.objects.create(name="Alpha", slug="alpha")
+    org_b = Organization.objects.create(name="Beta", slug="beta")
+    OrganizationMembership.objects.create(
+        user=user,
+        organization=org_a,
+        role=OrgRole.MEMBER,
+    )
+    client.force_login(user)
+    client.get(f"/orgs/{org_a.slug}/select/")
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) == str(org_a.pk)
+
+    response = client.get(f"/orgs/{org_b.slug}/select/")
+
+    assert response.status_code == 403
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) == str(org_a.pk)
+    assert client.get("/").content.decode().startswith(f"{org_a.slug}|")
+
+
+@pytest.mark.django_db
+def test_org_select_route_refuses_unknown_org(client, settings) -> None:
+    """An unknown slug fails closed without touching the session."""
+    settings.QUICKSCALE_ORGS_MODE = "saas"
+    user = get_user_model().objects.create_user(
+        username="unknown-selector",
+        email="unknown-selector@example.com",
+        password="secret123",
+    )
+    client.force_login(user)
+
+    response = client.get("/orgs/missing/select/")
+
+    assert response.status_code == 403
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) is None
+
+
+@pytest.mark.django_db
+def test_org_select_route_is_hidden_in_solo_mode(client, settings) -> None:
+    """Solo mode keeps the org management routes hidden."""
+    settings.QUICKSCALE_ORGS_MODE = "solo"
+    user = get_user_model().objects.create_user(
+        username="solo-selector",
+        email="solo-selector@example.com",
+        password="secret123",
+    )
+    organization = Organization.objects.create(name="Solo", slug="solo")
+    OrganizationMembership.objects.create(
+        user=user,
+        organization=organization,
+        role=OrgRole.MEMBER,
+    )
+    client.force_login(user)
+
+    response = client.get(f"/orgs/{organization.slug}/select/")
+
+    assert response.status_code == 404
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) is None
+
+
+@pytest.mark.django_db
+def test_org_select_route_allows_platform_operator(client, settings) -> None:
+    """The separately sanctioned superuser operator path can select an org."""
+    settings.QUICKSCALE_ORGS_MODE = "saas"
+    operator = get_user_model().objects.create_superuser(
+        username="operator-selector",
+        email="operator-selector@example.com",
+        password="secret123",
+    )
+    organization = Organization.objects.create(name="Operator", slug="operator")
+    client.force_login(operator)
+
+    response = client.get(f"/orgs/{organization.slug}/select/")
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == f"/orgs/{organization.slug}/"
+    assert client.session.get(ACTIVE_ORG_SESSION_KEY) == str(organization.pk)
+
+
 # ---------------------------------------------------------------------------
 # T1.3 — Narrowed management-path bypass (caller parity)
 # ---------------------------------------------------------------------------
@@ -1335,6 +1507,7 @@ def test_org_switcher_updates_session_org(client, settings) -> None:
         "/orgs/acme/members/invite/",
         "/orgs/acme/members/invitations/00000000-0000-0000-0000-000000000000/revoke/",
         "/orgs/acme/settings/",
+        "/orgs/acme/select/",
         "/orgs/invitations/00000000-0000-0000-0000-000000000000/accept/",
         # VIEW-AS debug paths — must bypass org resolution
         "/orgs/acme/debug/view-as/",

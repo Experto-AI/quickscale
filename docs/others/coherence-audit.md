@@ -204,17 +204,18 @@ items:
     reopening_basis: "prior closure missed orgs; no new source regression asserted"
   - id: saas-workspace-selection-policy
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: P
     cost: ["tax", "ambiguity"]
     population: saas-selection-ui
-    members_affected: ["OrgSwitcher", "OrgListPage"]
+    members_affected: null
     rule_ref: "decisions.md:162-174,705"
-    check: {kind: conformance, state: proposed, model: contract-based}
+    check: {kind: conformance, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-04"
-    last_verified: "2026-11-04"
+    last_verified: "2026-11-06"
+    resolution: "The ordinary sidebar selector and second-create action are gone; first onboarding, operator selection and retained legacy memberships use the orgs module's document selection route before flat content."
   - id: saas-organization-creation-cardinality
     kind: rule-violation
     status: resolved
@@ -657,28 +658,26 @@ gaps:
   - {id: 32, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 34, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 37, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 40, state: open, evidence: observed-in-source, remedy: proposed}
 counts:
-  confirmed_open: 2
+  confirmed_open: 1
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 4
+  open_enforcement_gaps: 3
   collisions: 0
 ```
 
-`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. Both open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
+`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. The one open item has source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
 
 ## 3. Summary table
 
-**Two unique confirmed open items**; overlapping cost totals: **defect 0, collision 0, tax 2, ambiguity 2**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Four unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
+**One unique confirmed open item**; overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Three unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---:|---|
 | 1 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
-| 2 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; change set not prescribed | accepted / source-confirmed |
 
-The organization collection contract now leads the open set. Terminal cancellation, failed provider reconciliation, publish-context coverage, first-organization creation and module admission guidance are resolved (SA350, SA351, SA348 b, SA358) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
+The organization collection contract remains the only open item. Organization selection policy, terminal cancellation, failed provider reconciliation, publish-context coverage, first-organization creation and module admission guidance are resolved (SA348 c, SA350, SA351, SA348 b, SA358) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
 
 ## 4. Aspect sections
 
@@ -884,11 +883,11 @@ All 25 partition 20+1+1+2+1. **Already consistent:** generated projections follo
 
 | Effective ordinary SaaS selection surface / state | Members / count | Source |
 |---|---|---|
-| present sidebar organization selector/New action | OrgSwitcher / 1 | Theme `components/orgs/OrgSwitcher.tsx:15-75`; mounted `components/layout/Sidebar.tsx:85-88` |
-| present workspace-choice page/create action | OrgListPage / 1 | Theme `pages/orgs/OrgListPage.tsx:37-45,86` |
+| present: active organization shown without a selector or New action | OrgSwitcher / 1 | Theme `components/orgs/OrgSwitcher.tsx`; mounted `components/layout/Sidebar.tsx` |
+| present: workspace opening through the document select route; no ordinary create action | OrgListPage / 1 | Theme `pages/orgs/OrgListPage.tsx`; orgs `orgs/<slug>/select/` view |
 | authoritative reusable policy: one ordinary-user org, no switcher | Applies to both / 2 | `decisions.md:162-174,705`; `organizations.md:155,581,687` |
 
-**Already consistent:** selected client calls share `useApi.ts` JSON/error/CSRF handling; loading/error/empty/success were read on org list. **Item:** `saas-workspace-selection-policy`. **Exceptions:** solo hides this selector; operator VIEW-AS is separately sanctioned, not an exception for ordinary SaaS users. **Unknowns:** whole theme accessibility, stale/account races, all mutation states and custom project themes. No security behavior is asserted here.
+**Already consistent:** selected client calls share `useApi.ts` JSON/error/CSRF handling; loading/error/empty/success were read on org list. **Items:** none. **Exceptions:** solo hides these surfaces; operator VIEW-AS is separately sanctioned, not an exception for ordinary SaaS users; a legacy multi-membership account retains the organizations page's document-navigation selection. **Unknowns:** whole theme accessibility, stale/account races, all mutation states and custom project themes. No security behavior is asserted here.
 
 **Q:** module translation is inert under explicit English-only rule 14. Theme browser locale dates and Django-rendered dates are different presentation contexts; no common mandatory formatting rule was found. Frontend Q remains partial, not silently inert.
 
@@ -996,15 +995,15 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ### Item 5: P — ordinary SaaS selection UI must conform to the recorded membership decision
 
-**ID / kind / status:** `saas-workspace-selection-policy` · rule-violation · open. **Population/context:** two ordinary-user SaaS selection surfaces under one explicit reusable decision; Table P.1. Both violate the rule; unanimous implementation does not override a declared contract.
+**ID / kind / status:** `saas-workspace-selection-policy` · rule-violation · resolved (2026-11-06). **Population/context:** two ordinary-user SaaS selection surfaces under one explicit reusable decision; Table P.1. Both surfaces originally violated the rule; the generated theme now follows the session-authority contract.
 
-**Difference and cost — tax, ambiguity.** The sidebar selector and workspace-choice page invite ordinary users to select/create workspaces, while `decisions.md:164-174,705` and `organizations.md:155,581,687` explicitly promise one organization and no user-facing switcher. An author extending generated navigation must choose between contradictory current examples and the recorded product policy; current source tests even expect switching. Solo-mode hiding and operator VIEW-AS do not explain ordinary SaaS rendering. This item concerns product/authoring coherence; no security behavior is described here.
+**Current state — resolved.** The sidebar's `OrgSwitcher` shows the active organization's name and offers no selector, no workspace list, and no second-organization create action; its only create link appears while the account has no membership (first onboarding). `OrgListPage` no longer offers a create action for a member account and opens each workspace through a full document navigation to `/orgs/<slug>/select/`, which the orgs module handles with its membership-scoped `OrgSelectView`: it records `ACTIVE_ORG_SESSION_KEY` and redirects to the organization page, so flat blog, listings, and CRM content resolve the selected organization. A legacy multi-membership account keeps that document path for each retained membership; no membership row is created, rewritten, or deleted.
 
 **Declared/recommended rule (existing):** Ordinary-user generated SaaS UI follows the recorded single-organization/session-authority policy and exposes no organization switcher. Operator VIEW-AS stays a separately sanctioned operator context. Enabling multi-organization UX requires an explicit replacement decision and its full contract; the audit does not make that decision or accept the divergence.
 
-**Enforcement:** present tests pin switcher rendering (`orgComponents.test.tsx:144`; `test_react_theme_integration.py:444`) rather than the policy. Proposed policy-based render/registration checks reject ordinary SaaS selection controls, accept required first-organization onboarding and operator-only debugging, and cover both Sidebar and OrgListPage entry paths. Discovering components by name alone cannot prove semantics; theme change review must classify new organization controls. Existing state observed-in-source, proposed controls unrun; gap 40.
+**Enforcement:** `orgComponents.test.tsx` asserts the sidebar renders no combobox, New action, or create link for a member account and shows the active organization; `orgListPage.test.tsx` asserts the organizations page has no member-account create action and its workspace links target the document select route; `test_react_theme_integration.py` pins the generated components. `test_middleware.py` exercises first selection without a session, retained A→B selection, flat blog/listings/CRM content after each selection, non-member/unknown-slug refusal with an unchanged session, solo-mode hiding and the superuser operator path. The focused orgs integration suite and the generated theme's Vitest suite passed on 2026-11-06; the full release gate is not claimed here. Gap 40 is closed.
 
-**Migration / acceptance:** theme/orgs contract maintainer roles align both surfaces and existing-member onboarding/API assumptions with the recorded decision; inspect all creation consumers before changing membership behavior. Retain legitimate initial onboarding. Existing user-owned themes require manual adoption guidance; do not silently delete persisted memberships or reinterpret them in this audit. Acceptance: both ordinary surfaces and valid onboarding/operator cases reviewed and exercised under the chosen recorded policy. If maintainers intentionally replace that decision, update consumers and tests in the same release; until then this remains a violation. **Confidence:** high for the two UI surfaces and authority; no deployment assertion. **Hand-off:** companion technical behavior remains separately owned; safe coherence lead only, no new structural finding inferred.
+**Migration / acceptance:** theme/orgs contract maintainer roles aligned both surfaces and retained legitimate initial onboarding. Existing user-owned themes keep their files until they adopt the current theme components and the orgs module route; the release note carries that step. No persisted memberships were reinterpreted. **Confidence:** high for the two UI surfaces, the document route and the session/flat-content behavior; no deployment assertion. **Hand-off:** none — resolved. The original 2026-11-04 observation and its `last_verified` remain in the reconciliation log.
 
 ### Item 6: D — ordinary-user organization creation must preserve the membership policy
 
@@ -1034,14 +1033,13 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ## 6. Proposed rules
 
-No new behavioral convention is proposed: the two open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
+No new behavioral convention is proposed: the one open item audits an existing recorded rule. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following is a **proposed enforcement policy**, not a team decision:
 
 - Discover/classify first-class collection GETs and verify paging outcomes, rather than validating only paginator declarations that happen to exist.
-- Require theme review/tests to bind ordinary-user organization controls to the recorded membership policy.
 
 ## 7. Enforcement gaps
 
-**Four unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 38 with the billing command behavioural controls, gap 39 with the corrected guide and named admission-contract review, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**Three unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 38 with the billing command behavioural controls, gap 39 with the corrected guide and named admission-contract review, gap 40 with the policy-aligned theme tests and document selection route, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1051,11 +1049,11 @@ No new behavioral convention is proposed: the two open items audit existing reco
 | 36 | closed | The registry schema rejects a local+hosted omission before projection; accepting controls cover all-four membership and valid single-context gates, and both formerly omitted commands run in the publish workflow | publish-context-conformance |
 | 37 | open | Pagination checks validate only declared classes/attributes; omission passes. Discover collection roles and test empty-past-end, accept composite documents | http-api-shape |
 | 38 | closed | The billing command returns operational errors after the retained progress and summary, while live/pending refusals stay successful; the command suite covers provider failure followed by later progress, dry-run failure and the positive controls | command-failure-exit-contract |
-| 40 | open | UI tests require ordinary switcher rendering in conflict with the recorded decision. Bind tests/review to policy with onboarding/operator positive controls | saas-workspace-selection-policy |
+| 40 | closed | The generated theme tests require the active organization without a selector, no member-account create action, and document selection; the orgs controls cover onboarding, legacy A→B, flat content, refusal and the operator path | saas-workspace-selection-policy |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35, 36, 38 and 39 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35, 36, 38, 39 and 40 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these four.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these three.
 
 ## 8. Consistent by design
 
@@ -1127,6 +1125,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
+| 2026-11-06 — `saas-workspace-selection-policy` | resolved — the generated SaaS sidebar shows the active organization without a selector or New action, `OrgListPage` removes the member-account create action and opens workspaces through the orgs module's `/orgs/<slug>/select/` document route, which records the session before flat content; first onboarding, legacy A→B, non-member refusal, solo hiding and the superuser path are covered by the focused orgs integration and generated-theme Vitest suites; original last_verified "2026-11-04" |
 | 2026-11-06 — `saas-organization-creation-cardinality` | resolved — shared `OrgCreateForm.save` locks the acting user row, rechecks membership and refuses an existing member; both transports map the refusal; first-create, second-create/concurrency, invitation and admin controls landed; the full orgs integration suite passed on 2026-11-06; original last_verified "2026-11-04" |
 | 2026-11-06 — `module-manifest-absence-guidance` | resolved — SA358 corrected the obsolete manifest-less compatibility promise and added the named admission-contract review; the review covers valid-present, incomplete-present, absent-directory and historical-content cases against `manifest/loader.py:513-545` and the extension checklist; doc checks pass; original last_verified "2026-11-04" |
 | 2026-11-04 — `planning-naming-doc-unindexed` | unverified — prior resolved retained; docs/index.md:48 link present; gap 34 proposed guard unrun; original last_verified "2026-11-04" |
@@ -1187,7 +1186,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | 2026-11-06 — `publish-context-conformance` | resolved — SA351 added both publish memberships and metadata; the schema implication, projection currency, gate-suite, and roadmap controls pass; both commands are in the tagged publish path |
 | 2026-11-06 — `command-failure-exit-contract` | resolved — billing keeps later organization progress and the summary, then raises `CommandError` for provider lookup failures, malformed provider responses and other actual errors; live/pending reservations and successful dry-run remain successful outcomes; the focused command suite passes |
 
-New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `command-failure-exit-contract`, `saas-organization-creation-cardinality` and `module-manifest-absence-guidance` are recorded in §12.
+New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `command-failure-exit-contract`, `saas-organization-creation-cardinality`, `saas-workspace-selection-policy` and `module-manifest-absence-guidance` are recorded in §12.
 
 ### Retained historical reconciliation (verbatim archival context)
 

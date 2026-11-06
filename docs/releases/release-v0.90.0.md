@@ -22,6 +22,10 @@ major-version change that touches the generated form schema.
 - **Untouched optional form fields submit.** A generated React form accepts a blank optional email,
   URL, minimum-length or regex field instead of blocking the submission, while required blanks and
   invalid non-empty values still fail.
+- **Organization selection is session-backed.** The generated SaaS shell shows the active
+  organization without a switcher and offers no second-organization create action; opening a
+  workspace is a full document navigation through `/orgs/<slug>/select/`, which records the active
+  organization before the SPA loads, so flat blog, listings, and CRM content follow it.
 - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
   `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
   automation run without reproducing a keystroke sequence.
@@ -46,6 +50,13 @@ major-version change that touches the generated form schema.
   active-organization session unchanged. Invitation acceptance, Django admin, and
   `quickscale_orgs_create_site_org` remain separate operator or invitation paths.
 
+- **Ordinary workspace switching leaves the generated shell.** Fresh `showcase_react` generations
+  show the active organization without a selector and remove the organizations page's create
+  action. A retained legacy multi-membership account opens a workspace through the document route
+  `/orgs/<slug>/select/`, which records the session before the SPA reloads. Existing projects keep
+  their user-owned theme files until they adopt `OrgSwitcher.tsx`, `OrgListPage.tsx`,
+  `useModules.ts`, and the current orgs module mount.
+
 ## Upgrade steps
 
 1. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
@@ -62,3 +73,7 @@ major-version change that touches the generated form schema.
 5. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
    optional field submits its empty string while required blanks and invalid non-empty values still
    fail, then rebuild the frontend with `pnpm build`.
+6. Compare and adopt the current `frontend/src/components/orgs/OrgSwitcher.tsx`,
+   `frontend/src/pages/orgs/OrgListPage.tsx`, and `frontend/src/hooks/useModules.ts` to remove the
+   ordinary workspace selector and route workspace opening through the orgs module's
+   `/orgs/<slug>/select/` document path; update the embedded orgs module so the route exists.

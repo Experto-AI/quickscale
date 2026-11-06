@@ -568,6 +568,7 @@ answer 404 there, apart from the superuser VIEW-AS debug routes.
 ```
 /orgs                   → OrgListPage
 /orgs/new               → OrgCreatePage
+/orgs/:slug/select      → Server document route: records the active org session, then redirects to /orgs/:slug
 /orgs/:slug             → OrgDashboardPage  (rendered inside OrgLayout)
 /orgs/:slug/blog        → BlogPage (SaaS org-context page; `/blog` redirects here)
 /orgs/:slug/listings    → ListingsPage (SaaS org-context page; `/listings` redirects here)
@@ -580,7 +581,7 @@ answer 404 there, apart from the superuser VIEW-AS debug routes.
 
 **Note:** The generated `showcase_react` SaaS surface keeps org-management pages under `/orgs/:orgSlug/...`, serves CRM and forms at flat routes, and uses legacy redirect shims (`/blog`, `/listings`, `/settings`) to land the user on the active-org route when needed. Billing remains Django-page navigation (`/billing/dashboard/`, `/billing/pricing/`) rather than a generated React billing page.
 
-`OrgLayout` is a React wrapper that injects `orgSlug` from `useParams()` into the generated org pages. No org switcher is rendered in the user-facing UI — regular users belong to exactly one org. VIEW-AS (superuser-only) provides the debug path for operators; see [decisions.md §Module & Theme Architecture](./decisions.md#module-theme-architecture).
+`OrgLayout` is a React wrapper that injects `orgSlug` from `useParams()` into the generated org pages. No org switcher is rendered in the user-facing UI — regular users belong to exactly one org, the sidebar shows the active organization without a selector, and the organizations page offers no second-organization create action. Opening a workspace is a full document navigation to `/orgs/<slug>/select/`, which records the active organization in the server session before the SPA loads; an existing multi-membership account uses the same retained document path for each membership. VIEW-AS (superuser-only) provides the separate operator debug path; see [decisions.md §Module & Theme Architecture](./decisions.md#module-theme-architecture).
 
 #### Solo mode
 

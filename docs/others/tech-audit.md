@@ -68,30 +68,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       ]
     },
     {
-      "id": "spa-org-selection-session-stale",
-      "severity": "S2",
-      "category": "I",
-      "title": "Workspace navigation leaves the server using the previous organization",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/components/orgs/OrgSwitcher.tsx",
-        "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/pages/orgs/OrgListPage.tsx",
-        "quickscale_modules/orgs/src/quickscale_modules_orgs/_api_views.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04",
-      "fix_files": [
-        "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/components/orgs/OrgSwitcher.tsx",
-        "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/pages/orgs/OrgListPage.tsx",
-        "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/test/orgComponents.test.tsx",
-        "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/test/orgListPage.test.tsx"
-      ]
-    },
-    {
       "id": "cli-up-rejects-own-running-port",
       "severity": "S3",
       "category": "VI",
@@ -273,12 +249,11 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 2 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 1 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-capture-records-unapplied-migrations` | S2 | IX | Backup metadata claims installed migrations were applied | Small | High | new |
-| `spa-org-selection-session-stale` | S2 | I | Workspace navigation leaves the server using the previous organization | Small | High | new |
 | `cli-up-rejects-own-running-port` | S3 | VI | Incremental Docker apply rejects its own running backend | Small | High | new |
 | `social-cache-bulk-invalidation` | S3 | I | Admin bulk deletion leaves deleted social content cached | Small | High | carried (promoted) |
 | `social-save-update-fields-derived-state` | S3 | I | Partial social URL saves retain stale public destinations | Small | High | new |
@@ -306,26 +281,7 @@ Open: **S1 0 · S2 2 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID prom
 - **Deliberate?** No justification found; directory hashing is deliberate, its equivalence to applied state is not. Long-standing collector behavior.
 
 
-### Finding 2: Workspace navigation leaves the server using the previous organization
-
-**ID:** `spa-org-selection-session-stale` · **Status:** open
-
-- **Severity:** S2 · High × Common; zero unverified preconditions · generated SaaS React projects · violates session-authoritative tenant selection and presents one workspace while flat module routes serve another. No membership bypass is claimed.
-- **Category / Confidence:** I · High: rendered switcher/list links, detail API, session writers and blog/listings/CRM sinks traced; independent cold verification.
-- **Location:** `OrgSwitcher.tsx:54`, `OrgListPage.tsx:87`; orgs `_api_views.py:114–157`; `_view_org_management.py:361–372`; `middleware.py:176–199`.
-- **Defect:** Both workspace selectors perform SPA navigation, bypassing the document view that writes the active-org session. Detail JSON returns the URL-selected org but never changes the session.
-- **Failure scenario:** Create/join organizations A and B, leave session active A, select B in the generated switcher, then open Blog → View Blog or the flat CRM workspace. B's dashboard metadata loads, while the subsequent content request still uses A. With no selected session, flat module navigation redirects back to org selection. Paper browser/request replay.
-- **Evidence:** Switcher calls `navigate(buildOrgPath(slug))`; list uses `<Link to={buildOrgPath(organization.slug)}>`. Only document `OrgDashboardView.get` writes the session for selection; flat-content middleware reads that session.
-- **Refutation:** Full document navigation already works, but React Router avoids it. Docs say one org/no user switcher; live `Sidebar` renders the switcher for SaaS users, create permits multiple memberships and API lists them. Thus that stale prose cannot make this path dead. The switcher test asserts only the changed browser route.
-- **Fix:** Use full document navigation for both workspace-selection controls so the existing authorized document view sets the session before flat module access. **Effort:** Small.
-- **Fix files:** the two frontend selectors and their browser/session integration tests. **Depends on:** none.
-- **Verification:** Real generated frontend with A selected: switch to B through each control, open flat blog/listings/CRM, assert B content and session. Include first selection with no active-org session.
-- **Fix risk:** Selection reloads the document and discards unsaved page state; preserve existing membership checks. No new tenant header or session-on-GET API contract is necessary.
-- **Detection signal:** Dashboard org slug disagrees with subsequent content; missing-session users loop back to organization selection.
-- **Deliberate?** No justification for session/UI mismatch. The document view explicitly explains its session write. Existing route-only test masks the failure.
-
-
-### Finding 3: Incremental Docker apply rejects its own running backend
+### Finding 2: Incremental Docker apply rejects its own running backend
 
 **ID:** `cli-up-rejects-own-running-port` · **Status:** open
 
@@ -334,7 +290,7 @@ Open: **S1 0 · S2 2 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Recognize the same project's existing port owner or delegate publication conflict detection to Compose; test running-own-backend succeeds and unrelated process conflict remains clear. **Effort:** Small. **Confidence:** High, source/paper trace; no Docker execution. **Depends on:** none. Long-standing port check (`3483bac43`).
 
 
-### Finding 4: Admin bulk deletion leaves deleted social content cached
+### Finding 3: Admin bulk deletion leaves deleted social content cached
 
 **ID:** `social-cache-bulk-invalidation` · **Status:** open
 
@@ -343,7 +299,7 @@ Open: **S1 0 · S2 2 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
 
 
-### Finding 5: Partial social URL saves retain stale public destinations
+### Finding 4: Partial social URL saves retain stale public destinations
 
 **ID:** `social-save-update-fields-derived-state` · **Status:** open
 
@@ -352,7 +308,7 @@ Open: **S1 0 · S2 2 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Include derived fields when their inputs are partially saved, respecting empty update_fields no-op; reload then assert public link/embed payload reflects the new URL. **Effort:** Small. **Confidence:** High, end-to-end source plus Django6.0 update_fields semantics. **Depends on:** none. Fix risk: avoid accidentally persisting unrelated in-memory edits.
 
 
-### Finding 6: Backup subprocess changes valid database passwords
+### Finding 5: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -367,7 +323,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 
 | Population | Authentication / authorization / object scope | Input / output / CSRF | Resource controls | Atomicity / audit / exceptions |
 |---|---|---|---|---|
-| Org HTML/JSON management | V LoginRequired/session auth; OrgRoleMixin/API base; member/invite identifiers constrained to org | V Mapping/forms/allowlists; template encoding; session CSRF | V invite user/org throttles; U gateway/global limits | V org/invite locks; once-only acceptance; U comprehensive write audit; `spa-org-selection-session-stale` session binding |
+| Org HTML/JSON management | V LoginRequired/session auth; OrgRoleMixin/API base; member/invite identifiers constrained to org | V Mapping/forms/allowlists; template encoding; session CSRF | V invite user/org throttles; U gateway/global limits | V document selection writes the session before flat content; V org/invite locks; once-only acceptance; U comprehensive write audit |
 | Tenant scopes / scoped query consumers | V manager ContextVar + FORCE-RLS; current session membership rechecked; operator explicit | N/A transport checks on internal helper; V caller-role checks on request entry | N/A no outbound work in scope primitive | V HTTP finally resets; U host caller context |
 | Auth profile/delete | V self-object + login; deletion owner/provider guards | V profile allowlist, allauth email route, CSRF; deliberate reauth watch | U external allauth/proxy throttles not re-proven; provider deadlines sampled | V deletion coordination/owner locks; U full retention/provider policy |
 | Billing APIs | V session + owner permission; organization-filtered reads/writes | V explicit payload handling, CSRF; N/A caller price authority (plan loaded server-side) | V pagination; U complete SDK/proxy total deadlines | V credit/org locks, reference uniqueness, checkout reservations/provider keys; event history |
@@ -391,15 +347,14 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 
 1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
 2. Busy-own-port handling is one independent CLI PR after removal dependency pruning/rollback landed with its applied-project regression.
-3. Workspace navigation is one frontend PR across both selectors.
-4. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
-5. Password preservation is the Trivial quick win.
+3. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
+4. Password preservation is the Trivial quick win.
 
 No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
 
 ## Per-subsystem verdicts
 
-- **Org/tenant core:** exposed scope/permission/middleware/control-plane files read fully; UI session-binding defect. Deletion internals only partially read.
+- **Org/tenant core:** exposed scope/permission/middleware/control-plane files read fully; the document selection route now writes the session before flat content. Deletion internals only partially read.
 - **Auth:** profile/deletion entry paths clean for inspected invariants; underlying provider cleanup sampled, no blanket whole-module verdict.
 - **Billing:** no new closeable defect in fully read credits/locks/webhook/view paths; provider transformations/retries partially read.
 - **Blog/listings:** exposed production files read; publish fields now validate against model-declared lengths; updated media ownership/purge delta has no new confirmed defect.
@@ -440,7 +395,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 
 - Real PostgreSQL role-separated recovery fixture coverage: applied migration identity and forward restore are now exercised in `quickscale_modules/backups/tests/test_restore_drill.py`.
 - Same-project running-container fixture covers `cli-up-rejects-own-running-port`.
-- Browser/session test must cross SPA selection and flat backend content (`spa-org-selection-session-stale`); route-only assertions miss it. Table-driven blank/required/typed field tests cover the form class.
+- The orgs middleware suite crosses first and retained document selection into flat blog, listings and CRM content; the generated-theme Vitest suite pins the no-switcher surfaces. Table-driven blank/required/typed field tests cover the form class.
 - Constant query-count checks plus timestamp interleaving assertion catch the two CRM findings. Boundary-field tests cover the collapsed publication class.
 - Public-model save(update_fields) and actual default admin delete action regressions cover both social findings. The synthetic password-preservation check catches the remaining local defect.
 
@@ -486,7 +441,7 @@ No new team answers were supplied. Historical “no delegated staff/no live uplo
 
 ## Coherence hand-offs
 
-- `organizations.md` says regular users have exactly one org and no switcher, while Sidebar/API/create implement multiple-org selection; the behavioral defect is `spa-org-selection-session-stale`, and policy prose should reconcile with that fix.
+- The org selection surfaces now follow `organizations.md` and the recorded one-organization policy: the generated sidebar shows the active organization without a selector, and workspace opening uses the orgs module document route that records the session before flat content.
 - Core/developer command groups outside plan/apply/update/remove still use raw operator prompts. No new consequential divergence proven; companion coherence audit owns the consistency decision.
 - Existing companion handoffs for read-only admin computed fields, unmatched webhook policy, generated email fallback and tenant-admin default remain resolved at inspected mechanisms; operator authority and no-webhook-throttle choices retain their documented premises.
 
@@ -698,3 +653,5 @@ Post-delivery reconciliation: `optional-blank-form-fields` **resolved** by SA353
 Post-delivery reconciliation: `crm-contact-timestamp-regresses` **resolved** by SA354 (b) — `ContactNote.save` now issues one conditional UPDATE that advances `last_contacted_at` only when it is unset or older than the note, so an interleaved earlier note cannot overwrite a newer interaction time; editing an existing note still leaves recency untouched, and model regressions replay A(t1) → B(t2) → delayed A plus the edit path. Current open **7** (S1 0 · S2 2 · S3 5 · S4 0).
 
 Post-delivery reconciliation: `publication-model-bounds` **resolved** by SA355 — the blog and listings publish services validate titles, tag names, featured-image alt text, locations and generated slugs against the writing model's declared `max_length` before persistence and answer shaped 400 field errors; boundary 200/201, tag 50/51 and generated-slug regressions cover the class, and duplicate-slug 409 handling is unchanged. Current open **6** (S1 0 · S2 2 · S3 4 · S4 0).
+
+Post-delivery reconciliation: `spa-org-selection-session-stale` **resolved** by SA348 (c) — the generated SaaS sidebar shows the active organization without a selector or second-create action, and workspace opening is a full document navigation to the orgs module's `/orgs/<slug>/select/` route, which resolves membership, writes the active-organization session and redirects before the SPA loads; the orgs middleware suite covers first selection without a session, retained A→B selection, flat blog/listings/CRM content after each selection, non-member and unknown-slug refusal with an unchanged session, solo-mode hiding and the superuser operator path. The generated theme's Vitest suite pins the no-switcher surfaces. Current open **5** (S1 0 · S2 1 · S3 4 · S4 0).

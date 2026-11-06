@@ -128,6 +128,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `/orgs/api/` succeeds only while the account has no organization membership; a second create
     returns a shaped validation error, writes no organization or membership rows, and leaves the
     active-organization session unchanged.
+  - **Organization selection keeps the server in sync.** The generated SaaS shell no longer
+    offers a workspace switcher or a second-organization create action; opening a workspace is a
+    full document navigation through `/orgs/<slug>/select/`, which records the active organization
+    before the SPA loads so flat blog, listings, and CRM content follow it.
   - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
     that declares local and hosted contexts without the publish context, and the publish workflow
     runs the module app-declaration check and the registered script-gate suites.
