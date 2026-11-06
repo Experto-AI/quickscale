@@ -2111,18 +2111,122 @@ def test_saas_org_api_list_returns_memberships(client, settings) -> None:
     response = client.get("/orgs/api/")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "organizations": [
-            {
-                "id": str(organization.id),
-                "name": "Echo",
-                "slug": "echo",
-                "is_personal": False,
-                "role": OrgRole.MEMBER,
-                "role_label": "Member",
-            }
-        ]
-    }
+    assert response.json() == [
+        {
+            "id": str(organization.id),
+            "name": "Echo",
+            "slug": "echo",
+            "is_personal": False,
+            "role": OrgRole.MEMBER,
+            "role_label": "Member",
+        }
+    ]
+
+
+@pytest.mark.django_db
+def test_saas_org_api_list_pages_deterministically_without_losing_memberships(
+    client, settings
+) -> None:
+    """Pages are bounded, ordered, disjoint, and terminate with an empty page."""
+    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE = 2
+    user = get_user_model().objects.create_user(
+        username="paginated-api",
+        email="paginated-api@example.com",
+        password="secret123",
+    )
+    organizations = [
+        Organization.objects.create(name=name, slug=name.lower())
+        for name in ("Echo", "Alpha", "Delta", "Charlie", "Bravo")
+    ]
+    for organization in organizations:
+        OrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role=OrgRole.MEMBER,
+        )
+    client.force_login(user)
+
+    pages = [client.get("/orgs/api/", {"page": page}) for page in range(1, 5)]
+
+    assert [response.status_code for response in pages] == [200, 200, 200, 200]
+    page_names = [[entry["name"] for entry in response.json()] for response in pages]
+    assert page_names == [
+        ["Alpha", "Bravo"],
+        ["Charlie", "Delta"],
+        ["Echo"],
+        [],
+    ]
+    page_slugs = [
+        [entry["slug"] for entry in response.json()] for response in pages[:3]
+    ]
+    flattened = [slug for page in page_slugs for slug in page]
+    assert len(flattened) == len(set(flattened)) == len(organizations)
+    assert set(flattened) == {organization.slug for organization in organizations}
+
+
+@pytest.mark.django_db
+def test_saas_org_api_list_orders_equal_names_by_organization_id(
+    client, settings
+) -> None:
+    """A name tie is broken by the organization id so page boundaries stay stable."""
+    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE = 1
+    user = get_user_model().objects.create_user(
+        username="tiebreak-api",
+        email="tiebreak-api@example.com",
+        password="secret123",
+    )
+    organizations = [
+        Organization.objects.create(name="Same Name", slug=f"same-name-{index}")
+        for index in range(2)
+    ]
+    for organization in organizations:
+        OrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role=OrgRole.MEMBER,
+        )
+    client.force_login(user)
+
+    first = client.get("/orgs/api/", {"page": 1}).json()
+    second = client.get("/orgs/api/", {"page": 2}).json()
+
+    expected_ids = [
+        str(organization.id)
+        for organization in sorted(
+            organizations, key=lambda organization: organization.id
+        )
+    ]
+    assert [first[0]["id"], second[0]["id"]] == expected_ids
+
+
+@pytest.mark.django_db
+def test_saas_org_api_list_ignores_a_client_page_size(client, settings) -> None:
+    """The manifest-owned page size is the only size source (rule 9)."""
+    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE = 2
+    user = get_user_model().objects.create_user(
+        username="page-size-api",
+        email="page-size-api@example.com",
+        password="secret123",
+    )
+    for index in range(3):
+        organization = Organization.objects.create(
+            name=f"Page Size {index}",
+            slug=f"page-size-{index}",
+        )
+        OrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role=OrgRole.MEMBER,
+        )
+    client.force_login(user)
+
+    response = client.get("/orgs/api/", {"page": 1, "page_size": 100})
+
+    assert response.status_code == 200
+    assert len(response.json()) == 2
 
 
 @pytest.mark.django_db
@@ -2140,7 +2244,7 @@ def test_saas_org_api_list_returns_empty_state_without_memberships(
     response = client.get("/orgs/api/")
 
     assert response.status_code == 200
-    assert response.json() == {"organizations": []}
+    assert response.json() == []
 
 
 @pytest.mark.django_db

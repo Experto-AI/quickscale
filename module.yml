@@ -34,6 +34,14 @@ config:
       description: "Maximum active pending invitations one organization may hold; further invitations are refused until older ones are revoked or expire."
       validation:
         min: 1
+
+    organizations_per_page:
+      type: integer
+      default: 50
+      django_setting: QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE
+      description: "Number of organizations per page in the organization list API."
+      validation:
+        min: 1
   immutable: {}
 
 # Declared DRF throttle scopes (rule 32): each scope names the option whose
@@ -83,8 +91,6 @@ frontend_resources:
     OrgDetailResponse:
       organization: OrgSummary
       actor: OrgActor
-    OrgListResponse:
-      organizations: "OrgSummary[]"
     OrgCreateResponse:
       organization: OrgSummary
       next_url: string

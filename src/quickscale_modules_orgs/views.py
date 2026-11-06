@@ -51,7 +51,7 @@ from rest_framework.views import APIView as APIView
 
 import quickscale_modules_orgs._view_serialization as _view_serialization
 
-from quickscale_core.runtime import collect_capabilities
+from quickscale_core.runtime import PlainListPagination, collect_capabilities
 from quickscale_modules_orgs._api_views import (
     OrgApiBaseView as OrgApiBaseView,
     OrgApiDetailView as OrgApiDetailView,
@@ -414,8 +414,16 @@ class InviteView(
         return self.get_members_redirect()
 
 
+class OrgListPagination(PlainListPagination):
+    """Organization list page size driven by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE."""
+
+    page_size_setting = "QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE"
+
+
 class OrgApiListCreateView(OrgApiBaseView):
-    """Return the acting user's org list or create a new org from JSON."""
+    """Return one page of the acting user's orgs or create a new org from JSON."""
+
+    pagination_class = OrgListPagination
 
     def get(
         self,
@@ -427,17 +435,19 @@ class OrgApiListCreateView(OrgApiBaseView):
         memberships = (
             OrganizationMembership.objects.select_related("organization")
             .filter(user=request.user)
-            .order_by("organization__name")
+            # Names are not unique, so the membership's organization id keeps
+            # every page boundary stable over an unchanged dataset.
+            .order_by("organization__name", "organization_id")
         )
-        return Response(
-            {
-                "organizations": [
-                    _view_serialization._serialize_organization(
-                        membership.organization, role=membership.role
-                    )
-                    for membership in memberships
-                ]
-            }
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(memberships, request, view=self)
+        return paginator.get_paginated_response(
+            [
+                _view_serialization._serialize_organization(
+                    membership.organization, role=membership.role
+                )
+                for membership in (page or [])
+            ]
         )
 
     def post(

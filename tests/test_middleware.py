@@ -140,7 +140,7 @@ def test_saas_mode_allows_org_api_bootstrap_without_membership(
     response = client.get("/orgs/api/")
 
     assert response.status_code == 200
-    assert response.json() == {"organizations": []}
+    assert response.json() == []
 
 
 @pytest.mark.django_db
