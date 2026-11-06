@@ -13,6 +13,7 @@ import sys
 import click
 
 
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
 
@@ -24,9 +25,11 @@ def _check_uncommitted_changes_step() -> None:
         click.secho("⚠️  Warning: You have uncommitted changes:", fg="yellow")
         click.echo(status_output)
         click.echo("💡 Consider committing your changes before deployment")
-        if not click.confirm("Continue anyway?", default=True):
-            click.echo("Deployment cancelled")
-            sys.exit(0)
+        _interaction.confirm_or_cancel(
+            "Continue anyway?",
+            default=True,
+            cancelled_message="Deployment cancelled",
+        )
     else:
         click.secho("✅ No uncommitted changes", fg="green")
 
@@ -60,9 +63,11 @@ def _verify_dependencies_step() -> None:
         click.echo('   psycopg2-binary = "^2.9"')
         click.echo('   dj-database-url = "^2.1"')
         click.echo('   whitenoise = "^6.6"')
-        if not click.confirm("Continue anyway?", default=False):
-            click.echo("Deployment cancelled")
-            sys.exit(0)
+        _interaction.confirm_or_cancel(
+            "Continue anyway?",
+            default=False,
+            cancelled_message="Deployment cancelled",
+        )
     else:
         click.secho("✅ All required dependencies present", fg="green")
 
@@ -76,7 +81,7 @@ def _check_poetry_lock_step() -> None:
             click.echo(
                 "💡 The lock file needs to be regenerated to match pyproject.toml"
             )
-            if click.confirm("Run 'poetry lock' to fix?", default=True):
+            if _interaction.confirm("Run 'poetry lock' to fix?", default=True):
                 click.echo("🔄 Updating poetry.lock...")
                 success, fix_message = _railway_project.fix_poetry_lock()
                 if success:
@@ -84,19 +89,25 @@ def _check_poetry_lock_step() -> None:
                 else:
                     click.secho(f"❌ Error: {fix_message}", fg="red", err=True)
                     click.echo("💡 Try running manually: poetry lock", err=True)
-                    if not click.confirm("Continue anyway?", default=False):
-                        click.echo("Deployment cancelled")
-                        sys.exit(0)
+                    _interaction.confirm_or_cancel(
+                        "Continue anyway?",
+                        default=False,
+                        cancelled_message="Deployment cancelled",
+                    )
             else:
                 click.echo("💡 Run 'poetry lock' before deploying")
-                if not click.confirm("Continue without fixing?", default=False):
-                    click.echo("Deployment cancelled")
-                    sys.exit(0)
+                _interaction.confirm_or_cancel(
+                    "Continue without fixing?",
+                    default=False,
+                    cancelled_message="Deployment cancelled",
+                )
         else:
             click.echo("💡 Run 'poetry lock' to create poetry.lock file")
-            if not click.confirm("Continue anyway?", default=False):
-                click.echo("Deployment cancelled")
-                sys.exit(0)
+            _interaction.confirm_or_cancel(
+                "Continue anyway?",
+                default=False,
+                cancelled_message="Deployment cancelled",
+            )
     else:
         click.secho("✅ poetry.lock is consistent", fg="green")
 
@@ -151,8 +162,11 @@ def _check_and_upgrade_railway_cli() -> None:
                 click.secho("⚠️  Warning: Failed to upgrade Railway CLI", fg="yellow")
                 click.echo("💡 Try upgrading manually:", err=True)
                 click.echo("   npm update -g @railway/cli", err=True)
-                if not click.confirm("Continue with current version?", default=False):
-                    sys.exit(1)
+                _interaction.confirm_or_cancel(
+                    "Continue with current version?",
+                    default=False,
+                    cancelled_message="Deployment cancelled",
+                )
         else:
             click.secho("✅ Railway CLI version is up to date", fg="green")
 

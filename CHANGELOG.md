@@ -144,6 +144,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.
+  - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
+    report a failed status when the operator declines a preflight or confirmation prompt, matching
+    the documented CLI contract; an optional choice or a completed no-op still succeeds.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

@@ -2757,12 +2757,8 @@ class TestPushCommand:
         runner = CliRunner()
         result = runner.invoke(push, ["--module", "auth"])
 
-        assert result.exit_code == 0
-        assert (
-            "cancelled" in result.output
-            or "Push cancelled" in result.output
-            or "❌" in result.output
-        )
+        assert result.exit_code == _interaction.EXIT_ABORTED
+        assert "Push cancelled" in result.output
 
     @patch("quickscale_core.utils.git_subtree.run_git_subtree_push")
     @patch("quickscale_core.project_state_manager.ProjectStateManager")

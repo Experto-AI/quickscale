@@ -568,7 +568,9 @@ quickscale apply --yes
 a default cannot change an unattended run. `remove`'s deletion confirmation
 declares "no", so unattended removal still requires `--force`. The CLI exits `0`
 on success, `1` when a prompt is cancelled or the command fails, and `2` on a
-usage error.
+usage error. The cancellation status covers terminal prompts in every command,
+including `quickscale push` and `quickscale deploy railway`; declining an
+optional choice that lets the command continue is not a cancellation.
 
 **Apply execution order**:
 1. Validate configuration file
