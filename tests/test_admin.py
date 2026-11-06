@@ -26,7 +26,8 @@ from unittest.mock import patch
 import pytest
 from django.contrib import admin
 from django.contrib.admin.sites import AdminSite
-from django.db import connection
+from django.core.cache import cache
+from django.db import connection, transaction
 from django.test import Client, RequestFactory
 from django.test.client import WSGIRequest
 from django.urls import reverse
@@ -47,8 +48,16 @@ from quickscale_modules_orgs.admin import (
     _resolve_active_org_id,
 )
 
-from quickscale_modules_social._contracts import SocialEmbedResolution
+from quickscale_modules_social._contracts import (
+    SOCIAL_EMBEDS_CACHE_KEY,
+    SOCIAL_LINKS_CACHE_KEY,
+    SocialEmbedResolution,
+)
 from quickscale_modules_social.models import SocialEmbed, SocialLink
+from quickscale_modules_social.services import (
+    list_published_social_embeds,
+    list_published_social_links,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -79,6 +88,21 @@ def _request_with_session(
     for key, value in session_data.items():
         request.session[key] = value  # type: ignore[index]
     return request
+
+
+def _org_cache_key(base_key: str, org_id: object) -> str:
+    """Return the org-partitioned cache key for a social payload."""
+    return f"{base_key}:org:{org_id}"
+
+
+def _bulk_delete_payload(pk: int) -> dict[str, str]:
+    """Return the selected rows and action for Django's bulk-delete form."""
+    return {
+        "action": "delete_selected",
+        "_selected_action": str(pk),
+        "select_across": "0",
+        "index": "0",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -910,6 +934,174 @@ class TestSocialAdminEndToEnd:
         )
         assert response.status_code == 200
         assert "Test Embed" in response.content.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Bulk-delete cache invalidation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestSocialAdminBulkDeleteCacheInvalidation:
+    """The real admin bulk action clears only the affected org's cache."""
+
+    def test_link_bulk_delete_invalidates_org_cache_on_commit(
+        self,
+        admin_client: Client,
+        org_a,
+        org_b,
+        django_capture_on_commit_callbacks,
+    ) -> None:
+        """Deleting a link through ``delete_selected`` drops its public payload."""
+        set_current_org_id(org_a.id)
+        try:
+            link_a = SocialLink.objects.create(
+                title="Org A Link",
+                url="https://www.linkedin.com/company/org-a/",
+                organization=org_a,
+            )
+            assert [record.title for record in list_published_social_links()] == [
+                "Org A Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        set_current_org_id(org_b.id)
+        try:
+            SocialLink.objects.create(
+                title="Org B Link",
+                url="https://www.linkedin.com/company/org-b/",
+                organization=org_b,
+            )
+            assert [record.title for record in list_published_social_links()] == [
+                "Org B Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        org_a_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a.id)
+        org_b_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_b.id)
+        org_b_cached = cache.get(org_b_key)
+        assert cache.get(org_a_key) is not None
+        assert org_b_cached is not None
+
+        _set_session_org(admin_client, org_a.id)
+        changelist_url = reverse("admin:quickscale_social_sociallink_changelist")
+        payload = _bulk_delete_payload(link_a.pk)
+        assert admin_client.post(changelist_url, payload).status_code == 200
+        with django_capture_on_commit_callbacks(execute=True):
+            response = admin_client.post(changelist_url, {**payload, "post": "yes"})
+
+        assert response.status_code == 302
+        assert cache.get(org_a_key) is None
+        assert cache.get(org_b_key) == org_b_cached
+
+        set_current_org_id(org_a.id)
+        try:
+            assert not SocialLink.objects.filter(pk=link_a.pk).exists()
+            assert list_published_social_links() == ()
+        finally:
+            set_current_org_id(None)
+
+        set_current_org_id(org_b.id)
+        try:
+            assert [record.title for record in list_published_social_links()] == [
+                "Org B Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+    def test_embed_bulk_delete_invalidates_org_cache_on_commit(
+        self,
+        admin_client: Client,
+        org,
+        django_capture_on_commit_callbacks,
+    ) -> None:
+        """Deleting an embed through ``delete_selected`` drops its public payload."""
+        set_current_org_id(org.id)
+        try:
+            embed = SocialEmbed.objects.create(
+                title="Embed to remove",
+                url="https://www.youtube.com/shorts/abc123",
+                organization=org,
+            )
+            assert [record.title for record in list_published_social_embeds()] == [
+                "Embed to remove"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        cache_key = _org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, org.id)
+        assert cache.get(cache_key) is not None
+
+        _set_session_org(admin_client, org.id)
+        changelist_url = reverse("admin:quickscale_social_socialembed_changelist")
+        payload = _bulk_delete_payload(embed.pk)
+        assert admin_client.post(changelist_url, payload).status_code == 200
+        with django_capture_on_commit_callbacks(execute=True):
+            response = admin_client.post(changelist_url, {**payload, "post": "yes"})
+
+        assert response.status_code == 302
+        assert cache.get(cache_key) is None
+
+        set_current_org_id(org.id)
+        try:
+            assert not SocialEmbed.objects.filter(pk=embed.pk).exists()
+            assert list_published_social_embeds() == ()
+        finally:
+            set_current_org_id(None)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestSocialAdminBulkDeleteRollback:
+    """A rolled-back bulk delete leaves the warm cache and rows untouched."""
+
+    def test_rolled_back_bulk_delete_keeps_cache_and_rows(self, rf, org_a) -> None:
+        """The purge is commit-aware, not an immediate write-time effect."""
+        from quickscale_modules_social.admin import SocialLinkAdmin
+
+        set_current_org_id(org_a.id)
+        try:
+            link = SocialLink.objects.create(
+                title="Rolled Back Link",
+                url="https://www.linkedin.com/company/rolled-back/",
+                organization=org_a,
+            )
+            assert [record.title for record in list_published_social_links()] == [
+                "Rolled Back Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        cache_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a.id)
+        assert cache.get(cache_key) is not None
+
+        admin_instance = SocialLinkAdmin(SocialLink, AdminSite())
+        request = _request_with_session(rf)
+        request._validated_org_id = org_a.id  # type: ignore[attr-defined]
+
+        class _Rollback(Exception):
+            pass
+
+        set_current_org_id(org_a.id)
+        try:
+            queryset = admin_instance.get_queryset(request)
+            with pytest.raises(_Rollback):
+                with transaction.atomic():
+                    admin_instance.delete_queryset(request, queryset)
+                    raise _Rollback
+        finally:
+            set_current_org_id(None)
+
+        assert cache.get(cache_key) is not None
+        set_current_org_id(org_a.id)
+        try:
+            assert SocialLink.objects.filter(pk=link.pk).exists()
+            assert [record.title for record in list_published_social_links()] == [
+                "Rolled Back Link"
+            ]
+        finally:
+            set_current_org_id(None)
 
 
 # ---------------------------------------------------------------------------

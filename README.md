@@ -80,7 +80,8 @@ Services (`quickscale_modules_social.services`):
   the orgs purge collects it through the `organization_cache_keys` AppConfig capability and clears
   every key without knowing their shapes.
 - Payloads are cached under `quickscale_social:` keys, partitioned per organization, with the
-  configured TTL; save and delete invalidate the bare and affected organization keys.
+  configured TTL; save, delete and admin bulk delete invalidate the bare and affected organization
+  keys.
 
 Link-tree payload shape:
 

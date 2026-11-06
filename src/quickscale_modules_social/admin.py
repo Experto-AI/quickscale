@@ -31,11 +31,32 @@ The shared runtime role is NOT granted an operator-bypass RLS policy.
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.contrib import admin
+from django.http import HttpRequest
 
 from quickscale_modules_orgs.admin import TenantModelAdmin
 
 from quickscale_modules_social.models import SocialEmbed, SocialLink
+
+
+class _SocialCacheInvalidationAdmin(TenantModelAdmin):
+    """Tenant admin that clears social cache partitions after a bulk delete.
+
+    Django's ``delete_selected`` action deletes through ``delete_queryset``,
+    which bypasses the model instance ``delete()`` hook.  Capture the affected
+    organizations before their rows disappear, then purge those partitions
+    through the model so the invalidation stays commit-aware and shared with
+    the single-object path.
+    """
+
+    def delete_queryset(self, request: HttpRequest, queryset: Any) -> None:
+        organization_ids = list(
+            queryset.order_by().values_list("organization_id", flat=True).distinct()
+        )
+        super().delete_queryset(request, queryset)
+        queryset.model.invalidate_cache_for_organizations(organization_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +65,7 @@ from quickscale_modules_social.models import SocialEmbed, SocialLink
 
 
 @admin.register(SocialLink)
-class SocialLinkAdmin(TenantModelAdmin):
+class SocialLinkAdmin(_SocialCacheInvalidationAdmin):
     """Admin workflow for curated link-tree records (per-org scoped)."""
 
     list_display = [
@@ -86,7 +107,7 @@ class SocialLinkAdmin(TenantModelAdmin):
 
 
 @admin.register(SocialEmbed)
-class SocialEmbedAdmin(TenantModelAdmin):
+class SocialEmbedAdmin(_SocialCacheInvalidationAdmin):
     """Admin workflow for curated embed-capable records (per-org scoped)."""
 
     list_display = [
