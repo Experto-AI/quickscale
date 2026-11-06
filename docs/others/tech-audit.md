@@ -102,22 +102,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       "last_verified": "2026-11-04"
     },
     {
-      "id": "social-save-update-fields-derived-state",
-      "severity": "S3",
-      "category": "I",
-      "title": "Partial social URL saves retain stale public destinations",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_modules/social/src/quickscale_modules_social/models.py"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04"
-    },
-    {
       "id": "dr-password-whitespace-stripped",
       "severity": "S3",
       "category": "I",
@@ -249,14 +233,13 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 1 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 1 · S3 3 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-capture-records-unapplied-migrations` | S2 | IX | Backup metadata claims installed migrations were applied | Small | High | new |
 | `cli-up-rejects-own-running-port` | S3 | VI | Incremental Docker apply rejects its own running backend | Small | High | new |
 | `social-cache-bulk-invalidation` | S3 | I | Admin bulk deletion leaves deleted social content cached | Small | High | carried (promoted) |
-| `social-save-update-fields-derived-state` | S3 | I | Partial social URL saves retain stale public destinations | Small | High | new |
 | `dr-password-whitespace-stripped` | S3 | I | Backup subprocess changes valid database passwords | Trivial · quick win | High | new |
 
 ## Findings
@@ -299,16 +282,7 @@ Open: **S1 0 · S2 1 · S3 4 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
 
 
-### Finding 4: Partial social URL saves retain stale public destinations
-
-**ID:** `social-save-update-fields-derived-state` · **Status:** open
-
-**S3 · High × Rare · social model API for host applications.** Baseline Common plus one unverified host partial-save caller. `models.py:125–149`, `BaseSocialItem.save`, recomputes normalized/provider/embed fields but forwards unchanged `update_fields`. Set a different valid same-provider URL on an existing link and `save(update_fields=['url'])`; reload and public `SocialLinkRecord.from_model` still returns the old normalized URL. Full admin saves mask this in current first-party callers; public Django model consumers control partial saves.
-
-**Fix / verification:** Include derived fields when their inputs are partially saved, respecting empty update_fields no-op; reload then assert public link/embed payload reflects the new URL. **Effort:** Small. **Confidence:** High, end-to-end source plus Django6.0 update_fields semantics. **Depends on:** none. Fix risk: avoid accidentally persisting unrelated in-memory edits.
-
-
-### Finding 5: Backup subprocess changes valid database passwords
+### Finding 4: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -333,7 +307,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | CRM7 viewsets + stats/actions | V shared session/role + explicit org filtering; related FK/owner membership | V ModelSerializer types/allowlists, CSRF; JSON encoding | V page25/50; V bounded list queries; U bulk input/outer gateway max | V bulk SQL update; V monotonic note recency; U audit promise |
 | Forms public schema/submit | V deliberately anonymous; always System org | V Mapping/text/choices/required/custom validators/honeypot, including blank optional values; N/A ambient CSRF auth | V submit throttle/generated body cap; U gateway rates | V submission/value atomic writes, on_commit side effects; U exact external delivery |
 | Forms admin/export/retention | V viewer/member, target-org scope; audited operator escape | V patch allowlist; CSV formula neutralization incl headers | V pagination/iterator200; U historical-field cardinality | V iterator restores scope; V retention anonymizes IP+agent; U comprehensive deletion obligations |
-| Social public/admin/model | V public System-org payload and org cache keys; operator admin policy | V URL/provider/model validation, safe payload; V admin CSRF | V configured TTL; N/A public list remote fetch | `social-save-update-fields-derived-state`, `social-cache-bulk-invalidation`; V ordinary save/delete on_commit cache invalidation |
+| Social public/admin/model | V public System-org payload and org cache keys; operator admin policy | V URL/provider/model validation, safe payload; V admin CSRF | V configured TTL; N/A public list remote fetch | V partial-save derived fields; `social-cache-bulk-invalidation`; V ordinary save/delete on_commit cache invalidation |
 | Analytics | V viewer dashboard; anonymous-ID configuration; no tenant data query | V startup config, JSON HTML escaping; N/A safe read CSRF | U vendor shutdown/aggregate deadline | N/A once-only: explicitly best effort; V initialization/capture failure log |
 | Storage/inventory | V staff-only Markdownx; owner keys; inventory single capability + command-only audited scope | V safe paths/formats/size/dimensions/symlink checks; N/A web CSRF on local command | V streaming/spooling; U live cloud IAM/limits | V partial provider-delete errors fail; V report-only inventory; U row-level media lifecycle |
 | Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`; V metadata relink errors visible |
@@ -347,7 +321,7 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 
 1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
 2. Busy-own-port handling is one independent CLI PR after removal dependency pruning/rollback landed with its applied-project regression.
-3. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
+3. Social bulk-delete cache invalidation is the remaining social work and touches the same model tests as the resolved partial-save change.
 4. Password preservation is the Trivial quick win.
 
 No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
@@ -361,7 +335,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - **CRM:** exposed files/serializers read; no open CRM finding at the inspected layers.
 - **Forms:** backend paths clean at inspected validation/CSV/retention safeguards; the frontend optional-blank defect is fixed, with component and generated-project browser regression coverage.
 - **Notifications/analytics:** no new qualifying defect in fully read views/services and delivery/webhook/settings paths; provider runtime/retention remains partial/unverified.
-- **Social:** model/admin/public paths read; partial-save and bulk-delete invalidation findings.
+- **Social:** model/admin/public paths read; partial-save derived fields are fixed, and the bulk-delete invalidation finding remains open.
 - **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity and password findings; large report/admin portions partial.
 - **CLI/core generator:** own-port finding; removal dependency cleanup inspected and fixed with an applied-project regression; recovery/adoption mechanisms inspected, several internals sampled.
 - **Maintainer/release:** workflow trust checks clean for inspected source; external policy unverified.
@@ -397,7 +371,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - Same-project running-container fixture covers `cli-up-rejects-own-running-port`.
 - The orgs middleware suite crosses first and retained document selection into flat blog, listings and CRM content; the generated-theme Vitest suite pins the no-switcher surfaces. Table-driven blank/required/typed field tests cover the form class.
 - Constant query-count checks plus timestamp interleaving assertion catch the two CRM findings. Boundary-field tests cover the collapsed publication class.
-- Public-model save(update_fields) and actual default admin delete action regressions cover both social findings. The synthetic password-preservation check catches the remaining local defect.
+- Public-model save(update_fields) regressions now cover the derived partial-save finding; an actual default admin delete action regression is still needed for the remaining bulk-delete invalidation finding. The synthetic password-preservation check catches the remaining local defect.
 
 ## Watchlist and accepted trade-offs
 
@@ -654,4 +628,6 @@ Post-delivery reconciliation: `crm-contact-timestamp-regresses` **resolved** by 
 
 Post-delivery reconciliation: `publication-model-bounds` **resolved** by SA355 — the blog and listings publish services validate titles, tag names, featured-image alt text, locations and generated slugs against the writing model's declared `max_length` before persistence and answer shaped 400 field errors; boundary 200/201, tag 50/51 and generated-slug regressions cover the class, and duplicate-slug 409 handling is unchanged. Current open **6** (S1 0 · S2 2 · S3 4 · S4 0).
 
-Post-delivery reconciliation: `spa-org-selection-session-stale` **resolved** by SA348 (c) — the generated SaaS sidebar shows the active organization without a selector or second-create action, and workspace opening is a full document navigation to the orgs module's `/orgs/<slug>/select/` route, which resolves membership, writes the active-organization session and redirects before the SPA loads; the orgs middleware suite covers first selection without a session, retained A→B selection, flat blog/listings/CRM content after each selection, non-member and unknown-slug refusal with an unchanged session, solo-mode hiding and the superuser operator path. The generated theme's Vitest suite pins the no-switcher surfaces. Current open **5** (S1 0 · S2 1 · S3 4 · S4 0).
+Post-delivery reconciliation: `social-save-update-fields-derived-state` **resolved** by SA356 (a) — `BaseSocialItem.save` extends a caller's `update_fields` with the normalized URL and detected provider when `url` is written, and `SocialEmbed` recomputes resolution metadata from that persisted URL, so a partial save reloads with current public link/embed records; an empty `update_fields` stays a no-op and unrelated in-memory edits stay unsaved. Model regressions cover same-provider and cross-provider links, embed metadata, the consecutive-save provenance case and the no-op/negative controls. Current open **5** (S1 0 · S2 2 · S3 3 · S4 0).
+
+Post-delivery reconciliation: `spa-org-selection-session-stale` **resolved** by SA348 (c) — the generated SaaS sidebar shows the active organization without a selector or second-create action, and workspace opening is a full document navigation to the orgs module's `/orgs/<slug>/select/` route, which resolves membership, writes the active-organization session and redirects before the SPA loads; the orgs middleware suite covers first selection without a session, retained A→B selection, flat blog/listings/CRM content after each selection, non-member and unknown-slug refusal with an unchanged session, solo-mode hiding and the superuser operator path. The generated theme's Vitest suite pins the no-switcher surfaces. Current open **4** (S1 0 · S2 1 · S3 3 · S4 0).

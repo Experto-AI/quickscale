@@ -163,6 +163,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     keeps later organizations' progress and prints its summary before reporting a failed status
     when a Stripe lookup fails or a malformed provider response occurs; live or pending
     reservations and successful dry runs remain successful outcomes.
+  - **Partial social saves keep derived values current.** Saving a social link or embed with
+    `update_fields` that names `url` also writes the normalized URL, detected provider and refreshed
+    embed preview metadata, so the public payload never serves the previous destination.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

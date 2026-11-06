@@ -107,9 +107,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          C          D           E            F            G           H            I            J*     K*      L*     M
 Track 1:          ✓SA358 ────► ✓SA348 ────► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
-Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► ✓SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
+Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► ✓SA355 ────► ✓SA356(a) ──► SA356(b) ──► SA339(b2)*
 Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA349 (track 1), SA356 (a) (track 2), SA357 (track 3)
+Next ready work: SA349 (track 1), SA356 (b) (track 2), SA357 (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -125,7 +125,7 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | ✓ SA358 → ✓ SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme now settle through SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → ✓ SA354 → ✓ SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
+| 2 | ✓ SA348 (b) → ✓ SA354 → ✓ SA355 → ✓ SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
 | 3 | ✓ SA347 (b) → ✓ SA350 → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358 ✓; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
@@ -133,7 +133,7 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA349 | yes: SA348 merged | yes | after the coordinated organization pagination controls pass | after review, serialized queue | — |
-| 2 | SA356 (a) | yes: SA355 merged | yes | after social derived-save controls pass | after review, serialized queue | — |
+| 2 | SA356 (b) | yes: SA356 (a) merged | yes | after social bulk-invalidation controls pass | after review, serialized queue | — |
 | 3 | SA357 | yes: SA350 merged | yes | after Compose reconciliation controls pass | after review, serialized queue | — |
 
 Column meanings:
@@ -160,7 +160,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
 | SA355 ✓ | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) ✓ | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
-| SA356 (a) | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
+| SA356 (a) ✓ | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
 | SA357 | tech `cli-up-rejects-own-running-port` | 2-full | 3 | SA350 (b) | H |
 | SA356 (b) | tech `social-cache-bulk-invalidation` | 2-full | 2 | SA356 (a) | I |
 | SA359 | coherence gaps 32 and 34 | 2-full | 3 | SA357, SA350, SA358 | I |
@@ -280,8 +280,7 @@ a finding closes after its last slice, not its first.
 
 - [ ] **SA356 — Keep social destinations and cached payloads current. Tier 2-full; Track 2.**
   **Scope:** two slices that serialize social model/admin tests; invalidation remains commit-aware.
-  - (a) **Derived partial saves.** Extend `update_fields` only for derived values whose input is being
-    persisted.
+  - [x] (a) **Derived partial saves.**
   - (b) **Bulk-delete invalidation.** Invalidate affected org cache keys on commit through the actual
     admin queryset deletion or a justified model signal.
   **Files:** social models/admin, their tests.
