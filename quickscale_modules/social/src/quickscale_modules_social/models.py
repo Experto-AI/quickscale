@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.core.cache import cache
@@ -152,6 +153,28 @@ class BaseSocialItem(TenantModel):
             derived_fields.update(self.derived_fields_by_input.get(field_name, ()))
         return update_fields | derived_fields
 
+    @classmethod
+    def invalidate_cache_for_organizations(
+        cls,
+        organization_ids: Iterable[object],
+    ) -> None:
+        """Purge this model's cache partitions for *organization_ids* on commit.
+
+        Callers capture the affected organizations before their rows disappear.
+        Registration after the write keeps a failed write from clearing a live
+        entry, and ``transaction.on_commit`` discards the purge if the
+        surrounding transaction rolls back.
+        """
+        keys: list[str] = []
+        seen: set[object] = set()
+        for organization_id in organization_ids:
+            if organization_id in seen:
+                continue
+            seen.add(organization_id)
+            keys.extend(cls._org_cache_keys(cls.cache_keys, organization_id))
+        if keys:
+            transaction.on_commit(lambda: cache.delete_many(keys))
+
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Save the item, keeping derived values current on partial saves.
 
@@ -191,17 +214,14 @@ class BaseSocialItem(TenantModel):
 
         # Rule 21: compute the partitions eagerly, purge only if the write
         # commits — a rolled-back save must not clear a live cache entry.
-        keys_to_clear = self._org_cache_keys(self.cache_keys, self.organization_id)
+        organization_ids: list[object] = [self.organization_id]
         if previous_org_id is not None and previous_org_id != self.organization_id:
-            keys_to_clear.extend(self._org_cache_keys(self.cache_keys, previous_org_id))
-        if keys_to_clear:
-            transaction.on_commit(lambda: cache.delete_many(keys_to_clear))
+            organization_ids.append(previous_org_id)
+        self.invalidate_cache_for_organizations(organization_ids)
 
     def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
         result = super().delete(*args, **kwargs)
-        keys_to_clear = self._org_cache_keys(self.cache_keys, self.organization_id)
-        if keys_to_clear:
-            transaction.on_commit(lambda: cache.delete_many(keys_to_clear))
+        self.invalidate_cache_for_organizations([self.organization_id])
         return result
 
 

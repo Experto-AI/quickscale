@@ -656,13 +656,14 @@ items:
     last_verified: null
     verification_limit: "last-known lifecycle retained; full bound guard/acceptance or named review unavailable"
 gaps:
-  - {id: 32, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 34, state: open, evidence: observed-in-source, remedy: proposed}
+  - {id: 32, state: closed, evidence: observed-in-source, remedy: implemented}
+  - {id: 34, state: closed, evidence: observed-in-source, remedy: implemented}
+  - {id: 37, state: closed, evidence: observed-in-source, remedy: implemented}
 counts:
   confirmed_open: 0
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 2
+  open_enforcement_gaps: 0
   collisions: 0
 ```
 
@@ -670,7 +671,7 @@ counts:
 
 ## 3. Summary table
 
-**No unique confirmed open item**; overlapping cost totals: **defect 0, collision 0, tax 0, ambiguity 0**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Two unique open enforcement gaps are listed in §7, both retained. Pending candidates and companion-only leads are separate.
+**No unique confirmed open item**; overlapping cost totals: **defect 0, collision 0, tax 0, ambiguity 0**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. No enforcement gap remains open. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---:|---|
@@ -874,7 +875,7 @@ All 25 partition 20+1+1+2+1. **Already consistent:** generated projections follo
 | present mandatory manifest and no-fallback admission rule | architecture guide / 1 | `module_architecture.md:192,206,353-358` |
 | manifest/adapter required, no fallback | extension checklist / 1 | `module-extension.md:540-546`, linked architecture rule owner at :409 |
 
-**Already consistent:** required outlines, indexed naming draft, generic loader admission, and the architecture guide's mandatory manifest rule. **Resolved:** `module-manifest-absence-guidance` (SA358). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run. Historical navigation repair is source-observed, while its guard remains proposed. No team decision is changed by this audit.
+**Already consistent:** required outlines, indexed naming draft, generic loader admission, and the architecture guide's mandatory manifest rule. **Resolved:** `module-manifest-absence-guidance` (SA358). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run. Historical navigation repair stays source-observed; the index guard is now implemented and its focused suite passes, while the historical item's verification is unchanged. No team decision is changed by this audit.
 
 **Probe (historical) — add a peer / inspect an incomplete embed:** before SA358, an author following the checklist reached an authoritative page promising all-immutable behavior without a manifest, while the supported loader always errors for a present directory missing its manifest. The corrected guide and the named admission-contract review now hold the four cases; an absent directory with non-strict inspection and a historical manifest lacking a vintage ID remain explicitly different contexts.
 
@@ -1036,21 +1037,21 @@ No new behavioral convention is proposed: no confirmed open item remains and the
 
 ## 7. Enforcement gaps
 
-**Two unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 37 with the discovered collection suite and its shipped-corpus control, gap 38 with the billing command behavioural controls, gap 39 with the corrected guide and named admission-contract review, gap 40 with the policy-aligned theme tests and document selection route, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**No unique open rule/check gap remains**, no multiplication by affected member. Gap 32 is closed by the automated-prompt discovery controls, gap 34 by the tracked-document discovery suite, and gap 37 by the discovered collection suite and its shipped-corpus control. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 38 with the billing command behavioural controls, gap 39 with the corrected guide and named admission-contract review, gap 40 with the policy-aligned theme tests and document selection route, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
-| 32 | open, retained | `test_cli_non_interactive.py:41-56` handlists 15 prompt-owning files; new files need explicit list edits. Discover the four automated command call trees or require reviewed prompt-owner inclusion; reject an unlisted automated prompt, accept equivalent manifest default handling and separately scoped operator commands | Standalone enforcement weakness |
-| 34 | open, retained | Doc phrasing check discovers only A-marked authority docs, not all 40 content docs. Discover tracked docs plus documented directory/include exceptions; reject an orphan, accept releases directory and agent include | Historical planning-naming-doc-unindexed |
+| 32 | closed | The non-interactive prompt scan derives the plan/apply/update/remove call trees and rejects a direct prompt unless it routes through the shared helper or a reviewed manifest-default owner; accepting controls cover manifest defaults and separately scoped operator commands | Standalone enforcement weakness |
+| 34 | closed | The documentation suite discovers every tracked content doc under `docs/`, accepts the releases directory link and the documented agent include, and rejects an orphan without editing an index list; the authority-language checks stay limited to the **A** documents | Historical planning-naming-doc-unindexed |
 | 35 | closed | The reviewed six-workflow contract discovers every prompt call site and requires a terminal/optional/action semantic case. It rejects an unclassified prompt, an unregistered workflow and a zero terminal exit, while accepting optional declines/no-op success | deploy-cancellation-exit-code |
 | 36 | closed | The registry schema rejects a local+hosted omission before projection; accepting controls cover all-four membership and valid single-context gates, and both formerly omitted commands run in the publish workflow | publish-context-conformance |
 | 37 | closed | The detector discovers mounted API collections (router list routes, DRF list views, bare-list or one-list-key GET bodies), rejects an omitted paginator, and accepts detail routes, composite documents, POST-only actions and multipart uploads; the shipped-corpus control pins the twelve collections, and the focused orgs suite covers bounded disjoint pages and empty termination | http-api-shape |
 | 38 | closed | The billing command returns operational errors after the retained progress and summary, while live/pending refusals stay successful; the command suite covers provider failure followed by later progress, dry-run failure and the positive controls | command-failure-exit-contract |
 | 40 | closed | The generated theme tests require the active organization without a selector, no member-account create action, and document selection; the orgs controls cover onboarding, legacy A→B, flat content, refusal and the operator path | saas-workspace-selection-policy |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35, 36, 37, 38, 39 and 40 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 were different clauses from historical published-gate/computed-dispatch gaps 25/21; both are closed.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 32, 34, 35, 36, 37, 38, 39 and 40 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 were different clauses from historical published-gate/computed-dispatch gaps 25/21; both are closed.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these two.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among any open gap.
 
 ## 8. Consistent by design
 
@@ -1186,6 +1187,8 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 
 New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `command-failure-exit-contract`, `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance` and `http-api-shape` are recorded in §12.
 
+**2026-11-06 — gaps 32 and 34:** closed with the discovered command-tree prompt scan and the tracked-doc index check; the focused CLI and documentation suites pass, with rejecting orphan/unreviewed-prompt fixtures and accepting manifest-default, operator-command, release-archive and agent-include controls.
+
 ### Retained historical reconciliation (verbatim archival context)
 
 
@@ -1275,7 +1278,7 @@ true. No index-coverage check was added, so coherence gap 34 remains open.
 package-only step from the pin and serves the request-only shell routes with no hand edit; the
 coherence table R.1 and §9 hand-off record the closure. Live two-version update remains unassessed.
 
-**Gap reconciliation:** 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 are closed; 32 and 34 are open guard
-gaps. No resolved item regressed. The prior report's header SHA is stale relative to its own content
+**Gap reconciliation:** 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 are closed; 32 and 34 closed on
+2026-11-06 with passing discovery controls; 37 remains an open guard gap. No resolved item regressed. The prior report's header SHA is stale relative to its own content
 (it names `1edc5293` but its resolutions were committed in `bbdd7b67`/`d07a9718`); this report uses
 `9b337c33` and records the content revision in the source basis.

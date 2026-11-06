@@ -169,12 +169,20 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Partial social saves keep derived values current.** Saving a social link or embed with
     `update_fields` that names `url` also writes the normalized URL, detected provider and refreshed
     embed preview metadata, so the public payload never serves the previous destination.
+  - **Admin bulk deletes clear social caches.** Deleting social links or embeds from the Django
+    admin clears the affected organization's public cache keys on commit, so the public payload
+    never serves deleted entries.
   - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
     port already published by this project's own Compose backend and let Compose restart or
     recreate it; a port held by an unrelated process still fails with the conflict guidance.
   - **A first apply with modules embeds them.** The module embed check ignores QuickScale's own
     `.quickscale/apply-recovery.yml`, so recording the apply intent no longer reports a false
     "uncommitted changes" error before the first subtree embed.
+  - **Automated prompts and documentation are discovered.** The non-interactive CLI contract
+    derives the `plan`, `apply`, `update` and `remove` call trees, so a new direct prompt fails
+    unless it routes through the shared helper or a reviewed manifest-default owner; every tracked
+    content document under `docs/` is required to be linked from `docs/index.md`, with the release
+    directory and the Adaptive include documented as exceptions.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

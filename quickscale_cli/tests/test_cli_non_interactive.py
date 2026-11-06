@@ -4,12 +4,16 @@ The contract has three parts: one shared ``--yes``/``--non-interactive``
 option, one confirmation/valuation helper that returns declared defaults, and
 one cancellation exit path.  These tests run the automated commands with stdin
 closed and with every prompt patched to fail, so a prompt that is not routed
-through the shared helper cannot silently enter an unattended run.
+through the shared helper cannot silently enter an unattended run.  They also
+discover the four commands' local import trees: a new direct prompt must route
+through the shared helper or name a reviewed prompt owner.
 """
 
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -35,25 +39,59 @@ from quickscale_cli.commands.remove_command import remove
 _COMMANDS_DIR = (
     Path(__file__).resolve().parents[1] / "src" / "quickscale_cli" / "commands"
 )
+_CLI_SOURCE_ROOT = _COMMANDS_DIR.parents[1]
 
-#: Files that own prompts for the four automated commands.  A prompt in one of
-#: these modules must go through ``_interaction`` so ``--yes`` can skip it.
-_PROMPT_OWNING_MODULES = (
-    "apply_command.py",
-    "apply_support.py",
-    "_context.py",
-    "_steps.py",
-    "_finalize.py",
-    "_runtime.py",
-    "_module_update.py",
-    "_module_shared.py",
-    "remove_command.py",
-    "plan_command.py",
-    "plan_selection.py",
-    "_plan_new_project.py",
-    "_plan_add.py",
-    "_plan_reconfigure.py",
-    "_plan_shared.py",
+#: The four commands that promise the shared non-interactive contract.
+_AUTOMATED_COMMAND_ROOTS = (
+    "quickscale_cli.commands.plan_command",
+    "quickscale_cli.commands.apply_command",
+    "quickscale_cli.commands._module_update",
+    "quickscale_cli.commands.remove_command",
+)
+
+#: The shared helper owns the direct Click prompts the automated commands use.
+_SHARED_HELPER_MODULE = "quickscale_cli.commands.interaction"
+
+
+@dataclass(frozen=True)
+class _ModuleSource:
+    """One parsed CLI module and whether it is a package (``__init__``)."""
+
+    source: str
+    is_package: bool
+
+
+@dataclass(frozen=True)
+class _PromptSite:
+    """One direct prompt call in the automated-command call trees."""
+
+    module: str
+    function: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class _ReviewedPromptOwner:
+    """A prompt-owning function the call-tree scan accepts after review."""
+
+    module: str
+    function: str
+    reason: str
+
+
+#: Manifest-owned option prompts keep each declared default through the
+#: non-interactive branch, so their direct Click calls stay on the interactive
+#: path while ``--yes`` returns the manifest defaults without reaching them.
+_REVIEWED_PROMPT_OWNERS = (
+    _ReviewedPromptOwner(
+        module="quickscale_cli.commands.module_config",
+        function="_prompt_for_manifest_option",
+        reason=(
+            "Manifest defaults: configure_module_from_manifest returns the "
+            "declared defaults without calling this function when "
+            "non_interactive is set."
+        ),
+    ),
 )
 
 
@@ -267,30 +305,230 @@ def test_update_cancel_is_not_reported_as_success(
     run_update.assert_not_called()
 
 
-def test_automated_command_modules_route_prompts_through_the_shared_helper() -> None:
-    """A new direct prompt in an automated command is a test failure."""
-    offenders: list[str] = []
-    for module_name in _PROMPT_OWNING_MODULES:
-        source_path = _COMMANDS_DIR / module_name
-        tree = ast.parse(source_path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            function = node.func
-            if isinstance(function, ast.Name) and function.id == "input":
-                offenders.append(f"{module_name}:{node.lineno} (input)")
-                continue
-            if not isinstance(function, ast.Attribute):
-                continue
-            if function.attr not in {"confirm", "prompt"}:
-                continue
-            value = function.value
-            if isinstance(value, ast.Name) and value.id == "click":
-                offenders.append(f"{module_name}:{node.lineno}")
+def _cli_sources() -> dict[str, _ModuleSource]:
+    """Parse every shipped CLI module without importing it."""
+    sources: dict[str, _ModuleSource] = {}
+    for path in sorted(_CLI_SOURCE_ROOT.rglob("*.py")):
+        parts = list(path.relative_to(_CLI_SOURCE_ROOT).with_suffix("").parts)
+        is_package = parts[-1] == "__init__"
+        if is_package:
+            parts.pop()
+        sources[".".join(parts)] = _ModuleSource(
+            source=path.read_text(encoding="utf-8"),
+            is_package=is_package,
+        )
+    return sources
 
-    assert not offenders, (
-        "route these prompts through quickscale_cli.commands.interaction so "
-        f"--yes can skip them: {offenders}"
+
+def _imported_cli_modules(
+    module: str,
+    module_source: _ModuleSource,
+    known: set[str],
+) -> set[str]:
+    """Return the CLI modules one source imports, including relative imports."""
+    tree = ast.parse(module_source.source)
+    package = module.split(".") if module_source.is_package else module.split(".")[:-1]
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names if alias.name in known)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base_parts = package[: -(node.level - 1)] if node.level > 1 else package
+                base = ".".join(base_parts)
+                if node.module:
+                    base = f"{base}.{node.module}"
+            else:
+                base = node.module or ""
+            if base in known:
+                found.add(base)
+            found.update(
+                f"{base}.{alias.name}"
+                for alias in node.names
+                if f"{base}.{alias.name}" in known
+            )
+    return found
+
+
+def _automated_command_modules(
+    sources: Mapping[str, _ModuleSource],
+    roots: Iterable[str] = _AUTOMATED_COMMAND_ROOTS,
+) -> set[str]:
+    """Return every CLI module reachable from the four command roots."""
+    known = set(sources)
+    reachable: set[str] = set()
+    pending = [root for root in roots if root in known]
+    while pending:
+        module = pending.pop()
+        if module in reachable:
+            continue
+        reachable.add(module)
+        pending.extend(
+            _imported_cli_modules(module, sources[module], known) - reachable
+        )
+    return reachable
+
+
+def _module_prompt_sites(module: str, source: str) -> set[_PromptSite]:
+    """Return the direct ``click.confirm``/``click.prompt``/``input`` calls."""
+    tree = ast.parse(source)
+    click_module_names = {"click"}
+    bare_click_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            click_module_names.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "click"
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module == "click":
+            bare_click_names.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in {"confirm", "prompt"}
+            )
+    sites: set[_PromptSite] = set()
+    stack: list[str] = []
+
+    class Visitor(ast.NodeVisitor):
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            stack.append(node.name)
+            self.generic_visit(node)
+            stack.pop()
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+
+        def visit_Call(self, node: ast.Call) -> None:
+            function = node.func
+            kind: str | None = None
+            if isinstance(function, ast.Name) and function.id == "input":
+                kind = "input"
+            elif isinstance(function, ast.Name) and function.id in bare_click_names:
+                kind = function.id
+            elif isinstance(function, ast.Attribute) and function.attr in {
+                "confirm",
+                "prompt",
+            }:
+                value = function.value
+                if isinstance(value, ast.Name) and value.id in click_module_names:
+                    kind = function.attr
+                elif (
+                    isinstance(value, ast.Attribute)
+                    and value.attr == "termui"
+                    and isinstance(value.value, ast.Name)
+                    and value.value.id in click_module_names
+                ):
+                    kind = function.attr
+            if kind is not None:
+                sites.add(_PromptSite(module, stack[-1] if stack else "<module>", kind))
+            self.generic_visit(node)
+
+    Visitor().visit(tree)
+    return sites
+
+
+def _direct_prompt_sites(
+    sources: Mapping[str, _ModuleSource],
+    modules: Iterable[str],
+) -> set[_PromptSite]:
+    """Return direct prompt sites in the reachable modules but the shared helper."""
+    sites: set[_PromptSite] = set()
+    for module in modules:
+        if module == _SHARED_HELPER_MODULE:
+            continue
+        sites.update(_module_prompt_sites(module, sources[module].source))
+    return sites
+
+
+def _unreviewed_prompt_sites(
+    sources: Mapping[str, _ModuleSource],
+    roots: Iterable[str],
+    reviewed: Iterable[tuple[str, str]],
+) -> set[_PromptSite]:
+    """Return prompt sites the call-tree scan finds without a reviewed owner."""
+    accepted = set(reviewed)
+    modules = _automated_command_modules(sources, roots)
+    return {
+        site
+        for site in _direct_prompt_sites(sources, modules)
+        if (site.module, site.function) not in accepted
+    }
+
+
+def test_automated_command_prompts_are_routed_or_reviewed() -> None:
+    """A new direct prompt in an automated command is a test failure."""
+    sources = _cli_sources()
+    modules = _automated_command_modules(sources)
+    reviewed = {(owner.module, owner.function) for owner in _REVIEWED_PROMPT_OWNERS}
+
+    assert _SHARED_HELPER_MODULE in modules
+    unreviewed = _unreviewed_prompt_sites(sources, _AUTOMATED_COMMAND_ROOTS, reviewed)
+    assert not unreviewed, (
+        "route automated-command prompts through "
+        "quickscale_cli.commands.interaction or add a reviewed prompt owner: "
+        f"{sorted(f'{site.module}:{site.function}' for site in unreviewed)}"
+    )
+
+
+def test_reviewed_prompt_owners_are_reachable_and_hold_prompts() -> None:
+    """A stale or undocumented exception is a test failure."""
+    sources = _cli_sources()
+    modules = _automated_command_modules(sources)
+    discovered = {
+        (site.module, site.function) for site in _direct_prompt_sites(sources, modules)
+    }
+
+    for owner in _REVIEWED_PROMPT_OWNERS:
+        assert owner.reason, f"{owner.module}.{owner.function} has no reason"
+        assert owner.module in modules, f"{owner.module} is not in the call tree"
+        assert (owner.module, owner.function) in discovered, (
+            f"{owner.module}.{owner.function} no longer prompts directly"
+        )
+
+
+_SYNTHETIC_SOURCES = {
+    "quickscale_cli.commands.plan_command": _ModuleSource(
+        "from quickscale_cli.commands import _new_step\n",
+        is_package=False,
+    ),
+    "quickscale_cli.commands._new_step": _ModuleSource(
+        "import click\n\n\ndef run() -> None:\n    click.confirm('Proceed?')\n",
+        is_package=False,
+    ),
+    "quickscale_cli.commands.deploy_command": _ModuleSource(
+        "import click\n\n\ndef deploy() -> None:\n    click.prompt('Project')\n",
+        is_package=False,
+    ),
+}
+_SYNTHETIC_ROOTS = ("quickscale_cli.commands.plan_command",)
+
+
+def test_new_automated_prompt_fails_without_a_file_list_edit() -> None:
+    """A prompt in a newly imported module is discovered, with no list to update."""
+    assert _unreviewed_prompt_sites(_SYNTHETIC_SOURCES, _SYNTHETIC_ROOTS, ()) == {
+        _PromptSite("quickscale_cli.commands._new_step", "run", "confirm"),
+    }
+
+
+def test_scoped_operator_commands_are_outside_the_automated_call_trees() -> None:
+    """A separately scoped command's prompt is accepted, not silently listed."""
+    modules = _automated_command_modules(_SYNTHETIC_SOURCES, _SYNTHETIC_ROOTS)
+
+    assert "quickscale_cli.commands.deploy_command" not in modules
+
+
+def test_reviewed_manifest_default_handler_is_accepted() -> None:
+    """The reviewed manifest-default owner passes without blocking operator commands."""
+    sources = _cli_sources()
+    reviewed = {(owner.module, owner.function) for owner in _REVIEWED_PROMPT_OWNERS}
+    owner = (
+        "quickscale_cli.commands.module_config",
+        "_prompt_for_manifest_option",
+    )
+
+    assert owner in reviewed
+    assert (
+        _unreviewed_prompt_sites(sources, _AUTOMATED_COMMAND_ROOTS, reviewed) == set()
     )
 
 
