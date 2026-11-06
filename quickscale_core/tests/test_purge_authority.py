@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -667,6 +668,129 @@ def test_failed_write_leaves_a_fail_closed_journal(
         authority.record_intent(intent)
     assert authority.read_pending() == ()
     assert not _journal(authority.directory, intent.organization_id).exists()
+
+
+def test_interrupted_append_keeps_the_previous_complete_journal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authority = _authority(tmp_path)
+    intent = _intent()
+    authority.record_intent(intent)
+    journal = _journal(authority.directory, intent.organization_id)
+    before = journal.read_bytes()
+    real_write = os.write
+    event_writes = 0
+
+    def fail_during_terminal_event(descriptor: int, payload: bytes) -> int:
+        nonlocal event_writes
+        data = bytes(payload)
+        if b'"event": "terminal"' in data:
+            event_writes += 1
+            if event_writes == 1:
+                return real_write(descriptor, data[:10])
+            raise OSError("disk full")
+        return real_write(descriptor, data)
+
+    monkeypatch.setattr(
+        _purge_authority_journal.os,
+        "write",
+        fail_during_terminal_event,
+    )
+
+    with pytest.raises(PurgeAuthorityError, match="Could not append"):
+        authority.mark_terminal(intent, completed_at=NOW)
+
+    assert journal.read_bytes() == before
+    assert authority.read_pending() == (PurgeIntentState(intent=intent),)
+    assert authority.read_terminal() == ()
+
+
+def test_terminal_is_visible_after_a_failed_directory_fsync(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authority = _authority(tmp_path)
+    intent = _intent()
+    authority.record_intent(intent)
+    real_fsync = _purge_authority_journal._fsync_directory
+
+    def fail_authority_directory(directory: Path) -> None:
+        if Path(directory) == authority.directory:
+            raise OSError("directory fsync failed")
+        real_fsync(directory)
+
+    monkeypatch.setattr(
+        _purge_authority_journal,
+        "_fsync_directory",
+        fail_authority_directory,
+    )
+
+    with pytest.raises(PurgeAuthorityError, match="Could not persist"):
+        authority.mark_terminal(intent, completed_at=NOW)
+
+    terminal = authority.read_terminal()
+    assert len(terminal) == 1
+    assert terminal[0].terminal is not None
+    assert terminal[0].terminal.completed_at == NOW
+    assert authority.read_pending() == ()
+
+    monkeypatch.undo()
+    assert authority.mark_terminal(intent, completed_at=NOW) == terminal[0]
+
+
+def test_concurrent_writers_cannot_erase_acknowledged_events(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authority = _authority(tmp_path)
+    organization_id = uuid.uuid4()
+    first = _intent(organization_id=organization_id)
+    second = _intent(organization_id=organization_id)
+    third = _intent(organization_id=organization_id)
+    authority.record_intent(first)
+
+    real_replace = os.replace
+    slow_started = threading.Event()
+    fast_started = threading.Event()
+    release_slow = threading.Event()
+
+    def slow_replace(source: Path, target: Path) -> None:
+        if threading.current_thread().name == "slow-writer":
+            slow_started.set()
+            assert release_slow.wait(timeout=5)
+        real_replace(source, target)
+
+    monkeypatch.setattr(_purge_authority_journal.os, "replace", slow_replace)
+
+    results: dict[str, PurgeIntentState] = {}
+
+    def slow_writer() -> None:
+        results["slow"] = authority.record_intent(second)
+
+    def fast_writer() -> None:
+        fast_started.set()
+        results["fast"] = authority.record_intent(third)
+
+    slow = threading.Thread(target=slow_writer, name="slow-writer")
+    fast = threading.Thread(target=fast_writer, name="fast-writer")
+    slow.start()
+    assert slow_started.wait(timeout=5)
+    fast.start()
+    assert fast_started.wait(timeout=5)
+    release_slow.set()
+    slow.join(timeout=5)
+    fast.join(timeout=5)
+
+    assert not slow.is_alive()
+    assert not fast.is_alive()
+    assert results["slow"].intent == second
+    assert results["fast"].intent == third
+    assert {state.intent.intent_id for state in authority.read_pending()} == {
+        first.intent_id,
+        second.intent_id,
+        third.intent_id,
+    }
 
 
 def test_facade_exposes_the_purge_authority_surface() -> None:

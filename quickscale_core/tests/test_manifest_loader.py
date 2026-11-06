@@ -3728,7 +3728,7 @@ class TestLoadProjectContractVintage:
         assert by_id["sa334a-request-only-shell-routes"] == "package"
         assert by_id["sa334b-read-only-admin-union"] == "package"
         assert by_id["sa339a-operator-read-scope-capability"] == "package"
-        assert by_id["sa339b-durable-purge-record"] == "package"
+        assert by_id["sa339b2-purge-writer-binding"] == "package"
         assert by_id["sa339b-durable-purge-record-surface"] == "package"
         assert by_id["sa339b1-purge-authority-port"] == "package"
         package_minimums = {
@@ -3740,7 +3740,7 @@ class TestLoadProjectContractVintage:
             "sa334a-request-only-shell-routes": "0.90.0",
             "sa334b-read-only-admin-union": "0.90.0",
             "sa339a-operator-read-scope-capability": "0.90.0",
-            "sa339b-durable-purge-record": "0.90.0",
+            "sa339b2-purge-writer-binding": "0.90.0",
             "sa339b-durable-purge-record-surface": "0.90.0",
             "sa339b1-purge-authority-port": "0.90.0",
         }

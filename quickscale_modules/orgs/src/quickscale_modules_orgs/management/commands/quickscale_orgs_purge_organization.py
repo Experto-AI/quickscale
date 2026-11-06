@@ -20,10 +20,11 @@ Contract rules enforced by this command:
   provider-backed refuses the purge, naming the field.
 * Ownership/count map always includes ``OrganizationInvitation`` rows.
 * Tombstone is created in the same transaction as the purge.
-* A destructive purge must be a top-level transaction: the durable record is
-  written provisionally inside the purge transaction and marked committed at
-  the commit boundary, and a caller-owned outer transaction or disabled
-  autocommit is refused before any provider or destructive work.
+* A destructive purge must be a top-level transaction: approved deletion intent
+  is recorded in the append-only purge-authority journal before any row is
+  deleted and marked terminal at the commit boundary, and a caller-owned outer
+  transaction or disabled autocommit is refused before any provider or
+  destructive work.
 * Every installed module's declared organization media is deleted after the
   row transaction commits; a failed object delete fails the command and a
   re-run retries it through the tombstone path.
@@ -59,6 +60,7 @@ from typing import Any, Callable, cast
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, models, transaction
+from django.utils import timezone
 
 from quickscale_core.runtime import collect_capabilities
 from quickscale_modules_orgs._purge_plan import (
@@ -238,15 +240,15 @@ class Command(_PurgeSupportMixin, BaseCommand):
             # the organization lock before deleting.
             self._require_confirmation(org_id, confirm)
             # A caller-owned outer transaction cannot roll back after its
-            # commit, so the durable record could be lost.  Refuse before any
-            # provider or destructive work instead of claiming a record the
-            # boundary cannot guarantee.
+            # commit, so a failed terminal mark could not be retried by the
+            # command.  Refuse before any provider or destructive work instead
+            # of claiming an outcome the boundary cannot guarantee.
             if connection.in_atomic_block or not connection.get_autocommit():
                 raise CommandError(
                     "The purge cannot run inside an outer transaction or with "
-                    "autocommit disabled because its durable purge record must "
-                    "commit with the deletion. Run the command as a top-level "
-                    "transaction."
+                    "autocommit disabled because its durable purge intent must "
+                    "be recorded before the deletion and completed after it. "
+                    "Run the command as a top-level transaction."
                 )
 
         coordinator = RemovalCoordinator(RemovalBoundary.PURGE)
@@ -329,16 +331,16 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator and calls ``finish`` at the real commit boundary, after
         the deferred media deletion has run, so an obligation this boundary
         never performed fails the purge instead of passing silently.  The
-        durable record is written provisionally inside the purge transaction
-        and marked committed at the commit boundary.  The transaction lives
-        below the command in ``_execute_purge_transaction`` (rule 17); the
-        discharge calls stay on this module so the declared ``Command.handle``
-        entry path keeps routing every stage (rule 34).
+        durable intent is recorded before the destructive deletes and marked
+        terminal at the commit boundary.  The transaction lives below the
+        command in ``_execute_purge_transaction`` (rule 17); the discharge
+        calls stay on this module so the declared ``Command.handle`` entry path
+        keeps routing every stage (rule 34).
         """
         ownership_map: dict[str, int] = {}
         try:
-            organization, ownership_map, _, canonical_write = (
-                self._execute_purge_transaction(org_id, confirm=confirm)
+            organization, ownership_map, _, intent = self._execute_purge_transaction(
+                org_id, confirm=confirm
             )
         except Organization.DoesNotExist:
             self._check_tombstone(
@@ -355,16 +357,21 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator.discharge_stage(RemovalAction.DELETE)
         coordinator.discharge_stage(RemovalAction.RECORD)
 
-        # The provisional durable record is already written inside the row
-        # transaction; mark it committed at the commit boundary before a cache
+        # The pending durable intent is already recorded before the row
+        # deletes; mark it terminal at the commit boundary before a cache
         # failure can skip the rest.  If the mark fails, the command fails and
-        # the provisional record remains recoverable.  The media deletion and
-        # the completeness guard run at the real commit boundary: deleting at
-        # an inner savepoint's release would lose the files to a later
-        # rollback, and the guard must judge every stage after its deferred
-        # work actually ran.
+        # the intent may remain pending or visible as terminal without a
+        # durable confirmation; a re-run through the tombstone path retries
+        # the outstanding effects.  The media deletion and the completeness
+        # guard run at the real commit boundary: deleting at an
+        # inner savepoint's release would lose the files to a later rollback,
+        # and the guard must judge every stage after its deferred work actually
+        # ran.
         transaction.on_commit(
-            lambda: self._commit_durable_purge_record(canonical_write)
+            lambda: self._mark_purge_terminal(
+                intent,
+                completed_at=timezone.now(),
+            )
         )
         self._invalidate_organization_caches(organization.pk, coordinator=coordinator)
         transaction.on_commit(

@@ -1,10 +1,16 @@
 """Durable organization-purge records outside the restorable database.
 
+This is the retained legacy v1 record surface.  The orgs purge command no
+longer writes these records; new purges record approved intent through
+:mod:`quickscale_core.purge_authority`, which reads these records as legacy
+terminal history.  The write and read helpers remain for callers that still
+use the v1 format.
+
 One JSON record per purged organization lives under the project's private
 ``.quickscale/backups/purge-records/`` directory.  That directory sits outside
 both the database dump and ``MEDIA_ROOT``, so restoring a pre-purge dump does
-not erase the record; the future restore re-application step is intended to
-read it back.
+not erase the record; the authority reads it as legacy terminal history, and
+restore re-application is a future step.
 
 The path is fixed rather than read from the optional backups module's policy:
 the record must exist when that module is not installed, and the generated
@@ -12,15 +18,16 @@ project already ignores ``.quickscale/backups/``.  Callers pass the project's
 ``BASE_DIR``; this module names no module setting and imports no ``dr_engine``
 internal.
 
-A purge writes the record inside its own database transaction as
+A v1 caller writes the record inside its own database transaction as
 **provisional**, then marks it **committed** at the commit boundary.  A
 provisional record is never returned as a completed purge, so a failed write,
 an aborted transaction, or an interruption before the mark cannot silently
 record a purge that did not happen.  A mark that replaced the state but failed
-its directory fsync may already be visible as committed; the command fails,
-and the tombstone retry rewrites and fsyncs the state before reporting
-success.  An
-unmarked record remains recoverable through
+its directory fsync may already be visible as committed; a legacy v1 caller
+must re-run its own mark to rewrite and fsync the state before reporting
+success.  The current orgs purge command and its tombstone retry do not repair
+v1 state; they record authority intent and terminal events.  An unmarked
+record remains recoverable through
 :func:`read_provisional_purge_records`.  Destructive purges must be top-level;
 the orgs boundary refuses a caller-owned outer transaction or disabled
 autocommit before any destructive work, because a post-commit write could

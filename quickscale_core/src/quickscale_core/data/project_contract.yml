@@ -825,13 +825,13 @@ steps:
     adoption_steps:
       - "Update the QuickScale dependency to this release: `quickscale_core.runtime.CAPABILITIES` lists the `operator_read_scope_providers` capability, so a management command that must read every tenant's rows collects the installed provider's audited `command_operator_read_scope(command=…, reason=…)` scope through `collect_capabilities` instead of naming another module's package. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
 
-  - id: sa339b-durable-purge-record
+  - id: sa339b2-purge-writer-binding
     class: package
     package_minimum: "0.90.0"
     minimum: "0.89.0"
-    title: "Adopt the durable organization-purge record"
+    title: "Adopt the durable organization-purge intent"
     adoption_steps:
-      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exposes the durable purge-record surface (`PurgeRecord`, `write_canonical_purge_record`, `commit_purge_record`, `read_purge_records`, `read_provisional_purge_records`, and `remove_canonical_purge_record`), and `quickscale_orgs_purge_organization` writes a provisional record inside its transaction and marks it committed at the commit boundary. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a caller that wrapped the purge command in its own transaction or disabled autocommit must now run it as a top-level transaction, because the command refuses to delete without a record it can commit."
+      - "Update the QuickScale dependency and the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded): `quickscale_orgs_purge_organization` appends an approved intent to the append-only `.quickscale/backups/purge-authority/` journal before deleting any row and marks it terminal at the commit boundary, so a failed intent write refuses the purge before deletion and an aborted purge is never read as complete; existing `.quickscale/backups/purge-records/` entries remain readable as legacy history. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag, and the same update refreshes the embedded orgs module. A caller that wrapped the purge command in its own transaction or disabled autocommit must now run it as a top-level transaction, because the command refuses to delete without an intent it can commit."
 
   - id: sa339b-durable-purge-record-surface
     class: package

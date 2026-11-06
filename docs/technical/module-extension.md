@@ -248,19 +248,22 @@ executor (a hook or the `purge_executor` callable), a boundary that stops
 routing its stages through the coordinator, and reconciliation at the anonymize boundary of provider fields no
 boundary guard covers — so `manage.py check` and `migrate` refuse them.
 
-The purge also writes a durable purge record under the project's
-`.quickscale/backups/purge-records/` directory inside its row transaction as
-provisional, then marks it committed at the commit boundary, so a database
-restore cannot erase the fact that the organization was purged. A destructive
-purge must be a top-level transaction; a caller-owned outer transaction or
-disabled autocommit is refused before any provider or destructive work.
+The purge records approved deletion intent in the project's append-only
+`.quickscale/backups/purge-authority/` journal before any row is deleted, then
+marks it terminal at the commit boundary, so a database restore cannot erase
+the fact that the organization was purged and a failed write refuses the purge
+before deletion. A destructive purge must be a top-level transaction; a
+caller-owned outer transaction or disabled autocommit is refused before any
+provider or destructive work. Existing `.quickscale/backups/purge-records/`
+entries remain readable as legacy terminal history.
 
 The shared core also exposes the module-neutral purge-authority port
 (`quickscale_core.runtime.PurgeAuthorityPort`) and its append-only filesystem
 journal under `.quickscale/backups/purge-authority/`. The journal records
 approved intent, pending and terminal outcomes, and retries without rewriting
-prior events; the existing `.quickscale/backups/purge-records/` records remain
-readable as legacy terminal history. The port is the module-neutral path for
+prior events; writes for one organization are serialized by an advisory
+filesystem lock, and the existing `.quickscale/backups/purge-records/` records
+remain readable as legacy terminal history. The port is the module-neutral path for
 recording approved deletion intent without naming a `dr_engine` internal, and
 an unavailable or malformed journal fails closed.
 
