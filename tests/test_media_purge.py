@@ -8,6 +8,7 @@ through the real management command and a local default storage.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,9 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import transaction
 from django.test import override_settings
+from django.utils import timezone
 
+from quickscale_core.dr_engine import _purge_barrier
 from quickscale_modules_orgs.models import Organization, OrganizationTombstone
 from quickscale_modules_storage import services as storage_services
 from quickscale_modules_storage.exceptions import StorageError
@@ -171,3 +174,79 @@ def test_nested_purge_is_refused_and_keeps_the_media(tmp_path: Path) -> None:
     assert not OrganizationTombstone.objects.filter(
         organization_id=organization.pk
     ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_capture_between_a_failed_media_delete_and_its_retry_requires_replay(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A capture made before the retried effects complete must not pass."""
+    organization = Organization.objects.create(
+        name="Barrier Retry",
+        slug="barrier-retry",
+    )
+    blog_file = _write_media(tmp_path, organization, "blog/uploads/2026/03/a.png")
+    real_delete = storage_services.delete_organization_media
+    failed = {"value": False}
+
+    def flaky_delete(
+        organization_id: object,
+        *,
+        module_name: str | None = None,
+    ) -> int:
+        if module_name == "blog" and not failed["value"]:
+            failed["value"] = True
+            raise StorageError("provider unavailable")
+        return real_delete(organization_id, module_name=module_name)
+
+    monkeypatch.setattr(
+        storage_services,
+        "delete_organization_media",
+        flaky_delete,
+    )
+
+    with override_settings(STORAGES=_local_storage(tmp_path), BASE_DIR=tmp_path):
+        with pytest.raises(CommandError, match="could not be deleted"):
+            call_command(
+                "quickscale_orgs_purge_organization",
+                organization_id=str(organization.pk),
+                confirm=str(organization.pk),
+                stdout=StringIO(),
+                stderr=StringIO(),
+                verbosity=0,
+            )
+        # This is the recovery point a scheduled capture would record while
+        # the failed file effects are still outstanding.
+        capture_point = timezone.now()
+
+        with pytest.raises(CommandError, match="already purged"):
+            call_command(
+                "quickscale_orgs_purge_organization",
+                organization_id=str(organization.pk),
+                confirm=str(organization.pk),
+                stdout=StringIO(),
+                stderr=StringIO(),
+                verbosity=0,
+            )
+
+        decision = _purge_barrier._build_restore_purge_barrier_decision(
+            recovery_point=capture_point,
+        )
+        media_decision = _purge_barrier._build_restore_purge_barrier_decision(
+            recovery_point=capture_point,
+            require_effects_proof=True,
+        )
+        after_retry = _purge_barrier._build_restore_purge_barrier_decision(
+            recovery_point=timezone.now() + timedelta(seconds=1),
+            require_effects_proof=True,
+        )
+
+    assert not blog_file.exists()
+    assert not decision.allowed
+    assert not media_decision.allowed
+    assert organization.pk in {
+        item.organization_id for item in decision.plan.organizations
+    }
+    assert decision.plan.pending_organization_ids == ()
+    assert after_retry.allowed
