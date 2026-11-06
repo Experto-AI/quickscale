@@ -108,7 +108,8 @@
             "required_contexts": [
                 "local-serial",
                 "local-parallel",
-                "hosted"
+                "hosted",
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-module-app-declaration",
@@ -119,6 +120,10 @@
                 "order": 4,
                 "display_name": "Module App Declaration Gate (SA167c)",
                 "check_step_name": "Verify evidence-bearing modules declare Django apps wiring"
+            },
+            "publish": {
+                "order": 22,
+                "step_name": "Run module app declaration gate"
             },
             "help": "Verify that evidence-bearing modules declare exactly one valid Django apps\nwiring projection in their authoritative source manifest.",
             "local": {
@@ -376,7 +381,8 @@
             "required_contexts": [
                 "local-serial",
                 "local-parallel",
-                "hosted"
+                "hosted",
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-gate-suites",
@@ -387,6 +393,10 @@
                 "order": 9,
                 "display_name": "Registered Script Gate Suites",
                 "check_step_name": "Run registered scripts test suites"
+            },
+            "publish": {
+                "order": 23,
+                "step_name": "Run registered scripts test suites"
             },
             "local": {
                 "order": 11,

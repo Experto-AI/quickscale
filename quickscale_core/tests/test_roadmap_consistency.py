@@ -183,6 +183,7 @@ RETAINED_CLOSED_TICKETS = {
     "SA345",
     "SA346",
     "SA347",
+    "SA351",
 }
 COLUMNS = [
     "Ticket",

@@ -1168,6 +1168,117 @@ class TestRegistryMetadataFields:
             _validate_registry(self._registry_with([gate]))
 
 
+class TestPublishContextImplication:
+    """A gate required locally and hosted must also re-run on the publish path."""
+
+    @staticmethod
+    def _implicated_gate(**over: Any) -> dict[str, Any]:
+        gate: dict[str, Any] = {
+            "id": "test-gate",
+            "description": "A test gate",
+            "required_contexts": ["local-serial", "hosted"],
+            "bindings": {
+                "make_target": "test-gate",
+                "ci_job": "test-job",
+                "local_ci_stage": 3,
+            },
+            "hosted": {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            },
+            "depends_on": [],
+            "trigger_inputs": [],
+        }
+        gate.update(over)
+        return gate
+
+    @staticmethod
+    def _gate_for_contexts(contexts: list[str]) -> dict[str, Any]:
+        """Build a self-sufficient gate for one declared context set."""
+        hosted = "hosted" in contexts
+        publish = "publish" in contexts
+        local = bool({"local-serial", "local-parallel"} & set(contexts))
+        gate: dict[str, Any] = {
+            "id": "test-gate",
+            "description": "A test gate",
+            "required_contexts": contexts,
+            "bindings": {
+                "make_target": "test-gate",
+                "ci_job": "test-job" if hosted else None,
+                "local_ci_stage": 3 if local else None,
+            },
+            "depends_on": [],
+            "trigger_inputs": [],
+        }
+        if hosted:
+            gate["hosted"] = {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            }
+        if publish:
+            gate["publish"] = {"order": 1, "step_name": "Run test gate"}
+        return gate
+
+    @staticmethod
+    def _registry_with(gates: list[dict[str, Any]]) -> dict[str, Any]:
+        data = dict(_MINIMAL_REGISTRY)
+        data["gates"] = gates
+        return data
+
+    def test_local_and_hosted_without_publish_is_rejected(self) -> None:
+        """The registry schema, not projection currency, owns the implication."""
+        gate = self._implicated_gate()
+        with pytest.raises(
+            SchemaValidationError,
+            match="declares local and hosted contexts but not publish",
+        ):
+            _validate_registry(self._registry_with([gate]))
+
+    def test_projection_currency_cannot_authorize_the_omission(self) -> None:
+        """A regenerated workflow that agrees with the omission is still rejected."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        gate = next(gate for gate in data["gates"] if gate["id"] == "check-gate-suites")
+        gate["required_contexts"].remove("publish")
+        gate.pop("publish")
+        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        step = (
+            "      - name: Run registered scripts test suites\n"
+            "        run: |\n"
+            "          make check-gate-suites\n"
+        )
+        assert step in current
+        projected = expected_publish_workflow_text(current.replace(step, "", 1), data["gates"])
+        assert "make check-gate-suites\n" not in projected
+        assert expected_publish_workflow_text(projected, data["gates"]) == projected
+        with pytest.raises(
+            SchemaValidationError,
+            match="declares local and hosted contexts but not publish",
+        ):
+            _validate_registry(data)
+
+    @pytest.mark.parametrize(
+        "contexts",
+        [
+            ["local-serial"],
+            ["local-parallel"],
+            ["hosted"],
+            ["publish"],
+            ["e2e-trigger"],
+            ["publish", "e2e-trigger"],
+            ["local-serial", "local-parallel", "hosted", "publish"],
+        ],
+        ids=lambda contexts: "+".join(contexts),
+    )
+    def test_valid_memberships_and_single_context_exceptions_are_accepted(
+        self, contexts: list[str]
+    ) -> None:
+        """Every valid single-context exception and the full membership pass."""
+        validated = _validate_registry(self._registry_with([self._gate_for_contexts(contexts)]))
+        assert validated[0]["required_contexts"] == contexts
+
+
 class TestLocalAndMakefileHelpMetadata:
     """The local-arm and Makefile-help metadata are enforced fail-closed."""
 
@@ -2956,6 +3067,21 @@ class TestPublishWorkflowGeneration:
             assert names.count(name) == 1, f"expected exactly one {name!r} step"
         assert [name for name in names if name in set(expected_names)] == expected_names
 
+    def test_publish_path_runs_app_declaration_and_gate_suites(self) -> None:
+        """The exact publication path executes both newly covered commands."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        generated = expected_publish_workflow_text(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), registry
+        )
+        workflow = _parse_workflow(generated, "fixture publish.yml")
+        runs = [
+            step["run"]
+            for step in workflow["jobs"]["test"]["steps"]
+            if isinstance(step, dict) and isinstance(step.get("run"), str)
+        ]
+        assert "make check-module-app-declaration\n" in runs
+        assert "make check-gate-suites\n" in runs
+
     def test_registry_make_target_edit_projects_into_publish_region(self, tmp_path: Path) -> None:
         """A registry target edit propagates into its owned publish step."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
@@ -3085,7 +3211,7 @@ class TestPublishWorkflowGeneration:
         """A publish-context removal the file does not project fails closed."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         for gate in registry_data["gates"]:
-            if gate["id"] == "check-split-facade-imports":
+            if gate["id"] == "frontend-proof":
                 gate["required_contexts"] = [
                     context for context in gate["required_contexts"] if context != "publish"
                 ]
