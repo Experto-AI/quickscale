@@ -64,9 +64,7 @@ def test_capture_requires_source_service_for_railway_source_route() -> None:
     runner = CliRunner()
 
     with (
-        patch(
-            "quickscale_cli.commands.development_commands._validate_project_and_docker"
-        ),
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
         patch(
             "quickscale_core.utils.project_identity.resolve_project_identity",
             return_value=ProjectIdentity(slug="myapp", package="myapp"),
@@ -88,9 +86,7 @@ def test_capture_requires_source_service_for_railway_source_route() -> None:
 def test_plan_requires_target_service_for_railway_target_route() -> None:
     runner = CliRunner()
 
-    with patch(
-        "quickscale_cli.commands.development_commands._validate_project_and_docker"
-    ):
+    with patch("quickscale_cli.commands._dr_context._validate_project_and_docker"):
         result = runner.invoke(
             dr,
             [
@@ -1039,9 +1035,7 @@ def test_build_context_fetches_source_and_target_runtime_variables_for_railway_r
     None
 ):
     with (
-        patch(
-            "quickscale_cli.commands.development_commands._validate_project_and_docker"
-        ),
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
         patch(
             "quickscale_cli.commands._dr_context._resolve_project_identity",
             return_value=ProjectIdentity(slug="myapp", package="myapp"),
