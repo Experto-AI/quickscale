@@ -154,6 +154,11 @@ urlpatterns = [
         name="bench-org-dashboard",
     ),
     path("orgs/", include("quickscale_modules_orgs.urls")),
+    # Flat content routes the active-org selection must reach.  They use the
+    # same middleware-resolved session authority as a generated project.
+    path("blog/", include("quickscale_modules_blog.urls")),
+    path("listings/", include("quickscale_modules_listings.urls")),
+    path("crm/", include("quickscale_modules_crm.urls")),
     # The org-creation handoff resolves billing's declared pricing URL, so the
     # harness mounts billing with the same ``billing/`` prefix a generated
     # project uses.

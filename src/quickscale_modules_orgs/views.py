@@ -73,6 +73,7 @@ from quickscale_modules_orgs._view_org_management import (
     MemberManagementContextMixin as MemberManagementContextMixin,
     OrgDashboardView as OrgDashboardView,
     OrgListView as OrgListView,
+    OrgSelectView as OrgSelectView,
     OrgSettingsView as OrgSettingsView,
     RevokeInvitationView as RevokeInvitationView,
 )
