@@ -67,12 +67,28 @@ function buildZodSchema(fields: FormFieldSchema[]): z.ZodType<FormValues, FormVa
       schema = (schema as z.ZodString).regex(new RegExp(rules.regex), 'Invalid format')
     }
 
+    const requiredMessage = `${field.label} is required`
     if (field.required) {
-      if (isStringField) {
-        schema = (schema as z.ZodString).min(1, `${field.label} is required`)
-      }
+      // Every field schema is string-based, including number (validated by
+      // refine), so the same non-blank rule covers a required number too:
+      // Number('') is 0 and would otherwise pass the numeric check.
+      schema = (schema as z.ZodString).min(1, requiredMessage)
     } else {
-      schema = schema.optional()
+      // buildDefaultValues seeds every field with '', so an untouched
+      // optional field submits ''. Permit that empty string while still
+      // applying the typed, length and regex rules to every non-empty value.
+      const typedSchema = schema
+      schema = z.string().superRefine((value, ctx) => {
+        if (value === '') {
+          return
+        }
+        const result = typedSchema.safeParse(value)
+        if (!result.success) {
+          for (const issue of result.error.issues) {
+            ctx.addIssue({ code: 'custom', message: issue.message })
+          }
+        }
+      })
     }
 
     shape[field.name] = schema

@@ -135,6 +135,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/publish.sh` run restores each prepared `pyproject.toml` from its backup, so path
     dependencies survive a retry; the prepare helper refuses to overwrite an outstanding backup that
     matches neither the original file nor its prepared form.
+  - **Blank optional form fields submit.** An untouched optional email, URL, minimum-length or
+    regex field in the generated React form submits as an empty string instead of blocking
+    validation, while required blanks and invalid non-empty values still fail.
   - **CRM lists batch their related reads.** Company, stage, contact and deal lists keep their
     declared relation plan, annotate same-organization counts and deal-owner membership, and read
     tags from the scoped prefetch cache, so a page's query count stays flat as it grows to 50 rows.

@@ -19,6 +19,9 @@ major-version change that touches the generated form schema.
 - **Patched React theme dependencies.** A fresh `showcase_react` project resolves zod 4.6.7,
   undici 8.12.x, postcss-selector-parser 6.1.5, and minimatch 11.0.x, with no known
   vulnerabilities in the full or production audit.
+- **Untouched optional form fields submit.** A generated React form accepts a blank optional email,
+  URL, minimum-length or regex field instead of blocking the submission, while required blanks and
+  invalid non-empty values still fail.
 - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
   `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
   automation run without reproducing a keystroke sequence.
@@ -56,3 +59,6 @@ major-version change that touches the generated form schema.
    neither exists.
 4. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
    `update`, and `remove`; unattended removal continues to use `--force`.
+5. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
+   optional field submits its empty string while required blanks and invalid non-empty values still
+   fail, then rebuild the frontend with `pnpm build`.
