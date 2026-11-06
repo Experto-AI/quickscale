@@ -886,3 +886,11 @@ steps:
     adoption_steps:
       - "Update the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded) so `GET /orgs/api/` returns one bare page of memberships sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` instead of the previous `{\"organizations\": [...]}` envelope; a page past the end answers `[]`. A plain update records this step once the four frontend targets verify; updating the embedded module is a required part of the same release but is not witnessed by this content check."
       - "Compare and manually adopt the current frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, and frontend/src/components/orgs/OrgSwitcher.tsx: `useOrgs` follows pages until the empty page so no organization is lost, and both consumers read the bare array. Replace any user-owned import of the removed `OrgListResponse` payload type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`."
+
+  - id: sa339b1-purge-authority-port
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.89.0"
+    title: "Adopt the module-neutral purge-authority port"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exposes the module-neutral purge-authority port (`PurgeAuthorityPort`), its append-only filesystem adapter (`FilesystemPurgeAuthority`), and the `PurgeIntent`, `PurgeTerminal`, and `PurgeIntentState` records, so a caller records approved deletion intent and its terminal outcome under `.quickscale/backups/purge-authority/` without naming a DR-engine internal. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; the existing `.quickscale/backups/purge-records/` records stay readable as legacy terminal history."

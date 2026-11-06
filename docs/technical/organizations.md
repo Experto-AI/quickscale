@@ -721,7 +721,7 @@ This section records the current repository slice, not the eventual end-state de
 | Server-rendered invitation flow: invite send/revoke on org admin surfaces, notifications registry-backed email, and slugless public accept continuation under `/orgs` | ✅ implemented |
 | Org-authoritative billing bridge (organization ownership fields, canonical org billing routes, and flat compatibility shims) | ✅ implemented |
 | `quickscale_orgs_promote_to_saas` management command | ✅ implemented |
-| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge also leaves a durable record outside the database |
+| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge also leaves a durable record outside the database, and the core exposes the append-only purge-authority contract |
 | React org-management UI surfaces | ✅ implemented for fresh `showcase_react` generations (`OrgListPage`, `OrgCreatePage`, `OrgLayout`, `OrgDashboardPage`, `OrgMembersPage`, `OrgSettingsPage`) |
 | Subdomain routing | ❌ future-ready (middleware decoupled; DNS/NGINX config deferred) |
 | Hard seat-count enforcement at DB layer | ❌ deferred |
@@ -743,6 +743,22 @@ dump leaves the record in place for the restore re-application step. The path is
 read from the optional backups module's policy: the record must exist when that module is not
 installed, and the generated project already ignores `.quickscale/backups/`. The purge reaches the
 shared core surface through `quickscale_core.runtime`; it names no `dr_engine` internal.
+
+The shared core also exposes the module-neutral purge-authority port
+(`PurgeAuthorityPort`) and its filesystem adapter (`FilesystemPurgeAuthority`). The adapter keeps an
+append-only JSON Lines journal per organization under
+`.quickscale/backups/purge-authority/<organization-id>.jsonl`: a stream header records the schema
+version and organization, each `intent` event records one approved deletion intent, and each
+`terminal` event records its completion. A pending intent has no terminal event; a retry appends a
+new intent instead of rewriting an earlier attempt; an identical repeated write is idempotent, and a
+conflicting repeat or conflicting terminal outcome fails closed. The journal is never rewritten or
+pruned by this surface. An unreadable, malformed, truncated, or symlinked store fails the
+read or write closed. A missing authority directory is a fresh project state: reads return no
+records and a new intent creates the journal. It sits outside the database and `MEDIA_ROOT`, so
+restoring a pre-purge dump cannot erase it. The existing `.quickscale/backups/purge-records/` records remain readable as legacy
+terminal history through `read_legacy_terminal`; this slice performs no conversion or pruning, and a
+future retention decision must establish its own evidence across every retained recovery point. The
+adapter is local-filesystem-only; a future external adapter implements the same port contract.
 
 ---
 
