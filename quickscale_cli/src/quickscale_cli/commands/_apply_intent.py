@@ -10,11 +10,17 @@ Design invariants
 * **One gate.**  :func:`enforce_apply_intent` runs once per apply, under the
   advisory lock, after the post-lock context refresh and split-ref expansion,
   and before module embedding, provenance repair, step skipping, or
-  finalization.
+  finalization.  Two narrow preflights run earlier: one keeps regeneration from
+  destroying a recovery record that has no authoritative state, and one keeps a
+  legacy snapshot migration from writing before the intent decision.
 * **Bind before effect.**  A fresh invocation with work to do writes its
   canonical intent to ``.quickscale/apply-recovery.yml`` before step 1, so a
   crash at any later boundary keeps the completed prefix bound to those
   inputs.
+* **Stable execution choices.**  Bulk ``--split-refs-from-branches`` intent is
+  derived from the full desired module set, not the remaining embed delta, so
+  the identical command keeps its identity after embedding completes.  Explicit
+  ``--split-ref`` values are the operator's stable invocation input.
 * **Fail closed.**  A changed digest, a legacy ledger without an identity, or
   an unreadable/downgraded intent refuses the run before any step effect.
 * **No automatic reset.**  The explicit ``--discard-recovery`` path replaces
@@ -34,17 +40,14 @@ import click
 
 import quickscale_cli.commands._state as _state
 import quickscale_core.apply as _apply
+import quickscale_core.utils.git_errors as _git_errors
+import quickscale_core.utils.git_naming as _git_naming
 from quickscale_cli.commands._types import ApplyContext
 from quickscale_core.manifest.loader_errors import ManifestError
 from quickscale_core.schema.config_schema import (
     ConfigValidationError,
     QuickScaleConfig,
 )
-
-#: Value for the required ``git_index_checkpoint`` field before the post-embed
-#: boundary captures a real tree id.  The ledger schema only requires a
-#: non-empty string, and the next checkpoint replaces it.
-_BOUND_INTENT_CHECKPOINT = "pending"
 
 
 def enforce_apply_intent(
@@ -53,6 +56,7 @@ def enforce_apply_intent(
     no_modules: bool,
     no_docker: bool,
     split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool = False,
 ) -> None:
     """Bind the current invocation's intent or refuse an incompatible resume.
 
@@ -70,7 +74,11 @@ def enforce_apply_intent(
             path, loaded manifests, delta and recovery flags.
         no_modules: Whether ``--no-modules`` disables module embedding.
         no_docker: Whether ``--no-docker`` disables Docker handling.
-        split_ref_overrides: The resolved per-module embed references.
+        split_ref_overrides: The explicit per-module embed references for this
+            invocation.  Bulk ``--split-refs-from-branches`` identity is
+            derived from the desired module set instead.
+        split_refs_from_branches: Whether the invocation used the bulk
+            ``--split-refs-from-branches`` form.
 
     Raises:
         click.Abort: If the intent cannot be built, the recorded intent does
@@ -81,21 +89,15 @@ def enforce_apply_intent(
         ctx,
         no_modules=no_modules,
         no_docker=no_docker,
-        split_ref_overrides=split_ref_overrides,
+        split_refs=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
     )
     if intent is None:
         # Loose test doubles and non-apply callers do not carry a real desired
         # config; production always supplies one before this gate runs.
         return
 
-    try:
-        ledger = _state._load_apply_recovery_ledger(ctx.output_path)
-    except _apply.LedgerError as error:
-        _abort(
-            "Failed to load .quickscale/apply-recovery.yml",
-            f"{error}. Fix or clear the recovery ledger before applying.",
-        )
-
+    ledger = _load_ledger(ctx)
     if ledger is None:
         if _delta_has_changes(ctx):
             _bind_fresh_intent(ctx, intent)
@@ -112,12 +114,59 @@ def enforce_apply_intent(
     _refuse(match)
 
 
+def enforce_pending_recovery_before_regeneration(ctx: ApplyContext) -> None:
+    """Refuse regeneration while a recovery record has no authoritative state.
+
+    A first apply can stop after binding its intent (or after step 1) but
+    before the post-embed snapshot writes ``state.yml``.  ``--force``
+    regeneration moves the existing project aside and deletes it, which would
+    destroy the recovery record and any local edits before the intent gate can
+    decide.  The operator must restore the interrupted state or explicitly
+    discard the recovery.
+    """
+    if ctx.existing_state is not None:
+        return
+    if getattr(ctx, "has_pending_post_embed_recovery", False) is not True:
+        return
+    if _discards_recovery(ctx):
+        return
+
+    _abort(
+        "A pending apply recovery exists, but .quickscale/state.yml is missing.",
+        "QuickScale cannot resume this apply without authoritative state, and "
+        "regenerating the project would delete the recovery record and any "
+        "local edits. Review the project. Then restore the interrupted run's "
+        ".quickscale/state.yml and re-run 'quickscale apply', or re-run with "
+        "'quickscale apply --discard-recovery --force' to discard the recovery "
+        "and regenerate.",
+    )
+
+
+def enforce_legacy_recovery_before_refresh(ctx: ApplyContext) -> None:
+    """Refuse an unidentified legacy ledger before its snapshot migration.
+
+    The post-lock refresh materializes a pre-SA317 ledger snapshot into
+    ``state.yml``.  A legacy ledger has no intent to check, so the authoritative
+    gate cannot authorize that write; this read-only preflight refuses it
+    before the refresh and leaves applied state byte-identical.  With an
+    explicit ``--discard-recovery`` the refresh retains its compatibility
+    migration and the main gate replaces the pointer afterwards.
+    """
+    if _discards_recovery(ctx):
+        return
+
+    ledger = _load_ledger(ctx)
+    if ledger is not None and ledger.intent is None:
+        _refuse(_apply.IntentMatch.LEGACY)
+
+
 def _build_invocation_intent(
     ctx: ApplyContext,
     *,
     no_modules: bool,
     no_docker: bool,
-    split_ref_overrides: Mapping[str, str] | None,
+    split_refs: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
 ) -> _apply.ApplyIntent | None:
     """Return the current invocation's canonical intent, or ``None``.
 
@@ -137,19 +186,44 @@ def _build_invocation_intent(
             manifests=manifests,
             modules_enabled=not no_modules,
             docker_enabled=not no_docker,
-            split_refs=dict(split_ref_overrides or {}),
+            split_refs=_intent_split_refs(
+                ctx,
+                split_refs=split_refs,
+                split_refs_from_branches=split_refs_from_branches,
+            ),
             deploy_requested=(output_path / ".railway").is_dir(),
         )
     except (
         _apply.ApplyIntentError,
         ConfigValidationError,
         ManifestError,
+        _git_errors.GitError,
     ) as error:
         _abort(
             "Cannot prepare the apply intent",
             f"{error}. No apply step ran; fix the configuration or module "
             "manifest and re-run 'quickscale apply'.",
         )
+
+
+def _intent_split_refs(
+    ctx: ApplyContext,
+    *,
+    split_refs: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+) -> dict[str, str]:
+    """Return the stable split-ref map covered by the intent.
+
+    Bulk ``--split-refs-from-branches`` references every desired module, even
+    after some modules have already been embedded and disappeared from the
+    current delta.  Explicit references are the operator's own map.
+    """
+    if not split_refs_from_branches:
+        return dict(split_refs or {})
+    return {
+        module_name: _git_naming.resolve_split_branch(module_name)
+        for module_name in sorted(ctx.qs_config.modules)
+    }
 
 
 def _carries_real_apply_inputs(ctx: ApplyContext) -> bool:
@@ -162,6 +236,17 @@ def _carries_real_apply_inputs(ctx: ApplyContext) -> bool:
     return isinstance(ctx.qs_config, QuickScaleConfig) and isinstance(
         ctx.output_path, Path
     )
+
+
+def _load_ledger(ctx: ApplyContext) -> _apply.RecoveryLedger | None:
+    """Load the recovery ledger, aborting cleanly when it cannot be read."""
+    try:
+        return _state._load_apply_recovery_ledger(ctx.output_path)
+    except _apply.LedgerError as error:
+        _abort(
+            "Failed to load .quickscale/apply-recovery.yml",
+            f"{error}. Fix or clear the recovery ledger before applying.",
+        )
 
 
 def _delta_has_changes(ctx: ApplyContext) -> bool:
@@ -243,4 +328,8 @@ def _abort(title: str, detail: str) -> NoReturn:
     raise click.Abort()
 
 
-__all__ = ["enforce_apply_intent"]
+__all__ = [
+    "enforce_apply_intent",
+    "enforce_legacy_recovery_before_refresh",
+    "enforce_pending_recovery_before_regeneration",
+]

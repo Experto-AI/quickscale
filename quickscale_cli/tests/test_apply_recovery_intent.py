@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 import click
 import pytest
 
+import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._steps as _steps
 from quickscale_cli.commands import _apply_intent
 from quickscale_cli.commands._types import ApplyContext, EmbedModulesResult
@@ -32,10 +33,12 @@ from quickscale_core.schema.config_schema import (
 )
 from quickscale_core.schema.state_schema import (
     ManagedFileRecord,
+    ModuleState,
     ProjectState,
     QuickScaleState,
     StateManager,
 )
+from quickscale_core.utils.git_naming import resolve_split_branch
 
 
 def _config(
@@ -146,6 +149,69 @@ class TestIntentBinding:
         _enforce(ctx)
 
         assert not LedgerManager(tmp_path).ledger_file.exists()
+
+    def test_pending_recovery_without_state_cannot_be_regenerated(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        ctx = _ctx(tmp_path, _config(), pending=True, existing_state=None)
+        user_file = tmp_path / "user-owned.txt"
+        user_file.write_text("keep\n")
+
+        with patch(
+            "quickscale_cli.commands._generation._generate_new_project"
+        ) as generate:
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=True,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        generate.assert_not_called()
+        assert user_file.read_text() == "keep\n"
+        assert "pending apply recovery" in capsys.readouterr().err.lower()
+
+    def test_discard_allows_regeneration_with_a_pending_record(
+        self, tmp_path: Path
+    ) -> None:
+        config = _config()
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=None,
+            discard=True,
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project"
+            ) as generate,
+            patch("quickscale_cli.commands._git_ops._init_git_with_config"),
+            patch("quickscale_cli.commands._state._warn_version_drift_for_apply"),
+            patch("quickscale_core.advisory_lock.AdvisoryLock", Mock()),
+            patch("quickscale_cli.commands._context._refresh_context_after_lock"),
+            patch("quickscale_cli.commands._context._handle_delta_and_existing_state"),
+            patch(
+                "quickscale_cli.commands._context._context_needs_adoption_refresh",
+                Mock(return_value=False),
+            ),
+            patch("quickscale_cli.commands._steps._execute_apply_steps_locked"),
+        ):
+            _steps._execute_apply_steps(
+                ctx,
+                force=True,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        generate.assert_called_once()
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.intent == build_apply_intent(config).to_record()
 
     def test_bind_failure_aborts_before_effects(
         self,
@@ -258,6 +324,113 @@ class TestSameIntentResume:
         assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
         assert managed.read_text() == "# generated\n"
         assert user_file.read_text() == "# user-owned edit\n"
+
+    def test_bulk_split_refs_identical_resume_is_accepted(self, tmp_path: Path) -> None:
+        config = _config(modules=_analytics())
+        full_map = {
+            module_name: resolve_split_branch(module_name)
+            for module_name in sorted(config.modules)
+        }
+        _seed_ledger(tmp_path, config=config, execution={"split_refs": full_map})
+        ctx = _ctx(tmp_path, config, pending=True)
+
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides={},
+            split_refs_from_branches=True,
+        )
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.intent is not None
+
+    def test_explicit_split_ref_identical_resume_is_accepted(
+        self, tmp_path: Path
+    ) -> None:
+        config = _config(modules=_analytics())
+        refs = {"analytics": "splits/analytics-module"}
+        _seed_ledger(tmp_path, config=config, execution={"split_refs": refs})
+        ctx = _ctx(tmp_path, config, pending=True)
+
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides=refs,
+        )
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.intent is not None
+
+    def test_explicit_split_ref_change_is_refused(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            execution={"split_refs": {"analytics": "splits/analytics-module"}},
+        )
+        ctx = _ctx(tmp_path, config, pending=True)
+
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_apply_intent(
+                ctx,
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides={"analytics": "feature/changed"},
+            )
+
+        assert "Cannot resume this apply" in capsys.readouterr().err
+
+
+class TestRecoverySplitRefCoverage:
+    """Explicit refs for already-embedded modules survive a recovery resume."""
+
+    def _installed_state(self) -> QuickScaleState:
+        return QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={"analytics": ModuleState(name="analytics")},
+        )
+
+    def test_recovery_resume_accepts_an_installed_explicit_ref(
+        self, tmp_path: Path
+    ) -> None:
+        ctx = _ctx(
+            tmp_path,
+            _config(modules=_analytics()),
+            pending=True,
+            existing_state=self._installed_state(),
+        )
+        ctx.delta = SimpleNamespace(has_changes=False, modules_to_add=[])
+
+        _split_refs._validate_split_ref_override_coverage(
+            ctx,
+            {"analytics": "splits/analytics-module"},
+            no_modules=False,
+        )
+
+    def test_recovery_resume_rejects_an_unknown_explicit_ref(
+        self, tmp_path: Path
+    ) -> None:
+        ctx = _ctx(
+            tmp_path,
+            _config(modules=_analytics()),
+            pending=True,
+            existing_state=self._installed_state(),
+        )
+        ctx.delta = SimpleNamespace(has_changes=False, modules_to_add=[])
+
+        with pytest.raises(click.UsageError, match="unknown modules"):
+            _split_refs._validate_split_ref_override_coverage(
+                ctx,
+                {"blog": "splits/blog-module"},
+                no_modules=False,
+            )
 
 
 class TestChangedIntentRefusal:
@@ -405,7 +578,7 @@ class TestDiscardRecovery:
 
 
 @contextmanager
-def _patched_apply_entry():
+def _patched_apply_entry(*, patch_split_coverage: bool = True):
     """Patch the non-target collaborators of the outer apply-step entry."""
     with ExitStack() as stack:
         yield {
@@ -421,11 +594,15 @@ def _patched_apply_entry():
                     Mock(),
                 )
             ),
-            "split_coverage": stack.enter_context(
-                patch(
-                    "quickscale_cli.commands._split_refs._validate_split_ref_override_coverage",
-                    Mock(),
+            "split_coverage": (
+                stack.enter_context(
+                    patch(
+                        "quickscale_cli.commands._split_refs._validate_split_ref_override_coverage",
+                        Mock(),
+                    )
                 )
+                if patch_split_coverage
+                else None
             ),
             "provenance": stack.enter_context(
                 patch(
@@ -449,6 +626,99 @@ def _patched_apply_entry():
                 patch("quickscale_core.advisory_lock.AdvisoryLock", Mock())
             ),
         }
+
+
+class TestLegacyRecoveryPreflight:
+    """A legacy ledger is refused before its snapshot migration writes state."""
+
+    def _legacy_ledger(self, tmp_path: Path) -> None:
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="abc123",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id=APPLY_STEPS[4].step_id
+                ),
+            )
+        )
+
+    def _state(self) -> QuickScaleState:
+        return QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={},
+        )
+
+    def test_refused_before_refresh_and_state_is_byte_identical(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        self._legacy_ledger(tmp_path)
+        ctx = _ctx(tmp_path, _config(), pending=True, existing_state=state)
+        refresh = Mock()
+
+        with (
+            patch("quickscale_cli.commands._state._warn_version_drift_for_apply"),
+            patch("quickscale_core.advisory_lock.AdvisoryLock", Mock()),
+            patch(
+                "quickscale_cli.commands._context._refresh_context_after_lock",
+                refresh,
+            ),
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        refresh.assert_not_called()
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert "does not identify" in capsys.readouterr().err
+
+    def test_discard_keeps_the_legacy_migration_path(self, tmp_path: Path) -> None:
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        self._legacy_ledger(tmp_path)
+        ctx = _ctx(
+            tmp_path,
+            _config(),
+            pending=True,
+            existing_state=state,
+            discard=True,
+        )
+        refresh = Mock()
+
+        with (
+            patch("quickscale_cli.commands._state._warn_version_drift_for_apply"),
+            patch("quickscale_core.advisory_lock.AdvisoryLock", Mock()),
+            patch(
+                "quickscale_cli.commands._context._refresh_context_after_lock",
+                refresh,
+            ),
+            patch("quickscale_cli.commands._context._handle_delta_and_existing_state"),
+            patch(
+                "quickscale_cli.commands._context._context_needs_adoption_refresh",
+                Mock(return_value=False),
+            ),
+            patch("quickscale_cli.commands._steps._execute_apply_steps_locked"),
+        ):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        refresh.assert_called_once()
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.intent == build_apply_intent(_config()).to_record()
+        assert ledger.resume_checkpoint is None
 
 
 class TestApplyEntryGate:
@@ -540,6 +810,79 @@ class TestApplyEntryGate:
         assert ledger is not None
         assert ledger.intent == build_apply_intent(current).to_record()
         assert ledger.resume_checkpoint is None
+
+    def test_bulk_split_ref_resume_passes_real_expansion_and_coverage(
+        self, tmp_path: Path
+    ) -> None:
+        config = _config(modules=_analytics())
+        full_map = {
+            module_name: resolve_split_branch(module_name)
+            for module_name in sorted(config.modules)
+        }
+        _seed_ledger(tmp_path, config=config, execution={"split_refs": full_map})
+        existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={"analytics": ModuleState(name="analytics")},
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=existing_state,
+        )
+        ctx.delta = SimpleNamespace(has_changes=False, modules_to_add=[])
+
+        with _patched_apply_entry(patch_split_coverage=False):
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    split_refs_from_branches=True,
+                )
+
+        locked.assert_called_once()
+        assert locked.call_args.kwargs["split_ref_overrides"] == {}
+
+    def test_explicit_split_ref_resume_passes_real_coverage(
+        self, tmp_path: Path
+    ) -> None:
+        config = _config(modules=_analytics())
+        refs = {"analytics": "splits/analytics-module"}
+        _seed_ledger(tmp_path, config=config, execution={"split_refs": refs})
+        existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={"analytics": ModuleState(name="analytics")},
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=existing_state,
+        )
+        ctx.delta = SimpleNamespace(has_changes=False, modules_to_add=[])
+
+        with _patched_apply_entry(patch_split_coverage=False):
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    split_ref_overrides=refs,
+                )
+
+        locked.assert_called_once()
+        assert locked.call_args.kwargs["split_ref_overrides"] == refs
 
 
 class TestSameIntentLateConfirmation:

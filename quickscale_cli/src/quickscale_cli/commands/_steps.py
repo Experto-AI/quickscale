@@ -51,21 +51,16 @@ def _execute_apply_steps(
     click.echo("🔧 Starting apply process...")
     click.echo("=" * 50)
 
+    # A pending recovery without authoritative state must be explicitly
+    # discarded before regeneration can delete its record and local edits.
+    _apply_intent.enforce_pending_recovery_before_regeneration(ctx)
+
     # Surface module version drift between state and legacy config early.
     # Drift is non-fatal: apply reconciles the two at finalize time.
     _state._warn_version_drift_for_apply(ctx.output_path, ctx.qs_config)
 
-    # Generate project (only for new projects)
-    project_generated = False
-    if ctx.existing_state is None:
-        _generation._generate_new_project(ctx.qs_config, ctx.output_path, force)
-        project_generated = True
-    else:
-        click.echo("⏭️  Skipping project generation (project already exists)")
-
-    # Initialize git (only for new projects)
-    if project_generated:
-        _git_ops._init_git_with_config(ctx.output_path)
+    # Generate and initialize the project before any state mutation (new only).
+    project_generated = _generation._prepare_apply_project(ctx, force)
 
     # Acquire advisory lock after project directory exists but before any
     # state mutation. For new projects, the directory was just created by
@@ -78,6 +73,11 @@ def _execute_apply_steps(
         raise click.Abort() from error
 
     try:
+        # A legacy ledger has no intent, so the authoritative gate cannot
+        # authorize the refresh's snapshot migration.  Refuse it here before
+        # any state write; an explicit discard keeps the compatibility path.
+        _apply_intent.enforce_legacy_recovery_before_refresh(ctx)
+
         # Re-read authoritative state and recompute delta after acquiring
         # the lock so that planning uses fresh state, not a stale snapshot
         # taken before the lock was held.
@@ -100,6 +100,7 @@ def _execute_apply_steps(
             no_modules=no_modules,
             no_docker=no_docker,
             split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
         )
 
         # Phase 3: Attempt bounded provenance repair before no-op detection

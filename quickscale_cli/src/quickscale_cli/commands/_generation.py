@@ -22,6 +22,7 @@ from quickscale_core.schema.state_schema import (
 
 # AF6 Phase 2 — core step bodies
 
+import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_core.generator as _generator
 
 
@@ -150,6 +151,16 @@ def _generate_new_project(
     else:
         if not _generate_project(qs_config, output_path):
             raise click.Abort()
+
+
+def _prepare_apply_project(ctx: Any, force: bool) -> bool:
+    """Generate and initialize a new apply target, or report an existing one."""
+    if ctx.existing_state is not None:
+        click.echo("⏭️  Skipping project generation (project already exists)")
+        return False
+    _generate_new_project(ctx.qs_config, ctx.output_path, force)
+    _git_ops._init_git_with_config(ctx.output_path)
+    return True
 
 
 def _generate_with_existing_config(

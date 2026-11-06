@@ -199,9 +199,14 @@ items:
 
 **Problem:** Apply certifies completed work by position in a previous run without identifying the desired configuration that made that work valid.
 
+> **Historical evidence.** The evidence, counter-evidence and walkthrough below are the
+> 2026-11-04 audited snapshot at `e885a107`, before SA347 b. The resolution entry and the
+> enforcement row record the current pre-effect gate; read these paragraphs as the finding's
+> original basis, not current behavior.
+
 **Evidence (newly established, then rechecked):**
 
-- `quickscale_core/src/quickscale_core/apply/ledger.py:100–102,266–305`, `ResumeCheckpoint`/`RecoveryLedger`, carries step IDs, a diagnostic Git tree and progress; there is no desired-intent identity. `apply/executor.py:69–77`, `resolve_resume_step`, resolves only the recorded recognized step ID.
+- `quickscale_core/src/quickscale_core/apply/ledger.py:100–102,266–305`, `ResumeCheckpoint`/`RecoveryLedger`, carries step IDs, a diagnostic Git tree and progress; at that audit snapshot there was no desired-intent identity. `apply/executor.py:69–77`, `resolve_resume_step`, resolves only the recorded recognized step ID.
 - `quickscale_cli/src/quickscale_cli/commands/_context.py:400–469`, `_refresh_context_after_lock`, computes a fresh delta but retains recovery on ledger presence. Its `:170–222` gate forbids removal/immutable changes, not legal mutable edits or module additions during recovery.
 - `_steps.py:615–625`, `_execute_apply_steps_locked`, implements the whole prefix decision as `return step_order >= first_step.order`. All **16 steps** were enumerated: embedding runs unconditionally; steps 2–16 are ordinal-gated. `_resume_post_embed_state:257–289` returns the old authoritative snapshot past step 2; `:317–360` skips completed wiring/hash steps.
 - `_finalize.py:352–385` passes `state_snapshot=post_embed_state`; `_state.py:511–545` gives that snapshot precedence and clears recovery via finalization. `_steps.py:555–594` then displays completion. `analytics/module.yml:5–12` supplies a concrete mutable `enabled` option.
