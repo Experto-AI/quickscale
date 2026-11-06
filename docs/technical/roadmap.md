@@ -9,15 +9,8 @@
 
 ## Goal and finish line
 
-0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
-owner-aware media deletion (SA338), the read-only media inventory (SA339 a), immutable apply intent
-(SA347), publish-context gate coverage (SA351), publication-recovery preservation (SA352),
-first-organization-only SaaS creation and policy-aligned selection (SA348 b, c), blank optional
-form fields (SA353), corrected module admission guidance (SA358) and same-project Compose
-reconciliation (SA357) are complete.
-
-1. The open architecture finding, seven technical findings, two coherence items and four open
-   enforcement gaps from the three audits are closed by the required tickets below.
+1. The two open technical findings, the open coherence item and three open enforcement gaps are
+   closed by the required tickets below.
 2. SA339 remains optional until the first real upload or erasure; its production activation has a
    separate safety boundary (see [SA339](#track-3--lifecycle-dr-and-cli-contracts)).
 3. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
@@ -105,10 +98,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 `v90`. A ticket's track is its lead; cross-track slices have explicit ownership below.
 
 ```text
-         C          D           E            F            G           H            I            J*     K*      L*     M
-Track 1:          ✓SA358 ────► ✓SA348 ────► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
-Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► ✓SA355 ────► ✓SA356(a) ──► SA356(b) ──► SA339(b2)*
-Track 3:                       ✓SA347(b) ──► ✓SA350 ─────► ✓SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
+         F            G           H             I            J*     K*      L*     M
+Track 1: ✓SA348(c) ─► SA349 ─────► SA360 ─────► SA339(b1)* ──────────────────────────► SA361
+Track 2: ✓SA356(a) ─► SA356(b) ──────────────────────────► SA339(b2)*
+Track 3: ✓SA357 ────► SA359 ─────────────────────────────────────── SA339(c1)* ► (c2)*
 Next ready work: SA349 (track 1), SA356 (b) (track 2), SA359 (track 3)
 ```
 
@@ -124,15 +117,15 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓ SA358 → ✓ SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme now settle through SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → ✓ SA354 → ✓ SA355 → ✓ SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
-| 3 | ✓ SA347 (b) → ✓ SA350 → ✓ SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358 ✓; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
+| 1 | SA349 → SA360 → SA339 (b1)* → SA361 | SA361 ← all required | SA339 (b2), SA339 (c2) | Orgs manifests/API/theme (SA349); `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
+| 2 | SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
+| 3 | SA359 → SA339 (c1)* → SA339 (c2)* | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA349 | yes: SA348 merged | yes | after the coordinated organization pagination controls pass | after review, serialized queue | — |
+| 1 | SA349 | yes: no open dependency | yes | after the coordinated organization pagination controls pass | after review, serialized queue | — |
 | 2 | SA356 (b) | yes: SA356 (a) merged | yes | after social bulk-invalidation controls pass | after review, serialized queue | — |
 | 3 | SA359 | yes: SA357 merged | yes | after automated-prompt and documentation discovery controls pass | after review, serialized queue | — |
 
@@ -149,21 +142,10 @@ These are scheduling states, not claims that checks passed. Recompute them after
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA348 (a) ✓ | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | — | C |
-| SA358 ✓ | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | — | D |
-| SA348 (b) ✓ | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
-| SA348 (c) ✓ | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
-| SA354 (a) ✓ | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
-| SA354 (b) ✓ | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
-| SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
-| SA350 (a) ✓ | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
+| SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
-| SA355 ✓ | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
-| SA350 (b) ✓ | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
-| SA356 (a) ✓ | tech `social-save-update-fields-derived-state` | 2-full | 2 | SA355 | H |
-| SA357 ✓ | tech `cli-up-rejects-own-running-port` | 2-full | 3 | SA350 (b) | H |
-| SA356 (b) | tech `social-cache-bulk-invalidation` | 2-full | 2 | SA356 (a) | I |
-| SA359 | coherence gaps 32 and 34 | 2-full | 3 | SA357, SA350, SA358 | I |
+| SA356 (b) | tech `social-cache-bulk-invalidation` | 2-full | 2 | — | F |
+| SA359 | coherence gaps 32 and 34 | 2-full | 3 | — | F |
 | SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | SA360 | H* |
 | SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1), SA356 (b) | J* |
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2), SA359 | K* |
@@ -172,31 +154,27 @@ These are scheduling states, not claims that checks passed. Recompute them after
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
-that independent defects share a root cause. Ticket-table dependencies are functional only. SA348 (c)
-completes SA348; SA356 (b) completes its umbrella. SA349 consumes
-the settled org UI; SA359 consumes settled cancellation semantics and corrected module guidance; SA360
-waits for track 3's DR changes; SA339 slices hand port/schema (b1 → b2) and recorded-intent semantics
-(b2 → c1) forward. These are the complete task dependencies.
+that independent defects share a root cause. Ticket-table dependencies are functional only. SA356 (b) completes its umbrella. SA349,
+SA356 (b) and SA359 are independent; SA360 queues behind SA349 on track 1; SA339 slices hand
+port/schema (b1 → b2) and recorded-intent semantics (b2 → c1) forward. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: generated theme/forms, publication scripts/workflows and registry projections,
-  module-admission prose, the coordinated org pagination slice, and the isolated purge-store contract.
-  SA360 temporarily owns `dr_engine/primitives.py` password handling after track 3's DR changes land.
+  the coordinated org pagination slice, and the isolated purge-store contract. SA360 borrows
+  `dr_engine/primitives.py` password handling from track 3.
 - Track 2 owns: module service/model behavior — backups dispatch, org context and creation, CRM,
   publication input validation, social state/cache and the purge-record writer.
 - Track 3 owns: apply ledger/orchestration, remove/up lifecycle, DR metadata/adapter/restore, CLI
   completion contracts, billing reconciliation completion, and prompt/doc discovery gates.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
-- **Join barriers:** SA348 (b) hands its creation/error contract to track 1's UI slice; SA348 (c) hands
-  the settled org UI to SA349. SA339 (b1) hands a module-neutral port/schema to (b2); (b2) hands
+- **Join barriers:** SA339 (b1) hands a module-neutral port/schema to (b2); (b2) hands
   recorded-intent semantics to (c1). Do not consume files a sibling is changing.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
   generated-project locks. Shared documentation, contract-vintage and release bookkeeping serialize at
-  merge even when implementation files are disjoint. SA348 and SA349 own orgs manifests/API/theme at
-  different times; track 2 owns social tests. The
-  closeout task SA361 owns shared guides, CHANGELOG, audit status, this roadmap and generated docs.
+  merge even when implementation files are disjoint. SA349 owns orgs manifests/API/theme; track 2 owns
+  social tests. The closeout task SA361 owns shared guides, CHANGELOG, audit status, this roadmap and generated docs.
   Inspect precise write sets before co-dispatch.
 - Parallel work requires disjoint write ownership and isolated mutable resources. PostgreSQL/browser/
   Docker checks use distinct databases, Compose projects and ports, or serialize the resource.
@@ -240,7 +218,7 @@ a finding closes after its last slice, not its first.
   found in discovery.
   **Acceptance:** disjoint bounded page arrays over an unchanged dataset; empty past-end page; no
   organization silently lost by clients. Positive controls keep valid composite/upload endpoints.
-  **Dependencies:** consumes SA348 (c)'s settled org UI.
+  **Dependencies:** independent of every other delivery.
   **Sizing:** server, types, clients and contract step must ship together.
   why → coherence `http-api-shape`; gap 37
 
@@ -250,7 +228,7 @@ a finding closes after its last slice, not its first.
   **Files:** `dr_engine/primitives.py`, its command-builder tests.
   **Acceptance:** leading/trailing whitespace survives both builders. Positive controls keep
   ordinary/missing-password cases; no secret value enters diagnostics.
-  **Dependencies:** after track 3's DR changes land (queued after SA349).
+  **Dependencies:** independent; queued after SA349 on track 1.
   **Sizing:** one low-risk local fix.
   why → tech `dr-password-whitespace-stripped`
 
@@ -288,7 +266,7 @@ a finding closes after its last slice, not its first.
   destination/provider metadata is current; empty update_fields is a no-op and unrelated unsaved
   changes stay unsaved. (b) warm public payload, invoke Django's real bulk action, commit: no deleted
   link/embed remains; rollback retains valid cache semantics; another org's cache is unaffected.
-  **Dependencies:** (a) queued after SA355; (b) after (a).
+  **Dependencies:** independent of every other delivery.
   **Sizing:** cache/transaction interaction.
   why → tech `social-save-update-fields-derived-state`, `social-cache-bulk-invalidation`
 
@@ -317,8 +295,7 @@ a finding closes after its last slice, not its first.
   without hand-editing another file list. Positive controls: manifest defaults, scoped operator
   commands, release archives, agent includes and current docs/prompts pass. Convention/gate/doc suites
   pass.
-  **Dependencies:** consumes SA350's cancellation semantics and SA358's module guidance; queued after
-  SA357.
+  **Dependencies:** independent of every other delivery.
   **Sizing:** repository discovery gates.
   why → coherence gaps 32, 34
 
@@ -337,11 +314,7 @@ a finding closes after its last slice, not its first.
     `dr_engine` internals; record approved intent before existing deletion; preserve reserved-org,
     provider-state, transaction and post-commit media guards. Acceptance with disposable rows/objects:
     failed write prevents purge, crash/pending intent is resumable, retries do not omit obligations.
-    Current state: a core-owned record at `<BASE_DIR>/.quickscale/backups/purge-records/` with
-    provisional/committed state is written inside the purge transaction after the row deletes and before
-    commit; a failed write, caller-owned outer transaction or disabled autocommit refuses the purge. The
-    pre-delete intent ordering and the (b1)/(b2) boxes stay open until their prerequisites and the
-    contract review land.
+    Open: the shipped purge record is written after the row deletes; move intent before deletion.
   - [ ] (c1) **Restore refusal barrier and dry-run replay plan (Track 3).** Preflight independent history
     before destructive restore and media sync; refuse missing/unknown/unreconciled authority; produce a
     discovered app-obligation replay plan with unrelated-org exclusions. Acceptance: no destructive

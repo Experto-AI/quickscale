@@ -57,7 +57,7 @@ This is broad source coverage with explicitly partial depths, not proof of produ
         "quickscale_core/src/quickscale_core/dr_engine/_metadata.py",
         "quickscale_core/src/quickscale_core/dr_engine/_capture.py"
       ],
-      "status": "open",
+      "status": "resolved",
       "depends_on": [],
       "first_seen": "2026-11-04",
       "last_verified": "2026-11-04",
@@ -216,11 +216,10 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 1 · S3 2 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 0 · S3 2 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
-| `dr-capture-records-unapplied-migrations` | S2 | IX | Backup metadata claims installed migrations were applied | Small | High | new |
 | `social-cache-bulk-invalidation` | S3 | I | Admin bulk deletion leaves deleted social content cached | Small | High | carried (promoted) |
 | `dr-password-whitespace-stripped` | S3 | I | Backup subprocess changes valid database passwords | Trivial · quick win | High | new |
 
@@ -229,7 +228,7 @@ Open: **S1 0 · S2 1 · S3 2 · S4 0**. Ten new IDs; one prior watchlist ID prom
 
 ### Finding 1: Backup metadata claims installed migrations were applied
 
-**ID:** `dr-capture-records-unapplied-migrations` · **Status:** open
+**ID:** `dr-capture-records-unapplied-migrations` · **Status:** resolved (SA342)
 
 - **Severity:** S2 · High × Common; zero unverified preconditions · generated PostgreSQL projects, including host-owned apps · violates the documented applied-migration compatibility guarantee. Pre-migration capture is ordinary operator work.
 - **Category / Confidence:** IX · High: capture, compatibility comparison and direct restore read end to end; paper replay, independently cold-verified.
@@ -605,3 +604,5 @@ Post-delivery reconciliation: `social-save-update-fields-derived-state` **resolv
 Post-delivery reconciliation: `spa-org-selection-session-stale` **resolved** by SA348 (c) — the generated SaaS sidebar shows the active organization without a selector or second-create action, and workspace opening is a full document navigation to the orgs module's `/orgs/<slug>/select/` route, which resolves membership, writes the active-organization session and redirects before the SPA loads; the orgs middleware suite covers first selection without a session, retained A→B selection, flat blog/listings/CRM content after each selection, non-member and unknown-slug refusal with an unchanged session, solo-mode hiding and the superuser operator path. The generated theme's Vitest suite pins the no-switcher surfaces. Current open **4** (S1 0 · S2 1 · S3 3 · S4 0).
 
 Post-delivery reconciliation: `cli-up-rejects-own-running-port` **resolved** by SA357 — `quickscale up` now inspects the running containers that publish the requested host port and proceeds when the container's Compose project label matches the Compose project the invocation will start, letting Compose restart or recreate the container; an unrelated process, a foreign Compose project, malformed Docker output or a failed bounded probe keeps the explicit port-conflict refusal, and no container or volume is removed. Registering the apply intent no longer counts as a user working-tree change during module embedding, so a first apply with modules still embeds them. Unit regressions cover the Compose-project match, the foreign/exposed/other-port negatives, malformed mixed output and probe failure; the isolated Compose fixture starts the stack, reconciles it with `up --build` and the apply startup adapter, changes a mutable module option and runs a real re-apply that reaches Docker startup while the backend holds the port, exercises a listening unrelated-socket control and preserves a foreign container and volume. Current open **3** (S1 0 · S2 1 · S3 2 · S4 0).
+
+Post-delivery reconciliation: `dr-capture-records-unapplied-migrations` **resolved** by SA342 — backup capture refuses before writing a dump while the database has an unapplied migration, so recorded migration identity describes the captured schema; `test_dr_engine_orchestration.py` covers the refusal. Current open **2** (S1 0 · S2 0 · S3 2 · S4 0).
