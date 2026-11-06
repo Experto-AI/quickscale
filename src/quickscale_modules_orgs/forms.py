@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from django import forms
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.text import slugify
@@ -85,6 +86,15 @@ def _normalize_unique_slug(
 class OrgCreateForm(forms.Form):
     """Create a new organization from a single display name input."""
 
+    EXISTING_ORGANIZATION_ERROR = (
+        "Your account already belongs to an organization. "
+        "Each account can belong to one organization."
+    )
+    UNAVAILABLE_ACCOUNT_ERROR = (
+        "Your account is no longer available. "
+        "Sign in again before creating an organization."
+    )
+
     name = forms.CharField(max_length=255)
 
     def clean_name(self) -> str:
@@ -100,11 +110,27 @@ class OrgCreateForm(forms.Form):
         return name
 
     def save(self, *, user: Any) -> Organization:
-        """Persist the organization and owner membership for the acting user."""
+        """Persist the organization and owner membership for the acting user.
+
+        The user row is locked for the whole transaction, so two concurrent
+        first creations serialize: the second one observes the committed
+        membership and is refused instead of minting another organization.
+        """
 
         name = cast(str, self.cleaned_data["name"])
         slug_candidates = _generated_slug_candidates(name)
         with transaction.atomic():
+            locked_user = (
+                get_user_model()
+                ._default_manager.select_for_update()
+                .filter(pk=user.pk)
+                .first()
+            )
+            if locked_user is None:
+                raise forms.ValidationError(self.UNAVAILABLE_ACCOUNT_ERROR)
+            if OrganizationMembership.objects.filter(user=user).exists():
+                raise forms.ValidationError(self.EXISTING_ORGANIZATION_ERROR)
+
             while True:
                 slug = next(slug_candidates)
                 try:
