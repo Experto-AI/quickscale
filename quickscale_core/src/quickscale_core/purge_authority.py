@@ -7,10 +7,15 @@ append-only JSON Lines journal per organization under the project's private
 database and ``MEDIA_ROOT``.  Restoring a pre-purge database dump therefore
 does not erase the intent or its terminal outcome.
 
-The journal is append-only.  A stream header names the organization and the
-schema version; each ``intent`` event records one approved deletion intent and
-each ``terminal`` event records the completion of one intent.  A pending intent
-has no terminal event.  A retry appends a new intent instead of rewriting the
+The journal is append-only.  Each append publishes the existing content plus
+the new event by atomically replacing the journal file, so an interrupted
+append leaves the previous complete journal readable.  Writes for one
+organization are serialized by an advisory filesystem lock whose lock file
+survives journal replacement, so concurrent writers cannot erase an
+acknowledged event.  A stream header names
+the organization and the schema version; each ``intent`` event records one
+approved deletion intent and each ``terminal`` event records the completion of
+one intent.  A pending intent has no terminal event.  A retry appends a new intent instead of rewriting the
 previous attempt.  Repeating an identical write is idempotent; repeating one
 with different content fails closed, so the journal never silently changes
 history.  The first terminal event for an intent wins and later conflicting
@@ -26,9 +31,9 @@ point.
 
 The existing ``.quickscale/backups/purge-records/`` records remain readable as
 legacy terminal history through :meth:`FilesystemPurgeAuthority.read_legacy_terminal`.
-This module does not convert, rewrite, or prune them.  A future restore
-preflight must read the journal and the legacy history; binding the purge
-writer to this port and enforcing restore refusal are separate work.
+This module does not convert, rewrite, or prune them.  The orgs purge command
+is bound to this port; a future restore preflight must read the journal and
+the legacy history and enforce restore refusal as separate work.
 
 The port names no Django model, module setting, or ``dr_engine`` internal.  A
 future object-store adapter implements the same protocol; this slice ships only

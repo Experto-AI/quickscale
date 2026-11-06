@@ -3,17 +3,23 @@
 The public facade :mod:`quickscale_core.purge_authority` re-exports the
 adapter and its factory.  This private module owns the append-only journal,
 its fail-closed readers, the directory permissions, and the legacy v1
-read-through.
+read-through.  An append publishes the existing content plus the new event by
+atomically replacing the journal file, so an interrupted append leaves the
+previous complete journal readable.  Writes for one organization are
+serialized by an advisory lock file that survives journal replacement.
 """
 
 from __future__ import annotations
 
+import fcntl
 import os
 import secrets
 import stat
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Iterator
 
 from quickscale_core._purge_authority_events import (
     _encode_event,
@@ -50,6 +56,7 @@ _PROJECT_STATE_DIRECTORY_NAME = ".quickscale"
 _DR_STATE_DIRECTORY_NAME = "backups"
 _PURGE_AUTHORITY_DIRECTORY_NAME = "purge-authority"
 _JOURNAL_SUFFIX = ".jsonl"
+_LOCK_SUFFIX = ".lock"
 _PRIVATE_FILE_MODE = 0o600
 
 
@@ -73,6 +80,39 @@ def get_purge_authority_directory(base_dir: str | Path) -> Path:
 def get_purge_authority(base_dir: str | Path) -> FilesystemPurgeAuthority:
     """Return the filesystem purge authority rooted at *base_dir*."""
     return FilesystemPurgeAuthority(base_dir=base_dir)
+
+
+@contextmanager
+def _journal_lock(directory: Path, organization_id: uuid.UUID) -> Iterator[None]:
+    """Serialize one organization's journal writes across processes.
+
+    The lock file is stable across journal replacement, so a writer that
+    publishes a new journal cannot erase another writer's acknowledged
+    events.  The operating system releases the lock when the descriptor
+    closes, including on an abnormal exit.
+    """
+    _ensure_private_directory(directory)
+    lock_path = directory / f"{organization_id}{_LOCK_SUFFIX}"
+    try:
+        descriptor = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            _PRIVATE_FILE_MODE,
+        )
+    except OSError as exc:
+        raise PurgeAuthorityError(
+            f"Could not open durable purge-authority lock {lock_path}: {exc}"
+        ) from exc
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        except OSError as exc:
+            raise PurgeAuthorityError(
+                f"Could not lock durable purge-authority journal {lock_path}: {exc}"
+            ) from exc
+        yield
+    finally:
+        os.close(descriptor)
 
 
 class FilesystemPurgeAuthority:
@@ -120,6 +160,11 @@ class FilesystemPurgeAuthority:
             raise PurgeAuthorityError(
                 f"intent must be a PurgeIntent, got {type(intent).__name__}"
             )
+        with _journal_lock(self._directory, intent.organization_id):
+            return self._record_intent_locked(intent)
+
+    def _record_intent_locked(self, intent: PurgeIntent) -> PurgeIntentState:
+        """Append one pending intent while the organization lock is held."""
         path = self._journal_path(intent.organization_id)
         if not _path_exists(path):
             self._append_journal(
@@ -164,6 +209,16 @@ class FilesystemPurgeAuthority:
                 f"intent must be a PurgeIntent, got {type(intent).__name__}"
             )
         _require_aware_datetime(completed_at, label="completed_at")
+        with _journal_lock(self._directory, intent.organization_id):
+            return self._mark_terminal_locked(intent, completed_at=completed_at)
+
+    def _mark_terminal_locked(
+        self,
+        intent: PurgeIntent,
+        *,
+        completed_at: datetime,
+    ) -> PurgeIntentState:
+        """Append the terminal outcome while the organization lock is held."""
         path = self._journal_path(intent.organization_id)
         states = self._read_journal(path, missing_ok=True)
         existing = _find_intent(states, intent.intent_id)
@@ -397,27 +452,47 @@ class FilesystemPurgeAuthority:
         if create:
             self._create_journal(path, organization_id, events)
             return
+        temporary = self._directory / (
+            f".{organization_id}.{secrets.token_hex(8)}.journal"
+        )
         try:
             descriptor = os.open(
-                path,
-                os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0),
+                temporary,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
                 _PRIVATE_FILE_MODE,
             )
-        except OSError as exc:
-            raise PurgeAuthorityError(
-                f"Could not open durable purge-authority journal {path} for "
-                f"append: {exc}"
-            ) from exc
-        try:
-            for event in events:
-                _write_all(descriptor, _encode_event(event))
-            os.fsync(descriptor)
+            try:
+                source = os.open(
+                    path,
+                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+                )
+                try:
+                    if not stat.S_ISREG(os.fstat(source).st_mode):
+                        raise PurgeAuthorityError(
+                            f"Durable purge-authority journal {path} must be a "
+                            "regular file"
+                        )
+                    while True:
+                        chunk = os.read(source, 64 * 1024)
+                        if not chunk:
+                            break
+                        _write_all(descriptor, chunk)
+                finally:
+                    os.close(source)
+                for event in events:
+                    _write_all(descriptor, _encode_event(event))
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            os.replace(temporary, path)
+        except PurgeAuthorityError:
+            raise
         except OSError as exc:
             raise PurgeAuthorityError(
                 f"Could not append durable purge-authority journal {path}: {exc}"
             ) from exc
         finally:
-            os.close(descriptor)
+            _unlink_if_present(temporary)
         try:
             _fsync_directory(self._directory)
         except OSError as exc:

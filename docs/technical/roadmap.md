@@ -95,9 +95,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          F            G           H             I            J*     K*      L*     M
 Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► ✓SA339(b1)* ───────────────────────► SA361
-Track 2: ✓SA356 ────────────────────────────────────────► SA339(b2)*
+Track 2: ✓SA356 ────────────────────────────────────────► ✓SA339(b2)
 Track 3: ✓SA357 ────► ✓SA359 ─────────────────────────────────────── SA339(c1)* ► (c2)*
-Next ready work: SA339 (b2)* (track 2) and SA361 (track 1); SA339 (c1) waits on SA339 (b2)
+Next ready work: SA361 (track 1) and SA339 (c1)* (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -112,8 +112,8 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA361 | SA361 ← all required | SA339 (b2), SA339 (c2) | Isolated purge-store contract; owns roadmap/CHANGELOG at closeout |
-| 2 | SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
+| 1 | SA361 | SA361 ← all required | — | Isolated purge-store contract; owns roadmap/CHANGELOG at closeout |
+| 2 | — (queue empty) | — | — | Social tests |
 | 3 | ✓ SA359 → SA339 (c1)* → SA339 (c2)* | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA339 (c1) | SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
@@ -121,8 +121,8 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA361 | yes: SA360 and SA339 (b1) merged | yes | after the release gate passes | after review, serialized queue | — |
-| 2 | SA339 (b2)* | yes: SA339 (b1) merged | yes | after isolated purge-writer controls pass | after review, serialized queue | — |
-| 3 | SA339 (c1)* | no: SA339 (b2) pending | yes | after pre-restore refusal and dry-run replay-plan controls pass | after review, serialized queue | SA339 (b2) |
+| 2 | — (queue empty) | no: queue empty | — | — | — | — |
+| 3 | SA339 (c1)* | yes: SA339 (b2) merged | yes | after pre-restore refusal and dry-run replay-plan controls pass | after review, serialized queue | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -140,7 +140,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA356 (b) ✓ | tech `social-cache-bulk-invalidation` | 2-full | 2 | — | F |
 | SA359 ✓ | coherence gaps 32 and 34 | 2-full | 3 | — | F |
 | SA339 (b1) ✓ | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | — | H* |
-| SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1) | J* |
+| SA339 (b2) ✓ | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1) | J* |
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2) | K* |
 | SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1) | L* |
 | SA361 | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
@@ -148,15 +148,15 @@ These are scheduling states, not claims that checks passed. Recompute them after
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
 that independent defects share a root cause. Ticket-table dependencies are functional only. SA349,
-SA356, SA359 and SA360 are closed; SA339 (b1) ✓ hands port/schema to (b2) and recorded-intent
-semantics (b2 → c1) forward. These are the complete task dependencies.
+SA356, SA359 and SA360 are closed; SA339 (b1) ✓ and (b2) ✓ carry the port/schema and recorded-intent
+semantics into (c1). These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: generated theme/forms, publication scripts/workflows and registry projections,
   and the isolated purge-store contract.
 - Track 2 owns: module service/model behavior — backups dispatch, org context and creation, CRM,
-  publication input validation, social state/cache and the purge-record writer.
+  publication input validation, social state/cache and the purge-intent writer.
 - Track 3 owns: apply ledger/orchestration, remove/up lifecycle, DR metadata/adapter/restore, CLI
   completion contracts, billing reconciliation completion, and prompt/doc discovery gates.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
@@ -255,11 +255,7 @@ a finding closes after its last slice, not its first.
   its separate readiness decision; isolated acceptance is not proof of safe rollout.
   - [x] (a) Inventory report (Track 1).
   - [x] (b1) **Independent authority contract and store (Track 1).**
-  - [ ] (b2) **Purge writer integration (Track 2).** Bind orgs to the public port without importing
-    `dr_engine` internals; record approved intent before existing deletion; preserve reserved-org,
-    provider-state, transaction and post-commit media guards. Acceptance with disposable rows/objects:
-    failed write prevents purge, crash/pending intent is resumable, retries do not omit obligations.
-    Open: the shipped purge record is written after the row deletes; move intent before deletion.
+  - [x] (b2) Purge writer integration (Track 2).
   - [ ] (c1) **Restore refusal barrier and dry-run replay plan (Track 3).** Preflight independent history
     before destructive restore and media sync; refuse missing/unknown/unreconciled authority; produce a
     discovered app-obligation replay plan with unrelated-org exclusions. Acceptance: no destructive

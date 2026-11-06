@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.apps import apps
@@ -24,14 +23,13 @@ from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management.base import CommandError
 from django.db import models, transaction
+from django.utils import timezone
 
 from quickscale_core.runtime import (
-    PurgeRecord,
-    PurgeRecordError,
-    PurgeRecordWrite,
-    commit_purge_record,
-    get_purge_record_directory,
-    write_canonical_purge_record,
+    PurgeAuthorityError,
+    PurgeAuthorityPort,
+    PurgeIntent,
+    get_purge_authority,
 )
 from quickscale_modules_orgs._current_org_priming import reset_current_org_id
 from quickscale_modules_orgs._purge_plan import (
@@ -126,12 +124,12 @@ class _PurgeSupportMixin:
     ) -> None:
         """Report a recorded purge, retrying its missing post-commit effects.
 
-        A normal purge writes the durable record inside its row transaction;
-        a re-run that finds a tombstone re-attempts the record when it is
-        missing, then media deletion and cache invalidation.  The tombstone
-        records the purge, so a transient provider or filesystem failure heals
-        without repeating the destructive work.  A dry run passes ``False``
-        because it never performed a purge.
+        A normal purge records the durable intent before its row deletes; a
+        re-run that finds a tombstone re-attempts the intent when it is missing,
+        then media deletion and cache invalidation.  The tombstone records the
+        purge, so a transient provider or filesystem failure heals without
+        repeating the destructive work.  A dry run passes ``False`` because it
+        never performed a purge.
         """
         try:
             tombstone = OrganizationTombstone.objects.get(organization_id=org_id)
@@ -139,7 +137,7 @@ class _PurgeSupportMixin:
             return
 
         if heal_post_commit_effects:
-            # The record and media deletion run at the commit boundary;
+            # The intent and media deletion run at the commit boundary;
             # cache invalidation is safe to run immediately.
             transaction.on_commit(
                 lambda: self._heal_purged_organization(
@@ -163,80 +161,72 @@ class _PurgeSupportMixin:
         )
 
     # ------------------------------------------------------------------
-    # Durable purge record
+    # Durable purge intent
     # ------------------------------------------------------------------
 
-    def _durable_purge_record_directory(self) -> Path:
-        """Return the project's durable purge-record directory."""
+    def _durable_purge_authority(self) -> PurgeAuthorityPort:
+        """Return the project's module-neutral purge-authority port."""
         try:
             base_dir = settings.BASE_DIR
         except AttributeError as exc:
             raise CommandError(
-                "BASE_DIR must be configured to write the durable purge record."
+                "BASE_DIR must be configured to record the durable purge intent."
             ) from exc
         try:
-            return get_purge_record_directory(base_dir)
-        except PurgeRecordError as exc:
+            return get_purge_authority(base_dir)
+        except PurgeAuthorityError as exc:
             raise CommandError(
-                f"Cannot resolve the durable purge-record directory: {exc}"
+                f"Cannot resolve the durable purge-authority directory: {exc}"
             ) from exc
 
-    def _write_canonical_durable_purge_record(
+    def _record_purge_intent(
         self,
-        tombstone: OrganizationTombstone,
-    ) -> PurgeRecordWrite:
-        """Write the provisional record inside the purge transaction.
+        organization_id: uuid.UUID,
+        *,
+        recorded_at: datetime,
+    ) -> PurgeIntent:
+        """Record approved intent before any destructive deletion.
 
-        A write failure raises before the transaction commits, so the purge
-        rolls back and no organization is deleted without its durable record.
+        The intent is appended to the append-only authority journal before the
+        first row is deleted.  A write failure raises before the transaction
+        can commit, so the purge rolls back and nothing is deleted without a
+        recorded intent.  The intent stays pending until the commit boundary
+        marks it terminal.
         """
-        record = PurgeRecord(
-            organization_id=tombstone.organization_id,
-            purged_at=tombstone.purged_at,
-        )
         try:
-            return write_canonical_purge_record(
-                record,
-                directory=self._durable_purge_record_directory(),
+            intent = PurgeIntent(
+                intent_id=uuid.uuid4(),
+                organization_id=organization_id,
+                recorded_at=recorded_at,
             )
-        except PurgeRecordError as exc:
+            self._durable_purge_authority().record_intent(intent)
+        except PurgeAuthorityError as exc:
             raise CommandError(
-                f"Organization {tombstone.organization_id} was not purged because "
-                f"its durable purge record could not be written: {exc}. Nothing was "
+                f"Organization {organization_id} was not purged because its "
+                f"durable purge intent could not be recorded: {exc}. Nothing was "
                 "deleted."
             ) from exc
+        return intent
 
-    def _commit_durable_purge_record(self, write: PurgeRecordWrite) -> None:
-        """Mark the provisional record committed at the real commit boundary."""
-        try:
-            commit_purge_record(write)
-        except PurgeRecordError as exc:
-            raise CommandError(
-                f"Organization {write.path.stem} was purged, but its durable purge "
-                f"record could not be marked committed durably: {exc}. The record "
-                f"remains at {write.path}; re-run this command with the same "
-                "--organization-id to retry the mark."
-            ) from exc
-
-    def _write_durable_purge_record(
+    def _mark_purge_terminal(
         self,
-        org_id: uuid.UUID,
+        intent: PurgeIntent,
         *,
-        purged_at: datetime,
-    ) -> PurgeRecordWrite:
-        """Write or reuse a provisional record from a tombstone."""
-        record = PurgeRecord(organization_id=org_id, purged_at=purged_at)
+        completed_at: datetime,
+    ) -> None:
+        """Append the terminal outcome at the real commit boundary."""
         try:
-            return write_canonical_purge_record(
-                record,
-                directory=self._durable_purge_record_directory(),
+            self._durable_purge_authority().mark_terminal(
+                intent,
+                completed_at=completed_at,
             )
-        except PurgeRecordError as exc:
+        except PurgeAuthorityError as exc:
             raise CommandError(
-                f"Organization {org_id} was purged, but its durable purge record "
-                f"could not be written: {exc}. Re-run this command with the same "
-                "--organization-id to retry; the purge tombstone keeps the removal "
-                "recorded."
+                f"Organization {intent.organization_id} was purged, but its "
+                f"durable purge intent could not be marked terminal durably: {exc}. "
+                "The intent may still be pending or visible as terminal without a "
+                "durable confirmation; re-run this command with the same "
+                "--organization-id to retry the mark and the remaining effects."
             ) from exc
 
     def _heal_purged_organization(
@@ -246,9 +236,9 @@ class _PurgeSupportMixin:
         purged_at: datetime,
         coordinator: RemovalCoordinator,
     ) -> None:
-        """Write and commit a missing record, then retry the removal effects."""
-        write = self._write_durable_purge_record(org_id, purged_at=purged_at)
-        self._commit_durable_purge_record(write)
+        """Record and complete a missing intent, then retry the removal effects."""
+        intent = self._record_purge_intent(org_id, recorded_at=purged_at)
+        self._mark_purge_terminal(intent, completed_at=purged_at)
         self._delete_organization_media(org_id, coordinator=coordinator)
 
     # ------------------------------------------------------------------
@@ -268,20 +258,19 @@ class _PurgeSupportMixin:
         Organization,
         dict[str, int],
         OrganizationTombstone,
-        PurgeRecordWrite,
+        PurgeIntent,
     ]:
         """Irrevocably delete the organization and all owned rows in one transaction.
 
         Locks the organization row, re-checks the reserved-org guard and the
         confirmation under that lock, establishes the RLS context, runs the
-        refusal guards, builds the pre-delete ownership map, deletes the
-        tenant plan and the org-level rows, records the tombstone, and writes
-        the provisional durable purge record.  A failure rolls the database
-        work back together; a provisional record written before the failure is
-        retained as recovery evidence rather than deleted, so an interruption
-        after the commit can never remove the only external purge record.
+        refusal guards, builds the pre-delete ownership map, records approved
+        intent, deletes the tenant plan and the org-level rows, and records the
+        tombstone.  The intent is recorded in the append-only authority journal
+        before the first delete; a failure after that point leaves the pending
+        intent as recovery evidence while the database transaction rolls back.
         """
-        canonical_write: PurgeRecordWrite | None = None
+        intent: PurgeIntent | None = None
         with transaction.atomic():
             # This row is the per-organization billing mutation mutex.
             # Lock it before checking provider state and keep the lock
@@ -312,6 +301,15 @@ class _PurgeSupportMixin:
                 # the pre-delete snapshot with org context already active.
                 ownership_map = self._build_ownership_map(organization)
 
+                # Record approved intent before the first destructive
+                # delete.  The journal is outside the database, so even a
+                # rollback from here on leaves the pending intent as
+                # recovery evidence.
+                intent = self._record_purge_intent(
+                    org_id,
+                    recorded_at=timezone.now(),
+                )
+
                 # Cross-module owned rows (FK-safe delete order).
                 self._delete_owned_rows(organization)
 
@@ -338,11 +336,10 @@ class _PurgeSupportMixin:
                 tombstone = OrganizationTombstone.objects.create(
                     organization_id=org_id,
                 )
-                canonical_write = self._write_canonical_durable_purge_record(tombstone)
             finally:
                 reset_current_org_id()
-        assert canonical_write is not None  # noqa: S101 - a completed purge writes one
-        return organization, ownership_map, tombstone, canonical_write
+        assert intent is not None  # noqa: S101 - a completed purge records one
+        return organization, ownership_map, tombstone, intent
 
     def _execute_dry_run_transaction(
         self,

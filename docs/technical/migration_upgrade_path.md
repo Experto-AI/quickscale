@@ -51,8 +51,8 @@ The count is declared adoption steps per release, measured from
 `quickscale_core/src/quickscale_core/data/project_contract.yml`: the top-level `steps` entries and
 their nested `adoption_steps`. It went 58 steps on 2026-10-23 (61 at the 2026-10-29 audit), 68
 steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **72 steps / 135
-sub-steps** after SA333 and SA334 slices 1, 2 and 5; SA339(a), SA339(b), SA348(c), SA349, and
-SA339(b1) add the operator-read-scope, durable-purge-record, session-backed org selection,
+sub-steps** after SA333 and SA334 slices 1, 2 and 5; SA339(a), SA339(b2), SA348(c), SA349, and
+SA339(b1) add the operator-read-scope, purge-writer binding, session-backed org selection,
 org-list pagination, and purge-authority port steps; SA353 adds the blank-optional form-field
 manual step, bringing the current count to **79 steps / 145 sub-steps**.
 SA336(a) adds each step's ownership class and

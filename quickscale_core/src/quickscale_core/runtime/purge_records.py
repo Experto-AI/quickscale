@@ -1,12 +1,11 @@
-"""Public durable purge-record surface for the QuickScale runtime facade.
+"""Legacy durable purge-record surface for the QuickScale runtime facade.
 
-``orgs`` writes a provisional record inside its organization-purge
-transaction and marks it committed at the commit boundary; the future restore
-re-application step is intended to read the committed and provisional records
-back.  The
-implementation lives in :mod:`quickscale_core.purge_records`; module code
-imports these names through ``quickscale_core.runtime`` so it never names a
-``dr_engine`` internal.
+The orgs purge command now records new deletion intent through
+:mod:`quickscale_core.runtime.purge_authority`; these v1 records remain
+readable as legacy terminal history through the authority's
+``read_legacy_terminal``.  The implementation lives in
+:mod:`quickscale_core.purge_records`; module code imports these names through
+``quickscale_core.runtime`` so it never names a ``dr_engine`` internal.
 """
 
 from quickscale_core.purge_records import (

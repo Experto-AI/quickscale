@@ -1,16 +1,17 @@
-"""The organization purge writes a durable record outside the database.
+"""The organization purge records durable intent outside the database.
 
-The record is written provisionally inside the purge transaction and marked
-committed at the commit boundary; a write failure rolls the purge back.  These
-tests exercise the normal write, the simulated pre-purge restore, write and
-mark failures, the autocommit and outer-transaction refusals, and the tombstone
-retry that writes a missing record.
+The intent is appended to the append-only purge-authority journal before any
+row is deleted and marked terminal at the commit boundary; a write failure
+refuses the purge before deletion.  These tests exercise the normal record, the
+simulated pre-purge restore, write and terminal-mark failures, the autocommit
+and outer-transaction refusals, the tombstone retry, the intent-before-delete
+ordering, and the dry-run path.
 """
 
 from __future__ import annotations
 
-import json
 import uuid
+from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -21,21 +22,25 @@ from django.core.management.base import CommandError
 from django.db import connection, transaction
 from django.test import override_settings
 
+from quickscale_core import _purge_authority_journal, purge_records
 from quickscale_core.runtime import (
-    PurgeRecordError,
-    read_provisional_purge_records,
-    read_purge_records,
+    FilesystemPurgeAuthority,
+    PurgeAuthorityError,
+    get_purge_authority_directory,
 )
 from quickscale_modules_orgs import _purge_support
+from quickscale_modules_orgs.management.commands.quickscale_orgs_purge_organization import (
+    Command,
+)
 from quickscale_modules_orgs.models import Organization, OrganizationTombstone
 
 
-def _record_directory(base_dir: Path) -> Path:
-    return base_dir / ".quickscale" / "backups" / "purge-records"
+def _authority(base_dir: Path) -> FilesystemPurgeAuthority:
+    return FilesystemPurgeAuthority(base_dir=base_dir)
 
 
-def _record_path(base_dir: Path, organization_id: uuid.UUID) -> Path:
-    return _record_directory(base_dir) / f"{organization_id}.json"
+def _journal(base_dir: Path, organization_id: uuid.UUID) -> Path:
+    return get_purge_authority_directory(base_dir) / f"{organization_id}.jsonl"
 
 
 def _purge(
@@ -56,98 +61,6 @@ def _purge(
         )
 
 
-@pytest.mark.django_db(transaction=True)
-def test_purge_writes_the_durable_record(tmp_path: Path) -> None:
-    organization = Organization.objects.create(
-        name="Durable Record",
-        slug="durable-record",
-    )
-
-    _purge(organization, base_dir=tmp_path)
-
-    path = _record_path(tmp_path, organization.pk)
-    assert path.exists()
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["organization_id"] == str(organization.pk)
-    assert payload["schema_version"] == 1
-    records = read_purge_records(directory=_record_directory(tmp_path))
-    assert [record.organization_id for record in records] == [organization.pk]
-    assert read_provisional_purge_records(directory=_record_directory(tmp_path)) == ()
-    tombstone = OrganizationTombstone.objects.get(organization_id=organization.pk)
-    assert records[0].purged_at == tombstone.purged_at
-
-
-@pytest.mark.django_db(transaction=True)
-def test_record_survives_a_pre_purge_database_restore(tmp_path: Path) -> None:
-    organization = Organization.objects.create(
-        name="Restored Record",
-        slug="restored-record",
-    )
-    _purge(organization, base_dir=tmp_path)
-    # A restore of the pre-purge dump removes the database tombstone and
-    # re-materializes the organization row; the record is outside both.
-    OrganizationTombstone.objects.filter(organization_id=organization.pk).delete()
-    Organization.objects.create(
-        id=organization.pk,
-        name="Restored Record",
-        slug="restored-record",
-    )
-
-    assert Organization.objects.filter(pk=organization.pk).exists()
-    assert not OrganizationTombstone.objects.filter(
-        organization_id=organization.pk
-    ).exists()
-    records = read_purge_records(directory=_record_directory(tmp_path))
-    assert [record.organization_id for record in records] == [organization.pk]
-    assert read_provisional_purge_records(directory=_record_directory(tmp_path)) == ()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_failed_canonical_write_aborts_the_purge(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    organization = Organization.objects.create(
-        name="Durable Write Failure",
-        slug="durable-write-failure",
-    )
-
-    def fail_link(_source: Path, _target: Path) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(
-        "quickscale_core.purge_records._link_record",
-        fail_link,
-    )
-
-    with pytest.raises(CommandError, match="could not be written"):
-        _purge(organization, base_dir=tmp_path)
-
-    assert Organization.objects.filter(pk=organization.pk).exists()
-    assert not OrganizationTombstone.objects.filter(
-        organization_id=organization.pk
-    ).exists()
-    assert list(_record_directory(tmp_path).glob("*.json")) == []
-    assert list(_record_directory(tmp_path).glob("*.state")) == []
-    assert list(_record_directory(tmp_path).glob("*.canonical")) == []
-    assert read_purge_records(directory=_record_directory(tmp_path)) == ()
-    assert read_provisional_purge_records(directory=_record_directory(tmp_path)) == ()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_tombstone_retry_writes_a_missing_record(tmp_path: Path) -> None:
-    organization_id = uuid.uuid4()
-    tombstone = OrganizationTombstone.objects.create(organization_id=organization_id)
-
-    with pytest.raises(CommandError, match="already purged"):
-        _purge_by_id(organization_id, base_dir=tmp_path)
-
-    records = read_purge_records(directory=_record_directory(tmp_path))
-    assert [record.organization_id for record in records] == [organization_id]
-    assert read_provisional_purge_records(directory=_record_directory(tmp_path)) == ()
-    assert records[0].purged_at == tombstone.purged_at
-
-
 def _purge_by_id(organization_id: uuid.UUID, *, base_dir: Path) -> Any:
     with override_settings(BASE_DIR=base_dir):
         return call_command(
@@ -158,6 +71,146 @@ def _purge_by_id(organization_id: uuid.UUID, *, base_dir: Path) -> Any:
             stderr=StringIO(),
             verbosity=0,
         )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_records_a_terminal_intent(tmp_path: Path) -> None:
+    organization = Organization.objects.create(
+        name="Durable Intent",
+        slug="durable-intent",
+    )
+
+    _purge(organization, base_dir=tmp_path)
+
+    authority = _authority(tmp_path)
+    terminal = authority.read_terminal()
+    assert [state.intent.organization_id for state in terminal] == [organization.pk]
+    assert authority.read_pending() == ()
+    state = terminal[0]
+    assert state.terminal is not None
+    assert state.terminal.completed_at >= state.intent.recorded_at
+    assert _journal(tmp_path, organization.pk).exists()
+    tombstone = OrganizationTombstone.objects.get(organization_id=organization.pk)
+    assert state.intent.recorded_at <= tombstone.purged_at
+    assert state.terminal.completed_at >= tombstone.purged_at
+    assert not (tmp_path / ".quickscale" / "backups" / "purge-records").exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_intent_survives_a_pre_purge_database_restore(tmp_path: Path) -> None:
+    organization = Organization.objects.create(
+        name="Restored Intent",
+        slug="restored-intent",
+    )
+    _purge(organization, base_dir=tmp_path)
+    # A restore of the pre-purge dump removes the database tombstone and
+    # re-materializes the organization row; the intent is outside both.
+    OrganizationTombstone.objects.filter(organization_id=organization.pk).delete()
+    Organization.objects.create(
+        id=organization.pk,
+        name="Restored Intent",
+        slug="restored-intent",
+    )
+
+    assert Organization.objects.filter(pk=organization.pk).exists()
+    assert not OrganizationTombstone.objects.filter(
+        organization_id=organization.pk
+    ).exists()
+    authority = _authority(tmp_path)
+    assert [state.intent.organization_id for state in authority.read_terminal()] == [
+        organization.pk
+    ]
+    assert authority.read_pending() == ()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_failed_intent_write_aborts_the_purge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization = Organization.objects.create(
+        name="Durable Write Failure",
+        slug="durable-write-failure",
+    )
+
+    def fail_record_intent(
+        _self: FilesystemPurgeAuthority,
+        _intent: object,
+    ) -> Any:
+        raise PurgeAuthorityError("disk full")
+
+    monkeypatch.setattr(
+        FilesystemPurgeAuthority,
+        "record_intent",
+        fail_record_intent,
+    )
+
+    with pytest.raises(CommandError, match="could not be recorded"):
+        _purge(organization, base_dir=tmp_path)
+
+    assert Organization.objects.filter(pk=organization.pk).exists()
+    assert not OrganizationTombstone.objects.filter(
+        organization_id=organization.pk
+    ).exists()
+    authority = _authority(tmp_path)
+    assert authority.read_pending() == ()
+    assert authority.read_terminal() == ()
+    assert list(get_purge_authority_directory(tmp_path).glob("*.jsonl")) == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_intent_is_recorded_before_the_first_delete(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization = Organization.objects.create(
+        name="Durable Ordering",
+        slug="durable-ordering",
+    )
+    observed: list[tuple[uuid.UUID, ...]] = []
+
+    def stop_before_delete(_command: Any, _organization: Organization) -> None:
+        observed.append(
+            tuple(
+                state.intent.organization_id
+                for state in _authority(tmp_path).read_pending()
+            )
+        )
+        raise CommandError("stop before delete")
+
+    monkeypatch.setattr(Command, "_delete_owned_rows", stop_before_delete)
+
+    with pytest.raises(CommandError, match="stop before delete"):
+        _purge(organization, base_dir=tmp_path)
+
+    assert observed == [(organization.pk,)]
+    assert Organization.objects.filter(pk=organization.pk).exists()
+    assert not OrganizationTombstone.objects.filter(
+        organization_id=organization.pk
+    ).exists()
+    authority = _authority(tmp_path)
+    assert [state.intent.organization_id for state in authority.read_pending()] == [
+        organization.pk
+    ]
+    assert authority.read_terminal() == ()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_tombstone_retry_records_a_terminal_intent(tmp_path: Path) -> None:
+    organization_id = uuid.uuid4()
+    tombstone = OrganizationTombstone.objects.create(organization_id=organization_id)
+
+    with pytest.raises(CommandError, match="already purged"):
+        _purge_by_id(organization_id, base_dir=tmp_path)
+
+    authority = _authority(tmp_path)
+    terminal = authority.read_terminal()
+    assert [state.intent.organization_id for state in terminal] == [organization_id]
+    assert authority.read_pending() == ()
+    state = terminal[0]
+    assert state.intent.recorded_at == tombstone.purged_at
+    assert state.terminal is not None
+    assert state.terminal.completed_at == tombstone.purged_at
 
 
 @pytest.mark.django_db(transaction=True)
@@ -175,16 +228,16 @@ def test_nested_purge_is_refused_before_deletion(tmp_path: Path) -> None:
     assert not OrganizationTombstone.objects.filter(
         organization_id=organization.pk
     ).exists()
-    assert read_purge_records(directory=_record_directory(tmp_path)) == ()
-    assert read_provisional_purge_records(directory=_record_directory(tmp_path)) == ()
+    authority = _authority(tmp_path)
+    assert authority.read_pending() == ()
+    assert authority.read_terminal() == ()
 
     _purge(organization, base_dir=tmp_path)
 
-    assert _record_path(tmp_path, organization.pk).exists()
-    assert [
-        record.organization_id
-        for record in read_purge_records(directory=_record_directory(tmp_path))
-    ] == [organization.pk]
+    assert _journal(tmp_path, organization.pk).exists()
+    assert [state.intent.organization_id for state in authority.read_terminal()] == [
+        organization.pk
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -206,12 +259,13 @@ def test_purge_is_refused_when_autocommit_is_disabled(tmp_path: Path) -> None:
     assert not OrganizationTombstone.objects.filter(
         organization_id=organization.pk
     ).exists()
-    assert read_purge_records(directory=_record_directory(tmp_path)) == ()
-    assert read_provisional_purge_records(directory=_record_directory(tmp_path)) == ()
+    authority = _authority(tmp_path)
+    assert authority.read_pending() == ()
+    assert authority.read_terminal() == ()
 
 
 @pytest.mark.django_db(transaction=True)
-def test_failed_mark_leaves_provisional_evidence(
+def test_failed_terminal_mark_leaves_pending_intent(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -220,36 +274,119 @@ def test_failed_mark_leaves_provisional_evidence(
         slug="durable-mark-failure",
     )
 
-    def fail_commit(_write: object) -> None:
-        raise PurgeRecordError("state write failed")
+    def fail_mark_terminal(
+        _self: FilesystemPurgeAuthority,
+        _intent: object,
+        *,
+        completed_at: object,
+    ) -> Any:
+        raise PurgeAuthorityError("state write failed")
 
-    monkeypatch.setattr(_purge_support, "commit_purge_record", fail_commit)
+    monkeypatch.setattr(
+        FilesystemPurgeAuthority,
+        "mark_terminal",
+        fail_mark_terminal,
+    )
 
-    with pytest.raises(CommandError, match="could not be marked committed"):
+    with pytest.raises(CommandError, match="could not be marked terminal"):
         _purge(organization, base_dir=tmp_path)
 
     assert not Organization.objects.filter(pk=organization.pk).exists()
     assert OrganizationTombstone.objects.filter(
         organization_id=organization.pk
     ).exists()
-    assert read_purge_records(directory=_record_directory(tmp_path)) == ()
-    records = read_provisional_purge_records(directory=_record_directory(tmp_path))
-    assert [record.organization_id for record in records] == [organization.pk]
+    authority = _authority(tmp_path)
+    assert [state.intent.organization_id for state in authority.read_pending()] == [
+        organization.pk
+    ]
+    assert authority.read_terminal() == ()
 
-    # A restore of the pre-purge dump removes the tombstone and returns the
-    # organization row; the provisional record is still recoverable.
-    OrganizationTombstone.objects.filter(organization_id=organization.pk).delete()
-    Organization.objects.create(
-        id=organization.pk,
-        name="Durable Mark Failure",
-        slug="durable-mark-failure",
-    )
-    records = read_provisional_purge_records(directory=_record_directory(tmp_path))
-    assert [record.organization_id for record in records] == [organization.pk]
+    # The tombstone retry records a new intent and completes it; the failed
+    # attempt stays pending as evidence.
+    monkeypatch.undo()
+    with pytest.raises(CommandError, match="already purged"):
+        _purge_by_id(organization.pk, base_dir=tmp_path)
+    authority = _authority(tmp_path)
+    assert [state.intent.organization_id for state in authority.read_terminal()] == [
+        organization.pk
+    ]
+    assert [state.intent.organization_id for state in authority.read_pending()] == [
+        organization.pk
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
-def test_interruption_after_the_record_write_keeps_provisional_evidence(
+def test_partial_terminal_append_is_retried_by_the_tombstone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization = Organization.objects.create(
+        name="Durable Partial Terminal",
+        slug="durable-partial-terminal",
+    )
+    media_deletions: list[uuid.UUID] = []
+    real_delete_media = Command._delete_organization_media
+
+    def record_media_deletion(
+        self: Any,
+        org_id: uuid.UUID,
+        *,
+        coordinator: Any,
+    ) -> None:
+        media_deletions.append(org_id)
+        real_delete_media(self, org_id, coordinator=coordinator)
+
+    monkeypatch.setattr(Command, "_delete_organization_media", record_media_deletion)
+
+    real_write = _purge_authority_journal.os.write
+    event_writes = 0
+
+    def fail_first_terminal_append(descriptor: int, payload: bytes) -> int:
+        nonlocal event_writes
+        data = bytes(payload)
+        if b'"event": "terminal"' in data:
+            event_writes += 1
+            if event_writes == 1:
+                return real_write(descriptor, data[:10])
+            if event_writes == 2:
+                raise OSError("disk full")
+        return real_write(descriptor, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            _purge_authority_journal.os,
+            "write",
+            fail_first_terminal_append,
+        )
+        with pytest.raises(CommandError, match="could not be marked terminal"):
+            _purge(organization, base_dir=tmp_path)
+
+    assert media_deletions == []
+    assert not Organization.objects.filter(pk=organization.pk).exists()
+    assert OrganizationTombstone.objects.filter(
+        organization_id=organization.pk
+    ).exists()
+    authority = _authority(tmp_path)
+    assert [state.intent.organization_id for state in authority.read_pending()] == [
+        organization.pk
+    ]
+    assert authority.read_terminal() == ()
+
+    with pytest.raises(CommandError, match="already purged"):
+        _purge_by_id(organization.pk, base_dir=tmp_path)
+
+    assert media_deletions == [organization.pk]
+    authority = _authority(tmp_path)
+    assert [state.intent.organization_id for state in authority.read_terminal()] == [
+        organization.pk
+    ]
+    assert [state.intent.organization_id for state in authority.read_pending()] == [
+        organization.pk
+    ]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_interruption_after_the_intent_write_keeps_pending_evidence(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -258,29 +395,62 @@ def test_interruption_after_the_record_write_keeps_provisional_evidence(
         name="Durable Write Interruption",
         slug="durable-write-interruption",
     )
-    real_write = _purge_support._PurgeSupportMixin._write_canonical_durable_purge_record
+    real_record = _purge_support._PurgeSupportMixin._record_purge_intent
 
-    def write_then_interrupt(self: Any, tombstone: OrganizationTombstone) -> Any:
-        real_write(self, tombstone)
-        raise KeyboardInterrupt("interrupted after the record write")
+    def record_then_interrupt(
+        self: Any,
+        organization_id: uuid.UUID,
+        *,
+        recorded_at: datetime,
+    ) -> Any:
+        real_record(self, organization_id, recorded_at=recorded_at)
+        raise KeyboardInterrupt("interrupted after the intent write")
 
     monkeypatch.setattr(
         _purge_support._PurgeSupportMixin,
-        "_write_canonical_durable_purge_record",
-        write_then_interrupt,
+        "_record_purge_intent",
+        record_then_interrupt,
     )
 
     with pytest.raises(KeyboardInterrupt):
         _purge(organization, base_dir=tmp_path)
 
     assert Organization.objects.filter(pk=organization.pk).exists()
-    assert read_purge_records(directory=_record_directory(tmp_path)) == ()
-    records = read_provisional_purge_records(directory=_record_directory(tmp_path))
-    assert [record.organization_id for record in records] == [organization.pk]
+    authority = _authority(tmp_path)
+    assert [state.intent.organization_id for state in authority.read_pending()] == [
+        organization.pk
+    ]
+    assert authority.read_terminal() == ()
 
 
 @pytest.mark.django_db(transaction=True)
-def test_dry_run_writes_no_record(tmp_path: Path) -> None:
+def test_purge_keeps_legacy_purge_records_readable(tmp_path: Path) -> None:
+    legacy = purge_records.PurgeRecord(
+        organization_id=uuid.uuid4(),
+        purged_at=datetime(2026, 11, 6, 12, 0, tzinfo=timezone.utc),
+    )
+    write = purge_records.write_canonical_purge_record(
+        legacy,
+        directory=purge_records.get_purge_record_directory(tmp_path),
+    )
+    purge_records.commit_purge_record(write)
+
+    organization = Organization.objects.create(
+        name="Legacy History",
+        slug="legacy-history",
+    )
+    _purge(organization, base_dir=tmp_path)
+
+    authority = _authority(tmp_path)
+    states = authority.read_legacy_terminal()
+    assert len(states) == 1
+    assert states[0].legacy is True
+    assert states[0].intent.organization_id == legacy.organization_id
+    assert write.path.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dry_run_writes_no_intent(tmp_path: Path) -> None:
     organization = Organization.objects.create(
         name="Durable Dry Run",
         slug="durable-dry-run",
@@ -288,6 +458,7 @@ def test_dry_run_writes_no_record(tmp_path: Path) -> None:
 
     _purge(organization, base_dir=tmp_path, dry_run=True)
 
-    assert not _record_directory(tmp_path).exists()
-    assert read_purge_records(directory=_record_directory(tmp_path)) == ()
-    assert read_provisional_purge_records(directory=_record_directory(tmp_path)) == ()
+    assert not get_purge_authority_directory(tmp_path).exists()
+    authority = _authority(tmp_path)
+    assert authority.read_pending() == ()
+    assert authority.read_terminal() == ()

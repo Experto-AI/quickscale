@@ -90,10 +90,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **An organization purge deletes its media.** Blog post images, blog media assets, and listing
     images are removed from storage under the organization's owner prefix after the purge's row
     transaction commits, and a failed object delete is retried by re-running the purge.
-  - **An organization purge is recorded outside the database.** The purge writes a provisional JSON
-    record under `.quickscale/backups/purge-records/` inside its row transaction and marks it
-    committed at the commit boundary, so a write failure rolls the purge back and an aborted purge is
-    never read as committed; a caller-owned outer transaction or disabled autocommit is refused.
+  - **An organization purge records approved intent outside the database.** The purge appends an
+    intent to the append-only `.quickscale/backups/purge-authority/` journal before deleting any row
+    and marks it terminal at the commit boundary, so a failed write refuses the purge and an aborted
+    purge is never read as complete; existing `.quickscale/backups/purge-records/` entries remain
+    readable as legacy history, and a caller-owned outer transaction or disabled autocommit is
+    refused.
   - **Purge authority records intent outside the database.** `quickscale_core.runtime` exposes a
     module-neutral purge-authority port whose append-only journal under
     `.quickscale/backups/purge-authority/` records pending and terminal deletion intent, fails closed
