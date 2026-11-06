@@ -9,8 +9,7 @@
 
 ## Goal and finish line
 
-1. The one open technical finding and the coherence item are
-   closed by the required tickets below; no enforcement gap remains.
+1. No open technical finding, coherence item or enforcement gap remains.
 2. SA339 remains optional until the first real upload or erasure; its production activation has a
    separate safety boundary (see [SA339](#track-3--lifecycle-dr-and-cli-contracts)).
 3. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
@@ -84,8 +83,7 @@ acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | — | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -96,10 +94,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          F            G           H             I            J*     K*      L*     M
-Track 1: ✓SA348(c) ─► ✓SA349 ─► SA360 ─────► SA339(b1)* ──────────────────────────► SA361
+Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► SA339(b1)* ──────────────────────────► SA361
 Track 2: ✓SA356 ────────────────────────────────────────► SA339(b2)*
 Track 3: ✓SA357 ────► ✓SA359 ─────────────────────────────────────── SA339(c1)* ► (c2)*
-Next ready work: SA360 (track 1); SA339 (c1) waits on SA339 (b2)
+Next ready work: SA339 (b1)* (track 1); SA339 (c1) waits on SA339 (b2)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -114,15 +112,15 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA360 → SA339 (b1)* → SA361 | SA361 ← all required | SA339 (b2), SA339 (c2) | Orgs manifests/API/theme (SA349); `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
+| 1 | SA339 (b1)* → SA361 | SA361 ← all required | SA339 (b2), SA339 (c2) | Isolated purge-store contract; owns roadmap/CHANGELOG at closeout |
 | 2 | SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA339 (c1) | Social tests |
-| 3 | ✓ SA359 → SA339 (c1)* → SA339 (c2)* | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA361 | Convention/gate tests, `.github/workflows/` |
+| 3 | ✓ SA359 → SA339 (c1)* → SA339 (c2)* | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA339 (c1) | SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA360 | yes: no open dependency | yes | after the password-whitespace controls pass | after review, serialized queue | — |
+| 1 | SA339 (b1)* | yes: SA360 merged | yes | after the independent authority-store controls pass | after review, serialized queue | — |
 | 2 | SA339 (b2)* | no: SA339 (b1) not merged | yes | after isolated purge-writer controls pass | after review, serialized queue | SA339 (b1) |
 | 3 | SA339 (c1)* | no: SA339 (b2) pending | yes | after pre-restore refusal and dry-run replay-plan controls pass | after review, serialized queue | SA339 (b2) |
 
@@ -139,24 +137,24 @@ These are scheduling states, not claims that checks passed. Recompute them after
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | — | G |
 | SA356 (b) ✓ | tech `social-cache-bulk-invalidation` | 2-full | 2 | — | F |
 | SA359 ✓ | coherence gaps 32 and 34 | 2-full | 3 | — | F |
-| SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | SA360 | H* |
+| SA339 (b1) | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | — | H* |
 | SA339 (b2) | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1) | J* |
 | SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2) | K* |
-| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1), SA360 | L* |
+| SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1) | L* |
 | SA361 | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
-that independent defects share a root cause. Ticket-table dependencies are functional only. SA356 completed its umbrella; SA359 and SA349 are closed. SA360 is ready on track 1; SA339 slices hand port/schema (b1 → b2) and recorded-intent semantics (b2 → c1) forward. These are the complete task dependencies.
+that independent defects share a root cause. Ticket-table dependencies are functional only. SA349,
+SA356, SA359 and SA360 are closed; SA339 slices hand port/schema (b1 → b2) and recorded-intent
+semantics (b2 → c1) forward. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: generated theme/forms, publication scripts/workflows and registry projections,
-  and the isolated purge-store contract. SA360 borrows `dr_engine/primitives.py` password handling
-  from track 3.
+  and the isolated purge-store contract.
 - Track 2 owns: module service/model behavior — backups dispatch, org context and creation, CRM,
   publication input validation, social state/cache and the purge-record writer.
 - Track 3 owns: apply ledger/orchestration, remove/up lifecycle, DR metadata/adapter/restore, CLI
@@ -204,15 +202,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA349 — Paginate organizations and migrate every consumer together.**
 
-- [ ] **SA360 — Preserve whitespace in PostgreSQL child-process passwords. Tier 1; Track 1.**
-  **Scope:** preserve the password value exactly in `PGPASSWORD` for dump and restore; retain
-  normalization only for nonsecret connection fields.
-  **Files:** `dr_engine/primitives.py`, its command-builder tests.
-  **Acceptance:** leading/trailing whitespace survives both builders. Positive controls keep
-  ordinary/missing-password cases; no secret value enters diagnostics.
-  **Dependencies:** independent; queued next on track 1.
-  **Sizing:** one low-risk local fix.
-  why → tech `dr-password-whitespace-stripped`
+- [x] **SA360 — Preserve whitespace in PostgreSQL child-process passwords.**
 
 - [ ] **SA361 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** run the release gate once over the joined tree; reconcile audit status, CHANGELOG, this

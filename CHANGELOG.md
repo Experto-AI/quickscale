@@ -183,6 +183,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     unless it routes through the shared helper or a reviewed manifest-default owner; every tracked
     content document under `docs/` is required to be linked from `docs/index.md`, with the release
     directory and the Adaptive include documented as exceptions.
+  - **Backup tools receive the password exactly.** `pg_dump` and `pg_restore` receive the
+    configured PostgreSQL password byte-for-byte, so a role password whose leading or trailing
+    characters are whitespace authenticates instead of being silently altered.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

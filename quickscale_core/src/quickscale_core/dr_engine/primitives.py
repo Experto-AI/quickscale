@@ -298,13 +298,18 @@ def _resolve_postgres_connection_parameters(
     ``PASSWORD`` and the connection ``OPTIONS`` keys libpq understands become
     environment variables, so the command tools run under the same TLS
     posture as the application's own connections.
+
+    ``PASSWORD`` is copied exactly: a PostgreSQL role password may legitimately
+    begin or end with whitespace, and stripping it would make the child process
+    authenticate with a different value than Django.  Only the non-secret
+    fields are normalized.
     """
     database_name = str(connection_settings.get("NAME") or "").strip()
     if not database_name:
         raise BackupConfigurationError("DATABASES['default']['NAME'] is required")
 
     environment: dict[str, str] = {}
-    password = str(connection_settings.get("PASSWORD") or "").strip()
+    password = str(connection_settings.get("PASSWORD") or "")
     if password:
         environment["PGPASSWORD"] = password
 

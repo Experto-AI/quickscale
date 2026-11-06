@@ -78,7 +78,7 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       "anchors": [
         "quickscale_core/src/quickscale_core/dr_engine/primitives.py"
       ],
-      "status": "open",
+      "status": "resolved",
       "depends_on": [],
       "first_seen": "2026-11-04",
       "last_verified": "2026-11-04"
@@ -199,11 +199,10 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 1 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 0 · S3 0 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
-| `dr-password-whitespace-stripped` | S3 | I | Backup subprocess changes valid database passwords | Trivial · quick win | High | new |
 
 ## Findings
 
@@ -229,7 +228,7 @@ Open: **S1 0 · S2 0 · S3 1 · S4 0**. Ten new IDs; one prior watchlist ID prom
 
 ### Finding 2: Backup subprocess changes valid database passwords
 
-**ID:** `dr-password-whitespace-stripped` · **Status:** open
+**ID:** `dr-password-whitespace-stripped` · **Status:** resolved (SA360)
 
 **S3 · High × Rare · generated PostgreSQL backup/restore with a valid whitespace-bearing role password; quick win.** `primitives.py:291–309`, `_resolve_postgres_connection_parameters`, strips PASSWORD before assigning PGPASSWORD, although URL parsing preserved it (`_connection.py:154–161`). Django/privilege preflight can authenticate with the exact password while pg_dump/pg_restore fails with the altered one. No credential was read or used; legitimate edge password class only.
 
@@ -580,3 +579,5 @@ Post-delivery reconciliation: `cli-up-rejects-own-running-port` **resolved** by 
 Post-delivery reconciliation: `dr-capture-records-unapplied-migrations` **resolved** by SA342 — backup capture refuses before writing a dump while the database has an unapplied migration, so recorded migration identity describes the captured schema; `test_dr_engine_orchestration.py` covers the refusal. Current open **2** (S1 0 · S2 0 · S3 2 · S4 0).
 
 Post-delivery reconciliation: `social-cache-bulk-invalidation` **resolved** by SA356 (b) — each social admin's `delete_queryset` captures the affected organization IDs, lets Django delete the selected rows, and purges those organizations' cache partitions on commit through the same model helper the instance save/delete path uses; a real admin `delete_selected` regression warms the public payload and asserts the deleted link/embed is gone, another organization's partition stays warm, and a rolled-back bulk delete leaves both the rows and the warm entry intact. Current open **1** (S1 0 · S2 0 · S3 1 · S4 0).
+
+Post-delivery reconciliation: `dr-password-whitespace-stripped` **resolved** by SA360 — `_resolve_postgres_connection_parameters` copies `PASSWORD` into `PGPASSWORD` without stripping, so a role password whose leading or trailing characters are whitespace reaches `pg_dump` and `pg_restore` unchanged; command-builder regressions pin leading, trailing, both-side and whitespace-only values for both tools, retain the ordinary and missing-password controls, and assert a failing command's diagnostics never contain the password. Current open **0** (S1 0 · S2 0 · S3 0 · S4 0).

@@ -6,7 +6,9 @@ import ast
 import hashlib
 import json
 import stat
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -183,6 +185,60 @@ class TestPgDumpCommandBuilding:
         local_path = tmp_path / "dump.dump"
         with pytest.raises(BackupConfigurationError, match="NAME"):
             _build_pg_restore_command(local_path, {"NAME": ""})
+
+
+class TestPgCommandPasswordPreservation:
+    """pg_dump and pg_restore receive the password value exactly."""
+
+    @pytest.mark.parametrize(
+        "builder",
+        [_build_pg_dump_command, _build_pg_restore_command],
+        ids=["pg_dump", "pg_restore"],
+    )
+    @pytest.mark.parametrize(
+        "password",
+        ["  leading", "trailing  ", "  both  ", "   "],
+        ids=["leading", "trailing", "both", "whitespace-only"],
+    )
+    def test_password_whitespace_survives_exactly(
+        self,
+        builder: Callable[..., Any],
+        password: str,
+        tmp_path: Path,
+    ) -> None:
+        command, env = builder(
+            tmp_path / "dump.dump", {"NAME": "mydb", "PASSWORD": password}
+        )
+        assert env == {"PGPASSWORD": password}
+        assert password not in " ".join(command)
+
+    @pytest.mark.parametrize(
+        "builder",
+        [_build_pg_dump_command, _build_pg_restore_command],
+        ids=["pg_dump", "pg_restore"],
+    )
+    def test_ordinary_password_is_unchanged(
+        self, builder: Callable[..., Any], tmp_path: Path
+    ) -> None:
+        _, env = builder(tmp_path / "dump.dump", {"NAME": "mydb", "PASSWORD": "s3cret"})
+        assert env == {"PGPASSWORD": "s3cret"}
+
+    @pytest.mark.parametrize(
+        "builder",
+        [_build_pg_dump_command, _build_pg_restore_command],
+        ids=["pg_dump", "pg_restore"],
+    )
+    def test_missing_password_sets_no_environment(
+        self, builder: Callable[..., Any], tmp_path: Path
+    ) -> None:
+        _, env = builder(tmp_path / "dump.dump", {"NAME": "mydb"})
+        assert env is None
+
+    def test_command_failure_diagnostics_exclude_the_password(self) -> None:
+        password = "  s3cret  "
+        with pytest.raises(BackupError) as excinfo:
+            _run_shell_command(["false"], env={"PGPASSWORD": password})
+        assert password not in str(excinfo.value)
 
 
 _CONNECTION_SETTING_KEYS = {"HOST", "PORT", "USER", "NAME", "PASSWORD", "OPTIONS"}
