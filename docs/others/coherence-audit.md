@@ -230,17 +230,18 @@ items:
     resolution: "The shared creation guard and its two-transport, concurrency, invitation and operator controls passed the full orgs integration suite on 2026-11-06."
   - id: module-manifest-absence-guidance
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: O
     cost: ["tax", "ambiguity"]
     population: authoring-guides
-    members_affected: ["module_architecture.md"]
-    rule_ref: "module_architecture.md:192; module-extension.md:540-546"
-    check: {kind: conformance, state: proposed, model: contract-based}
+    members_affected: null
+    rule_ref: "module_architecture.md:192,206; module-extension.md:540-546"
+    check: {kind: conformance, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-04"
-    last_verified: "2026-11-04"
+    last_verified: "2026-11-06"
+    resolution: "SA358 corrects the obsolete manifest-less compatibility promise and adds the named admission-contract review to module-extension.md; the review covers valid-present, incomplete-present, absent-directory and historical-content cases against the loader and the extension checklist, and the doc checks pass."
   - id: core-cli-module-knowledge
     kind: drift
     status: accepted
@@ -656,31 +657,29 @@ gaps:
   - {id: 34, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 37, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 38, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 39, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 40, state: open, evidence: observed-in-source, remedy: proposed}
 counts:
-  confirmed_open: 4
+  confirmed_open: 3
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 6
+  open_enforcement_gaps: 5
   collisions: 0
 ```
 
-`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All four open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
+`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All three open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
 
 ## 3. Summary table
 
-**Four unique confirmed open items**; overlapping cost totals: **defect 1, collision 0, tax 3, ambiguity 4**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Six unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
+**Three unique confirmed open items**; overlapping cost totals: **defect 1, collision 0, tax 2, ambiguity 3**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Five unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---:|---|
 | 1 `command-failure-exit-contract` | rule-violation | J / commands | defect, ambiguity | 1 / 17 commands; 2 deeper failure paths unknown | open / high for provider-error path |
 | 2 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
 | 3 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
-| 4 `module-manifest-absence-guidance` | rule-violation | O / authoring-guides | tax, ambiguity | 1 / 2 linked guides | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; change set not prescribed | accepted / source-confirmed |
 
-Billing's actual provider-failure exit now leads the open set. Terminal cancellation, publish-context coverage and first-organization creation are resolved (SA350 a, SA351, SA348 b) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
+Billing's actual provider-failure exit now leads the open set. Terminal cancellation, publish-context coverage, first-organization creation and module admission guidance are resolved (SA350 a, SA351, SA348 b, SA358) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
 
 ## 4. Aspect sections
 
@@ -875,12 +874,12 @@ All 25 partition 20+1+1+2+1. **Already consistent:** generated projections follo
 |---|---|---|
 | present required README headings and five Extending subsections | M READMEs / 12 | Every README; `_docs_readme.py`; rule 38 |
 | present current doc-index link | docs-content / 40 | `docs/index.md`; naming-conventions link present; `START_HERE.md:28` |
-| conflicting mandatory manifest and manifest-less compatibility claim | architecture guide / 1 | `module_architecture.md:192,199,353-358` |
+| present mandatory manifest and no-fallback admission rule | architecture guide / 1 | `module_architecture.md:192,206,353-358` |
 | manifest/adapter required, no fallback | extension checklist / 1 | `module-extension.md:540-546`, linked architecture rule owner at :409 |
 
-**Already consistent:** required outlines, indexed naming draft, generic loader admission. **Item:** `module-manifest-absence-guidance`. **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run. Historical navigation repair is source-observed, while its guard remains proposed. No team decision is changed by this audit.
+**Already consistent:** required outlines, indexed naming draft, generic loader admission, and the architecture guide's mandatory manifest rule. **Resolved:** `module-manifest-absence-guidance` (SA358). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run. Historical navigation repair is source-observed, while its guard remains proposed. No team decision is changed by this audit.
 
-**Probe — add a peer / inspect an incomplete embed:** an author following the checklist reaches an authoritative page promising all-immutable behavior without a manifest, while the supported loader always errors for a present directory missing its manifest. An absent directory with non-strict inspection and a historical manifest lacking a vintage ID are explicitly different contexts.
+**Probe (historical) — add a peer / inspect an incomplete embed:** before SA358, an author following the checklist reached an authoritative page promising all-immutable behavior without a manifest, while the supported loader always errors for a present directory missing its manifest. The corrected guide and the named admission-contract review now hold the four cases; an absent directory with non-strict inspection and a historical manifest lacking a vintage ID remain explicitly different contexts.
 
 ### P/Q — Frontend policy and presentation: Table P.1
 
@@ -1020,28 +1019,29 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ### Item 7: O — module admission guidance must not promise manifest-less compatibility
 
-**ID / kind / status:** `module-manifest-absence-guidance` · rule-violation · open. **Population/context:** two linked module-authoring guides; Table O.2. Architecture guide conflicts, extension checklist conforms; actual twelve modules all contain manifests.
+**ID / kind / status:** `module-manifest-absence-guidance` · rule-violation · resolved 2026-11-06. **Population/context:** two linked module-authoring guides; Table O.2. The architecture guide conflicted, the extension checklist conformed, and all twelve modules contain manifests.
 
-**Difference and cost — tax, ambiguity.** `module_architecture.md:199` promises modules without manifests are all-immutable directly beside its mandatory-manifest constraint at :192; the extension checklist requires manifest-derived adapters with no fallback (:540-546). Authors following that checklist are sent to contradictory authoritative instructions. The supported embedded loader (`manifest/loader.py:513-545`) always errors for a present module directory lacking its manifest; a low-level delta helper's missing-map behavior is not an admission exception.
+**Post-snapshot resolution.** SA358 replaces the obsolete all-immutable promise with the presence-state admission rule and adds the named §8 Module Admission Contract Review to `module-extension.md`. The review records the valid-present, incomplete-present, absent-directory and historical-content cases against the supported loader and the extension checklist; the doc checks pass and the existing loader negative controls support the rule.
+
+**Difference and cost — tax, ambiguity (historical).** `module_architecture.md:206` promised modules without manifests were all-immutable directly beside its mandatory-manifest constraint at :192; the extension checklist requires manifest-derived adapters with no fallback (:540-546). Authors following that checklist were sent to contradictory authoritative instructions. The supported embedded loader (`manifest/loader.py:513-545`) always errors for a present module directory lacking its manifest; a low-level delta helper's missing-map behavior is not an admission exception.
 
 **Declared/recommended rule (existing):** Every present managed first-party/embedded module requires a valid `module.yml` and its required adapter; missing manifest is an explicit error. Non-strict inspection may return no module for an absent directory. Historical manifest-content exceptions, such as a missing vintage ID, do not permit a missing manifest file.
 
-**Enforcement:** actual admission/negative source tests already enforce missing-file refusal. They do not prevent conflicting authoring prose. Proposed named review step in module-contract changes walks the linked add-one-more guide against the supported admission contract; an optional focused documentation assertion can reject the obsolete whole-manifest compatibility promise and accept the narrow historical-content explanation. Review is necessary for meaning: a string scan alone cannot establish semantic consistency. State observed-in-source/proposed; gap 39.
+**Enforcement:** actual admission/negative source tests enforce missing-file refusal, and the corrected architecture bullet now agrees with them. The named §8 Module Admission Contract Review in `module-extension.md` walks the linked add-one-more guide against the supported admission contract for valid-present, incomplete-present, absent-directory and historical-content cases; the review holds the meaning, because a string scan alone cannot establish semantic consistency. State observed-in-source; gap 39 closed.
 
-**Migration / acceptance:** module-authoring documentation maintainer role corrects the obsolete architecture bullet, rechecks linked guidance, and records review of valid-present, incomplete-present, absent-directory and historical-content examples. No runtime compatibility, data or identity migration is needed; do not implement a new fallback to make obsolete prose true. Acceptance: evidenced review under the named module-contract review step; future loader tests can support it, but none ran here. **Confidence:** high, cold-verified against exception/caller searches. **Hand-off:** none.
+**Migration / acceptance:** the module-authoring documentation maintainer role corrected the obsolete architecture bullet, rechecked linked guidance, and recorded the review of valid-present, incomplete-present, absent-directory and historical-content examples. No runtime compatibility, data or identity migration was needed; no fallback was added. Acceptance: the evidenced review under the named module-contract review step, with the doc checks and the existing loader negative controls supplying supporting evidence. **Confidence:** high, cold-verified against exception/caller searches. **Hand-off:** none — resolved.
 
 ## 6. Proposed rules
 
-No new behavioral convention is proposed: the four open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
+No new behavioral convention is proposed: the three open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
 
 - A batch may preserve independent success while reporting aggregate operational failure; tests must distinguish provider failure from a valid business blocker.
 - Discover/classify first-class collection GETs and verify paging outcomes, rather than validating only paginator declarations that happen to exist.
 - Require theme review/tests to bind ordinary-user organization controls to the recorded membership policy.
-- Add a named module-contract review step that checks linked admission guidance against supported loader contexts.
 
 ## 7. Enforcement gaps
 
-**Six unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**Five unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 39 with the corrected guide and named admission-contract review, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1051,12 +1051,11 @@ No new behavioral convention is proposed: the four open items audit existing rec
 | 36 | closed | The registry schema rejects a local+hosted omission before projection; accepting controls cover all-four membership and valid single-context gates, and both formerly omitted commands run in the publish workflow | publish-context-conformance |
 | 37 | open | Pagination checks validate only declared classes/attributes; omission passes. Discover collection roles and test empty-past-end, accept composite documents | http-api-shape |
 | 38 | open | Raised-type syntax check cannot detect provider error flattened into success. Test final batch status with later progress and valid business outcomes | command-failure-exit-contract |
-| 39 | open | No located semantic guide-review control rejects the obsolete manifest compatibility claim. Named admission-contract review must hold the meaning | module-manifest-absence-guidance |
 | 40 | open | UI tests require ordinary switcher rendering in conflict with the recorded decision. Bind tests/review to policy with onboarding/operator positive controls | saas-workspace-selection-policy |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35 and 36 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35 and 36 closed on 2026-11-06 with passing focused controls. Gap 39 closes with the corrected architecture guide and the named admission-contract review; the doc checks pass. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these six.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these five.
 
 ## 8. Consistent by design
 
@@ -1078,7 +1077,7 @@ Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-con
 
 - **command-failure-exit-contract:** actual provider lookup failure is printed but process completion remains successful; Table J.1 and Item 2. Preserve useful batch progress and distinguish business blockers from provider errors. Source test evidence only.
 
-`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage and terminal cancellation were policy/latent guard hazards, not demonstrated bad artifacts, and SA351 and SA350 (a) now close them. The remaining items stay coherence items without pretending technical incidents were reproduced.
+`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage, terminal cancellation and module admission guidance were policy/latent guard hazards, not demonstrated bad artifacts, and SA351, SA350 (a) and SA358 now close them. The remaining items stay coherence items without pretending technical incidents were reproduced.
 
 ### To the architectural audit — structural roots / standalone leads
 
@@ -1094,7 +1093,7 @@ Both companions were read only after the fresh review. The membership lead also 
 
 No new aspect letter: all findings fit A–V. New populations make CLI terminal outcomes, first-class collections and publication gates explicit rather than hiding them inside the twelve-module table.
 
-**Add-one-more probe (paper):** a module author follows the fixed manifest/package/adapter/service/README contract, registers root editable dependency and mypy section, and deliberately updates release inventory/count plus applicable presentation catalogs. Those inventory edits are a recorded closed-release contract, not automatically a tax finding. The conflicting no-manifest instruction is Item 7. A new first-class list needs the shared paginator and role classification (Item 4); a new local+hosted gate needs publish membership enforced by implication (Item 3). New prompts must distinguish optional continuation from cancellation and join the correct command coverage. No generators were run.
+**Add-one-more probe (paper):** a module author follows the fixed manifest/package/adapter/service/README contract, registers root editable dependency and mypy section, and deliberately updates release inventory/count plus applicable presentation catalogs. Those inventory edits are a recorded closed-release contract, not automatically a tax finding. The formerly conflicting no-manifest instruction is Item 7, now corrected and covered by the named admission-contract review. A new first-class list needs the shared paginator and role classification (Item 4); a new local+hosted gate needs publish membership enforced by implication (Item 3). New prompts must distinguish optional continuation from cancellation and join the correct command coverage. No generators were run.
 
 **Failure/change probes beyond the attached tables:** add/disable/remove was traced through manifest discovery, settings registration, scheduled-off and command capability source. Upgrade/rollback was reviewed through lockstep, retired-name refusal, frozen migration constraints and manual/package adoption, with execution unknown. Lost reply/ack and duplicate/reordered provider events were source-walked in billing/notifications; outbound exactly-once behavior was not inferred. Permission/config/secret changes were reviewed through role/own-setting/snapshot responsibilities, with deployment rotation/revocation behavior unknown. Delayed/cancelled operations were compared in the terminal CLI and provider batch; background recovery/deadlines/capacity remain partial. No fault injection ran.
 
@@ -1118,7 +1117,7 @@ The final adjacent membership follow-up added Item 6; a subsequent model/manager
 1. Has the single-organization/no-user-switcher decision been intentionally replaced outside the inspected sources? Items 5 and 6 follow the existing decision until a replacement is recorded; working UI and tests are not authority to waive it.
 2. Are composite endpoints such as the members dashboard explicitly outside rule 9's list role? Item 4 needs no such exception, but an explicit classification prevents future over-refusal of valid composite documents.
 3. Is analytics initialization failure intentionally process-lifetime disabling, or should unchanged settings retry after recovery? This affects the residual T lead, not an invented common retry policy.
-4. Is there a named admission-contract review process and bound acceptance evidence for historical resolutions? Without it, source conformance cannot silently close review-only or proposed-guard obligations.
+4. Which historical resolutions still lack bound acceptance evidence? The named admission-contract review now exists for module-contract changes (SA358), but it does not cover other review-only or proposed-guard obligations.
 
 ## 12. Reconciliation log
 
@@ -1129,6 +1128,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
 | 2026-11-06 — `saas-organization-creation-cardinality` | resolved — shared `OrgCreateForm.save` locks the acting user row, rechecks membership and refuses an existing member; both transports map the refusal; first-create, second-create/concurrency, invitation and admin controls landed; the full orgs integration suite passed on 2026-11-06; original last_verified "2026-11-04" |
+| 2026-11-06 — `module-manifest-absence-guidance` | resolved — SA358 corrected the obsolete manifest-less compatibility promise and added the named admission-contract review; the review covers valid-present, incomplete-present, absent-directory and historical-content cases against `manifest/loader.py:513-545` and the extension checklist; doc checks pass; original last_verified "2026-11-04" |
 | 2026-11-04 — `planning-naming-doc-unindexed` | unverified — prior resolved retained; docs/index.md:48 link present; gap 34 proposed guard unrun; original last_verified "2026-11-04" |
 | 2026-11-04 — `generated-module-branches` | unverified — prior resolved retained; generic admin tag, module project_blocks, base settings MODULE_SETTINGS; emitted-output guard unrun; original last_verified "2026-11-03" |
 | 2026-11-04 — `notifications-anymail-wiring-split` | unverified — prior resolved retained; notifications adapter:117-155 owns ANYMAIL; base template:232 generic; guard unrun; original last_verified "2026-11-03" |
@@ -1186,7 +1186,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | 2026-11-06 — `deploy-cancellation-exit-code` | resolved — push and deploy railway terminal declines use the shared abort; the reviewed six-workflow suite and focused CLI controls pass; original last_verified "2026-11-04" |
 | 2026-11-06 — `publish-context-conformance` | resolved — SA351 added both publish memberships and metadata; the schema implication, projection currency, gate-suite, and roadmap controls pass; both commands are in the tagged publish path |
 
-New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance` and `saas-organization-creation-cardinality` are recorded in §12.
+New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `saas-organization-creation-cardinality` and `module-manifest-absence-guidance` are recorded in §12.
 
 ### Retained historical reconciliation (verbatim archival context)
 

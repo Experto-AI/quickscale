@@ -147,6 +147,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
     report a failed status when the operator declines a preflight or confirmation prompt, matching
     the documented CLI contract; an optional choice or a completed no-op still succeeds.
+  - **Module admission guidance agrees with the loader.** The architecture and extension guides state
+    that a present module directory requires its manifest and adapter while an absent directory
+    remains a valid subset, and a named review step checks the linked guides against those four
+    admission cases.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
