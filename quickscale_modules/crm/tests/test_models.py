@@ -1,6 +1,8 @@
 """Unit tests for CRM module models"""
 
+from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from unittest import mock
 
 import pytest
 from django.db import IntegrityError
@@ -296,6 +298,90 @@ class TestContactNoteModel:
     def test_contact_notes_relationship(self, contact_note, contact):
         """Test contact has notes"""
         assert contact_note in contact.notes.all()
+
+    def test_contact_note_advances_recency_monotonically(self, contact, user):
+        """A first note sets recency and a later note advances it."""
+        earlier = datetime(2026, 1, 1, 12, 0, tzinfo=dt_timezone.utc)
+        later = earlier + timedelta(hours=1)
+
+        with org_scope(contact.organization):
+            assert contact.last_contacted_at is None
+            with mock.patch("django.utils.timezone.now", return_value=earlier):
+                ContactNote.objects.create(
+                    contact=contact,
+                    created_by=user,
+                    text="First note",
+                    organization=contact.organization,
+                )
+            contact.refresh_from_db()
+            assert contact.last_contacted_at == earlier
+
+            with mock.patch("django.utils.timezone.now", return_value=later):
+                ContactNote.objects.create(
+                    contact=contact,
+                    created_by=user,
+                    text="Second note",
+                    organization=contact.organization,
+                )
+            contact.refresh_from_db()
+
+        assert contact.last_contacted_at == later
+
+    def test_interleaved_earlier_note_does_not_regress_recency(self, contact, user):
+        """A delayed earlier note leaves a newer note's recency in place.
+
+        Replays A(t1) → B(t2) → delayed A: the newer note is created while the
+        earlier note is between its insert and its contact-timestamp update, so
+        the earlier note's conditional update must not overwrite t2 with t1.
+        """
+        earlier = datetime(2026, 1, 1, 12, 0, tzinfo=dt_timezone.utc)
+        later = earlier + timedelta(hours=1)
+        real_filter = Contact.all_objects.filter
+        injected: list[bool] = []
+
+        def _interleave_newer_note(*args, **kwargs):
+            if not injected:
+                injected.append(True)
+                with mock.patch("django.utils.timezone.now", return_value=later):
+                    ContactNote.all_objects.create(
+                        contact=contact,
+                        created_by=user,
+                        text="Later note",
+                        organization=contact.organization,
+                    )
+            return real_filter(*args, **kwargs)
+
+        with org_scope(contact.organization):
+            with mock.patch("django.utils.timezone.now", return_value=earlier):
+                with mock.patch.object(
+                    Contact.all_objects, "filter", side_effect=_interleave_newer_note
+                ):
+                    older_note = ContactNote.all_objects.create(
+                        contact=contact,
+                        created_by=user,
+                        text="Earlier note",
+                        organization=contact.organization,
+                    )
+
+            assert injected == [True]
+            assert older_note.created_at == earlier
+            contact.refresh_from_db()
+
+        assert contact.last_contacted_at == later
+
+    def test_editing_contact_note_leaves_recency_unchanged(self, contact_note, contact):
+        """Editing an existing note does not touch the contact's recency."""
+        newer = datetime(2026, 2, 1, 12, 0, tzinfo=dt_timezone.utc)
+
+        with org_scope(contact.organization):
+            Contact.all_objects.filter(pk=contact.pk).update(last_contacted_at=newer)
+            contact_note.text = "Updated text"
+            contact_note.save(update_fields=["text"])
+            contact.refresh_from_db()
+            contact_note.refresh_from_db()
+
+        assert contact.last_contacted_at == newer
+        assert contact_note.text == "Updated text"
 
 
 @pytest.mark.django_db

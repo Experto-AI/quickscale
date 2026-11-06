@@ -93,14 +93,13 @@ acceptance.
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
 | SA350 | Make terminal CLI and batch outcomes truthful | 3 | — | Required |
 | SA353 | Accept blank optional form fields | 1 | — | Required |
-| SA354 | Bound CRM list queries and preserve contact recency | 2 | — | Required |
 | SA355 | Validate blog and listing publication bounds | 2 | — | Required |
 | SA356 | Keep social destinations and cached payloads current | 2 | — | Required |
 | SA357 | Allow Compose to reconcile its own running backend | 3 | — | Required |
 | SA358 | Correct module admission guidance and its review step | 1 | — | Required |
 | SA359 | Close automated-prompt and documentation discovery gaps | 3 | SA350, SA358 | Required |
 | SA360 | Preserve whitespace in PostgreSQL child-process passwords | 1 | — | Required |
-| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA350, SA353, SA354, SA355, SA356, SA357, SA358, SA359, SA360 | Required |
+| SA361 | Verify and document the combined release | 1 | SA348, SA349, SA350, SA353, SA355, SA356, SA357, SA358, SA359, SA360 | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -112,9 +111,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          C          D           E            F            G           H            I            J*     K*      L*     M
 Track 1: SA353 ───► SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
-Track 2: ✓SA348(b) ──────────► ✓SA354(a) ──► SA354(b) ──► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
+Track 2: ✓SA348(b) ──────────► ✓SA354 ──────► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
 Track 3:                       ✓SA347(b) ──► SA350(a) ──► SA350(b) ─► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA353 (track 1), SA354 (b) (track 2), SA350 (a) (track 3)
+Next ready work: SA353 (track 1), SA355 (track 2), SA350 (a) (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -130,7 +129,7 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA353 → SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA348 (b) → ✓ SA354 (a) → SA354 (b) → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests while SA350 (b) owns billing command tests |
+| 2 | ✓ SA348 (b) → ✓ SA354 → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests while SA350 (b) owns billing command tests |
 | 3 | ✓ SA347 (b) → SA350 (a) → SA350 (b) → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
@@ -138,7 +137,7 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA353 | yes: no predecessors | yes | after optional-form schema and browser controls pass | after review, serialized queue | — |
-| 2 | SA354 (b) | yes: SA354 (a) merged | yes | after note-recency interleaving controls pass | after review, serialized queue | — |
+| 2 | SA355 | yes: SA354 merged | yes | after publication-boundary controls pass | after review, serialized queue | — |
 | 3 | SA350 (a) | yes: SA347 merged | yes | after cancellation controls pass | after review, serialized queue | — |
 
 Column meanings:
@@ -160,8 +159,8 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA348 (b) ✓ | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
 | SA348 (c) | coherence `saas-workspace-selection-policy`; gap 40; tech `spa-org-selection-session-stale` | 2-full | 1 | SA358, SA348 (b) | E |
 | SA354 (a) ✓ | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
+| SA354 (b) ✓ | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
-| SA354 (b) | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
 | SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
 | SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
@@ -179,7 +178,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
 that independent defects share a root cause. Ticket-table dependencies are functional only. SA348 (c)
-completes SA348; SA350 (b), SA354 (b) and SA356 (b) complete their umbrellas. SA349 consumes
+completes SA348; SA350 (b) and SA356 (b) complete their umbrellas. SA349 consumes
 the settled org UI; SA359 consumes settled cancellation semantics and corrected module guidance; SA360
 waits for track 3's DR changes; SA339 slices hand port/schema (b1 → b2) and recorded-intent semantics
 (b2 → c1) forward. These are the complete task dependencies.
@@ -296,6 +295,8 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA345 — Restore tenant context through database failures.**
 
+- [x] **SA354 — Bound CRM list queries and preserve contact recency.**
+
 - [ ] **SA348 — Align SaaS creation and selection with the recorded policy. Tier 2-full; Track 2.**
   **Scope:** follow the one-organization/no-ordinary-switcher decision and resolve the session-staleness
   defect instead of preserving conflicting selection UI. Three ordered slices:
@@ -315,21 +316,6 @@ a finding closes after its last slice, not its first.
   **Dependencies:** (c) consumes (b)'s creation/error contract and SA358.
   **Sizing:** session/authorization behavior across browser and backend.
   why → coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; gaps 40, 41; tech `spa-org-selection-session-stale`
-
-- [ ] **SA354 — Bound CRM list queries and preserve contact recency. Tier 2-full; Track 2.**
-  **Scope:** two slices that serialize shared model/test resources; neither defect depends on the
-  other. No unrelated CRM refactor.
-  - [x] (a) **List query shape.** Preserve scoped prefetches when rebuilding querysets; annotate
-    counts/membership and consume scoped cached tags.
-  - (b) **Monotonic note recency.** A conditional atomic update in `ContactNote.save` advances only a
-    null/older timestamp.
-  **Files:** CRM serializers/querysets, `ContactNote` model, query-count and interleaving tests.
-  **Acceptance:** (a) company/stage/contact/deal cases grow from 1 to 50 rows with bounded query counts;
-  tags, owner membership and counts retain cross-tenant redaction. (b) A(t1), B(t2), delayed A leaves
-  max(t1,t2); editing an existing note preserves its current behavior.
-  **Dependencies:** (a) queued after SA348 (b); (b) after (a).
-  **Sizing:** PostgreSQL query-shape and concurrency controls.
-  why → tech `crm-list-n-plus-one`, `crm-contact-timestamp-regresses`
 
 - [ ] **SA355 — Validate blog and listing publication bounds. Tier 2-full; Track 2.**
   **Scope:** validate constrained titles, tags, featured alt, location and generated slugs before

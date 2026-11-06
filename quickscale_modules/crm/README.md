@@ -39,8 +39,9 @@ Models: `Tag`, `Company`, `Contact`, `Stage`, `Deal`, `ContactNote`, and `DealNo
 - `Company` holds company records with a name and optional industry and website.
 - `Contact` holds first name, last name, email, optional phone and job title, a status
   (`new`, `contacted`, `in_discussion`, `pending_response`, `inactive`), a required company
-  association, multiple tags, and a `last_contacted_at` timestamp that is updated
-  automatically when a contact note is created.
+  association, multiple tags, and a `last_contacted_at` timestamp that advances
+  automatically when a contact note is created; it only moves forward, so a
+  delayed earlier note cannot overwrite a newer interaction time.
 - `Stage` is a pipeline stage with a name and order for sequencing. Terminal won/lost
   semantics are tracked internally and are not part of the public config surface.
 - `Deal` holds a title, a required contact association, an optional amount, a required stage,
