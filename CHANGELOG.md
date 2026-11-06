@@ -124,9 +124,17 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
+  - **An account creates one organization.** Ordinary creation through `/orgs/new/` and
+    `/orgs/api/` succeeds only while the account has no organization membership; a second create
+    returns a shaped validation error, writes no organization or membership rows, and leaves the
+    active-organization session unchanged.
   - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
     that declares local and hosted contexts without the publish context, and the publish workflow
     runs the module app-declaration check and the registered script-gate suites.
+  - **Publish preparation keeps the original dependency files.** A failed, interrupted or repeated
+    `scripts/publish.sh` run restores each prepared `pyproject.toml` from its backup, so path
+    dependencies survive a retry; the prepare helper refuses to overwrite an outstanding backup that
+    matches neither the original file nor its prepared form.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

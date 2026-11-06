@@ -175,23 +175,6 @@ This is broad source coverage with explicitly partial depths, not proof of produ
       "last_verified": "2026-11-04"
     },
     {
-      "id": "publish-prepare-overwrites-recovery-backup",
-      "severity": "S3",
-      "category": "IV",
-      "title": "Publish retry overwrites the original dependency backup",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "maintainer-toolchain",
-      "anchors": [
-        "scripts/prepare_publish.py",
-        "scripts/publish.sh"
-      ],
-      "status": "open",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04"
-    },
-    {
       "id": "social-cache-bulk-invalidation",
       "severity": "S3",
       "category": "I",
@@ -356,7 +339,7 @@ This is broad source coverage with explicitly partial depths, not proof of produ
 
 ## Summary table
 
-Open: **S1 0 · S2 2 · S3 9 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 2 · S3 8 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
@@ -367,7 +350,6 @@ Open: **S1 0 · S2 2 · S3 9 · S4 0**. Ten new IDs; one prior watchlist ID prom
 | `optional-blank-form-fields` | S3 | I | Blank optional fields prevent form submission | Small | High | new |
 | `cli-up-rejects-own-running-port` | S3 | VI | Incremental Docker apply rejects its own running backend | Small | High | new |
 | `publication-model-bounds` | S3 | IX | Publish endpoints turn overlong fields into HTTP 500 | Small | High | new |
-| `publish-prepare-overwrites-recovery-backup` | S3 | IV | Publish retry overwrites the original dependency backup | Small | High | new |
 | `social-cache-bulk-invalidation` | S3 | I | Admin bulk deletion leaves deleted social content cached | Small | High | carried (promoted) |
 | `social-save-update-fields-derived-state` | S3 | I | Partial social URL saves retain stale public destinations | Small | High | new |
 | `dr-password-whitespace-stripped` | S3 | I | Backup subprocess changes valid database passwords | Trivial · quick win | High | new |
@@ -458,16 +440,7 @@ Open: **S1 0 · S2 2 · S3 9 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Validate constrained scalar fields and generated slugs before persistence, returning shaped400 field errors; assert boundary200/201 and tag50/51. **Effort:** Small. **Confidence:** High, paper trace. **Depends on:** none. Do not change valid duplicate-slug409 handling. Full class locations: blog services/model fields above; listings services/model fields above.
 
 
-### Finding 8: Publish retry overwrites the original dependency backup
-
-**ID:** `publish-prepare-overwrites-recovery-backup` · **Status:** open
-
-**S3 · Moderate × Common · maintainer toolchain.** `prepare_publish.py:305–355`, `prepare_pyproject` / `restore_pyproject`: unconditional copy at328 replaces an outstanding backup before the no-change return. A failed/interrupted publish exits before shell restoration (`publish.sh:344–405,419–476`); retry prepares already-rewritten TOML, losing the original local path dependencies. Two prepares then restore reproduced non-original bytes in an isolated temporary fixture. Git/manual edits provide recovery; this is not release-pipeline compromise.
-
-**Fix / verification:** Preserve/refuse an outstanding backup and add failure/interrupt cleanup to shell publication. Assert repeated prepare plus restore returns byte-identical original. **Effort:** Small. **Confidence:** High, reproduced. **Depends on:** none. Comment's “most recent unedited copy” rationale is stale on retry: the second copy is already edited. Long-standing `d95eda065`.
-
-
-### Finding 9: Admin bulk deletion leaves deleted social content cached
+### Finding 8: Admin bulk deletion leaves deleted social content cached
 
 **ID:** `social-cache-bulk-invalidation` · **Status:** open
 
@@ -476,7 +449,7 @@ Open: **S1 0 · S2 2 · S3 9 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Invalidate each affected org's keys on commit from `delete_queryset` or model post_delete; test warm-cache → actual admin bulk action → public list excludes deleted content. **Effort:** Small. **Confidence:** High, framework source and live action traced. **Depends on:** none. Prior watchlist promoted on demonstrated current action reachability, not an asserted new incident; no recorded team acceptance blocks re-evaluation.
 
 
-### Finding 10: Partial social URL saves retain stale public destinations
+### Finding 9: Partial social URL saves retain stale public destinations
 
 **ID:** `social-save-update-fields-derived-state` · **Status:** open
 
@@ -485,7 +458,7 @@ Open: **S1 0 · S2 2 · S3 9 · S4 0**. Ten new IDs; one prior watchlist ID prom
 **Fix / verification:** Include derived fields when their inputs are partially saved, respecting empty update_fields no-op; reload then assert public link/embed payload reflects the new URL. **Effort:** Small. **Confidence:** High, end-to-end source plus Django6.0 update_fields semantics. **Depends on:** none. Fix risk: avoid accidentally persisting unrelated in-memory edits.
 
 
-### Finding 11: Backup subprocess changes valid database passwords
+### Finding 10: Backup subprocess changes valid database passwords
 
 **ID:** `dr-password-whitespace-stripped` · **Status:** open
 
@@ -516,7 +489,7 @@ V = verified in source at named layer; U = unverified, with missing evidence; N/
 | Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`; V metadata relink errors visible |
 | CLI apply/update/remove/up/generator | N/A remote request auth; local operator; V config/module/path checks | V explicit argv, no shell in traced paths; V prompts/locks | V subprocess deadlines; U every Git/network subprocess deadline | V apply staging/update journal; V removal dependency prune and lock rollback; `cli-up-rejects-own-running-port`; V failure exit paths |
 | Maintainer migration | N/A request auth; operator-controlled source/destination | V distinct roots, disposable-recipient/stage checks, static launcher grammar | V verification subprocess timeout | V clean-tree guard, partial-report failure; U hard-crash recovery outside staged regeneration |
-| CI / publish | V read token default; publish OIDC/job env; U external protections | V SHA-pinned actions, fixed-scope artifact; N/A browser CSRF | U full workflow total deadline; V scanner timeouts/checksums | V same-run build→artifact→publish; `publish-prepare-overwrites-recovery-backup`; V gates fail; U external publisher policy |
+| CI / publish | V read token default; publish OIDC/job env; U external protections | V SHA-pinned actions, fixed-scope artifact; N/A browser CSRF | U full workflow total deadline; V scanner timeouts/checksums | V same-run build→artifact→publish; V publish preparation restores outstanding backups on failure/interrupt; V gates fail; U external publisher policy |
 
 Additional negative-space cells: outbound CLI/DR commands have explicit command timeouts in traced adapters; actual TLS/provider SDK deadline/retry combinations are **U** (read SDK/client wrappers only partially), not blanket clean. Scheduled backup/prune/retention is operator-run, with disabled-trigger guards and dry-run where destructive; deployment cron overlap/replica schedule is **U**. Sensitive-store retention is V only for declared form metadata/account-handler paths, U for downstream contracts and restore-erasure continuity. Backup completeness/media-under-concurrent-write/key availability have no real drill evidence and remain U. Readiness/liveness startup contract was inspected; external routing/probe enforcement is U. No sessions/subscriptions instant-revocation guarantee was invented.
 
@@ -527,7 +500,7 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 3. Workspace navigation is one frontend PR across both selectors. Blank optional fields is independent form code.
 4. Batch CRM query serialization/queryset changes, with a constant-query-count check; timestamp conditional update can land separately.
 5. Batch blog/listings publication bounds as one class fix. Batch social derived partial-save fields separately from bulk-delete cache invalidation; both touch model tests, so serialize shared-line edits.
-6. Publish backup preservation and failure/interrupt cleanup land together with repeated-prepare regression. Password preservation is the Trivial quick win.
+6. Password preservation is the Trivial quick win.
 
 No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
 
@@ -543,7 +516,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - **Social:** model/admin/public paths read; partial-save and bulk-delete invalidation findings.
 - **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity and password findings; large report/admin portions partial.
 - **CLI/core generator:** own-port finding; removal dependency cleanup inspected and fixed with an applied-project regression; recovery/adoption mechanisms inspected, several internals sampled.
-- **Maintainer/release:** repeated-prepare recovery finding; workflow trust checks clean for inspected source; external policy unverified.
+- **Maintainer/release:** workflow trust checks clean for inspected source; external policy unverified.
 - **Frontend/devtools:** traced org/form paths produce findings; remaining UI/AST rewrites sampled, no whole-subsystem clean claim.
 
 ## Clean sweeps and rejected candidates
@@ -576,7 +549,7 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - Same-project running-container fixture covers `cli-up-rejects-own-running-port`.
 - Browser/session test must cross SPA selection and flat backend content (`spa-org-selection-session-stale`); route-only assertions miss it. Table-driven blank/required/typed fields catch `optional-blank-form-fields`.
 - Constant query-count checks plus timestamp interleaving assertion catch the two CRM findings. Boundary-field tests cover the collapsed publication class.
-- Public-model save(update_fields) and actual default admin delete action regressions cover both social findings. Repeated publish prepare/failure restoration and synthetic password-preservation checks catch the remaining local defects.
+- Public-model save(update_fields) and actual default admin delete action regressions cover both social findings. The synthetic password-preservation check catches the remaining local defect.
 
 ## Watchlist and accepted trade-offs
 
@@ -822,3 +795,5 @@ Post-delivery reconciliation: `dr-restore-dispatch-before-commit` **resolved** b
 Post-delivery reconciliation: `cli-remove-leaves-path-dependency` **resolved** by SA346 — module removal resolves the embedded package and install path before deletion, prunes only that managed path dependency, refreshes `poetry.lock`, and restores the dependency files, config, applied state, module tree and a seeded `.env` when the lock refresh fails; realistic applied-project tests cover the prune, user-replacement preservation and rollback. Current open **12** (S1 0 · S2 3 · S3 9 · S4 0).
 
 Post-delivery reconciliation: `orgs-contextvar-leak-on-db-error` **resolved** by SA345 — `org_scope` restores the Python ContextVar in an outer `finally`, activates the tenant inside the savepoint, and restores the prior GUC after rollback or while the transaction remains usable; setup, body and cleanup failures preserve the original error, prior/None/nested contexts and a usable outer transaction, and a later no-context query stays fail-closed. Disposable-PostgreSQL regressions cover the failure paths. Current open **11** (S1 0 · S2 2 · S3 9 · S4 0).
+
+Post-delivery reconciliation: `publish-prepare-overwrites-recovery-backup` **resolved** by SA352 — `prepare_pyproject` keeps an outstanding `.backup` and refuses a current file that matches neither the backed-up original nor its prepared form, so a retried prepare preserves byte-identical recovery; `scripts/publish.sh` tracks prepared packages and restores them on failure, SIGINT/SIGTERM and normal completion, while a failed restore leaves the backup in place as recovery evidence. Repeated-prepare, failed-run and SIGTERM fixture regressions cover the paths; no package upload ran. Current open **10** (S1 0 · S2 2 · S3 8 · S4 0).

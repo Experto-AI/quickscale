@@ -13,7 +13,9 @@ preparation that the legacy script attempted, but it:
   writing it to disk, so a broken edit can never overwrite a working
   ``pyproject.toml``.
 * Keeps the original file as a ``.backup`` sibling so the workflow stays
-  reversible via :func:`restore_pyproject` / :func:`restore_all`.
+  reversible via :func:`restore_pyproject` / :func:`restore_all`, and never
+  overwrites an outstanding backup: a retried prepare either reuses it or
+  refuses a file that no longer matches the backed-up original.
 
 The helper only relies on the Python standard library. The publish script
 is expected to invoke it as ``python scripts/prepare_publish.py ...``.
@@ -297,6 +299,17 @@ def _replace_readme_path(content: str) -> tuple[str, list[str]]:
     return "".join(new_lines), changes
 
 
+def _prepare_toml_content(
+    content: str,
+    package: str,
+    version: str,
+) -> tuple[str, list[str]]:
+    """Return the published form of ``content`` and its change descriptions."""
+    rewritten, dep_changes = _replace_path_dependency_lines(content, package, version)
+    rewritten, readme_changes = _replace_readme_path(rewritten)
+    return rewritten, dep_changes + readme_changes
+
+
 # ---------------------------------------------------------------------------
 # Public prepare / restore API
 # ---------------------------------------------------------------------------
@@ -311,32 +324,49 @@ def prepare_pyproject(
     Prepare ``pyproject_path`` for publish and return change descriptions.
 
     The original file is preserved as a ``.backup`` sibling before any edit
-    is applied. The rewritten content is parsed with :mod:`tomllib` to
-    confirm it is still well-formed before being written; if validation
-    fails, the file is left untouched and a :class:`PreparePublishError`
-    is raised.
+    is applied. An existing backup is never overwritten: a file that still
+    needs preparation is rewritten in place while the backup is kept, an
+    already-prepared file is left untouched, and a file that matches neither
+    the backed-up original nor its prepared form is refused with a
+    :class:`PreparePublishError`. The rewritten content is parsed with
+    :mod:`tomllib` to confirm it is still well-formed before being written;
+    if validation fails, the file is left untouched and a
+    :class:`PreparePublishError` is raised.
     """
     if not pyproject_path.is_file():
         raise PreparePublishError(f"pyproject.toml not found: {pyproject_path}")
 
-    # Confirm the original is valid before we start editing.
+    # Confirm the current file is valid before we start editing.
     read_pyproject(pyproject_path)
 
     backup = backup_path_for(pyproject_path)
-    # Match the legacy behaviour: always refresh the backup, so the most
-    # recent unedited copy wins if prepare is re-invoked.
-    shutil.copyfile(pyproject_path, backup)
-
     content = pyproject_path.read_text(encoding="utf-8")
-    new_content, dep_changes = _replace_path_dependency_lines(content, package, version)
-    new_content, readme_changes = _replace_readme_path(new_content)
 
+    if backup.is_file():
+        original_content = backup.read_text(encoding="utf-8")
+        if content != original_content:
+            prepared_original, _ = _prepare_toml_content(original_content, package, version)
+            if content != prepared_original:
+                raise PreparePublishError(
+                    f"Refusing to overwrite outstanding backup {backup}: "
+                    f"{pyproject_path} matches neither the backed-up original "
+                    f"nor its prepared form for version {version}. Restore or "
+                    "remove the backup before preparing again."
+                )
+            # The file is already prepared from the preserved original.
+            return []
+    else:
+        # First prepare for this recovery window: keep the original bytes so
+        # a failed or interrupted publish remains reversible.
+        shutil.copyfile(pyproject_path, backup)
+
+    new_content, changes = _prepare_toml_content(content, package, version)
     if new_content == content:
         return []
 
     _validate_toml_text(pyproject_path, new_content)
     pyproject_path.write_text(new_content, encoding="utf-8")
-    return dep_changes + readme_changes
+    return changes
 
 
 def restore_pyproject(pyproject_path: Path) -> bool:
@@ -351,6 +381,45 @@ def restore_pyproject(pyproject_path: Path) -> bool:
     backup = backup_path_for(pyproject_path)
     if not backup.is_file():
         return False
+    shutil.move(str(backup), str(pyproject_path))
+    return True
+
+
+def restore_pyproject_if_safe(
+    package: str,
+    pyproject_path: Path,
+    version: str,
+) -> bool:
+    """
+    Restore ``pyproject_path`` only when its current bytes are recognized.
+
+    Returns ``True`` when a backup existed and was restored, ``False``
+    when no backup was present. Raises :class:`PreparePublishError` when
+    the current file matches neither the backed-up original nor the form
+    :func:`prepare_pyproject` produces for ``version``, so failure cleanup
+    cannot discard an unexpected local edit or an unrecognized partial
+    write.
+    """
+    backup = backup_path_for(pyproject_path)
+    if not backup.is_file():
+        return False
+    if not pyproject_path.is_file():
+        raise PreparePublishError(
+            f"Cannot restore missing pyproject.toml from backup: {pyproject_path}"
+        )
+
+    current = pyproject_path.read_bytes()
+    original = backup.read_bytes()
+    if current != original:
+        prepared_original, _ = _prepare_toml_content(
+            backup.read_text(encoding="utf-8"), package, version
+        )
+        if current != prepared_original.encode("utf-8"):
+            raise PreparePublishError(
+                f"Refusing to restore {pyproject_path} from outstanding backup "
+                f"{backup}: the current file matches neither the backed-up "
+                f"original nor its prepared form for version {version}."
+            )
     shutil.move(str(backup), str(pyproject_path))
     return True
 
@@ -517,10 +586,22 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Version string to embed in the rewritten dependency entries.",
     )
 
-    subparsers.add_parser(
+    restore = subparsers.add_parser(
         "restore",
         parents=[common],
         help="Restore a package's pyproject.toml from its .backup sibling.",
+    )
+    restore.add_argument(
+        "--if-safe",
+        action="store_true",
+        help=(
+            "Restore only when the current file is the backed-up original or "
+            "its prepared form; otherwise refuse and preserve the backup."
+        ),
+    )
+    restore.add_argument(
+        "--version",
+        help="Version used to recognize the prepared form; required with --if-safe.",
     )
 
     return parser
@@ -556,6 +637,25 @@ def main(argv: list[str] | None = None) -> int:
         for package in packages:
             for change in prepare_results[package]:
                 print(f"prepare_publish: {package}: {change}")
+    elif args.if_safe:
+        if not args.version:
+            print(
+                "prepare_publish: restore --if-safe requires --version",
+                file=sys.stderr,
+            )
+            return 2
+        failed = False
+        for package in packages:
+            pyproject = repo_root / package / "pyproject.toml"
+            try:
+                restored = restore_pyproject_if_safe(package, pyproject, args.version)
+            except PreparePublishError as exc:
+                print(f"prepare_publish: {package}: {exc}", file=sys.stderr)
+                failed = True
+            else:
+                state = "restored" if restored else "no backup"
+                print(f"prepare_publish: {package}: {state}")
+        return 1 if failed else 0
     else:  # args.command == "restore"
         restore_results = restore_all(repo_root, packages)
         for package in packages:

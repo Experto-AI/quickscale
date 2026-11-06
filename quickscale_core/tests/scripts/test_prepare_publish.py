@@ -28,6 +28,7 @@ import pytest
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[3] / "scripts"
 PREPARE_PUBLISH_PATH = SCRIPTS_DIR / "prepare_publish.py"
+PUBLISH_SH = SCRIPTS_DIR / "publish.sh"
 
 
 def _load_prepare_publish() -> Any:
@@ -301,6 +302,114 @@ def test_prepare_creates_backup_file(sample_repo: Path) -> None:
     assert "quickscale-core = {path" in backup.read_text(encoding="utf-8")
 
 
+def test_prepare_twice_then_restore_returns_byte_identical_original(
+    sample_repo: Path,
+) -> None:
+    """A retried prepare must not replace the original recovery backup."""
+    pyproject = _pyproject(sample_repo, "quickscale_cli")
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+    original = pyproject.read_bytes()
+
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+    first_prepared = pyproject.read_bytes()
+    assert first_prepared != original
+    assert backup.read_bytes() == original
+
+    changes = prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+    assert changes == []
+    assert pyproject.read_bytes() == first_prepared
+    assert backup.read_bytes() == original
+
+    assert prepare_publish.restore_pyproject(pyproject) is True
+    assert pyproject.read_bytes() == original
+    assert not backup.exists()
+
+
+def test_prepare_rewrites_from_preserved_original_when_backup_exists(
+    tmp_path: Path,
+) -> None:
+    """A backup created before a crash still drives the retried rewrite."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+            readme = "../README.md"
+
+            [tool.poetry.dependencies]
+            quickscale-core = {path = "../quickscale_core"}
+            """
+        ),
+        encoding="utf-8",
+    )
+    original = pyproject.read_bytes()
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+    backup.write_bytes(original)
+
+    changes = prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert changes
+    assert backup.read_bytes() == original
+    rewritten = pyproject.read_text(encoding="utf-8")
+    assert 'quickscale-core = "^0.86.0"' in rewritten
+    assert 'readme = "README.md"' in rewritten
+
+
+def test_prepare_with_no_rewrites_keeps_recovery_backup(tmp_path: Path) -> None:
+    """A prepare that changes nothing still leaves a restorable backup."""
+    pkg_dir = tmp_path / "quickscale_core"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-core"
+            version = "0.86.0"
+
+            [tool.poetry.dependencies]
+            python = ">=3.14,<3.15"
+            """
+        ),
+        encoding="utf-8",
+    )
+    original = pyproject.read_bytes()
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+
+    assert (
+        prepare_publish.prepare_pyproject("quickscale_core", pyproject, "0.86.0") == []
+    )
+    assert pyproject.read_bytes() == original
+    assert backup.read_bytes() == original
+
+    assert prepare_publish.restore_pyproject(pyproject) is True
+    assert pyproject.read_bytes() == original
+    assert not backup.exists()
+
+
+def test_prepare_refuses_to_overwrite_conflicting_outstanding_backup(
+    sample_repo: Path,
+) -> None:
+    """An unexpected current file keeps the original backup untouched."""
+    pyproject = _pyproject(sample_repo, "quickscale_cli")
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+    original = pyproject.read_bytes()
+
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+    pyproject.write_bytes(pyproject.read_bytes() + b"# local edit\n")
+    edited = pyproject.read_bytes()
+
+    with pytest.raises(prepare_publish.PreparePublishError, match="outstanding backup"):
+        prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert pyproject.read_bytes() == edited
+    assert backup.read_bytes() == original
+
+
 def test_prepare_refuses_to_overwrite_invalid_toml(tmp_path: Path) -> None:
     pkg_dir = tmp_path / "quickscale_cli"
     pkg_dir.mkdir()
@@ -346,6 +455,47 @@ def test_restore_round_trip_recovers_original(sample_repo: Path) -> None:
     assert not (
         pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
     ).is_file()
+
+
+def test_restore_if_safe_recovers_prepared_file(sample_repo: Path) -> None:
+    pyproject = _pyproject(sample_repo, "quickscale_cli")
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+    original = pyproject.read_bytes()
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert (
+        prepare_publish.restore_pyproject_if_safe("quickscale_cli", pyproject, "0.86.0")
+        is True
+    )
+    assert pyproject.read_bytes() == original
+    assert not backup.exists()
+
+
+def test_restore_if_safe_refuses_conflict_and_preserves_backup(
+    sample_repo: Path,
+) -> None:
+    pyproject = _pyproject(sample_repo, "quickscale_cli")
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+    original = pyproject.read_bytes()
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+    pyproject.write_bytes(pyproject.read_bytes() + b"# local edit\n")
+    edited = pyproject.read_bytes()
+
+    with pytest.raises(
+        prepare_publish.PreparePublishError, match="Refusing to restore"
+    ):
+        prepare_publish.restore_pyproject_if_safe("quickscale_cli", pyproject, "0.86.0")
+
+    assert pyproject.read_bytes() == edited
+    assert backup.read_bytes() == original
+
+
+def test_restore_if_safe_returns_false_without_backup(sample_repo: Path) -> None:
+    pyproject = _pyproject(sample_repo, "quickscale_cli")
+    assert (
+        prepare_publish.restore_pyproject_if_safe("quickscale_cli", pyproject, "0.86.0")
+        is False
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -594,72 +744,74 @@ def test_cli_requires_either_package_or_all(
         )
 
 
+def test_cli_restore_if_safe_reports_conflict(
+    sample_repo: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pyproject = _pyproject(sample_repo, "quickscale_cli")
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+    original = pyproject.read_bytes()
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+    pyproject.write_bytes(pyproject.read_bytes() + b"# local edit\n")
+    edited = pyproject.read_bytes()
+
+    exit_code = prepare_publish.main(
+        [
+            "restore",
+            "--all",
+            "--repo-root",
+            str(sample_repo),
+            "--if-safe",
+            "--version",
+            "0.86.0",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "Refusing to restore" in captured.err
+    assert pyproject.read_bytes() == edited
+    assert backup.read_bytes() == original
+
+
 # ---------------------------------------------------------------------------
 # Cross-check against the live repository: the helper must leave the
 # real QuickScale publish packages exactly as it found them.
 # ---------------------------------------------------------------------------
 
 
-def test_helper_is_a_noop_on_clean_real_pyprojects() -> None:
-    """Running prepare_all against the live repo must be fully reversible."""
+def test_prepare_all_round_trip_preserves_copied_live_pyprojects(
+    tmp_path: Path,
+) -> None:
+    """The live package TOMLs round-trip byte-identically in an isolated copy."""
     repo_root = Path(__file__).resolve().parents[3]
-    snapshot: dict[str, str] = {}
+    shutil.copyfile(repo_root / "README.md", tmp_path / "README.md")
+    shutil.copyfile(repo_root / "VERSION", tmp_path / "VERSION")
+
+    originals: dict[str, bytes] = {}
     for package in prepare_publish.DEFAULT_PACKAGES:
-        snapshot[package] = (repo_root / package / "pyproject.toml").read_text(
-            encoding="utf-8"
+        target_dir = tmp_path / package
+        target_dir.mkdir()
+        shutil.copyfile(
+            repo_root / package / "pyproject.toml",
+            target_dir / "pyproject.toml",
         )
-        readme = repo_root / package / "README.md"
-        snapshot[f"{package}_readme_exists"] = str(readme.exists())
-        backup = repo_root / package / f"pyproject.toml{prepare_publish.BACKUP_SUFFIX}"
-        snapshot[f"{package}_backup_exists"] = str(backup.exists())
+        originals[package] = (target_dir / "pyproject.toml").read_bytes()
 
-    try:
-        version = prepare_publish.read_version(repo_root / "VERSION")
-        prepare_publish.prepare_all(repo_root, version)
-        prepare_publish.restore_all(repo_root)
+    version = prepare_publish.read_version(tmp_path / "VERSION")
+    prepare_publish.prepare_all(tmp_path, version)
 
-        for package in prepare_publish.DEFAULT_PACKAGES:
-            current = (repo_root / package / "pyproject.toml").read_text(
-                encoding="utf-8"
-            )
-            assert current == snapshot[package], (
-                f"prepare_all/restore_all did not return {package} to its "
-                f"original content"
-            )
-            readme_exists = (repo_root / package / "README.md").exists()
-            assert str(readme_exists) == snapshot[f"{package}_readme_exists"]
-            backup_exists = (
-                repo_root / package / f"pyproject.toml{prepare_publish.BACKUP_SUFFIX}"
-            ).exists()
-            assert str(backup_exists) == snapshot[f"{package}_backup_exists"]
-    finally:
-        # Defensive cleanup: if the test fails mid-way, still attempt to
-        # restore the repository to its pre-test state.
-        try:
-            prepare_publish.restore_all(repo_root)
-        except Exception:  # pragma: no cover - best-effort cleanup
-            pass
-        # Remove any stray helper-created READMEs or backups.  Using the
-        # merged marker- and content-aware ``remove_readme`` helper ensures
-        # pre-existing package READMEs are never deleted here.
-        root_readme = repo_root / "README.md"
-        for package in prepare_publish.DEFAULT_PACKAGES:
-            prepare_publish.remove_readme(repo_root / package, root_readme=root_readme)
-            backup = (
-                repo_root / package / f"pyproject.toml{prepare_publish.BACKUP_SUFFIX}"
-            )
-            if backup.exists():
-                backup.unlink()
-        # Final guard: make sure the real pyprojects are exactly the
-        # original content we snapshotted at the start of the test.
-        for package in prepare_publish.DEFAULT_PACKAGES:
-            current = (repo_root / package / "pyproject.toml").read_text(
-                encoding="utf-8"
-            )
-            assert current == snapshot[package], (
-                f"Cleanup failed: {package}/pyproject.toml was modified "
-                f"and could not be restored to its original content"
-            )
+    for package in prepare_publish.DEFAULT_PACKAGES:
+        backup = tmp_path / package / f"pyproject.toml{prepare_publish.BACKUP_SUFFIX}"
+        assert backup.read_bytes() == originals[package]
+
+    prepare_publish.restore_all(tmp_path)
+
+    for package in prepare_publish.DEFAULT_PACKAGES:
+        pkg_dir = tmp_path / package
+        assert (pkg_dir / "pyproject.toml").read_bytes() == originals[package]
+        assert not (pkg_dir / f"pyproject.toml{prepare_publish.BACKUP_SUFFIX}").exists()
+        assert not (pkg_dir / "README.md").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -676,7 +828,7 @@ def _run_shell_remove_readme(
 ) -> tuple[bool, str | None]:
     """Run the shell ``remove_readme`` function from ``publish.sh``.
 
-    Creates a minimal repo layout under *tmp_path*, sources the shell
+    Creates a minimal repo layout under *tmp_path*, sources the real shell
     functions, and invokes ``remove_readme``.  Returns whether the package
     README still exists after the call and its content (or ``None``).
     """
@@ -693,39 +845,19 @@ def _run_shell_remove_readme(
         (pkg_dir / "README.md").write_text(pkg_readme_content, encoding="utf-8")
 
     # Source the shell functions and invoke remove_readme with the
-    # package directory.  ROOT must be set so the function can find the
-    # root README for content comparison.
-    # The publish.sh script calls main "$@" at the end.  We cannot source
-    # it directly without triggering main.  Instead, extract just the
-    # remove_readme function via a subprocess that defines the needed
-    # variables and functions.
+    # package directory.  ROOT must be overridden so the function can find
+    # the root README for content comparison.
     shell_code = textwrap.dedent(
         f"""\
         set -euo pipefail
+        source "{PUBLISH_SH}"
         ROOT="{root}"
 
-        # Minimal reimplementation of the logging helpers used by remove_readme.
+        # Keep the result parser insensitive to the shell script's logging.
         log_info() {{ :; }}
         log_warning() {{ :; }}
-
-        # Copy the remove_readme function body from publish.sh.
-        remove_readme() {{
-            local pkg_dir="$1"
-            local readme="$pkg_dir/README.md"
-            local readme_src="$ROOT/README.md"
-
-            if [[ ! -f "$readme" ]]; then
-                return 0
-            fi
-
-            if [[ -f "$readme_src" ]]; then
-                if ! cmp -s "$readme" "$readme_src"; then
-                    return 0
-                fi
-            fi
-
-            rm "$readme"
-        }}
+        log_success() {{ :; }}
+        log_error() {{ :; }}
 
         remove_readme "{pkg_dir}"
         if [[ -f "{pkg_dir}/README.md" ]]; then
@@ -810,6 +942,289 @@ def test_shell_remove_readme_deletes_when_no_root_readme(tmp_path: Path) -> None
     assert not exists, (
         "Shell remove_readme should delete when no root README exists for comparison"
     )
+
+
+# ---------------------------------------------------------------------------
+# Shell publish flow: failure and interrupt cleanup restores the originals
+# ---------------------------------------------------------------------------
+
+
+def _write_fake_poetry(
+    bin_dir: Path,
+    *,
+    interrupt_prepare: bool = False,
+) -> None:
+    """Write a Poetry shim that runs the real Python without a Poetry env."""
+    bin_dir.mkdir()
+    interrupt_block = ""
+    if interrupt_prepare:
+        interrupt_block = textwrap.indent(
+            textwrap.dedent(
+                """\
+                if [[ " $* " == *" prepare "* ]]; then
+                    "$PUBLISH_TEST_PYTHON" "$@"
+                    exit 143
+                fi
+                """
+            ),
+            "        ",
+        )
+    script = textwrap.dedent(
+        """\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ -n "${FAKE_POETRY_FAIL_FILE:-}" && -f "${FAKE_POETRY_FAIL_FILE}" ]]; then
+            echo "simulated poetry failure" >&2
+            exit 1
+        fi
+        if [[ "${1:-}" == "run" ]]; then
+            shift
+            if [[ "${1:-}" == "python" ]]; then
+                shift
+                __INTERRUPT_PREPARE__
+                exec "$PUBLISH_TEST_PYTHON" "$@"
+            fi
+            exec "$@"
+        fi
+        if [[ "${1:-}" == "--version" ]]; then
+            echo "Poetry (version 0.0.0-test)"
+            exit 0
+        fi
+        exec "$@"
+        """
+    ).replace("__INTERRUPT_PREPARE__", interrupt_block.rstrip("\n"))
+    poetry = bin_dir / "poetry"
+    poetry.write_text(script, encoding="utf-8")
+    poetry.chmod(0o755)
+
+
+def _prepare_publish_shell_fixture(
+    sample_repo: Path,
+    *,
+    interrupt_prepare: bool = False,
+) -> tuple[Path, dict[str, str]]:
+    """Add the helper and a fake Poetry executable to the sample repo."""
+    import os
+
+    scripts_dir = sample_repo / "scripts"
+    scripts_dir.mkdir()
+    shutil.copyfile(PREPARE_PUBLISH_PATH, scripts_dir / "prepare_publish.py")
+    fake_bin = sample_repo / "fake-bin"
+    _write_fake_poetry(fake_bin, interrupt_prepare=interrupt_prepare)
+
+    env = dict(os.environ)
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
+    env["PUBLISH_TEST_PYTHON"] = sys.executable
+    return sample_repo, env
+
+
+def _publish_shell_preamble(repo: Path) -> str:
+    return textwrap.dedent(
+        f"""\
+        set -euo pipefail
+        source "{PUBLISH_SH}"
+        ROOT="{repo}"
+        VERSION_FILE="$ROOT/VERSION"
+        VERSION_TOOL="$ROOT/scripts/version_tool.sh"
+        """
+    )
+
+
+def _original_pyprojects(repo: Path) -> dict[str, bytes]:
+    return {
+        package: (repo / package / "pyproject.toml").read_bytes()
+        for package in prepare_publish.DEFAULT_PACKAGES
+    }
+
+
+def _assert_publish_state_restored(repo: Path, originals: dict[str, bytes]) -> None:
+    for package, original in originals.items():
+        pkg_dir = repo / package
+        assert (pkg_dir / "pyproject.toml").read_bytes() == original
+        assert not (pkg_dir / f"pyproject.toml{prepare_publish.BACKUP_SUFFIX}").exists()
+        assert not (pkg_dir / "README.md").exists()
+
+
+def test_publish_shell_restores_prepared_files_after_build_failure(
+    sample_repo: Path,
+) -> None:
+    """A failed package build restores the prepared pyproject."""
+    import subprocess
+
+    repo, env = _prepare_publish_shell_fixture(sample_repo)
+    originals = _original_pyprojects(repo)
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            _publish_shell_preamble(repo) + "\nbuild_package quickscale_cli 0.86.0\n",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "Failed to build quickscale_cli" in result.stdout
+    _assert_publish_state_restored(repo, originals)
+
+
+def test_publish_shell_restores_prepared_files_after_upload_failure(
+    sample_repo: Path,
+) -> None:
+    """A failed package upload restores every prepared pyproject."""
+    import subprocess
+
+    repo, env = _prepare_publish_shell_fixture(sample_repo)
+    originals = _original_pyprojects(repo)
+    shell_code = _publish_shell_preamble(repo) + textwrap.dedent(
+        """\
+        prepare_for_publish
+        publish_package quickscale_cli testpypi
+        """
+    )
+
+    result = subprocess.run(
+        ["bash", "-c", shell_code],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "Failed to publish quickscale_cli" in result.stdout
+    _assert_publish_state_restored(repo, originals)
+
+
+def test_publish_shell_restores_when_prepare_is_interrupted(
+    sample_repo: Path,
+) -> None:
+    """A prepare subprocess killed after writing still gets cleaned up."""
+    import subprocess
+
+    repo, env = _prepare_publish_shell_fixture(sample_repo, interrupt_prepare=True)
+    originals = _original_pyprojects(repo)
+
+    result = subprocess.run(
+        ["bash", "-c", _publish_shell_preamble(repo) + "\nprepare_for_publish\n"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "prepare_publish.py prepare failed" in result.stdout
+    _assert_publish_state_restored(repo, originals)
+
+
+def test_publish_shell_preserves_conflict_when_prepare_is_refused(
+    sample_repo: Path,
+) -> None:
+    """Cleanup preserves both the edit and the backup when prepare refuses."""
+    import subprocess
+
+    repo, env = _prepare_publish_shell_fixture(sample_repo)
+    pyproject = repo / "quickscale_core" / "pyproject.toml"
+    backup = pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)
+    original = pyproject.read_bytes()
+    prepare_publish.prepare_pyproject("quickscale_core", pyproject, "0.86.0")
+    pyproject.write_bytes(pyproject.read_bytes() + b"# local edit\n")
+    edited = pyproject.read_bytes()
+
+    result = subprocess.run(
+        ["bash", "-c", _publish_shell_preamble(repo) + "\nprepare_for_publish\n"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "recovery backup is preserved" in result.stdout
+    assert pyproject.read_bytes() == edited
+    assert backup.read_bytes() == original
+
+
+def test_publish_shell_restores_prepared_files_after_sigterm(
+    sample_repo: Path,
+) -> None:
+    """SIGTERM during the publish flow restores every prepared pyproject."""
+    import os
+    import signal
+    import subprocess
+    import time
+
+    repo, env = _prepare_publish_shell_fixture(sample_repo)
+    originals = _original_pyprojects(repo)
+    ready_file = repo / "publish-ready"
+    shell_code = _publish_shell_preamble(repo) + textwrap.dedent(
+        f"""\
+        prepare_for_publish
+        printf 'ready\\n' > "{ready_file}"
+        sleep 30
+        """
+    )
+
+    process = subprocess.Popen(
+        ["bash", "-c", shell_code],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 15
+        while not ready_file.exists():
+            if process.poll() is not None:
+                _stdout, stderr = process.communicate()
+                raise AssertionError(f"publish shell exited early: {stderr}")
+            if time.monotonic() > deadline:
+                raise AssertionError("publish shell did not prepare in time")
+            time.sleep(0.05)
+        os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+        _stdout, stderr = process.communicate(timeout=15)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+    assert process.returncode == 143, stderr
+    _assert_publish_state_restored(repo, originals)
+
+
+def test_publish_shell_preserves_backup_when_cleanup_restore_fails(
+    sample_repo: Path,
+) -> None:
+    """A failed restore keeps the original backup as recovery evidence."""
+    import subprocess
+
+    repo, env = _prepare_publish_shell_fixture(sample_repo)
+    originals = _original_pyprojects(repo)
+    fail_file = repo / "fake-poetry-fail"
+    env["FAKE_POETRY_FAIL_FILE"] = str(fail_file)
+    shell_code = _publish_shell_preamble(repo) + textwrap.dedent(
+        f"""\
+        prepare_for_publish
+        touch "{fail_file}"
+        exit 1
+        """
+    )
+
+    result = subprocess.run(
+        ["bash", "-c", shell_code],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "recovery backup is preserved" in result.stdout
+    for package, original in originals.items():
+        pkg_dir = repo / package
+        backup = pkg_dir / f"pyproject.toml{prepare_publish.BACKUP_SUFFIX}"
+        assert backup.read_bytes() == original
+        assert (pkg_dir / "pyproject.toml").read_bytes() != original
 
 
 # Re-export ``shutil`` so static analysis tools do not flag it as unused
