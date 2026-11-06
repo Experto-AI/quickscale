@@ -31,6 +31,7 @@ write it to the generated settings, and `quickscale.yml` carries the desired val
 | `mode` | string | `solo` | `QUICKSCALE_ORGS_MODE` | Organization runtime mode: `solo` or `saas`. |
 | `invite_rate_limit` | string | `20/day` | `QUICKSCALE_ORGS_INVITE_RATE_LIMIT` | Throttle rate for organization invitation sends, per sender and per organization, through the `quickscale_orgs_invite` and `quickscale_orgs_invite_organization` DRF scopes. Format: `<count>/<period>`. |
 | `pending_invitation_limit` | integer | `50` | `QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT` | Maximum active pending invitations one organization may hold; further invitations are refused until older ones are revoked or expire. |
+| `organizations_per_page` | integer | `50` | `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` | Number of organizations per page in the organization list API. |
 
 Both invite paths (the HTML members surface and the JSON API) are throttled through two scopes
 fed by `invite_rate_limit`: the sender bucket does not reset on revoke and re-invite and spans
@@ -166,7 +167,7 @@ refused.
 | `quickscale_orgs:debug_view_as` | `orgs/<slug>/debug/view-as/` | Superuser VIEW-AS entry |
 | `quickscale_orgs:debug_exit` | `orgs/<slug>/debug/exit/` | Exit VIEW-AS |
 | `quickscale_orgs:debug_exit_root` | `orgs/debug/exit/` | Exit VIEW-AS from the root |
-| `quickscale_orgs:api_list_create` | `orgs/api/` | Organization list/create API (saas only) |
+| `quickscale_orgs:api_list_create` | `orgs/api/` | Paged organization list/create API (saas only) |
 | `quickscale_orgs:api_detail` | `orgs/api/<slug>/` | Organization detail API (saas only) |
 | `quickscale_orgs:api_members` | `orgs/api/<slug>/members/` | Member list API (saas only) |
 | `quickscale_orgs:api_members_invite` | `orgs/api/<slug>/members/invite/` | Invite API (saas only) |

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { apiRequest, useApiData } from '@/hooks/useApi'
+import { apiRequest, useApiData, useApiList } from '@/hooks/useApi'
 import { useProjectConfig } from '@/hooks/useModules'
 import { BILLING_RESOURCE_PATHS, ORGS_RESOURCE_PATHS } from '@/quickscaleSeam.hooks'
 
@@ -11,7 +11,6 @@ import type {
   OrgInvitation,
   OrgInvitationResponse,
   OrgInvitationRevokedResponse,
-  OrgListResponse,
   OrgMember,
   OrgMemberResponse,
   OrgMembersResponse,
@@ -35,7 +34,6 @@ export type {
   OrgInvitation,
   OrgInvitationResponse,
   OrgInvitationRevokedResponse,
-  OrgListResponse,
   OrgMember,
   OrgMemberResponse,
   OrgMembersResponse,
@@ -75,7 +73,7 @@ export function isOrgAdminLike(actor: OrgActor | null | undefined): boolean {
 
 export function useOrgs() {
   const { moduleApiPaths } = useProjectConfig()
-  return useApiData<OrgListResponse>(moduleApiPaths.orgs, ['orgs'])
+  return useApiList<OrgSummary>(moduleApiPaths.orgs, ['orgs'])
 }
 
 export function useOrg(orgSlug: string) {

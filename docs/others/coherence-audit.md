@@ -189,19 +189,20 @@ items:
     resolution: "SA351 added both publish memberships and metadata, and the registry schema rejects local+hosted without publish before projection; implication and projection controls pass."
   - id: http-api-shape
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: H
     cost: ["tax", "ambiguity"]
     population: json-collections
-    members_affected: ["OrgApiListCreateView"]
+    members_affected: null
     rule_ref: "module_conventions.md rule 9"
-    check: {kind: conformance, state: proposed, model: contract-based}
+    check: {kind: conformance, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-09-26"
-    last_verified: "2026-11-04"
+    last_verified: "2026-11-06"
     regressed: true
     reopening_basis: "prior closure missed orgs; no new source regression asserted"
+    resolution: "OrgApiListCreateView returns a bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE with a deterministic order and an empty past-end page; the generated useOrgs hook follows pages and both consumers read the array. The module-convention detector now discovers collection routes before validating declarations and closes gap 37."
   - id: saas-workspace-selection-policy
     kind: rule-violation
     status: resolved
@@ -657,27 +658,25 @@ items:
 gaps:
   - {id: 32, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 34, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 37, state: open, evidence: observed-in-source, remedy: proposed}
 counts:
-  confirmed_open: 1
+  confirmed_open: 0
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 3
+  open_enforcement_gaps: 2
   collisions: 0
 ```
 
-`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. The one open item has source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
+`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. No confirmed open item remains; the accepted item is excluded from open cost totals.
 
 ## 3. Summary table
 
-**One unique confirmed open item**; overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Three unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
+**No unique confirmed open item**; overlapping cost totals: **defect 0, collision 0, tax 0, ambiguity 0**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Two unique open enforcement gaps are listed in §7, both retained. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---:|---|
-| 1 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; change set not prescribed | accepted / source-confirmed |
 
-The organization collection contract remains the only open item. Organization selection policy, terminal cancellation, failed provider reconciliation, publish-context coverage, first-organization creation and module admission guidance are resolved (SA348 c, SA350, SA351, SA348 b, SA358) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
+The organization collection contract is resolved: the API returns a bare page, the generated theme follows every page, and the module-convention detector discovers collection roles before validating declarations. Organization selection policy, terminal cancellation, failed provider reconciliation, publish-context coverage, first-organization creation and module admission guidance were already resolved (SA348 c, SA350, SA351, SA348 b, SA358). No numerical severity or blast-radius estimate is invented.
 
 ## 4. Aspect sections
 
@@ -775,13 +774,13 @@ The organization collection contract remains the only open item. Organization se
 | present bare paged arrays via setting-owned core paginator | CRM Tag, Company, Contact, Stage, Deal, ContactNote, DealNote / 7 | `crm/views.py:212-251` and pagination assignments; router registrations |
 | same | forms AdminFormListAPIView, AdminSubmissionListAPIView / 2 | `forms/views.py:223-232,394-445` |
 | same | billing PlanListView, CreditTransactionListView / 2 | `billing/views.py:115-124,175-196,328-343` |
-| present wrapped full collection; pagination absent | orgs OrgApiListCreateView / 1 | `orgs/views.py:412-436`; `module.yml:86`; theme `useOrgs.ts:76`, `OrgListPage.tsx:31`, `OrgSwitcher.tsx:24` |
+| same | orgs OrgApiListCreateView / 1 | `orgs/views.py`; `module.yml`; theme `useOrgs.ts`, `OrgListPage.tsx`, `OrgSwitcher.tsx` |
 
-Denominator 12, values 11 paged / 1 unpaged / 0 unknown **for this aspect**. Core `runtime/drf.py:32-110` supplies the bare list and empty-past-end invariant; OrgApiBaseView supplies role/authentication but no inherited pagination. All twelve module endpoint roles were classified to reconcile discovery: notifications is webhook-only; social is a host-generated snapshot contract; other modules' upload/detail/page/redirect endpoints do not add collection members.
+Denominator 12, values 12 paged / 0 unpaged / 0 unknown **for this aspect**. Core `runtime/drf.py:32-110` supplies the bare list and empty-past-end invariant; `OrgApiListCreateView` declares the manifest-owned core paginator and orders by organization name then id. All twelve module endpoint roles were classified to reconcile discovery: notifications is webhook-only; social is a host-generated snapshot contract; other modules' upload/detail/page/redirect endpoints do not add collection members.
 
-**Already consistent:** eleven first-class collections share the effective contract. **Item:** `http-api-shape`. **Exceptions / unknowns:** OrgApiMembersView is a composite document with organization, actor, members, invitations, and choices; its arrays are not automatically first-class collections. No claim that the current org frontend crashes: it explicitly consumes the envelope. Provider-signature webhooks and upload parser exceptions remain purposeful.
+**Already consistent:** twelve first-class collections share the effective contract. **Items:** none. **Exceptions / unknowns:** OrgApiMembersView is a composite document with organization, actor, members, invitations, and choices; its arrays are not automatically first-class collections. Provider-signature webhooks and upload parser exceptions remain purposeful.
 
-**Probe — collection growth/page iteration:** over an unchanged, ordered dataset, shared pagination gives disjoint pages and an empty page after the end; orgs ignores page and repeats the envelope. Source walkthrough only; no HTTP request sent. **Probe — upgrade:** changing the org collection requires coordinated module response/type/hook/list/switcher adoption and complete page retrieval, not simply dropping rows after page one.
+**Probe — collection growth/page iteration:** over an unchanged, deterministically ordered fixture dataset, the focused orgs suite requests page 1, page 2, page 3 and page 4 and requires bounded, disjoint pages, a name-then-id tiebreak, and an empty past-end page; the module-convention detector independently classifies the twelve shipped collections and rejects an omitted paginator. This is not a concurrency or cursor-stability guarantee. **Probe — upgrade:** changing the org collection requires coordinated module response/type/hook/list/switcher adoption and complete page retrieval; the project contract and release note carry that adoption step.
 
 ### I — Outbound integrations
 
@@ -901,7 +900,7 @@ All 25 partition 20+1+1+2+1. **Already consistent:** generated projections follo
 | present managed class | sa276-managed-seam-types, sa276-seam-manifest-rendering / 2 | Declaration:510,527 |
 | region class | absent / 0 | Closed class vocabulary permits it; no current step uses it |
 
-Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from indentation grep. **Already consistent:** five-class vocabulary agrees across loader/gate; all 55 manual steps declare a check, consumed by `adoption_verification.py:197,237` and CLI preflight/recording. Module manifests/pyprojects share release stamp. **Items:** API response migration requirements attach to `http-api-shape`; no invented mixed-version promise. **Unknowns:** whether each contains/hash predicate fully proves all prose obligations, actual adoption, downgrade/restore results. Former unread-check gap 33 has a consumed source path; this does not prove its execution passed.
+Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from indentation grep. **Already consistent:** five-class vocabulary agrees across loader/gate; all 55 manual steps declare a check, consumed by `adoption_verification.py:197,237` and CLI preflight/recording. Module manifests/pyprojects share release stamp. **Items:** none; the SA349 adoption step carries the organization-list migration and no invented mixed-version promise. **Unknowns:** whether each contains/hash predicate fully proves all prose obligations, actual adoption, downgrade/restore results. Former unread-check gap 33 has a consumed source path; this does not prove its execution passed.
 
 ### S — Asynchronous work and delivery
 
@@ -981,17 +980,17 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 **Migration / acceptance:** the release/gate maintainer role added both publish context/metadata rows and regenerated the established projections; no second hand-maintained list was introduced. No runtime API or persisted-name migration. Acceptance: implication controls pass and the exact tagged-commit publish path executes both commands; the schema, projection, gate-suite, and roadmap controls supply that evidence. **Confidence:** high, cold-verified all rows and full workflow. **Hand-off:** no live technical defect asserted; release-contract remediation is complete.
 
-### Item 4: H — the organization collection must satisfy the shared list contract
+### Item 4: H — the organization collection satisfies the shared list contract
 
-**ID / kind / status:** `http-api-shape` · rule-violation · open · `regressed: true`. Stable historical ID, first seen 2026-09-26. This reopens a missed-member closure, not a claim a new commit caused the behavior. **Population/context:** twelve first-class JSON collections; Table H.1; one affected, eleven conforming.
+**ID / kind / status:** `http-api-shape` · rule-violation · resolved (2026-11-06) · `regressed: true`. Stable historical ID, first seen 2026-09-26; `regressed` records the missed-member closure, not a claim a new commit caused the behavior. **Population/context:** twelve first-class JSON collections; Table H.1.
 
-**Difference and cost — tax, ambiguity.** [OrgApiListCreateView](../../quickscale_modules/orgs/src/quickscale_modules_orgs/views.py#L412) returns all memberships in an `organizations` envelope and ignores paging, while rule 9 (:241-246) requires setting-owned core pagination, bare arrays and empty past-end pages. Authors/callers cannot carry a common list iteration routine to this member. The theme knowingly consumes its bespoke type; a present UI crash is not claimed. OrgApiBaseView's sanctioned role/authentication handling is not a pagination exemption.
+**Current state — resolved.** `OrgApiListCreateView` returns one bare page sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE`, ordered by organization name then id, and answers `[]` past the end. The generated `useOrgs` hook follows pages until the empty page, and `OrgListPage`/`OrgSwitcher` read the bare array, so no organization is silently dropped. The manifest no longer declares the envelope type; a user-owned page that imported `OrgListResponse` adopts `OrgSummary[]` through the project-contract step and release note.
 
 **Declared/recommended rule (existing):** Every first-class resource collection GET uses a module paginator subclassing core's `PlainListPagination`, naming its manifest-owned page-size setting: bare page arrays and empty results beyond the end. Detail/composite/schema documents are outside this collection role; embedded arrays alone do not classify an endpoint.
 
-**Enforcement:** `_routes_http_apis.py:600-663` rejects wrong declared paginator classes or literal sizes but does not require a collection to paginate at all. Proposed discovered or explicitly role-declared collection suite rejects an unpaginated ListCreate endpoint; accepts classified composite documents, upload endpoints and valid collections. Behavioral controls use an unchanged, deterministically ordered fixture dataset spanning more than one page and require bounded, disjoint pages and empty termination; this is not a concurrency or cursor-stability guarantee. Observed controls are not passed results; gap 37.
+**Enforcement:** the module-convention detector now discovers first-class collections from mounted `api/` routes and router registrations before validating declarations: a DRF list view or viewset list route, a bare-list GET, or a one-list-key GET body is a collection, while a detail route, a composite document, a POST-only action and an upload endpoint are accepted. A discovered collection must declare a `pagination_class`; the separate declaration check still grades whether that class subclasses core's paginator and names its page-size setting. Synthetic controls reject an unpaginated plain API list, an unpaginated DRF `ListAPIView` and an unpaginated router list, and accept a composite document, a scalar document and a multipart upload; a shipped-corpus control pins the twelve view classes. The focused orgs suite exercises bounded, disjoint pages and empty termination over a fixture dataset. Gap 37 is closed.
 
-**Migration / acceptance:** orgs/API/theme maintainer roles add the manifest setting/paginator, change `frontend_resources` response type, generated hook output and `useOrgs` consumers together. OrgListPage and OrgSwitcher must fetch remaining pages or explicitly expose paged/search behavior so organizations do not disappear. User-owned existing theme adoption needs a documented contract step/release note; modules change at one lockstep boundary, with no arbitrary alias added under rule 6. This public payload change has a coordinated consumer migration and cannot safely roll back one half. Acceptance: all twelve collection cases plus migrated callers and composite accepting controls in a future authorized run. **Confidence:** high; response, inherited base, helper, consumer and historical rule reverified. **Hand-off:** no current shipped-consumer crash established; no architectural boundary change inherently required.
+**Migration / acceptance:** the orgs/API/theme maintainer roles shipped the manifest setting/paginator, the `frontend_resources` change, the managed hook output and the `useOrgs` consumers together. `useOrgs` follows pages to the empty page; `OrgListPage` and `OrgSwitcher` read the array. The user-owned theme adoption is a manual project-contract step and a release-note upgrade step; modules change together, and no alias was added under rule 6. The focused orgs tests and the generated-theme Vitest suite supply the paging and consumer evidence; a live deployment is not claimed. **Confidence:** high; response, manifest, consumers, generated hook and the discovery check were re-read, and the shipped-corpus control passes. **Hand-off:** none — resolved. The original 2026-11-04 observation and `last_verified` remain in the reconciliation log.
 
 ### Item 5: P — ordinary SaaS selection UI must conform to the recorded membership decision
 
@@ -1033,13 +1032,11 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ## 6. Proposed rules
 
-No new behavioral convention is proposed: the one open item audits an existing recorded rule. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following is a **proposed enforcement policy**, not a team decision:
-
-- Discover/classify first-class collection GETs and verify paging outcomes, rather than validating only paginator declarations that happen to exist.
+No new behavioral convention is proposed: no confirmed open item remains and the queue audits existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The former proposed collection-discovery policy — discover/classify first-class collection GETs and verify paging outcomes rather than validating only declarations that happen to exist — is now implemented in the module-convention detector and recorded under §4's H table; it is no longer a proposal.
 
 ## 7. Enforcement gaps
 
-**Three unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 38 with the billing command behavioural controls, gap 39 with the corrected guide and named admission-contract review, gap 40 with the policy-aligned theme tests and document selection route, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**Two unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, gap 37 with the discovered collection suite and its shipped-corpus control, gap 38 with the billing command behavioural controls, gap 39 with the corrected guide and named admission-contract review, gap 40 with the policy-aligned theme tests and document selection route, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1047,13 +1044,13 @@ No new behavioral convention is proposed: the one open item audits an existing r
 | 34 | open, retained | Doc phrasing check discovers only A-marked authority docs, not all 40 content docs. Discover tracked docs plus documented directory/include exceptions; reject an orphan, accept releases directory and agent include | Historical planning-naming-doc-unindexed |
 | 35 | closed | The reviewed six-workflow contract discovers every prompt call site and requires a terminal/optional/action semantic case. It rejects an unclassified prompt, an unregistered workflow and a zero terminal exit, while accepting optional declines/no-op success | deploy-cancellation-exit-code |
 | 36 | closed | The registry schema rejects a local+hosted omission before projection; accepting controls cover all-four membership and valid single-context gates, and both formerly omitted commands run in the publish workflow | publish-context-conformance |
-| 37 | open | Pagination checks validate only declared classes/attributes; omission passes. Discover collection roles and test empty-past-end, accept composite documents | http-api-shape |
+| 37 | closed | The detector discovers mounted API collections (router list routes, DRF list views, bare-list or one-list-key GET bodies), rejects an omitted paginator, and accepts detail routes, composite documents, POST-only actions and multipart uploads; the shipped-corpus control pins the twelve collections, and the focused orgs suite covers bounded disjoint pages and empty termination | http-api-shape |
 | 38 | closed | The billing command returns operational errors after the retained progress and summary, while live/pending refusals stay successful; the command suite covers provider failure followed by later progress, dry-run failure and the positive controls | command-failure-exit-contract |
 | 40 | closed | The generated theme tests require the active organization without a selector, no member-account create action, and document selection; the orgs controls cover onboarding, legacy A→B, flat content, refusal and the operator path | saas-workspace-selection-policy |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35, 36, 38, 39 and 40 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35, 36, 37, 38, 39 and 40 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 were different clauses from historical published-gate/computed-dispatch gaps 25/21; both are closed.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these three.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these two.
 
 ## 8. Consistent by design
 
@@ -1075,7 +1072,7 @@ Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-con
 
 No live technical defect is handed off: `command-failure-exit-contract` is resolved by SA350 (b), and Table J.1 and Item 2 carry the evidence.
 
-`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage, terminal cancellation, failed provider reconciliation and module admission guidance were policy/latent guard hazards, not demonstrated bad artifacts, and SA351, SA350 and SA358 now close them. The remaining items stay coherence items without pretending technical incidents were reproduced.
+`http-api-shape` is resolved: the organization list answers a bare page, the generated theme follows every page, and the module-convention detector discovers collection roles before validating declarations. Publish-context coverage, terminal cancellation, failed provider reconciliation and module admission guidance were policy/latent guard hazards, not demonstrated bad artifacts, and SA351, SA350 and SA358 now close them. No current item is presented as a reproduced technical incident.
 
 ### To the architectural audit — structural roots / standalone leads
 
@@ -1121,10 +1118,11 @@ The final adjacent membership follow-up added Item 6; a subsequent model/manager
 
 The archived report's voice/ordering and stable IDs are retained in this structure. Original historical log follows the current entries; its statuses are historical, never current confirmed counts. No prior ID was dropped. The nominal historical 41-item census still has one unrecoverable, unitemized ID; no synthetic ID was invented for it.
 
-**Lifecycle correction:** the previous report called many items resolved from source inspection while their checks were merely present or proposed. This audit preserves each last-known lifecycle, retains its original `last_verified`, and sets current resolution verification unknown when a bound guard/acceptance result or named review is unavailable. This is neither a new defect in each member nor a false reopening. Current source rechecks appear below and in receipts. Only `http-api-shape` is reopened on a directly verified qualifying violation; `regressed: true` is the lifecycle flag, with a missed-member correction rather than an alleged new code regression.
+**Lifecycle correction:** the previous report called many items resolved from source inspection while their checks were merely present or proposed. This audit preserves each last-known lifecycle, retains its original `last_verified`, and sets current resolution verification unknown when a bound guard/acceptance result or named review is unavailable. This is neither a new defect in each member nor a false reopening. Current source rechecks appear below and in receipts. Only `http-api-shape` was reopened on a directly verified qualifying violation; `regressed: true` is the lifecycle flag, with a missed-member correction rather than an alleged new code regression.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
+| 2026-11-06 — `http-api-shape` | resolved — `OrgApiListCreateView` returns one bare page sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE`, ordered by organization name then id, with an empty past-end page; `useOrgs` follows pages and both theme consumers read the array; the module-convention detector discovers the twelve shipped collections, rejects an omitted paginator and accepts composite/upload/detail routes; focused orgs pagination controls and the generated-theme Vitest suite cover the migration; original last_verified "2026-11-04" |
 | 2026-11-06 — `saas-workspace-selection-policy` | resolved — the generated SaaS sidebar shows the active organization without a selector or New action, `OrgListPage` removes the member-account create action and opens workspaces through the orgs module's `/orgs/<slug>/select/` document route, which records the session before flat content; first onboarding, legacy A→B, non-member refusal, solo hiding and the superuser path are covered by the focused orgs integration and generated-theme Vitest suites; original last_verified "2026-11-04" |
 | 2026-11-06 — `saas-organization-creation-cardinality` | resolved — shared `OrgCreateForm.save` locks the acting user row, rechecks membership and refuses an existing member; both transports map the refusal; first-create, second-create/concurrency, invitation and admin controls landed; the full orgs integration suite passed on 2026-11-06; original last_verified "2026-11-04" |
 | 2026-11-06 — `module-manifest-absence-guidance` | resolved — SA358 corrected the obsolete manifest-less compatibility promise and added the named admission-contract review; the review covers valid-present, incomplete-present, absent-directory and historical-content cases against `manifest/loader.py:513-545` and the extension checklist; doc checks pass; original last_verified "2026-11-04" |
@@ -1186,7 +1184,7 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | 2026-11-06 — `publish-context-conformance` | resolved — SA351 added both publish memberships and metadata; the schema implication, projection currency, gate-suite, and roadmap controls pass; both commands are in the tagged publish path |
 | 2026-11-06 — `command-failure-exit-contract` | resolved — billing keeps later organization progress and the summary, then raises `CommandError` for provider lookup failures, malformed provider responses and other actual errors; live/pending reservations and successful dry-run remain successful outcomes; the focused command suite passes |
 
-New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `command-failure-exit-contract`, `saas-organization-creation-cardinality`, `saas-workspace-selection-policy` and `module-manifest-absence-guidance` are recorded in §12.
+New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `command-failure-exit-contract`, `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance` and `http-api-shape` are recorded in §12.
 
 ### Retained historical reconciliation (verbatim archival context)
 

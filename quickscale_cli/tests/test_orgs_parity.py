@@ -24,6 +24,7 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
     "mode": "solo",
     "invite_rate_limit": "20/day",
     "pending_invitation_limit": 50,
+    "organizations_per_page": 50,
 }
 _MODES = ["solo", "saas"]
 
@@ -160,7 +161,7 @@ class TestOrgConfigurator:
     ) -> None:
         mock_confirm.return_value = True
         # click converts the integer prompt itself; the mock returns its type.
-        mock_prompt.side_effect = ["saas", "20/day", 50]
+        mock_prompt.side_effect = ["saas", "20/day", 50, 50]
 
         entry = MODULE_CONFIGURATOR_REGISTRY["orgs"]
         config = entry.configure(non_interactive=False)

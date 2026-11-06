@@ -11,7 +11,12 @@ from __future__ import annotations
 import ast
 from collections.abc import Mapping
 
-from scripts.module_conventions._routes_view_index import _dotted_name
+from scripts.module_conventions._routes_view_index import (
+    _base_name,
+    _base_view_target,
+    _dotted_name,
+    _view_class_index,
+)
 from scripts.module_conventions._webhooks_routes import _as_view_target, _route_entries
 from scripts.module_conventions.core import (
     Corpus,
@@ -76,6 +81,22 @@ _EXPLICIT_ERROR_RESPONSE_NAMES = _BARE_ERROR_RESPONSE_NAMES - {
 }
 
 
+#: Rule 9's DRF generic collection bases.  A mounted route backed by one of
+#: these serves a first-class collection, so an omitted paginator cannot pass
+#: merely because no paginator declaration exists to validate (gap 37).
+_DRF_COLLECTION_BASE_TARGETS = frozenset(
+    {
+        "rest_framework.generics.ListAPIView",
+        "rest_framework.generics.ListCreateAPIView",
+        "rest_framework.viewsets.ModelViewSet",
+        "rest_framework.viewsets.ReadOnlyModelViewSet",
+    }
+)
+
+#: The DRF generic list bases that are *not* first-class collections: a detail
+#: or plain view has no list route, so the collection check does not claim it.
+
+
 def rule_9_http_apis(
     corpus: Corpus,
     *,
@@ -120,6 +141,7 @@ def rule_9_http_apis(
                         violations.append(
                             f"rule 9: {module.name}: {rel} builds an error body in module code"
                         )
+        violations.extend(_collection_route_violations(module))
     violations.extend(_rendered_managed_json_violations())
     violations.extend(_composed_json_default_violations())
     return violations
@@ -661,6 +683,253 @@ def _pagination_violations(
             module_name, rel, tree, sibling_imports, local_core_paginators
         )
     )
+    return violations
+
+
+def _as_view_get_action(view: ast.expr) -> str | None:
+    """
+    Return the action a viewset's ``as_view()`` maps a GET request to.
+
+    A DRF viewset mounted through ``as_view({"get": "list"})`` serves a list
+    route even when no router registration names it; the corresponding
+    ``{"get": "retrieve"}`` mapping is a detail route and stays outside the
+    collection role.  A non-viewset ``as_view()`` call maps nothing.
+    """
+    if not (
+        isinstance(view, ast.Call)
+        and isinstance(view.func, ast.Attribute)
+        and view.func.attr == "as_view"
+        and view.args
+    ):
+        return None
+    mapping = view.args[0]
+    if not isinstance(mapping, ast.Dict):
+        return None
+    for key, value in zip(mapping.keys, mapping.values):
+        if (
+            isinstance(key, ast.Constant)
+            and key.value == "get"
+            and isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
+        ):
+            return value.value
+    return None
+
+
+def _mounted_api_candidates(module: Module) -> list[tuple[str, str, bool]]:
+    """
+    Return ``(route, view name, serves list route)`` for each mounted API route.
+
+    A ``path()`` route is a candidate when it is mounted under the
+    module-relative ``api/`` prefix and its last segment is a literal: a detail
+    route ending in ``<...>`` cannot be a first-class collection.  A DRF
+    ``router.register()`` adds its list route, and a viewset mounted with
+    ``as_view({"get": "list"})`` adds its explicit list route.  ``include()``,
+    non-``as_view()`` mounts and ``{"get": "retrieve"}`` detail actions name no
+    list route and stay outside the classification.
+    """
+    urls = module.files.get("urls.py")
+    if urls is None:
+        return []
+    candidates: list[tuple[str, str, bool]] = []
+    for node in ast.walk(_parse(urls)):
+        if not isinstance(node, ast.Call):
+            continue
+        func_name = _call_func_name(node)
+        if func_name == "path":
+            route = _literal(node.args[0]) if node.args else None
+            if not isinstance(route, str) or not route.startswith("api/"):
+                continue
+            if not _last_route_segment_is_literal(route):
+                continue
+            if len(node.args) < 2:
+                continue
+            get_action = _as_view_get_action(node.args[1])
+            if get_action == "retrieve":
+                continue
+            view_name, _target_error = _as_view_target(node.args[1])
+            if view_name is not None:
+                candidates.append((route, view_name, get_action == "list"))
+        elif func_name == "register":
+            if len(node.args) < 2:
+                continue
+            prefix = _literal(node.args[0])
+            view_name = _base_name(node.args[1])
+            if isinstance(prefix, str) and view_name is not None:
+                candidates.append((f"api/{prefix}/", view_name, True))
+    return candidates
+
+
+def _last_route_segment_is_literal(route: str) -> bool:
+    """Return whether a route's final segment is a literal, not a converter."""
+    segments = [segment for segment in route.split("/") if segment]
+    return bool(segments) and not segments[-1].startswith("<")
+
+
+def _class_attribute_value(class_node: ast.ClassDef, attribute: str) -> ast.expr | None:
+    """Return the value a class assigns to ``attribute``, when it does."""
+    for statement in class_node.body:
+        if isinstance(statement, ast.Assign):
+            targets = statement.targets
+            value = statement.value
+        elif isinstance(statement, ast.AnnAssign) and statement.value is not None:
+            targets = [statement.target]
+            value = statement.value
+        else:
+            continue
+        if any(isinstance(target, ast.Name) and target.id == attribute for target in targets):
+            return value
+    return None
+
+
+def _class_uses_collection_base(
+    name: str,
+    classes: dict[str, tuple[ast.ClassDef, str]],
+    bindings: dict[str, tuple[set[str], dict[str, str]]],
+    seen: set[str],
+) -> bool:
+    """Return whether a view class inherits a DRF generic list/viewset base."""
+    if name in seen or name not in classes:
+        return False
+    seen.add(name)
+    node, rel = classes[name]
+    names, namespaces = bindings.get(rel, (set(), {}))
+    for base in node.bases:
+        if _base_view_target(base, names, namespaces) in _DRF_COLLECTION_BASE_TARGETS:
+            return True
+        base_name = _base_name(base)
+        if base_name is not None and _class_uses_collection_base(
+            base_name, classes, bindings, seen
+        ):
+            return True
+    return False
+
+
+def _find_handler(
+    name: str,
+    handler: str,
+    classes: dict[str, tuple[ast.ClassDef, str]],
+    seen: set[str],
+) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    """Return a view method, following in-module base classes when needed."""
+    if name in seen or name not in classes:
+        return None
+    seen.add(name)
+    node, _rel = classes[name]
+    for statement in node.body:
+        if (
+            isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and statement.name == handler
+        ):
+            return statement
+    for base in node.bases:
+        base_name = _base_name(base)
+        if base_name is not None:
+            found = _find_handler(base_name, handler, classes, seen)
+            if found is not None:
+                return found
+    return None
+
+
+def _method_returns_a_collection(
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> bool:
+    """
+    Return whether a handler body answers with a collection shape.
+
+    A paginated bare list answers through ``get_paginated_response``; an
+    unpaginated collection answers a bare list or a one-list-key document
+    (the orgs ``{"organizations": [...]}`` envelope).  A multi-key document is
+    a composite, and a one-key scalar document is a detail; neither is claimed.
+    """
+    for node in ast.walk(method):
+        if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
+            continue
+        callee = _call_func_name(node.value)
+        if callee is None:
+            continue
+        callee_name = callee.rsplit(".", 1)[-1]
+        if callee_name == "get_paginated_response":
+            return True
+        if callee_name != "Response" or not node.value.args:
+            continue
+        body = node.value.args[0]
+        if isinstance(body, (ast.List, ast.ListComp)):
+            return True
+        if isinstance(body, ast.Dict) and len(body.keys) == 1:
+            value = body.values[0]
+            if isinstance(value, (ast.List, ast.ListComp)):
+                return True
+    return False
+
+
+def _view_is_a_collection(
+    view_name: str,
+    serves_list_route: bool,
+    classes: dict[str, tuple[ast.ClassDef, str]],
+    bindings: dict[str, tuple[set[str], dict[str, str]]],
+) -> bool:
+    """Classify one mounted view as a first-class collection or a document."""
+    if serves_list_route:
+        return True
+    if _class_uses_collection_base(view_name, classes, bindings, set()):
+        return True
+    for handler in ("get", "list"):
+        method = _find_handler(view_name, handler, classes, set())
+        if method is not None and _method_returns_a_collection(method):
+            return True
+    return False
+
+
+def _view_declares_pagination(
+    name: str,
+    classes: dict[str, tuple[ast.ClassDef, str]],
+    seen: set[str],
+) -> bool:
+    """Return whether a view declares ``pagination_class`` in its ancestry."""
+    if name in seen or name not in classes:
+        return False
+    seen.add(name)
+    node, _rel = classes[name]
+    if _class_attribute_value(node, "pagination_class") is not None:
+        return True
+    for base in node.bases:
+        base_name = _base_name(base)
+        if base_name is not None and _view_declares_pagination(base_name, classes, seen):
+            return True
+    return False
+
+
+def _collection_route_violations(module: Module) -> list[str]:
+    """
+    Return rule 9's unpaginated-collection violations for one module.
+
+    Discovery classifies every mounted JSON API route before validating a
+    paginator declaration, so an endpoint that simply omits pagination can no
+    longer pass (gap 37).  A DRF router list route, a DRF generic list view, or
+    a view whose GET body is a bare list or a one-list-key document is a
+    first-class collection; a detail route, a composite document, a POST-only
+    action and an upload endpoint are accepted.  A collection must declare a
+    ``pagination_class`` somewhere in its ancestry; the separate declaration
+    check grades whether the class actually subclasses core's paginator.
+    """
+    classes, _view_names, bindings, _aliases = _view_class_index(module)
+    violations: list[str] = []
+    reported: set[str] = set()
+    for route, view_name, serves_list_route in _mounted_api_candidates(module):
+        if view_name in reported:
+            continue
+        if not _view_is_a_collection(view_name, serves_list_route, classes, bindings):
+            continue
+        if _view_declares_pagination(view_name, classes, set()):
+            continue
+        reported.add(view_name)
+        rel = classes[view_name][1] if view_name in classes else "urls.py"
+        violations.append(
+            f"rule 9: {module.name}: {rel} collection route {route!r} "
+            f"({view_name}) must paginate through core's PlainListPagination "
+            "and declare its <THING>_PER_PAGE setting"
+        )
     return violations
 
 

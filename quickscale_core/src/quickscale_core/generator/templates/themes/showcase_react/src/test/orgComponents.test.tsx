@@ -132,7 +132,7 @@ describe('OrgSwitcher', () => {
 
   it('invites the first organization when the list is empty', async () => {
     window.__QUICKSCALE__ = buildConfig('saas')
-    fetchMock.mockResolvedValue(jsonResponse(200, { organizations: [] }))
+    fetchMock.mockResolvedValue(jsonResponse(200, []))
     renderSwitcher()
 
     const create = await screen.findByRole('link', { name: /create your first organization/i })
@@ -142,14 +142,14 @@ describe('OrgSwitcher', () => {
 
   it('shows the active organization without a switcher or create action', async () => {
     window.__QUICKSCALE__ = buildConfig('saas', 'acme')
-    fetchMock.mockResolvedValue(
-      jsonResponse(200, {
-        organizations: [
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(200, [
           { id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false },
           { id: '2', name: 'Beta Co', slug: 'beta', is_personal: false },
-        ],
-      }),
-    )
+        ]),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, []))
     renderSwitcher()
 
     expect(await screen.findByText('Acme Inc')).toBeInTheDocument()
@@ -177,14 +177,14 @@ describe('OrgSwitcher', () => {
 
   it('links to the organization list when no session organization is active', async () => {
     window.__QUICKSCALE__ = buildConfig('saas')
-    fetchMock.mockResolvedValue(
-      jsonResponse(200, {
-        organizations: [
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(200, [
           { id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false },
           { id: '2', name: 'Beta Co', slug: 'beta', is_personal: false },
-        ],
-      }),
-    )
+        ]),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, []))
     renderSwitcher()
 
     const open = await screen.findByRole('link', { name: /open your organization/i })

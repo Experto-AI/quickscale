@@ -243,6 +243,7 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   setting in `page_size_setting`, so every list has one page-size source and the response stays
   the bare list; a page past the end answers the empty list, so following pages terminates any
   list. Generated project code that serves JSON follows this rule like module code.
+  A mounted JSON API route is a first-class collection when it is a DRF list view/viewset list route, or when its GET answers a bare list or a one-list-key document; it must declare its paginator, and a detail route, a composite document, a POST-only action or an upload endpoint is not a collection. A collection that omits its paginator fails even when it defines no declaration to validate (gap 37).
   Throttles are DRF throttles fed by the module's `_RATE_LIMIT` setting (rule 32).
 - ❌ `JsonResponse` APIs, error bodies built in module code, a third-party error-format library, hand-written rate
   parsers, per-module token schemes (blog's `BLOG_API_TOKENS` is removed; a shared token scheme is

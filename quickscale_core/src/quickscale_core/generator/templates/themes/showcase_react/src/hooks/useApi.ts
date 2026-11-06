@@ -141,6 +141,36 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
   return data as T
 }
 
+function appendPageParam(endpoint: string, page: number): string {
+  const separator = endpoint.includes('?') ? '&' : '?'
+  return `${endpoint}${separator}page=${page}`
+}
+
+// Read every page of a bare-list QuickScale endpoint. `PlainListPagination`
+// answers a bare array with no count or next link, so the empty page past the
+// end is the only termination signal. A backend that ignores `page` (an older
+// module release) would repeat one page forever; that is refused rather than
+// returning a silently truncated list.
+export async function apiRequestAllPages<T>(endpoint: string): Promise<T[]> {
+  const items: T[] = []
+  let previousPage: string | null = null
+
+  for (let page = 1; ; page += 1) {
+    const pageItems = await apiRequest<T[]>(appendPageParam(endpoint, page))
+    if (pageItems.length === 0) {
+      return items
+    }
+
+    const serializedPage = JSON.stringify(pageItems)
+    if (serializedPage === previousPage) {
+      throw new Error(`The list endpoint did not advance past page ${page - 1}.`)
+    }
+
+    previousPage = serializedPage
+    items.push(...pageItems)
+  }
+}
+
 export function getApiFieldErrors(error: unknown): Record<string, string[]> {
   if (error instanceof ApiError) {
     return getErrorFields(error.data) ?? {}
@@ -178,6 +208,19 @@ export function useApiData<T>(
   return useQuery({
     queryKey,
     queryFn: () => apiRequest<T>(endpoint),
+    enabled: options.enabled ?? true,
+    retry: options.retry ?? false,
+  })
+}
+
+export function useApiList<T>(
+  endpoint: string,
+  queryKey: readonly unknown[],
+  options: UseApiQueryOptions = {},
+) {
+  return useQuery({
+    queryKey,
+    queryFn: () => apiRequestAllPages<T>(endpoint),
     enabled: options.enabled ?? true,
     retry: options.retry ?? false,
   })

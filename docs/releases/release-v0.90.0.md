@@ -26,6 +26,9 @@ major-version change that touches the generated form schema.
   organization without a switcher and offers no second-organization create action; opening a
   workspace is a full document navigation through `/orgs/<slug>/select/`, which records the active
   organization before the SPA loads, so flat blog, listings, and CRM content follow it.
+- **Organization lists keep every page.** The organization JSON API returns one bare page sized by
+  `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE`, and the generated theme follows pages to the empty
+  page, so a multi-membership account keeps every workspace reachable.
 - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
   `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
   automation run without reproducing a keystroke sequence.
@@ -57,6 +60,12 @@ major-version change that touches the generated form schema.
   their user-owned theme files until they adopt `OrgSwitcher.tsx`, `OrgListPage.tsx`,
   `useModules.ts`, and the current orgs module mount.
 
+- **The organization list API returns a bare page.** `GET /orgs/api/` no longer wraps memberships
+  in `{"organizations": [...]}`. It returns one page sized by
+  `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` (default 50), ordered by organization name then id, and
+  answers `[]` past the end. A client that reads the old envelope, including a retained user-owned
+  `useOrgs.ts`, sees no organizations until it adopts the paged consumer.
+
 ## Upgrade steps
 
 1. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
@@ -77,3 +86,8 @@ major-version change that touches the generated form schema.
    `frontend/src/pages/orgs/OrgListPage.tsx`, and `frontend/src/hooks/useModules.ts` to remove the
    ordinary workspace selector and route workspace opening through the orgs module's
    `/orgs/<slug>/select/` document path; update the embedded orgs module so the route exists.
+7. Update the embedded orgs module and adopt the current `frontend/src/hooks/useApi.ts`,
+   `frontend/src/hooks/useOrgs.ts`, `frontend/src/pages/orgs/OrgListPage.tsx`, and
+   `frontend/src/components/orgs/OrgSwitcher.tsx` together: the API returns one bare page and the
+   hook follows pages until the empty page. Replace user-owned imports of the removed
+   `OrgListResponse` type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`.

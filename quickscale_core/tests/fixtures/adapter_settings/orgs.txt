@@ -10,6 +10,7 @@ MODULE_MIDDLEWARE: list[str] = ['quickscale_modules_orgs.middleware.TenantMiddle
 MODULE_SETTINGS: dict[str, object] = {'QUICKSCALE_ORGS_ENABLED': True,
  'QUICKSCALE_ORGS_INVITE_RATE_LIMIT': '8/hour',
  'QUICKSCALE_ORGS_MODE': 'saas',
+ 'QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE': 50,
  'QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT': 50}
 
 MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'orgs': {'enabled': {'setting': 'QUICKSCALE_ORGS_ENABLED',
@@ -21,6 +22,9 @@ MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'orgs': {'ena
           'mode': {'setting': 'QUICKSCALE_ORGS_MODE',
                    'type': 'string',
                    'validation': {'choices': ['solo', 'saas']}},
+          'organizations_per_page': {'setting': 'QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE',
+                                     'type': 'integer',
+                                     'validation': {'min': 1}},
           'pending_invitation_limit': {'setting': 'QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT',
                                        'type': 'integer',
                                        'validation': {'min': 1}}}}

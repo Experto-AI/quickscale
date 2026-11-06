@@ -129,7 +129,7 @@ describe('App saas routing', () => {
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => ({ organizations: [] }),
+      json: async () => [],
     } as Response)
 
     renderApp('/')
@@ -147,7 +147,7 @@ describe('App saas routing', () => {
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => ({ organizations: [] }),
+      json: async () => [],
     } as Response)
 
     renderApp('/')
@@ -165,7 +165,7 @@ describe('App saas routing', () => {
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => ({ organizations: [] }),
+      json: async () => [],
     } as Response)
 
     const blog = renderApp('/blog')
@@ -196,7 +196,7 @@ describe('App saas routing', () => {
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => ({ organizations: [] }),
+      json: async () => [],
     } as Response)
 
     renderApp('/blog')
@@ -214,7 +214,7 @@ describe('App saas routing', () => {
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => ({ organizations: [] }),
+      json: async () => [],
     } as Response)
 
     const { unmount } = renderApp('/orgs/new')

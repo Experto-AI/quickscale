@@ -12,7 +12,7 @@ export function OrgSwitcher() {
     return null
   }
 
-  const organizations = orgsQuery.data?.organizations ?? []
+  const organizations = orgsQuery.data ?? []
   const activeOrganization = organizations.find(
     (organization) => organization.slug === currentOrgSlug,
   )

@@ -70,7 +70,7 @@ describe('App', () => {
       headers: {
         get: () => 'application/json',
       },
-      json: async () => ({ organizations: [] }),
+      json: async () => [],
     })
 
     renderWithProviders(<App />, ['/orgs'])

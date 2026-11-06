@@ -9,6 +9,7 @@ import pytest
 
 from scripts import check_module_conventions as checker
 from scripts.tests_module_conventions._support import (
+    REPO_ROOT,
     _corpus,
     _golden_module,
     _seam_corpus,
@@ -1651,6 +1652,142 @@ def test_pagination_closed_world_controls() -> None:
     assert _violations(checker.rule_9_http_apis, names_a_local_core_subclass) == []
 
 
+def test_collection_role_discovery_controls() -> None:
+    """Rule 9 discovers collections before validating a paginator (gap 37)."""
+    module = _golden_module()
+    assert _violations(checker.rule_9_http_apis, module) == []
+
+    unpaginated_collection = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/', views.IndexView.as_view(), name='api_list')",
+        ),
+        views=(
+            "from rest_framework.response import Response\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class IndexView(APIView):\n"
+            "    def get(self, request):\n"
+            "        return Response({'items': []})\n"
+        ),
+    )
+    assert any(
+        "collection route 'api/'" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, unpaginated_collection)
+    )
+
+    paginated_collection = _with_files(
+        unpaginated_collection,
+        views=(
+            "from quickscale_core.runtime import PlainListPagination\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class DemoPagination(PlainListPagination):\n"
+            "    page_size_setting = 'QUICKSCALE_DEMO_PER_PAGE'\n\n\n"
+            "class IndexView(APIView):\n"
+            "    pagination_class = DemoPagination\n\n"
+            "    def get(self, request):\n"
+            "        paginator = self.pagination_class()\n"
+            "        return paginator.get_paginated_response([])\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, paginated_collection) == []
+
+    composite_document = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/', views.IndexView.as_view(), name='api_document')",
+        ),
+        views=(
+            "from rest_framework.response import Response\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class IndexView(APIView):\n"
+            "    def get(self, request):\n"
+            "        return Response({'items': [], 'total': 0})\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, composite_document) == []
+
+    upload_endpoint = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/upload/', views.IndexView.as_view(), name='api_upload')",
+        ),
+        views=(
+            "from rest_framework.parsers import MultiPartParser\n"
+            "from rest_framework.response import Response\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class IndexView(APIView):\n"
+            "    parser_classes = [MultiPartParser]\n\n"
+            "    def post(self, request):\n"
+            "        return Response({'stored': True})\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, upload_endpoint) == []
+
+
+def test_generic_list_view_without_pagination_fails() -> None:
+    """A mounted DRF ListAPIView is a collection even with no declaration."""
+    module = _golden_module()
+    unpaginated = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/widgets/', views.IndexView.as_view(), name='widget_list')",
+        ),
+        views=(
+            "from rest_framework.generics import ListAPIView\n\n\n"
+            "class IndexView(ListAPIView):\n"
+            "    serializer_class = None\n"
+        ),
+    )
+    assert any(
+        "collection route 'api/widgets/'" in violation
+        for violation in _violations(checker.rule_9_http_apis, unpaginated)
+    )
+
+    paginated = _with_files(
+        unpaginated,
+        views=(
+            "from quickscale_core.runtime import PlainListPagination\n"
+            "from rest_framework.generics import ListAPIView\n\n\n"
+            "class DemoPagination(PlainListPagination):\n"
+            "    page_size_setting = 'QUICKSCALE_DEMO_PER_PAGE'\n\n\n"
+            "class IndexView(ListAPIView):\n"
+            "    pagination_class = DemoPagination\n"
+            "    serializer_class = None\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, paginated) == []
+
+
+def test_router_list_route_without_pagination_fails() -> None:
+    """A router-registered viewset serves a collection that must paginate."""
+    module = _golden_module()
+    unpaginated = _with_files(
+        module,
+        urls=(
+            "from django.urls import include, path\n"
+            "from rest_framework.routers import DefaultRouter\n\n"
+            "from . import views\n\n"
+            'app_name = "quickscale_demo"\n\n'
+            "router = DefaultRouter()\n"
+            'router.register(r"widgets", views.WidgetViewSet, basename="widget")\n\n'
+            "urlpatterns = [path('api/', include(router.urls))]\n"
+        ),
+        views=(
+            "from rest_framework.viewsets import ModelViewSet\n\n\n"
+            "class WidgetViewSet(ModelViewSet):\n"
+            "    queryset = []\n"
+        ),
+    )
+    assert any(
+        "WidgetViewSet" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, unpaginated)
+    )
+
+
 def test_rendered_managed_json_control(monkeypatch) -> None:
     """Rule 9 covers core-rendered managed views (render once, then parse)."""
     module = _golden_module()
@@ -1934,3 +2071,73 @@ def test_theme_seam_detector_never_parses_module_source() -> None:
     """Rule 31 reads template text, so a module syntax error stays invisible."""
     broken = _with_files(_golden_module(), urls="urlpatterns = [\n")
     assert _violations(checker.rule_31_theme_seam, broken) == []
+
+
+def test_rule_9_discovers_every_shipped_collection() -> None:
+    """The shipped corpus discovers the twelve first-class collections (gap 37)."""
+    from scripts.module_conventions import _routes_http_apis
+
+    corpus = checker.load_corpus(REPO_ROOT)
+    discovered: set[str] = set()
+    for module in corpus.modules:
+        classes, _view_names, bindings, _aliases = _routes_http_apis._view_class_index(module)
+        assert _routes_http_apis._collection_route_violations(module) == []
+        for _route, view_name, serves_list_route in _routes_http_apis._mounted_api_candidates(
+            module
+        ):
+            if _routes_http_apis._view_is_a_collection(
+                view_name, serves_list_route, classes, bindings
+            ):
+                discovered.add(view_name)
+
+    assert {
+        "PlanListView",
+        "CreditTransactionListView",
+        "TagViewSet",
+        "CompanyViewSet",
+        "ContactViewSet",
+        "StageViewSet",
+        "DealViewSet",
+        "ContactNoteViewSet",
+        "DealNoteViewSet",
+        "AdminFormListAPIView",
+        "AdminSubmissionListAPIView",
+        "OrgApiListCreateView",
+    } <= discovered
+
+
+def test_explicit_viewset_list_action_is_discovered() -> None:
+    """A path-mounted viewset list action is a collection even without a router."""
+    module = _golden_module()
+    list_route = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/widgets/', views.WidgetViewSet.as_view({'get': 'list'}), "
+            "name='widget_list')",
+        ),
+        views=(
+            "from rest_framework import mixins, viewsets\n\n\n"
+            "class WidgetViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):\n"
+            "    queryset = []\n"
+        ),
+    )
+    assert any(
+        "collection route 'api/widgets/'" in violation
+        for violation in _violations(checker.rule_9_http_apis, list_route)
+    )
+
+    retrieve_route = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/widgets/current/', views.IndexView.as_view({'get': 'retrieve'}), "
+            "name='widget_current')",
+        ),
+        views=(
+            "from rest_framework import mixins, viewsets\n\n\n"
+            "class IndexView(mixins.RetrieveModelMixin, viewsets.GenericViewSet):\n"
+            "    queryset = []\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, retrieve_route) == []

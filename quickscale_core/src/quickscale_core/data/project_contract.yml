@@ -867,3 +867,22 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/pages/orgs/OrgListPage.tsx, and frontend/src/hooks/useModules.ts: the sidebar shows the organization workspace without a selector or a second-organization create action, and the organizations page opens each workspace through a full document navigation to `/orgs/<slug>/select/` instead of a client-side route change. The select route records the active organization in the server session before flat blog, listings, and CRM content loads."
       - "Update the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded) so the module's `/orgs/<slug>/select/` route exists, then rebuild the frontend with `pnpm build`. A project that keeps its user-owned surfaces without these checks retains the previous client-side switching behavior and its stale flat-content session."
+
+  - id: sa349-org-list-pagination
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "frontend/src/hooks/useApi.ts"
+          contains: "export async function apiRequestAllPages"
+        - path: "frontend/src/hooks/useOrgs.ts"
+          contains: "useApiList<OrgSummary>("
+        - path: "frontend/src/pages/orgs/OrgListPage.tsx"
+          contains: "orgsQuery.data ?? []"
+        - path: "frontend/src/components/orgs/OrgSwitcher.tsx"
+          contains: "orgsQuery.data ?? []"
+    minimum: "0.89.0"
+    title: "Adopt paged organization listing"
+    adoption_steps:
+      - "Update the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded) so `GET /orgs/api/` returns one bare page of memberships sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` instead of the previous `{\"organizations\": [...]}` envelope; a page past the end answers `[]`. A plain update records this step once the four frontend targets verify; updating the embedded module is a required part of the same release but is not witnessed by this content check."
+      - "Compare and manually adopt the current frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, and frontend/src/components/orgs/OrgSwitcher.tsx: `useOrgs` follows pages until the empty page so no organization is lost, and both consumers read the bare array. Replace any user-owned import of the removed `OrgListResponse` payload type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`."

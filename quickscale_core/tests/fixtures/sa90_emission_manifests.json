@@ -106,7 +106,8 @@
     "sa328-action-pins": "Regenerated 2026-10-31 \u2014 the v0.89.0 release refreshed the generated CI action pins but left this fixture stale, and the orgs module's managed tenant-isolation job now pins the same refreshed actions (checkout v7.0.1, setup-python v7.1.0, cache v6.1.0). 1 fixture hash updated per variant: .github/workflows/ci.yml (react_empty and react_selected to the v0.89.0 template bytes; react_default additionally to the orgs tenant-job pins). All unrelated paths, hashes, and modes remain authoritative.",
     "sa333": "Regenerated 2026-11-02 \u2014 the showcase_react lock refreshes zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, and minimatch 11.0.3 through the workspace override, and the form schema ports to the zod 4 API. 4 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml, frontend/pnpm-workspace.yaml, and frontend/src/components/forms/FormRenderer.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa353": "Regenerated 2026-11-06 \u2014 the React form schema permits an untouched non-required field to submit as the empty string while non-empty values keep their typed/length/regex validation (SA353). 2 fixture hashes updated per variant: frontend/src/components/forms/FormRenderer.tsx and frontend/src/test/formFields.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa348c": "Regenerated 2026-11-06 \u2014 SA348 (c) removes the ordinary SaaS workspace selector and member-account create action, and opens workspaces through the orgs module document selection route before flat content. 5 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useModules.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx. All unrelated paths, hashes, and modes remain authoritative."
+    "sa348c": "Regenerated 2026-11-06 \u2014 SA348 (c) removes the ordinary SaaS workspace selector and member-account create action, and opens workspaces through the orgs module document selection route before flat content. 5 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useModules.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa349": "Regenerated 2026-11-06 \u2014 the organization list API returns one bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE instead of the organizations envelope, and the generated theme follows pages until the empty page (SA349). 10 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/quickscaleSeam.hooks.ts, frontend/src/test/App.test.tsx, frontend/src/test/AppRoutes.test.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx, frontend/src/test/useOrgs.test.tsx. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -263,7 +264,7 @@
     },
     "frontend/src/components/orgs/OrgSwitcher.tsx": {
       "mode": "644",
-      "sha256": "bbc0757da9118b1ebd3f587242d8ad59be8dc032e749950ecbe8184d09883ccc"
+      "sha256": "96b5142ef09c45bbc3ea9058e8891cc6c9549131d86c9ebcae62c8bfd4f3b3bf"
     },
     "frontend/src/components/social/PublicSocialShell.tsx": {
       "mode": "644",
@@ -319,7 +320,7 @@
     },
     "frontend/src/hooks/useApi.ts": {
       "mode": "644",
-      "sha256": "40d95b4776a1b711b8ac4785b9c55d50ca92c43a12447f509c39f22e2eacd82b"
+      "sha256": "d54b1acb3b0d6a289c5f4cc832d19eb5907c1fd2f0f1ee77f684773190656db4"
     },
     "frontend/src/hooks/useFormSchema.ts": {
       "mode": "644",
@@ -335,7 +336,7 @@
     },
     "frontend/src/hooks/useOrgs.ts": {
       "mode": "644",
-      "sha256": "b83f57803a37e9050f6079bb398ac1006341f7eddbe58685d2c721243856015c"
+      "sha256": "bea7853c3633b9aee91a61b72ed11e74046862c53b04b6813b4119c5953cd9bd"
     },
     "frontend/src/hooks/usePublicSocialSurface.ts": {
       "mode": "644",
@@ -419,7 +420,7 @@
     },
     "frontend/src/pages/orgs/OrgListPage.tsx": {
       "mode": "644",
-      "sha256": "a30afba2484ff448f056081b5abdcc82ea640a19ee5c55da11edd220c171db61"
+      "sha256": "0f5da736a7cb929eb30dfbfc74652837b3fa9f2dc67e34974a89ee3fa7de68d4"
     },
     "frontend/src/pages/orgs/OrgMembersPage.tsx": {
       "mode": "644",
@@ -439,7 +440,7 @@
     },
     "frontend/src/quickscaleSeam.hooks.ts": {
       "mode": "644",
-      "sha256": "b647ab04d80ea30df14fe4ede9f6aac9a5247817e0787a97b3d313ab672d8143"
+      "sha256": "b6f1e672e74cf7113c0aaa1a81acdb9a9e8b02bceca2544e2bbef59b77b0dc80"
     },
     "frontend/src/quickscaleSeam.keys.ts": {
       "mode": "644",
@@ -455,11 +456,11 @@
     },
     "frontend/src/test/App.test.tsx": {
       "mode": "644",
-      "sha256": "2a345ac52d99bd5ec44bf50c4badde7d0134a84b76ee0326b8cfbba9ece7e289"
+      "sha256": "b9e6864370962cf1f68adb41e29146d345732fe827167205a3b9c9f9b6ea844a"
     },
     "frontend/src/test/AppRoutes.test.tsx": {
       "mode": "644",
-      "sha256": "7b401e079848deb940574d17ef0dd370d5008b5d6e83f6b42f3c422247121a30"
+      "sha256": "990bf16aeb9c75c3a475ab1a00dcfc05f93249868a39c21e2f1c68fa597a59ed"
     },
     "frontend/src/test/FormRenderer.test.tsx": {
       "mode": "644",
@@ -491,11 +492,11 @@
     },
     "frontend/src/test/orgComponents.test.tsx": {
       "mode": "644",
-      "sha256": "da29ae55950b0bfa54973b033083831a135606253c45426600e0ab464ae2d4d0"
+      "sha256": "486cd9cd853c8d6b61d147c58886155c3e5bca46b39fcc10d56950036e45d85f"
     },
     "frontend/src/test/orgListPage.test.tsx": {
       "mode": "644",
-      "sha256": "59c7a1629143119ce32f3cd739118a709c630f2ebfa46434e940567aa9c80c30"
+      "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
     },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
@@ -535,7 +536,7 @@
     },
     "frontend/src/test/useOrgs.test.tsx": {
       "mode": "644",
-      "sha256": "d54fb477f9fde830ee4aa9de41716c80b6e0b90df75f83f3e89ed0935a62b5d7"
+      "sha256": "cbc1047419fd5901fa39477804bf185e1c42b4ef8ac05d383a29a3cd3870bffb"
     },
     "frontend/src/test/validateQuickScaleSeam.test.ts": {
       "mode": "644",
@@ -845,7 +846,7 @@
     },
     "frontend/src/components/orgs/OrgSwitcher.tsx": {
       "mode": "644",
-      "sha256": "bbc0757da9118b1ebd3f587242d8ad59be8dc032e749950ecbe8184d09883ccc"
+      "sha256": "96b5142ef09c45bbc3ea9058e8891cc6c9549131d86c9ebcae62c8bfd4f3b3bf"
     },
     "frontend/src/components/social/PublicSocialShell.tsx": {
       "mode": "644",
@@ -901,7 +902,7 @@
     },
     "frontend/src/hooks/useApi.ts": {
       "mode": "644",
-      "sha256": "40d95b4776a1b711b8ac4785b9c55d50ca92c43a12447f509c39f22e2eacd82b"
+      "sha256": "d54b1acb3b0d6a289c5f4cc832d19eb5907c1fd2f0f1ee77f684773190656db4"
     },
     "frontend/src/hooks/useFormSchema.ts": {
       "mode": "644",
@@ -917,7 +918,7 @@
     },
     "frontend/src/hooks/useOrgs.ts": {
       "mode": "644",
-      "sha256": "b83f57803a37e9050f6079bb398ac1006341f7eddbe58685d2c721243856015c"
+      "sha256": "bea7853c3633b9aee91a61b72ed11e74046862c53b04b6813b4119c5953cd9bd"
     },
     "frontend/src/hooks/usePublicSocialSurface.ts": {
       "mode": "644",
@@ -1001,7 +1002,7 @@
     },
     "frontend/src/pages/orgs/OrgListPage.tsx": {
       "mode": "644",
-      "sha256": "a30afba2484ff448f056081b5abdcc82ea640a19ee5c55da11edd220c171db61"
+      "sha256": "0f5da736a7cb929eb30dfbfc74652837b3fa9f2dc67e34974a89ee3fa7de68d4"
     },
     "frontend/src/pages/orgs/OrgMembersPage.tsx": {
       "mode": "644",
@@ -1021,7 +1022,7 @@
     },
     "frontend/src/quickscaleSeam.hooks.ts": {
       "mode": "644",
-      "sha256": "b647ab04d80ea30df14fe4ede9f6aac9a5247817e0787a97b3d313ab672d8143"
+      "sha256": "b6f1e672e74cf7113c0aaa1a81acdb9a9e8b02bceca2544e2bbef59b77b0dc80"
     },
     "frontend/src/quickscaleSeam.keys.ts": {
       "mode": "644",
@@ -1037,11 +1038,11 @@
     },
     "frontend/src/test/App.test.tsx": {
       "mode": "644",
-      "sha256": "2a345ac52d99bd5ec44bf50c4badde7d0134a84b76ee0326b8cfbba9ece7e289"
+      "sha256": "b9e6864370962cf1f68adb41e29146d345732fe827167205a3b9c9f9b6ea844a"
     },
     "frontend/src/test/AppRoutes.test.tsx": {
       "mode": "644",
-      "sha256": "7b401e079848deb940574d17ef0dd370d5008b5d6e83f6b42f3c422247121a30"
+      "sha256": "990bf16aeb9c75c3a475ab1a00dcfc05f93249868a39c21e2f1c68fa597a59ed"
     },
     "frontend/src/test/FormRenderer.test.tsx": {
       "mode": "644",
@@ -1073,11 +1074,11 @@
     },
     "frontend/src/test/orgComponents.test.tsx": {
       "mode": "644",
-      "sha256": "da29ae55950b0bfa54973b033083831a135606253c45426600e0ab464ae2d4d0"
+      "sha256": "486cd9cd853c8d6b61d147c58886155c3e5bca46b39fcc10d56950036e45d85f"
     },
     "frontend/src/test/orgListPage.test.tsx": {
       "mode": "644",
-      "sha256": "59c7a1629143119ce32f3cd739118a709c630f2ebfa46434e940567aa9c80c30"
+      "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
     },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
@@ -1117,7 +1118,7 @@
     },
     "frontend/src/test/useOrgs.test.tsx": {
       "mode": "644",
-      "sha256": "d54fb477f9fde830ee4aa9de41716c80b6e0b90df75f83f3e89ed0935a62b5d7"
+      "sha256": "cbc1047419fd5901fa39477804bf185e1c42b4ef8ac05d383a29a3cd3870bffb"
     },
     "frontend/src/test/validateQuickScaleSeam.test.ts": {
       "mode": "644",
@@ -1427,7 +1428,7 @@
     },
     "frontend/src/components/orgs/OrgSwitcher.tsx": {
       "mode": "644",
-      "sha256": "bbc0757da9118b1ebd3f587242d8ad59be8dc032e749950ecbe8184d09883ccc"
+      "sha256": "96b5142ef09c45bbc3ea9058e8891cc6c9549131d86c9ebcae62c8bfd4f3b3bf"
     },
     "frontend/src/components/social/PublicSocialShell.tsx": {
       "mode": "644",
@@ -1483,7 +1484,7 @@
     },
     "frontend/src/hooks/useApi.ts": {
       "mode": "644",
-      "sha256": "40d95b4776a1b711b8ac4785b9c55d50ca92c43a12447f509c39f22e2eacd82b"
+      "sha256": "d54b1acb3b0d6a289c5f4cc832d19eb5907c1fd2f0f1ee77f684773190656db4"
     },
     "frontend/src/hooks/useFormSchema.ts": {
       "mode": "644",
@@ -1499,7 +1500,7 @@
     },
     "frontend/src/hooks/useOrgs.ts": {
       "mode": "644",
-      "sha256": "b83f57803a37e9050f6079bb398ac1006341f7eddbe58685d2c721243856015c"
+      "sha256": "bea7853c3633b9aee91a61b72ed11e74046862c53b04b6813b4119c5953cd9bd"
     },
     "frontend/src/hooks/usePublicSocialSurface.ts": {
       "mode": "644",
@@ -1583,7 +1584,7 @@
     },
     "frontend/src/pages/orgs/OrgListPage.tsx": {
       "mode": "644",
-      "sha256": "a30afba2484ff448f056081b5abdcc82ea640a19ee5c55da11edd220c171db61"
+      "sha256": "0f5da736a7cb929eb30dfbfc74652837b3fa9f2dc67e34974a89ee3fa7de68d4"
     },
     "frontend/src/pages/orgs/OrgMembersPage.tsx": {
       "mode": "644",
@@ -1603,7 +1604,7 @@
     },
     "frontend/src/quickscaleSeam.hooks.ts": {
       "mode": "644",
-      "sha256": "b647ab04d80ea30df14fe4ede9f6aac9a5247817e0787a97b3d313ab672d8143"
+      "sha256": "b6f1e672e74cf7113c0aaa1a81acdb9a9e8b02bceca2544e2bbef59b77b0dc80"
     },
     "frontend/src/quickscaleSeam.keys.ts": {
       "mode": "644",
@@ -1619,11 +1620,11 @@
     },
     "frontend/src/test/App.test.tsx": {
       "mode": "644",
-      "sha256": "2a345ac52d99bd5ec44bf50c4badde7d0134a84b76ee0326b8cfbba9ece7e289"
+      "sha256": "b9e6864370962cf1f68adb41e29146d345732fe827167205a3b9c9f9b6ea844a"
     },
     "frontend/src/test/AppRoutes.test.tsx": {
       "mode": "644",
-      "sha256": "7b401e079848deb940574d17ef0dd370d5008b5d6e83f6b42f3c422247121a30"
+      "sha256": "990bf16aeb9c75c3a475ab1a00dcfc05f93249868a39c21e2f1c68fa597a59ed"
     },
     "frontend/src/test/FormRenderer.test.tsx": {
       "mode": "644",
@@ -1655,11 +1656,11 @@
     },
     "frontend/src/test/orgComponents.test.tsx": {
       "mode": "644",
-      "sha256": "da29ae55950b0bfa54973b033083831a135606253c45426600e0ab464ae2d4d0"
+      "sha256": "486cd9cd853c8d6b61d147c58886155c3e5bca46b39fcc10d56950036e45d85f"
     },
     "frontend/src/test/orgListPage.test.tsx": {
       "mode": "644",
-      "sha256": "59c7a1629143119ce32f3cd739118a709c630f2ebfa46434e940567aa9c80c30"
+      "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
     },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
@@ -1699,7 +1700,7 @@
     },
     "frontend/src/test/useOrgs.test.tsx": {
       "mode": "644",
-      "sha256": "d54fb477f9fde830ee4aa9de41716c80b6e0b90df75f83f3e89ed0935a62b5d7"
+      "sha256": "cbc1047419fd5901fa39477804bf185e1c42b4ef8ac05d383a29a3cd3870bffb"
     },
     "frontend/src/test/validateQuickScaleSeam.test.ts": {
       "mode": "644",

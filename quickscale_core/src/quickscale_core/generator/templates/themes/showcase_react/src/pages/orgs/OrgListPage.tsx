@@ -28,7 +28,7 @@ export function OrgListPage() {
     )
   }
 
-  const organizations = orgsQuery.data?.organizations ?? []
+  const organizations = orgsQuery.data ?? []
   const hasMultipleMemberships = organizations.length > 1
 
   return (

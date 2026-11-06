@@ -132,6 +132,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     offers a workspace switcher or a second-organization create action; opening a workspace is a
     full document navigation through `/orgs/<slug>/select/`, which records the active organization
     before the SPA loads so flat blog, listings, and CRM content follow it.
+  - **Organization lists paginate.** `GET /orgs/api/` answers one bare page of the acting user's
+    memberships, sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` with a deterministic order and
+    an empty page past the end, and the generated theme follows pages so no organization is lost.
   - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
     that declares local and hosted contexts without the publish context, and the publish workflow
     runs the module app-declaration check and the registered script-gate suites.

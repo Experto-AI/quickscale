@@ -23,6 +23,7 @@ BASE_DIR = Path(tempfile.mkdtemp(prefix="qs_forms_test_state_"))
 QUICKSCALE_ORGS_ENABLED = True
 QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
 QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
+QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE = 50
 QUICKSCALE_ORGS_MODE = "saas"
 
 # The notifications webhook signing secret must resolve and be Svix-shaped

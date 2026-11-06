@@ -1425,7 +1425,7 @@ def _source_module_inventory(embedded_root: Path) -> dict[str, Any]:
             for option_name, setting_name in mapping.items()
         }
     assert set(options) == set(names), "Module options do not cover authoritative names"
-    assert sum(len(settings) for settings in expected_settings.values()) == 94
+    assert sum(len(settings) for settings in expected_settings.values()) == 95
 
     model_modules: set[str] = set()
     service_modules: set[str] = set()
@@ -2969,7 +2969,7 @@ class TestGeneratedProjectRuntimeSmoke:
             assert runtime["manifest_settings"] == expected_settings
             assert (
                 sum(len(settings) for settings in runtime["manifest_settings"].values())
-                == 94
+                == 95
             )
             runtime_settings = [
                 value
@@ -3901,9 +3901,7 @@ class TestGeneratedProjectRuntimeSmoke:
                         assert persisted_result["status"] == 200
                         persisted_names = [
                             organization["name"]
-                            for organization in persisted_result["payload"][
-                                "organizations"
-                            ]
+                            for organization in persisted_result["payload"]
                         ]
                         assert persisted_names.count(organization_name) == 1, (
                             "Positive organization was not persisted in the authenticated API list: "

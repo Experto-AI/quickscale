@@ -70,9 +70,9 @@ describe('OrgListPage', () => {
   })
 
   it('opens each workspace through the session-writing document route', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse(200, {
-        organizations: [
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(200, [
           {
             id: '1',
             name: 'Personal Space',
@@ -86,9 +86,9 @@ describe('OrgListPage', () => {
             is_personal: false,
             role_label: 'Admin',
           },
-        ],
-      }),
-    )
+        ]),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, []))
     renderPage()
 
     expect(await screen.findByText('Personal Space')).toBeInTheDocument()
@@ -106,11 +106,13 @@ describe('OrgListPage', () => {
   })
 
   it('shows a single organization without offering a second creation', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse(200, {
-        organizations: [{ id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false }],
-      }),
-    )
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(200, [
+          { id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false },
+        ]),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, []))
     renderPage()
 
     expect(await screen.findByText('Acme Inc')).toBeInTheDocument()
@@ -123,7 +125,7 @@ describe('OrgListPage', () => {
   })
 
   it('renders the empty state when no organizations exist', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { organizations: [] }))
+    fetchMock.mockResolvedValue(jsonResponse(200, []))
     renderPage()
 
     expect(await screen.findByText('No organizations yet')).toBeInTheDocument()

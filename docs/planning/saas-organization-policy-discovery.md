@@ -57,9 +57,10 @@ per-user lock exists, so two concurrent first creations can each commit.
 ### Read surfaces that assume multiple memberships
 
 - `OrgListView` lists every organization the user belongs to (`_view_org_management.py:331-338`).
-- `GET /orgs/api/` returns every membership in an `organizations` envelope (`views.py:415-436`).
-- The React `OrgSwitcher` and `OrgListPage` consume that envelope and expose the ordinary selection
-  surfaces (below).
+- `GET /orgs/api/` returns one bare page of the acting user's memberships, sized by
+  `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE`; a page past the end answers `[]` (SA349).
+- The React `OrgSwitcher` and `OrgListPage` consume the bare array, following every page before
+  rendering, and expose the ordinary selection surfaces (below).
 
 ## First-onboarding, error, and session contract
 

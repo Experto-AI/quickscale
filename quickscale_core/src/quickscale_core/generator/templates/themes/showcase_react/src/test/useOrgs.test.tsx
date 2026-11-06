@@ -55,13 +55,36 @@ afterEach(() => {
 })
 
 describe('org query hooks', () => {
-  it('loads the org list from the org API', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { organizations: [] }))
+  it('loads every page of the org list from the org API', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(200, [{ id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false }]),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, [{ id: '2', name: 'Beta Co', slug: 'beta', is_personal: false }]),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, []))
 
     const { result } = renderHook(() => useOrgs(), { wrapper: createWrapper() })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(fetchMock).toHaveBeenCalledWith('/orgs/api/', expect.anything())
+    expect(result.current.data?.map((organization) => organization.slug)).toEqual([
+      'acme',
+      'beta',
+    ])
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/orgs/api/?page=1', expect.anything())
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/orgs/api/?page=2', expect.anything())
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/orgs/api/?page=3', expect.anything())
+  })
+
+  it('refuses a list endpoint that repeats a page instead of truncating it', async () => {
+    const page = [{ id: '1', name: 'Acme Inc', slug: 'acme', is_personal: false }]
+    fetchMock.mockResolvedValue(jsonResponse(200, page))
+
+    const { result } = renderHook(() => useOrgs(), { wrapper: createWrapper() })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.error?.message).toContain('did not advance past page 1')
   })
 
   it('loads one org by slug and skips the request without a slug', async () => {

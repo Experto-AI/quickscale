@@ -35,6 +35,7 @@ class TestOrgsManifestAdapter:
             "QUICKSCALE_ORGS_MODE": "solo",
             "QUICKSCALE_ORGS_INVITE_RATE_LIMIT": "20/day",
             "QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT": 50,
+            "QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE": 50,
         }
         assert dict(spec.throttle_scopes) == {
             "quickscale_orgs_invite": "20/day",
