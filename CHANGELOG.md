@@ -23,7 +23,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 
 ## Releases
 
-- v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies to clear the open advisories.
+- v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies and consolidates the post-0.89 fixes across contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
     undici 8.12.3, postcss-selector-parser 6.1.5 and minimatch 11.0.3, and the form schema uses
     the zod 4 API; a fresh `showcase_react` project reports no known vulnerabilities from

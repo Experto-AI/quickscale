@@ -1,18 +1,22 @@
 # Release v0.90.0 — Post-Cutover Maintenance
 
-**Date:** 2026-11-02 · **Status:** Prepared release artifact
+**Date:** 2026-11-06 · **Status:** Prepared release artifact
 
 ## Summary
 
-The generated `showcase_react` starter now resolves patched versions of `zod`, `undici`,
-`postcss-selector-parser`, and `minimatch`, and its form schema uses the zod 4 API. A freshly
-generated project's full and production dependency audits report no known vulnerabilities.
-Generated production settings also stop inventing `<project>.com` error-mail addresses: the
-notifications sender supplies the fallbacks when that module is installed, and `ADMINS` stays
-empty otherwise unless `ADMIN_EMAIL` is set.
+The generated `showcase_react` starter resolves patched versions of `zod`, `undici`,
+`postcss-selector-parser`, and `minimatch`, and its form schema uses the zod 4 API; a freshly
+generated project's full and production dependency audits report no known vulnerabilities. The
+release also consolidates the post-0.89 maintenance pass: generated-project contract steps verify
+and record themselves, uploaded media is owner-scoped and an organization purge deletes its owned
+objects, backup capture refuses to run while migrations are pending, an interrupted apply resumes
+only for the intent that started it, and organization selection follows the recorded
+one-organization policy.
 
 Existing projects adopt the current frontend dependency files together; the zod upgrade is a
-major-version change that touches the generated form schema.
+major-version change that touches the generated form schema. Managed files and marker-paired
+regions refresh under `quickscale apply` and `quickscale update`, while `quickscale status` reports
+a missing marker pair or a modified region body as drift.
 
 ## Highlights
 
@@ -35,6 +39,33 @@ major-version change that touches the generated form schema.
 - **Generated error mail has a real sender.** Production settings derive `DEFAULT_FROM_EMAIL`,
   `SERVER_EMAIL`, and `ADMINS` from the notifications module's applied sender when it is
   installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
+- **Uploaded media is owner-scoped and purged with its organization.** New blog, listing, avatar and
+  Markdown editor uploads are stored under an `org/<organization-uuid>/` or `user/<id>/` prefix, and
+  an organization purge removes its owned objects after the row transaction commits; object keys
+  written before this change remain readable.
+- **Backup capture refuses an unapplied schema.** A capture stops before writing a dump while the
+  database has an unapplied migration, so the recorded migration identity always describes the
+  captured schema; a fully migrated capture is unchanged.
+- **An interrupted apply resumes only for the same intent.** `quickscale apply` binds the desired
+  configuration and invocation options before the first step and refuses a changed, legacy or
+  newer-format recovery before embedding; `--discard-recovery` starts a reviewed fresh apply and
+  rolls back no local or remote effect.
+- **Contract steps verify and record themselves.** Managed files and marker-paired regions refresh
+  on `quickscale apply` and `quickscale update`, verified manual steps and informational steps record
+  without `--confirm-contract-adoption`, and a package-only step records when the project's
+  lockstep `quickscale-core` pin already carries it; `quickscale status` reports missing or modified
+  regions and recorded steps whose targets no longer verify.
+- **A project's own running stack is reconciled.** `quickscale up` and `quickscale apply` accept a
+  port already published by this project's Compose backend and let Compose restart or recreate it;
+  a port held by an unrelated process still fails with the conflict guidance.
+- **Read-only admin views and tenant defaults render.** The shared read-only admin mixin honors a
+  subscriber's declared `readonly_fields`, and a platform operator with no selected organization
+  sees the System organization's rows or the sole non-personal organization's, with non-operators
+  staying fail-closed.
+- **Module behavior keeps derived state current.** CRM lists keep a flat query count as a page grows,
+  contact recency only moves forward, blog and listing publish requests validate their model bounds
+  before persistence, untracked webhook events are acknowledged, and social partial saves and admin
+  bulk deletes keep the public payload current.
 
 ## Breaking changes
 
@@ -66,6 +97,23 @@ major-version change that touches the generated form schema.
   answers `[]` past the end. A client that reads the old envelope, including a retained user-owned
   `useOrgs.ts`, sees no organizations until it adopts the paged consumer.
 
+- **An interrupted apply resumes only for the same intent.** An apply started by an earlier version
+  or with a changed desired configuration refuses to resume before mutation. `--discard-recovery`
+  starts a fresh apply and rolls back no local or remote effect; the recovery ledger is not reused.
+
+- **Backup capture requires a fully migrated database.** A capture now fails before writing a dump
+  while a migration is pending; migrate first, then capture.
+
+- **A declined terminal prompt exits nonzero across the CLI.** `quickscale push` and
+  `quickscale deploy railway` report a failed status when the operator declines a preflight or
+  confirmation prompt, matching the documented exit contract; an optional choice or a completed
+  no-op still succeeds.
+
+- **Billing reconciliation reports provider failures.** `quickscale_billing_reconcile_checkouts`
+  keeps later organizations' progress and prints its summary before exiting nonzero when a Stripe
+  lookup fails or a malformed provider response occurs; a live or pending reservation and a
+  successful dry run remain successful outcomes.
+
 ## Upgrade steps
 
 1. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
@@ -91,3 +139,14 @@ major-version change that touches the generated form schema.
    `frontend/src/components/orgs/OrgSwitcher.tsx` together: the API returns one bare page and the
    hook follows pages until the empty page. Replace user-owned imports of the removed
    `OrgListResponse` type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`.
+8. If an interrupted `quickscale apply` from an earlier version exists, review `quickscale.yml` and
+   re-run with `--discard-recovery` to start a fresh apply; the old recovery ledger is refused
+   rather than resumed.
+9. Migrate a project before capturing a backup: a capture with a pending migration now refuses
+   instead of recording a schema identity it did not capture.
+10. Update automation that invokes `quickscale push` or `quickscale deploy railway` and treats every
+    exit as success: a declined terminal prompt now exits nonzero, while a completed no-op still
+    exits zero.
+11. Update automation that invokes `quickscale_billing_reconcile_checkouts`: a provider lookup
+    failure or malformed response exits nonzero after the retained progress and summary, while a
+    live or pending reservation and a successful dry run remain successful outcomes.

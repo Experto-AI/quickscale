@@ -212,6 +212,15 @@ a finding closes after its last slice, not its first.
   required finding is closed or recorded as a watch with a trigger.
   **Dependencies:** every required ticket.
   **Sizing:** shared release infrastructure and bookkeeping.
+  **Progress (2026-11-06):** audit status, CHANGELOG, this roadmap and the v0.90.0 release note are
+  reconciled; the roadmap-consistency and documentation suites pass, and the generated gate
+  documentation is current. The release gate is red on pre-existing quality debt: `make quality`
+  reports the same 20 fail-column findings on the base `v90` (1 dead code, 10 functions at CC >= 21,
+  7 files at >= 800 lines, 2 duplication blocks), so `make ci-e2e` exits 2 at its static fan-out and
+  `make release-gate` cannot pass. Clearing that debt is behavior-preserving product work outside
+  this ticket's bookkeeping scope and needs its own authorized task before SA361 can close. The
+  `test_repository_head_range_is_clean` timeout on the uncommitted merge tip is expected to clear
+  once this progress commit exists.
   why → release closeout
 
 ### Track 2 — Module service and model behavior

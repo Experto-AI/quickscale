@@ -263,10 +263,9 @@ Additional negative-space cells: outbound CLI/DR commands have explicit command 
 
 ## Fix order and batching
 
-1. The role-separated PostgreSQL drill covers applied migration identity and forward restore; keep it green.
-2. Password preservation is the Trivial quick win.
-
-No hard finding-to-finding dependencies. Each PR should include its named regression check; broad cleanup is unnecessary. No chain-driven severity escalation was established.
+Both findings are resolved: the role-separated PostgreSQL drill covers applied migration identity
+and forward restore, and password preservation is enforced by the command-builder regressions. Keep
+those checks green; no open finding remains and no finding-to-finding dependency was established.
 
 ## Per-subsystem verdicts
 
@@ -304,7 +303,6 @@ No hard finding-to-finding dependencies. Each PR should include its named regres
 - DR route/service labels are not bound to database transport: local adapter dispatch ignores the named remote target. Honest remote execution/target ownership is a boundary/control-flow decision; alternatively refuse unsupported database routes in a contained follow-up after scope is agreed.
 - Notification email effect and state commit lack durable once-only dispatch/retry ownership; crash-after-send and on_commit-loss fixes require a delivery protocol, not a new local catch.
 - Media-row replacement/deletion and failed database writes can orphan objects; universal lifecycle cleanup needs an explicit ownership contract. Existing org purge does handle declared owner prefixes.
-- Apply recovery progress is not intrinsically bound to changed desired intent; architectural finding owns that recovery contract. The refuted duplicate-migration branch does not duplicate it.
 - Generator-wide autoescape-off needs validated context discipline for mixed source/HTML templates; no concrete live injection found.
 
 ## Tooling gaps
@@ -581,3 +579,5 @@ Post-delivery reconciliation: `dr-capture-records-unapplied-migrations` **resolv
 Post-delivery reconciliation: `social-cache-bulk-invalidation` **resolved** by SA356 (b) — each social admin's `delete_queryset` captures the affected organization IDs, lets Django delete the selected rows, and purges those organizations' cache partitions on commit through the same model helper the instance save/delete path uses; a real admin `delete_selected` regression warms the public payload and asserts the deleted link/embed is gone, another organization's partition stays warm, and a rolled-back bulk delete leaves both the rows and the warm entry intact. Current open **1** (S1 0 · S2 0 · S3 1 · S4 0).
 
 Post-delivery reconciliation: `dr-password-whitespace-stripped` **resolved** by SA360 — `_resolve_postgres_connection_parameters` copies `PASSWORD` into `PGPASSWORD` without stripping, so a role password whose leading or trailing characters are whitespace reaches `pg_dump` and `pg_restore` unchanged; command-builder regressions pin leading, trailing, both-side and whitespace-only values for both tools, retain the ordinary and missing-password controls, and assert a failing command's diagnostics never contain the password. Current open **0** (S1 0 · S2 0 · S3 0 · S4 0).
+
+Post-delivery reconciliation: `apply-resume-unbound-intent` **resolved** (SA347 b, architecture companion) — the technical structural-smell note that apply progress was unbound to changed intent is withdrawn; the pre-effect intent digest, changed/legacy/newer-ledger refusal, and explicit `--discard-recovery` path are recorded in the architecture audit. Current open **0** (S1 0 · S2 0 · S3 0 · S4 0).
