@@ -28,6 +28,23 @@ if TYPE_CHECKING:
     from uuid import UUID
 
 
+#: Embed fields recomputed from the normalized URL/provider during save.
+_SOCIAL_EMBED_RESOLUTION_FIELDS: frozenset[str] = frozenset(
+    {
+        "resolution_status",
+        "resolution_error",
+        "last_resolution_attempt_at",
+        "last_resolved_at",
+        "resolved_embed_url",
+        "resolved_thumbnail_url",
+        "resolved_width",
+        "resolved_height",
+        "resolved_thumbnail_width",
+        "resolved_thumbnail_height",
+    }
+)
+
+
 class BaseSocialItem(TenantModel):
     """Shared curated social item fields and normalization behavior."""
 
@@ -58,6 +75,12 @@ class BaseSocialItem(TenantModel):
 
     cache_keys: ClassVar[tuple[str, ...]] = ()
     require_embed_support: ClassVar[bool] = False
+
+    #: Derived columns recomputed from a persisted input.  A partial save
+    #: must write them together with their input or the row keeps stale values.
+    derived_fields_by_input: ClassVar[dict[str, frozenset[str]]] = {
+        "url": frozenset({"provider_name", "normalized_url"}),
+    }
 
     if TYPE_CHECKING:
         # FK attname on TenantModel; unset until the organization is assigned.
@@ -106,7 +129,7 @@ class BaseSocialItem(TenantModel):
         self.provider_name = resolved.provider
         self.normalized_url = resolved.url
 
-    def _prepare_for_save(self) -> None:
+    def _prepare_for_save(self, update_fields: set[str] | None = None) -> None:
         return None
 
     @staticmethod
@@ -122,7 +145,33 @@ class BaseSocialItem(TenantModel):
                 keys.append(f"{base_key}:org:{org_id}")
         return keys
 
+    def _extend_update_fields(self, update_fields: set[str]) -> set[str]:
+        """Return a write set that also carries derived fields of saved inputs."""
+        derived_fields: set[str] = set()
+        for field_name in update_fields:
+            derived_fields.update(self.derived_fields_by_input.get(field_name, ()))
+        return update_fields | derived_fields
+
     def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save the item, keeping derived values current on partial saves.
+
+        Normalization and embed resolution recompute fields in memory.  A
+        caller-supplied ``update_fields`` would otherwise persist only the
+        named inputs and leave the derived columns stale, so each derived
+        field whose input is being written joins the write set.  An empty
+        ``update_fields`` remains Django's no-op.
+        """
+        update_fields: set[str] | None = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            if not update_fields:
+                # Django skips this save; skip recomputation too so the
+                # in-memory instance is left untouched.
+                kwargs["update_fields"] = update_fields
+                super().save(*args, **kwargs)
+                return
+            kwargs["update_fields"] = self._extend_update_fields(update_fields)
+
         # Capture previous org ownership before the mutation so we can
         # invalidate both the old and new cache partitions (001).
         previous_org_id: object = None
@@ -137,7 +186,7 @@ class BaseSocialItem(TenantModel):
                 previous_org_id = previous["organization_id"]
 
         self.full_clean()
-        self._prepare_for_save()
+        self._prepare_for_save(update_fields)
         super().save(*args, **kwargs)
 
         # Rule 21: compute the partitions eagerly, purge only if the write
@@ -209,6 +258,11 @@ class SocialEmbed(BaseSocialItem):
         editable=False,
     )
 
+    derived_fields_by_input = {
+        "url": BaseSocialItem.derived_fields_by_input["url"]
+        | _SOCIAL_EMBED_RESOLUTION_FIELDS,
+    }
+
     def _should_refresh_resolution(self) -> bool:
         if self.pk is None:
             return True
@@ -267,8 +321,14 @@ class SocialEmbed(BaseSocialItem):
         self.resolved_thumbnail_width = metadata.thumbnail_width
         self.resolved_thumbnail_height = metadata.thumbnail_height
 
-    def _prepare_for_save(self) -> None:
-        self.refresh_resolution_metadata()
+    def _prepare_for_save(self, update_fields: set[str] | None = None) -> None:
+        if update_fields is not None and "url" not in update_fields:
+            # A partial save that does not write the URL cannot persist
+            # resolution metadata; leave the instance untouched.
+            return
+        # When the URL is written, recompute from that URL so the write set
+        # never carries metadata derived from an earlier unsaved value.
+        self.refresh_resolution_metadata(force=update_fields is not None)
 
     class Meta(BaseSocialItem.Meta):
         pass
