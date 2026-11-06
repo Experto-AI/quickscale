@@ -120,6 +120,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     nonsecret digest of the desired configuration and execution choices, keeps it across
     checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale
     rather than reading it.
+  - **Interrupted applies resume only for the same intent.** `quickscale apply` binds the
+    canonical desired configuration and invocation options before the first step and refuses a
+    changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
+    reviewed fresh apply and rolls back no local or remote effect.
   - **An account creates one organization.** Ordinary creation through `/orgs/new/` and
     `/orgs/api/` succeeds only while the account has no organization membership; a second create
     returns a shaped validation error, writes no organization or membership rows, and leaves the

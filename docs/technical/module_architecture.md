@@ -74,6 +74,10 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
   `.quickscale/update-journal.yml` holds only an interrupted update's pre-pull
   commit and module targets; the next update resumes that set and applied state
   stays in `.quickscale/state.yml`
+- ✅ Resume progress is bound to intent: `quickscale apply` records the canonical
+  desired/execution digest before step 1, refuses a changed, legacy, or
+  newer-format recovery before any effect, and offers `--discard-recovery` as
+  the explicit reviewed fresh-plan path that rolls back no local or remote effect
 
 The apply execution sequence, the delta computation, and the declarative/
 idempotent/incremental/traceable/recoverable properties they produce are described

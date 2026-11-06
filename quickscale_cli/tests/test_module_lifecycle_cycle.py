@@ -658,7 +658,15 @@ def test_remove_with_pending_recovery_then_apply_does_not_resurrect_removed_modu
     ):
         apply_result = runner.invoke(
             apply,
-            ["quickscale.yml", "--no-docker", "--acknowledge-contract-vintage"],
+            [
+                "quickscale.yml",
+                "--no-docker",
+                "--acknowledge-contract-vintage",
+                # The seeded ledger is a pre-SA347 cursor: it has no canonical
+                # intent, so the operator must explicitly discard the recovery
+                # before QuickScale migrates its snapshot and resumes.
+                "--discard-recovery",
+            ],
             input="y\n",
             catch_exceptions=False,
         )
