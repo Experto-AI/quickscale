@@ -1271,14 +1271,16 @@ row is `verification: unknown` and excluded from current confirmed counts except
 
 **Resolved in this delta (2026-11-04):** `planning-naming-doc-unindexed` — `docs/index.md` links
 `planning/naming-conventions.md` beside `planning/beta-site-migration.md`; the navigation claim is
-true. No index-coverage check was added, so coherence gap 34 remains open.
+true. No index-coverage check was added in that pass; the tracked-document discovery suite closed
+coherence gap 34 on 2026-11-06.
 
 **Companion finding resolved (2026-11-04, outside this audit's source basis):**
 `generated-contract-adoption-unverified` (arch) — the SA336 (d) acceptance probe records the
 package-only step from the pin and serves the request-only shell routes with no hand edit; the
 coherence table R.1 and §9 hand-off record the closure. Live two-version update remains unassessed.
 
-**Gap reconciliation:** 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 are closed; 32 and 34 closed on
-2026-11-06 with passing discovery controls; 37 remains an open guard gap. No resolved item regressed. The prior report's header SHA is stale relative to its own content
+**Gap reconciliation:** 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 are closed; 32, 34, 35, 36, 37, 38,
+39, 40 and 41 closed on 2026-11-06 with passing focused controls. No open enforcement gap remains.
+No resolved item regressed. The prior report's header SHA is stale relative to its own content
 (it names `1edc5293` but its resolutions were committed in `bbdd7b67`/`d07a9718`); this report uses
 `9b337c33` and records the content revision in the source basis.
