@@ -6,9 +6,10 @@
 
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
 owner-aware media deletion (SA338), the read-only media inventory (SA339 a), publish-context
-gate coverage (SA351), and publication-recovery preservation (SA352) are complete. The current
-implementation queue integrates the two open architecture findings, ten technical findings, six
-coherence items and eight open enforcement gaps from the three audits.
+gate coverage (SA351), publication-recovery preservation (SA352), and first-organization-only
+SaaS creation (SA348 b) are complete. The current implementation queue integrates the two open
+architecture findings, ten technical findings, five coherence items and seven open enforcement
+gaps from the three audits.
 Required tickets below close the unconditional findings for 0.90.0. SA339 remains optional until
 the first real upload or erasure; its production activation has a separate safety boundary below.
 The property portal stays [deferred](#deferred-property-portal).
@@ -97,7 +98,7 @@ SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrella
 
 Waves A–I are earliest scheduling batches, not estimates of equal duration. Within a wave, different
 tracks can run together once their own predecessors are satisfied; no global wait for unrelated
-tracks is required. For example, C runs SA353. D runs SA348 (b).
+tracks is required. For example, C runs SA353. D runs SA358.
 An optional `*` wave can overlap required work on other tracks; an unactivated optional item never
 blocks a required item. A failed prerequisite skips only its dependents; continue ready independent
 work. There is one active delivery candidate per track and one serialized merge queue into `v90`.
@@ -107,7 +108,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 | Track | Next task | Can start | Can finish | Can merge |
 |---|---|---|---|---|
 | 1 | SA353 | yes | after optional-form controls | after review and gates |
-| 2 | SA348 (b) | yes | after SaaS creation/selection controls | after review and gates |
+| 2 | SA354 (a) | yes | after CRM query and contact-recency controls | after review and gates |
 | 3 | SA347 (b) | yes | after intent/ledger controls | after review and gates |
 
 ### Ownership and merge coordination
@@ -213,12 +214,7 @@ resolved merely because these tasks pass.
     operator paths, the onboarding/error/session contract, the non-destructive disposition for
     existing multiple memberships and the focused (b)/(c) regression plan. No behavior or live
     data changed.
-  - (b) **First-creation invariant.** Enforce first-organization-only creation at the shared ordinary
-    SaaS mutation boundary using a settled per-user concurrency mechanism; migrate both transport
-    error handlers. Acceptance: first create works, existing-member second create adds no rows, two
-    concurrent first creates produce one membership, and sanctioned operator behavior remains explicit.
-    Exercise neighboring invitation/signup callers identified in (a); do not delete memberships or
-    add a global user-membership uniqueness constraint.
+  - [x] (b) **First-creation invariant.**
   - (c) **Policy-aligned UI and session authority (Track 1).** Remove ordinary SaaS switch/create
     controls from both Sidebar/OrgSwitcher and OrgListPage while retaining first onboarding and
     separately sanctioned operator context. Any retained authorized selection uses full document

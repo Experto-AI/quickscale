@@ -146,7 +146,7 @@ In the current shipped foundation slice, that platform-owner `✅` for org-scope
 |------|-----------|
 | **Platform Owner** | The operator who deploys and runs the SaaS. Has Django `is_superuser`. Not an org member. |
 | **Organization** | The paying client unit. Equivalent to "team", "workspace", or "tenant". |
-| **Member** | An individual user who belongs to one or more organizations. |
+| **Member** | An individual user who belongs to one organization; multi-organization membership remains a database-layer capability that the ordinary UI does not expose. |
 | **Role** | The member's permission level within a specific organization. |
 | **Org Owner** | The member who created the organization; the Stripe billing contact. |
 | **Invitation** | A pending email-based request to join an organization before the recipient has a user account. |
@@ -443,6 +443,8 @@ Customers self-provision without platform owner intervention:
 ```
 
 **Post-signup guard**: Authenticated users with no `OrganizationMembership` are redirected to `/orgs/new/` by `TenantMiddleware` for ordinary requests. The shipped carveout is the slugless invitation continuation path under `/orgs/invitations/<token>/accept/`, which stays reachable so a pending invite can resume after auth instead of being forced through org creation.
+
+**First-creation invariant**: Ordinary organization creation through `POST /orgs/new/` and `POST /orgs/api/` succeeds only while the acting account has no organization membership. The shared `OrgCreateForm.save` boundary locks the acting user row, rechecks the membership set, and refuses a second creation with a shaped form error or JSON 4xx response; a refused create writes no organization or membership row and leaves the active-organization session key unchanged. Invitation acceptance, Django admin, `quickscale_orgs_create_site_org`, and Solo personal-org creation remain separate sanctioned paths and do not pass through this boundary.
 
 ### Solo Mode
 

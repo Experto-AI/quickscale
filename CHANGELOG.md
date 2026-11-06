@@ -120,6 +120,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     nonsecret digest of the desired configuration and execution choices, keeps it across
     checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale
     rather than reading it.
+  - **An account creates one organization.** Ordinary creation through `/orgs/new/` and
+    `/orgs/api/` succeeds only while the account has no organization membership; a second create
+    returns a shaped validation error, writes no organization or membership rows, and leaves the
+    active-organization session unchanged.
   - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
     that declares local and hosted contexts without the publish context, and the publish workflow
     runs the module app-declaration check and the registered script-gate suites.
