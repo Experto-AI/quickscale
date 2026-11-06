@@ -131,6 +131,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/publish.sh` run restores each prepared `pyproject.toml` from its backup, so path
     dependencies survive a retry; the prepare helper refuses to overwrite an outstanding backup that
     matches neither the original file nor its prepared form.
+  - **CRM lists batch their related reads.** Company, stage, contact and deal lists keep their
+    declared relation plan, annotate same-organization counts and deal-owner membership, and read
+    tags from the scoped prefetch cache, so a page's query count stays flat as it grows to 50 rows.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

@@ -5,7 +5,19 @@ from typing import Any, cast
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Case, CharField, Count, F, Q, QuerySet, Sum, Value, When
+from django.db.models import (
+    Case,
+    CharField,
+    Count,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Sum,
+    Value,
+    When,
+)
 from django.http import Http404, HttpRequest, HttpResponse
 from django.urls import reverse
 from django.views.generic import TemplateView
@@ -23,7 +35,7 @@ from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleSessionAuthentication,
 )
-from quickscale_modules_orgs.models import OrgRole
+from quickscale_modules_orgs.models import OrgRole, OrganizationMembership
 from quickscale_modules_orgs.permissions import HasOrgRole, OrgRoleMixin
 
 from .models import Company, Contact, ContactNote, Deal, DealNote, Stage, Tag
@@ -282,22 +294,15 @@ class OrgScopedReadMixin(CRMModelViewSet):
     _org_scope_field: str = "organization"
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
-        """Return the queryset, scoped to the active org."""
-        # Use all_objects for the base queryset (operator escape hatch) when
-        # available.  Parent-derived models (ContactNote, DealNote) use the
-        # default manager.
-        model = self.queryset.model
-        base_manager = getattr(model, "all_objects", model.objects)
-        base_qs = base_manager.all()
+        """Return the queryset, scoped to the active org.
 
-        # Apply any select_related/prefetch_related from the original queryset.
-        if self.queryset.query.select_related:
-            base_qs = base_qs.select_related(*self.queryset.query.select_related)
-
-        # Scope to active org.
+        Clones the viewset's declared queryset (built from ``all_objects``)
+        so its full ``select_related``/``prefetch_related`` plan survives
+        scoping; the explicit tenant filter is the boundary.
+        """
         organization = _resolve_active_org(self.request)
         scope_filter = {f"{self._org_scope_field}_id": organization.id}
-        return base_qs.filter(**scope_filter)
+        return self.queryset.all().filter(**scope_filter)
 
 
 class CRMApiRootView(CRMApiEnabledMixin, APIRootView):
@@ -361,6 +366,17 @@ class CompanyViewSet(OrgScopedReadMixin):
     ordering_fields = ["name", "created_at"]
     ordering = ["name"]
 
+    def get_queryset(self) -> QuerySet:  # type: ignore[override]
+        """Scope companies and annotate their same-org contact counts."""
+        organization_id = _resolve_active_org(self.request).id
+        queryset = super().get_queryset()
+        return queryset.annotate(
+            contact_count=Count(
+                "contacts",
+                filter=Q(contacts__organization_id=organization_id),
+            )
+        )
+
 
 class ContactViewSet(OrgScopedReadMixin):
     """ViewSet for Contact model with nested notes"""
@@ -372,6 +388,19 @@ class ContactViewSet(OrgScopedReadMixin):
     filterset_fields = ["status", "company", "tags"]
     ordering_fields = ["last_name", "first_name", "created_at", "last_contacted_at"]
     ordering = ["last_name", "first_name"]
+
+    def get_queryset(self) -> QuerySet:  # type: ignore[override]
+        """Scope contacts and annotate their same-org deal count on detail."""
+        queryset = super().get_queryset()
+        if getattr(self, "action", None) != "retrieve":
+            return queryset
+        organization_id = _resolve_active_org(self.request).id
+        return queryset.annotate(
+            deal_count=Count(
+                "deals",
+                filter=Q(deals__organization_id=organization_id),
+            )
+        )
 
     def get_serializer_class(self):
         """Use different serializers for list vs detail views"""
@@ -412,13 +441,15 @@ class StageViewSet(OrgScopedReadMixin):
     ordering = ["order"]
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
-        """Scope stages to the active org.
-
-        The ``OrgScopedReadMixin.get_queryset`` already resolves the active org,
-        but ``StageViewSet`` overrides it to avoid the ``all_objects`` base.
-        """
-        organization = _resolve_active_org(self.request)
-        return Stage.all_objects.filter(organization_id=organization.id)
+        """Scope stages and annotate their same-org deal counts."""
+        organization_id = _resolve_active_org(self.request).id
+        queryset = super().get_queryset()
+        return queryset.annotate(
+            deal_count=Count(
+                "deals",
+                filter=Q(deals__organization_id=organization_id),
+            )
+        )
 
 
 class DealViewSet(OrgScopedReadMixin):
@@ -433,6 +464,21 @@ class DealViewSet(OrgScopedReadMixin):
     filterset_fields = ["stage", "owner", "tags", "contact__company"]
     ordering_fields = ["title", "amount", "created_at", "expected_close_date"]
     ordering = ["-created_at"]
+
+    def get_queryset(self) -> QuerySet:  # type: ignore[override]
+        """Scope deals and annotate same-org owner membership for lists."""
+        queryset = super().get_queryset()
+        if getattr(self, "action", None) != "list":
+            return queryset
+        organization_id = _resolve_active_org(self.request).id
+        return queryset.annotate(
+            owner_is_member=Exists(
+                OrganizationMembership.objects.filter(
+                    organization_id=organization_id,
+                    user=OuterRef("owner"),
+                )
+            )
+        )
 
     def get_serializer_class(self):
         """Use different serializers for list vs detail views"""
@@ -537,7 +583,7 @@ class ContactNoteViewSet(OrgScopedReadMixin):
 
     _org_scope_field = "organization"
 
-    queryset = ContactNote.objects.select_related("contact", "created_by")
+    queryset = ContactNote.all_objects.select_related("contact", "created_by")
     serializer_class = ContactNoteSerializer
     pagination_class = ContactNotePagination
     filter_backends = [DjangoFilterBackend, OrderingFilter]
@@ -551,7 +597,7 @@ class DealNoteViewSet(OrgScopedReadMixin):
 
     _org_scope_field = "organization"
 
-    queryset = DealNote.objects.select_related("deal", "created_by")
+    queryset = DealNote.all_objects.select_related("deal", "created_by")
     serializer_class = DealNoteSerializer
     pagination_class = DealNotePagination
     filter_backends = [DjangoFilterBackend, OrderingFilter]
