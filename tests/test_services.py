@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 from django.test import override_settings
 
-from quickscale_modules_storage import _helpers, services
+from quickscale_modules_storage import _helpers, _media_contract, services
 
 #: Exactly the names rule 23 makes the module's public service surface.
 SERVICE_SURFACE = [
@@ -19,9 +22,14 @@ SERVICE_SURFACE = [
     "build_upload_path",
     "build_user_upload_path",
     "delete_organization_media",
+    "detect_image_format",
+    "image_extension_for_format",
     "is_enabled",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
+    "media_owner_identifier",
+    "media_owner_reference",
+    "media_owner_segment",
     "sanitize_relative_media_path",
     "select_storage_backend",
     "validate_file_upload",
@@ -41,6 +49,14 @@ def test_services_reexports_the_helper_implementations() -> None:
     assert services.build_user_upload_path is _helpers.build_user_upload_path
     assert services.select_storage_backend is _helpers.select_storage_backend
     assert services.make_cache_friendly_name is _helpers.make_cache_friendly_name
+    assert services.detect_image_format is _media_contract.detect_image_format
+    assert (
+        services.image_extension_for_format
+        is _media_contract.image_extension_for_format
+    )
+    assert services.media_owner_identifier is _media_contract.media_owner_identifier
+    assert services.media_owner_reference is _media_contract.media_owner_reference
+    assert services.media_owner_segment is _media_contract.media_owner_segment
     assert (
         services.sanitize_relative_media_path is _helpers.sanitize_relative_media_path
     )
@@ -239,3 +255,66 @@ def test_is_enabled_reads_the_module_enabled_setting() -> None:
         assert services.is_enabled() is True
     with override_settings(QUICKSCALE_STORAGE_ENABLED=False):
         assert services.is_enabled() is False
+
+
+def _image_upload(image_format: str = "PNG") -> SimpleUploadedFile:
+    """Return a small real image upload for the shared format detector."""
+    payload = BytesIO()
+    Image.new("RGB", (2, 2), color="blue").save(payload, format=image_format)
+    return SimpleUploadedFile("upload.bin", payload.getvalue())
+
+
+def test_shared_image_contract_reads_the_decoded_format() -> None:
+    """The public helpers map a decoded format only, never the filename."""
+    assert services.detect_image_format(_image_upload("PNG")) == "PNG"
+    assert services.detect_image_format(_image_upload("JPEG")) == "JPEG"
+    with pytest.raises(services.StorageError, match="readable image"):
+        services.detect_image_format(SimpleUploadedFile("x.bin", b"not an image"))
+    with pytest.raises(services.StorageError, match="readable image"):
+        services.detect_image_format(None)
+    assert services.image_extension_for_format("PNG") == ".png"
+    assert services.image_extension_for_format("JPEG") == ".jpg"
+    assert services.image_extension_for_format("WEBP") == ".webp"
+    assert services.image_extension_for_format("unknown") == ".bin"
+    assert services.image_extension_for_format(None) == ".bin"
+
+
+def test_shared_owner_contract_keeps_the_fallback_semantics() -> None:
+    """The public owner helpers honor StorageError; the fallback keeps ValueError."""
+    saved = SimpleNamespace(pk=uuid4(), _state=SimpleNamespace(adding=False))
+    assert services.media_owner_identifier(saved) == saved.pk.hex
+    assert services.media_owner_segment(owner_kind="org", owner=saved) == (
+        f"org/{saved.pk.hex}"
+    )
+
+    unsaved = SimpleNamespace(pk=uuid4(), _state=SimpleNamespace(adding=True))
+    with pytest.raises(services.StorageError, match="saved before media is stored"):
+        services.media_owner_identifier(unsaved)
+    with pytest.raises(services.StorageError, match="saved before media is stored"):
+        services.media_owner_identifier(unsaved, strict=True)
+
+    unsafe = SimpleNamespace(pk="owner-id", _state=SimpleNamespace(adding=False))
+    assert services.media_owner_identifier(unsafe) == "owner-id"
+    with pytest.raises(services.StorageError, match="path-safe"):
+        services.media_owner_identifier(unsafe, strict=True)
+    with pytest.raises(services.StorageError, match="path-safe"):
+        services.media_owner_segment(owner_kind="org", owner=unsafe, strict=True)
+
+    assert services.media_owner_identifier("42") == "42"
+    assert services.media_owner_identifier("42", strict=True) == "42"
+
+    cached = SimpleNamespace(
+        _state=SimpleNamespace(fields_cache={"organization": "cached-owner"}),
+        organization_id="fk-owner",
+    )
+    assert (
+        services.media_owner_reference(cached, field_name="organization")
+        == "cached-owner"
+    )
+    uncached = SimpleNamespace(
+        _state=SimpleNamespace(fields_cache={}), organization_id="fk-owner"
+    )
+    assert (
+        services.media_owner_reference(uncached, field_name="organization")
+        == "fk-owner"
+    )

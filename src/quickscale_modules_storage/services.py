@@ -15,6 +15,13 @@ from django.conf import settings
 from django.core.files.uploadedfile import UploadedFile
 
 from quickscale_modules_storage.exceptions import StorageError
+from quickscale_modules_storage._media_contract import (
+    detect_image_format,
+    image_extension_for_format,
+    media_owner_identifier,
+    media_owner_reference,
+    media_owner_segment,
+)
 from quickscale_modules_storage._helpers import (
     StorageBackendSelection,
     ValidatedUpload,
@@ -47,9 +54,14 @@ __all__ = [
     "build_upload_path",
     "build_user_upload_path",
     "delete_organization_media",
+    "detect_image_format",
+    "image_extension_for_format",
     "is_enabled",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
+    "media_owner_identifier",
+    "media_owner_reference",
+    "media_owner_segment",
     "sanitize_relative_media_path",
     "select_storage_backend",
     "validate_file_upload",
