@@ -482,6 +482,12 @@ Do **not** also run `make publish-prod` / `scripts/publish.sh prod`. That is a s
 upload path for out-of-band situations; running both double-publishes the same version. Pick the tag
 push.
 
+If the manual `scripts/publish.sh` path is interrupted or fails, it restores every prepared
+`pyproject.toml` from its `.backup` sibling before exiting. When that restore fails, the backup
+remains in place as recovery evidence; `scripts/prepare_publish.py restore` is the explicit recovery
+step, and a later prepare refuses to overwrite a backup that matches neither the original file nor
+its prepared form.
+
 After this point the version is spent: a published release can be yanked, never recalled, and a
 defect costs a new version.
 

@@ -123,6 +123,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
     that declares local and hosted contexts without the publish context, and the publish workflow
     runs the module app-declaration check and the registered script-gate suites.
+  - **Publish preparation keeps the original dependency files.** A failed, interrupted or repeated
+    `scripts/publish.sh` run restores each prepared `pyproject.toml` from its backup, so path
+    dependencies survive a retry; the prepare helper refuses to overwrite an outstanding backup that
+    matches neither the original file nor its prepared form.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

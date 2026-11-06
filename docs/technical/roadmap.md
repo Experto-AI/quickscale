@@ -5,10 +5,10 @@
 ## Goal and finish line
 
 0.89.0 is live and published; the tree is at 0.90.0. Content-verified contract adoption (SA336),
-owner-aware media deletion (SA338), the read-only media inventory (SA339 a), and publish-context
-gate coverage (SA351) are complete. The current implementation queue integrates the two open
-architecture findings, eleven technical findings, six coherence items and eight open enforcement
-gaps from the three audits.
+owner-aware media deletion (SA338), the read-only media inventory (SA339 a), publish-context
+gate coverage (SA351), and publication-recovery preservation (SA352) are complete. The current
+implementation queue integrates the two open architecture findings, ten technical findings, six
+coherence items and eight open enforcement gaps from the three audits.
 Required tickets below close the unconditional findings for 0.90.0. SA339 remains optional until
 the first real upload or erasure; its production activation has a separate safety boundary below.
 The property portal stays [deferred](#deferred-property-portal).
@@ -50,7 +50,6 @@ production operations keep their existing gates.
 | SA348 | Align SaaS creation and selection with the recorded policy | 2 | — | Required |
 | SA349 | Paginate organizations and migrate every consumer together | 1 | SA348 | Required |
 | SA350 | Make terminal CLI and batch outcomes truthful | 3 | — | Required |
-| SA352 | Preserve publication recovery files across retries and interrupts | 1 | — | Required |
 | SA353 | Accept blank optional form fields | 1 | — | Required |
 | SA354 | Bound CRM list queries and preserve contact recency | 2 | — | Required |
 | SA355 | Validate blog and listing publication bounds | 2 | — | Required |
@@ -68,8 +67,7 @@ A ticket's track is its lead; cross-track slices have explicit ownership below.
 
 | Task (slice) | Audit finding(s) | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA352 | tech `publish-prepare-overwrites-recovery-backup` | 2-full | 1 | — | B |
-| SA353 | tech `optional-blank-form-fields` | 2-full | 1 | SA352 | C |
+| SA353 | tech `optional-blank-form-fields` | 2-full | 1 | — | C |
 | SA348 (a) | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`; tech `spa-org-selection-session-stale` | 2-full | 2 | — | C |
 | SA358 | coherence `module-manifest-absence-guidance`; gap 39 | 1 | 1 | SA353 | D |
 | SA348 (b) | coherence `saas-organization-creation-cardinality`; gap 41 | 2-full | 2 | SA348 (a) | D |
@@ -99,7 +97,7 @@ SA347 (b), SA350 (b), SA354 (b) and SA356 (b) complete their respective umbrella
 
 Waves A–I are earliest scheduling batches, not estimates of equal duration. Within a wave, different
 tracks can run together once their own predecessors are satisfied; no global wait for unrelated
-tracks is required. For example, B runs SA352. D runs SA348 (b).
+tracks is required. For example, C runs SA353. D runs SA348 (b).
 An optional `*` wave can overlap required work on other tracks; an unactivated optional item never
 blocks a required item. A failed prerequisite skips only its dependents; continue ready independent
 work. There is one active delivery candidate per track and one serialized merge queue into `v90`.
@@ -108,7 +106,7 @@ work. There is one active delivery candidate per track and one serialized merge 
 
 | Track | Next task | Can start | Can finish | Can merge |
 |---|---|---|---|---|
-| 1 | SA352 | yes | after publication-recovery controls | after review and gates |
+| 1 | SA353 | yes | after optional-form controls | after review and gates |
 | 2 | SA348 (b) | yes | after SaaS creation/selection controls | after review and gates |
 | 3 | SA347 (b) | yes | after intent/ledger controls | after review and gates |
 
@@ -159,13 +157,7 @@ resolved merely because these tasks pass.
 
 - [x] **SA351 — Enforce publish membership for local and hosted gates.**
 
-- [ ] **SA352 — Preserve publication recovery files across retries and interrupts.**
-
-  Own `scripts/prepare_publish.py`, `publish.sh` cleanup and prepare-publish regressions. Preserve or
-  explicitly refuse an outstanding original backup; ensure failure/interrupt cleanup restores it.
-  Acceptance: prepare twice then restore gives byte-identical original TOML; no-change prepare,
-  failed build/upload simulation and interruption preserve recovery evidence and original local paths.
-  Use temporary fixtures and mocked publication, with no package upload.
+- [x] **SA352 — Preserve publication recovery files across retries and interrupts.**
 
 - [ ] **SA353 — Accept blank optional form fields.**
 

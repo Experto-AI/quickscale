@@ -8,7 +8,7 @@ set -euo pipefail
 #   scripts/publish.sh full       # Publish to TestPyPI, verify, then PyPI
 #   scripts/publish.sh build      # Build packages only (no publish)
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_FILE="$ROOT/VERSION"
 VERSION_TOOL="$ROOT/scripts/version_tool.sh"
 
@@ -54,6 +54,52 @@ log_warning() {
 log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
+
+# Packages whose pyproject.toml may have been prepared, and the version used
+# for that preparation. Shell cleanup uses both so a failed or interrupted
+# build/upload returns the original path dependencies instead of leaving the
+# prepared form behind.
+PREPARED_PACKAGES=""
+PUBLICATION_VERSION=""
+
+mark_prepared() {
+    local pkg_name="$1"
+    case " $PREPARED_PACKAGES " in
+        *" $pkg_name "*) ;;
+        *) PREPARED_PACKAGES="${PREPARED_PACKAGES:+$PREPARED_PACKAGES }$pkg_name" ;;
+    esac
+}
+
+mark_restored() {
+    local pkg_name="$1"
+    local remaining=""
+    local existing
+    for existing in $PREPARED_PACKAGES; do
+        if [[ "$existing" != "$pkg_name" ]]; then
+            remaining="${remaining:+$remaining }$existing"
+        fi
+    done
+    PREPARED_PACKAGES="$remaining"
+}
+
+cleanup_publication_state() {
+    local status=$?
+    trap - EXIT INT TERM HUP
+    if [[ -n "$PREPARED_PACKAGES" ]]; then
+        log_warning "Restoring pyproject.toml files left prepared by the failed or interrupted run..."
+        local pkg_name
+        for pkg_name in $PREPARED_PACKAGES; do
+            restore_pyproject "$ROOT/$pkg_name" "$PUBLICATION_VERSION" || true
+        done
+        PREPARED_PACKAGES=""
+    fi
+    exit "$status"
+}
+
+trap cleanup_publication_state EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 read_version() {
     if [[ -f "$VERSION_FILE" ]]; then
@@ -210,12 +256,25 @@ restore_pyproject() {
     # The Python helper is now the single source of truth for the
     # ``.backup`` shadow file. This shim delegates the restore so any
     # older caller (e.g. the build_package failure path) still cleans up
-    # the temporary README copy and removes the shadow backup.
+    # the temporary README copy and removes the shadow backup. A version
+    # selects the safe mode: the helper restores only a file that is still
+    # the backed-up original or its prepared form, so cleanup cannot
+    # clobber an unexpected local edit.
     local pkg_dir="$1"
+    local version="${2:-}"
     local pkg_name
     pkg_name="$(basename "$pkg_dir")"
-    run_prepare_helper restore --package "$pkg_name" >/dev/null 2>&1 || true
+    local helper_args=(restore --package "$pkg_name")
+    if [[ -n "$version" ]]; then
+        helper_args+=(--if-safe --version "$version")
+    fi
+    local status=0
+    if ! run_prepare_helper "${helper_args[@]}" >/dev/null 2>&1; then
+        log_warning "Could not restore $pkg_name/pyproject.toml; its recovery backup is preserved"
+        status=1
+    fi
     remove_readme "$pkg_dir"
+    return "$status"
 }
 
 clean_dist() {
@@ -235,12 +294,17 @@ clean_dist() {
 prepare_for_publish() {
     local version
     version=$(read_version)
+    PUBLICATION_VERSION="$version"
 
     log_info "Preparing pyproject.toml files for publishing..."
 
     for pkg in "${PACKAGES[@]}"; do
         local pkg_dir="$ROOT/$pkg"
         copy_readme "$pkg_dir"
+        # Register the package before the helper runs so an interruption
+        # after it writes the prepared file but before it returns is still
+        # recovered by the exit trap.
+        mark_prepared "$pkg"
         # The Python helper backs up, rewrites the readme path, and
         # replaces the path-based inter-package dependencies in one
         # validated pass. It only writes the file when the rewritten
@@ -255,11 +319,21 @@ prepare_for_publish() {
 restore_all_pyprojects() {
     log_info "Restoring original pyproject.toml files..."
 
+    local failed=0
     for pkg in "${PACKAGES[@]}"; do
         local pkg_dir="$ROOT/$pkg"
-        restore_pyproject "$pkg_dir"
-        remove_readme "$pkg_dir"
+        if restore_pyproject "$pkg_dir" "$PUBLICATION_VERSION"; then
+            mark_restored "$pkg"
+        else
+            failed=1
+        fi
     done
+
+    PREPARED_PACKAGES=""
+    if [[ $failed -ne 0 ]]; then
+        log_warning "Some pyproject.toml files were not restored; their recovery backups are preserved"
+        return 1
+    fi
 
     log_success "All pyproject.toml files restored"
 }
@@ -302,11 +376,17 @@ build_package() {
     local pkg_name="$1"
     local version="$2"
     local pkg_dir="$ROOT/$pkg_name"
+    PUBLICATION_VERSION="$version"
 
     log_info "Building $pkg_name..."
 
     # Copy README.md for Poetry build
     copy_readme "$pkg_dir"
+
+    # Register the package before the helper runs so an interruption after
+    # it writes the prepared file but before it returns is still recovered
+    # by the exit trap.
+    mark_prepared "$pkg_name"
 
     # Backup, fix readme path, and replace path dependencies via the
     # Python helper. The helper is the single source of truth for the
@@ -331,16 +411,19 @@ build_package() {
         log_success "Built $pkg_name"
     else
         log_error "Failed to build $pkg_name"
-        restore_pyproject "$pkg_dir"
-        remove_readme "$pkg_dir"
+        if restore_pyproject "$pkg_dir" "$version"; then
+            mark_restored "$pkg_name"
+        fi
         exit 1
     fi
 
-    # Restore original pyproject.toml
-    restore_pyproject "$pkg_dir"
-
-    # Remove temporary README.md
-    remove_readme "$pkg_dir"
+    # Restore original pyproject.toml (and remove the temporary README).
+    if restore_pyproject "$pkg_dir" "$version"; then
+        mark_restored "$pkg_name"
+    else
+        log_error "Failed to restore $pkg_name/pyproject.toml after build"
+        exit 1
+    fi
 
     cd "$ROOT"
 }
@@ -664,4 +747,6 @@ main() {
     esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
