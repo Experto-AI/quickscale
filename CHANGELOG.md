@@ -120,6 +120,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     nonsecret digest of the desired configuration and execution choices, keeps it across
     checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale
     rather than reading it.
+  - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
+    that declares local and hosted contexts without the publish context, and the publish workflow
+    runs the module app-declaration check and the registered script-gate suites.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

@@ -230,14 +230,14 @@ Every listed gate runs in each of its declared contexts.
 |---|---|---|---|---|
 | `check-core-compat` | `make check-core-compat` | local-serial, local-parallel, hosted, publish, e2e-trigger | 3 | `module-core-compat` |
 | `check-module-core-imports` | `make check-module-core-imports` | local-serial, local-parallel, hosted, publish, e2e-trigger | 4 | `module-core-import-linter` |
-| `check-module-app-declaration` | `make check-module-app-declaration` | local-serial, local-parallel, hosted | 6 | `module-app-declaration-gate` |
+| `check-module-app-declaration` | `make check-module-app-declaration` | local-serial, local-parallel, hosted, publish | 6 | `module-app-declaration-gate` |
 | `check-org-context-primitives` | `make check-org-context-primitives` | local-serial, local-parallel, hosted, publish, e2e-trigger | 6 | `org-context-primitives-gate` |
 | `check-csrf-exempt` | `make check-csrf-exempt` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `csrf-exempt-gate` |
 | `check-commit-testimony` | `make check-commit-testimony` | hosted | — | `commit-testimony-gate` |
 | `check-project-contract-vintage` | `make check-project-contract-vintage` | local-serial, local-parallel, hosted, publish | 6 | `project-contract-vintage-gate` |
 | `frontend-proof` | `make frontend-proof` | publish, e2e-trigger | — | — |
 | `smoke-install` | `make smoke-install` | publish, e2e-trigger | — | — |
-| `check-gate-suites` | `make check-gate-suites` | local-serial, local-parallel, hosted | 7 | `check-gate-suites` |
+| `check-gate-suites` | `make check-gate-suites` | local-serial, local-parallel, hosted, publish | 7 | `check-gate-suites` |
 | `check-dependency-vulnerabilities` | `make check-dependency-vulnerabilities` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `dependency-vulnerabilities-gate` |
 | `check-security-static-analysis` | `make check-security-static-analysis` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `security-static-analysis-gate` |
 | `check-website-migration-smoke` | `make check-website-migration-smoke` | local-serial, local-parallel, hosted, publish | 7 | `website-migration-smoke-gate` |

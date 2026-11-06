@@ -481,6 +481,18 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "circular dependency among gates: 'gate-a', 'gate-b', 'gate-c' "
         "(gate-a -> gate-b -> gate-c -> gate-a)",
     ),
+    (
+        "publish_membership_omitted",
+        lambda: _mutated(
+            lambda d: (
+                d["gates"][0].__setitem__("required_contexts", ["local-serial", "hosted"]),
+                d["gates"][0]["bindings"].__setitem__("local_ci_stage", 3),
+            )
+        ),
+        "gates[0].required_contexts",
+        "gate[0] (gate-a) declares local and hosted contexts but not publish; "
+        "release_gates_policy.md requires the publish context for every local+hosted gate",
+    ),
     ("valid", lambda: _registry(), "", ""),
 )
 
