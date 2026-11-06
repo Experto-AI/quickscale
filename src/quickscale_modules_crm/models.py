@@ -242,11 +242,16 @@ class ContactNote(TenantModel):
         return f"Note on {self.contact} by {self.created_by}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Persist the note and refresh the contact's last-contacted timestamp.
+        """Persist the note and advance the contact's last-contacted timestamp.
 
         Uses ``Contact.all_objects`` to bypass TenantManager auto-scoping so the
         timestamp update works even when the tenant contextvar is not set (e.g.,
         admin/operator ``ContactNoteInline`` paths where no active org exists).
+
+        The update is one conditional statement that advances the timestamp only
+        when it is unset or older than this note. A delayed earlier note
+        therefore cannot move the contact's recency backwards behind a newer
+        note; editing an existing note leaves the timestamp untouched.
         """
         is_new = self._state.adding
         super().save(*args, **kwargs)
@@ -257,7 +262,9 @@ class ContactNote(TenantModel):
             return
 
         timestamp = self.created_at or timezone.now()
-        Contact.all_objects.filter(pk=contact_pk).update(last_contacted_at=timestamp)
+        Contact.all_objects.filter(pk=contact_pk).filter(
+            Q(last_contacted_at__isnull=True) | Q(last_contacted_at__lt=timestamp)
+        ).update(last_contacted_at=timestamp)
 
 
 class DealNote(TenantModel):
