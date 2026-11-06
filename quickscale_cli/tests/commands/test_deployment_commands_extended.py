@@ -58,12 +58,13 @@ class TestCheckUncommittedChangesStep:
 
     @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_project.check_uncommitted_changes")
-    def test_has_changes_cancel(self, mock_check, mock_confirm):
+    def test_has_changes_cancel(self, mock_check, mock_confirm, capsys):
         """Test with uncommitted changes, user cancels"""
         mock_check.return_value = (True, "M file.py")
         mock_confirm.return_value = False
-        with pytest.raises(SystemExit):
+        with pytest.raises(click.Abort):
             _check_uncommitted_changes_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
 
 
 # ============================================================================
@@ -123,12 +124,13 @@ class TestVerifyDependenciesStep:
 
     @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_project.verify_railway_dependencies")
-    def test_missing_deps_cancel(self, mock_verify, mock_confirm):
+    def test_missing_deps_cancel(self, mock_verify, mock_confirm, capsys):
         """Test missing deps, user cancels"""
         mock_verify.return_value = (False, ["gunicorn", "psycopg2-binary"])
         mock_confirm.return_value = False
-        with pytest.raises(SystemExit):
+        with pytest.raises(click.Abort):
             _verify_dependencies_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
 
 
 # ============================================================================
@@ -180,6 +182,38 @@ class TestCheckPoetryLockStep:
         mock_check.return_value = (False, "lock not found")
         mock_confirm.return_value = True  # continue anyway
         _check_poetry_lock_step()
+
+    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("click.confirm")
+    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    def test_fix_failure_user_aborts(self, mock_check, mock_confirm, mock_fix, capsys):
+        """A failed lock refresh followed by a decline is terminal."""
+        mock_check.return_value = (False, "outdated")
+        mock_confirm.side_effect = [True, False]  # fix? yes, continue? no
+        mock_fix.return_value = (False, "Failed to fix")
+        with pytest.raises(click.Abort):
+            _check_poetry_lock_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
+
+    @patch("click.confirm")
+    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    def test_declined_fix_then_abort(self, mock_check, mock_confirm, capsys):
+        """Declining the fix and then continuing without it is terminal."""
+        mock_check.return_value = (False, "outdated")
+        mock_confirm.side_effect = [False, False]  # don't fix, don't continue
+        with pytest.raises(click.Abort):
+            _check_poetry_lock_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
+
+    @patch("click.confirm")
+    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    def test_missing_lock_user_aborts(self, mock_check, mock_confirm, capsys):
+        """Declining after a missing lock file is terminal."""
+        mock_check.return_value = (False, "lock not found")
+        mock_confirm.return_value = False
+        with pytest.raises(click.Abort):
+            _check_poetry_lock_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
 
 
 # ============================================================================
@@ -266,15 +300,16 @@ class TestCheckAndUpgradeRailwayCli:
     @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
     def test_upgrade_fails_abort(
-        self, mock_get, mock_check, mock_upgrade, mock_confirm
+        self, mock_get, mock_check, mock_upgrade, mock_confirm, capsys
     ):
         """Test upgrade failure, user aborts"""
         mock_get.return_value = "3.0.0"
         mock_check.return_value = False
         mock_upgrade.return_value = False
         mock_confirm.return_value = False
-        with pytest.raises(SystemExit):
+        with pytest.raises(click.Abort):
             _check_and_upgrade_railway_cli()
+        assert "Deployment cancelled" in capsys.readouterr().out
 
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
     def test_no_version(self, mock_get):

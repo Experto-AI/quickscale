@@ -149,17 +149,18 @@ coverage:
 items:
   - id: deploy-cancellation-exit-code
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: J
     cost: ["defect", "ambiguity"]
     population: cli-commands
-    members_affected: ["push", "deploy-railway"]
+    members_affected: null
     rule_ref: "commands/interaction.py:10-18; user_manual.md:567"
-    check: {kind: conformance, state: proposed, model: contract-based}
-    handoff: ["tech"]
+    check: {kind: conformance, state: observed-in-source, model: contract-based}
+    handoff: []
     first_seen: "2026-11-03"
-    last_verified: "2026-11-04"
+    last_verified: "2026-11-06"
+    resolution: "SA350 (a) routes the push and deploy railway declines through the shared abort and adds the reviewed six-workflow terminal-cancellation suite; the focused CLI controls pass."
   - id: command-failure-exit-contract
     kind: rule-violation
     status: open
@@ -653,35 +654,33 @@ items:
 gaps:
   - {id: 32, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 34, state: open, evidence: observed-in-source, remedy: proposed}
-  - {id: 35, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 37, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 38, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 39, state: open, evidence: observed-in-source, remedy: proposed}
   - {id: 40, state: open, evidence: observed-in-source, remedy: proposed}
 counts:
-  confirmed_open: 5
+  confirmed_open: 4
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 52
-  open_enforcement_gaps: 7
+  open_enforcement_gaps: 6
   collisions: 0
 ```
 
-`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All five open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
+`verification: unknown` on a historical resolution preserves its lifecycle without pretending the declared guard passed. Current source observations and acceptance are separate. The v2 index now includes recovered historical IDs directly in items instead of a separate prior_census list; their original meanings and dates are preserved, and consumers must respect verification before counting them. No historical resolution is newly certified by reading an unrun test. All four open items have source-confirmed divergence and independent cold verification. The accepted item is excluded from open cost totals.
 
 ## 3. Summary table
 
-**Five unique confirmed open items**; overlapping cost totals: **defect 2, collision 0, tax 3, ambiguity 5**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Seven unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
+**Four unique confirmed open items**; overlapping cost totals: **defect 1, collision 0, tax 3, ambiguity 4**. One prior accepted item remains accepted. Fifty-two other prior IDs retain last-known `resolved` with `verification: unknown`; they are excluded from current confirmed totals. Six unique open enforcement gaps are listed in §7, including two retained gaps. Pending candidates and companion-only leads are separate.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
-|---|---|---|---|---:|---|
-| 1 `deploy-cancellation-exit-code` | rule-violation | J / cli-commands | defect, ambiguity | 2 / 6 workflows | open / high |
-| 2 `command-failure-exit-contract` | rule-violation | J / commands | defect, ambiguity | 1 / 17 commands; 2 deeper failure paths unknown | open / high for provider-error path |
-| 3 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
-| 4 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
-| 5 `module-manifest-absence-guidance` | rule-violation | O / authoring-guides | tax, ambiguity | 1 / 2 linked guides | open / high |
+|---|---|---|---:|---|
+| 1 `command-failure-exit-contract` | rule-violation | J / commands | defect, ambiguity | 1 / 17 commands; 2 deeper failure paths unknown | open / high for provider-error path |
+| 2 `http-api-shape` | rule-violation | H / json-collections | tax, ambiguity | 1 / 12 endpoints | open, reopened / high |
+| 3 `saas-workspace-selection-policy` | rule-violation | P / saas-selection-ui | tax, ambiguity | 2 / 2 selection surfaces | open / high |
+| 4 `module-manifest-absence-guidance` | rule-violation | O / authoring-guides | tax, ambiguity | 1 / 2 linked guides | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; change set not prescribed | accepted / source-confirmed |
 
-The leading item has directly reachable false-success exits across two operator workflows, affecting shell callers without requiring provider failure or a future invalid release. Billing's actual provider-failure exit is next. Publish-context coverage and first-organization creation are resolved (SA351, SA348 b) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
+Billing's actual provider-failure exit now leads the open set. Terminal cancellation, publish-context coverage and first-organization creation are resolved (SA350 a, SA351, SA348 b) and no longer contribute to the open set. No numerical severity or blast-radius estimate is invented.
 
 ## 4. Aspect sections
 
@@ -817,13 +816,11 @@ Public command membership is explicit: backups create, dr_adapter_call, pin, pru
 
 | Effective terminal decline / state | Members / count | Source |
 |---|---|---|
-| present abort / exit 1 | plan, apply, update, remove / 4 | `_plan_new_project.py:255`; `apply_support.py:206`; `_context.py:217`; `_module_update.py:1445,1472`; `remove_command.py:649`; `interaction.py:83` |
-| present normal return / exit 0 | push / 1 | `_module_push.py:115-118` |
-| present SystemExit(0) | deploy railway / 1 | `_deploy_steps.py:29,65,89,94,99`; direct callers `deployment_commands.py:135,142-143` |
+| present abort / exit 1 | plan, apply, update, remove, push, deploy railway / 6 | `_plan_new_project.py:159,255`; `apply_support.py:206`; `_context.py:218`; `_module_update.py:1445,1472`; `remove_command.py:682`; `_module_push.py:117`; `_deploy_steps.py:28,66,92,99,106,165`; `interaction.py:83` |
 
-**Already consistent:** noninteractive flags deliberately cover four workflows. **Item:** `deploy-cancellation-exit-code` (promoted prior lead, expanded to push). **Exceptions:** completed idempotent no-op apply is success, and declining an optional feature while continuing is not terminal cancellation. Railway's outdated-version refusal already exits 1; no blanket operator exception to cancellation meaning was found.
+**Already consistent:** the shared abort covers every terminal decline, and noninteractive flags deliberately cover four workflows. **Resolved:** `deploy-cancellation-exit-code` (SA350 a). **Exceptions:** completed idempotent no-op apply is success, and declining an optional feature while continuing is not terminal cancellation; the reviewed suite classifies those separately. No blanket operator exception to cancellation meaning was found.
 
-**Probe — incomplete prerequisite and decline:** dirty-tree, dependency and lockfile preflight branches can terminate deploy successfully without deployment. CLI tests explicitly pin some cancellations to zero. The test expectation is contradictory evidence, not an approved policy exception.
+**Probe (historical) — incomplete prerequisite and decline:** before SA350 (a), dirty-tree, dependency and lockfile preflight branches could terminate deploy successfully without deployment, and CLI tests pinned some cancellations to zero. The reviewed suite now rejects a zero terminal exit and accepts optional/no-op success.
 
 ### K — Observability semantics
 
@@ -947,15 +944,17 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ### Item 1: J — terminal cancellation must not report success
 
-**ID / kind / status:** `deploy-cancellation-exit-code` · rule-violation · open. Promotes the previous standalone lead and includes the additional push workflow. **Population/context:** six CLI terminal-cancellation workflows, Table J.2; two affected, four conforming, zero unknown for this named path.
+**ID / kind / status:** `deploy-cancellation-exit-code` · rule-violation · resolved 2026-11-06. Promoted the previous standalone lead and includes the additional push workflow. **Population/context:** six CLI terminal-cancellation workflows, Table J.2; two were affected, four conformed, zero unknown for this named path.
 
-**Difference and cost — defect, ambiguity.** A declined push returns normally; five declined deployment preflights exit zero. Shell callers using process status or `&&` can continue as though the requested operation completed. The recorded mapping is global in [user_manual.md:567](../technical/user_manual.md#43-planapply-commands) and `commands/interaction.py:10-18`; tests pinning zero do not establish a policy exception. No remote mutation is needed to reach these branches. `--yes` remains explicitly limited to four commands.
+**Post-snapshot resolution.** SA350 (a) routes the push confirmation and every deploy-railway terminal preflight through the shared abort, so a decline exits 1 with the command's cancellation message. `test_cli_terminal_cancellation.py` adds the reviewed six-workflow contract: it discovers every command-package confirm/input call site, requires a reviewed terminal/optional/action semantic case for each, proves the six workflows are registered commands, and exercises a terminal decline plus the optional/no-op distinctions; the focused CLI suite passes.
+
+**Difference and cost — defect, ambiguity (historical).** A declined push returned normally; five declined deployment preflights exited zero. Shell callers using process status or `&&` could continue as though the requested operation completed. The recorded mapping is global in [user_manual.md:567](../technical/user_manual.md#43-planapply-commands) and `commands/interaction.py:10-18`; tests pinning zero did not establish a policy exception. No remote mutation was needed to reach these branches. `--yes` remains explicitly limited to four commands.
 
 **Declared/recommended rule (existing):** Every terminal operator cancellation of a QuickScale CLI operation exits 1. Completed idempotent no-ops exit 0; declining an optional feature while continuing is not terminal cancellation. Usage errors retain 2. No alternative convention is proposed for this settled meaning.
 
-**Enforcement:** source tests `test_cli_non_interactive.py:96,244` validate the shared helper/update; `commands/test_module_commands.py:2760` and `test_deployment_commands.py:761` contradict it for push/deploy. Proposed contract-based terminal-cancellation suite discovers registered commands and requires a reviewed case for each proceed gate; command discovery alone cannot infer the semantic difference between optional choices and cancellation. Reject: terminal decline returns 0. Accept: completed/no-op 0, terminal decline 1, usage error 2. State: existing controls observed-in-source; new suite proposed, unrun; gap 35.
+**Enforcement:** `test_cli_terminal_cancellation.py` requires every prompt call site to carry a reviewed semantic case and exercises each of the six terminal declines; the behavioural cases assert the aborted exit, while completed/no-op 0 and usage error 2 keep their existing controls. Command discovery alone cannot infer the semantic difference between optional choices and cancellation, so the reviewed registry holds that classification. State observed-in-source; gap 35 closed.
 
-**Migration / acceptance:** CLI maintainer role changes both callbacks or uses equivalent shared abort behavior, updates contradictory tests and documents exit-status change for scripts. No name/data migration; do not revert successful no-op handling. Acceptance: all six terminal cases plus positive exceptions produce the stated codes in a future authorized run. **Confidence:** high; independently verified callbacks, catches, callers, tests, and declared scope. **Hand-off:** technical, linked live false-success defect.
+**Migration / acceptance:** the CLI owner changed both callbacks to the shared abort, replaced the contradictory zero-exit tests, and documented the scripting change in the user manual and changelog. No name/data migration; successful no-op handling is unchanged. Acceptance: the six terminal cases plus positive exceptions produce the stated codes; the focused CLI suite supplied that evidence on 2026-11-06. **Confidence:** high; independently verified callbacks, catches, callers, tests, and declared scope. **Hand-off:** none — resolved.
 
 ### Item 2: J — failed provider reconciliation needs a failed final status
 
@@ -1033,9 +1032,8 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 ## 6. Proposed rules
 
-No new behavioral convention is proposed: the five open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
+No new behavioral convention is proposed: the four open items audit existing recorded rules. The paste-ready statements in §5 restate applicability and explicit exceptions for compliance. The following are **proposed enforcement policies**, not team decisions:
 
-- Classify and check terminal CLI cancellation separately from optional choices and completed no-ops, across registered commands.
 - A batch may preserve independent success while reporting aggregate operational failure; tests must distinguish provider failure from a valid business blocker.
 - Discover/classify first-class collection GETs and verify paging outcomes, rather than validating only paginator declarations that happen to exist.
 - Require theme review/tests to bind ordinary-user organization controls to the recorded membership policy.
@@ -1043,22 +1041,22 @@ No new behavioral convention is proposed: the five open items audit existing rec
 
 ## 7. Enforcement gaps
 
-**Seven unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 36 is closed with passing schema and projection controls, and gap 41 closes with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
+**Six unique open rule/check gaps**, no multiplication by affected member. Each open gap is `observed-in-source` and its remedy/control is `proposed`; no open proposed control is a passed guard. Gap 35 is closed with the reviewed terminal-cancellation suite, gap 36 with passing schema and projection controls, and gap 41 with the shared creation guard and its focused controls. Existing rule 40 partition coverage is not proof every semantic clause is held.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
 | 32 | open, retained | `test_cli_non_interactive.py:41-56` handlists 15 prompt-owning files; new files need explicit list edits. Discover the four automated command call trees or require reviewed prompt-owner inclusion; reject an unlisted automated prompt, accept equivalent manifest default handling and separately scoped operator commands | Standalone enforcement weakness |
 | 34 | open, retained | Doc phrasing check discovers only A-marked authority docs, not all 40 content docs. Discover tracked docs plus documented directory/include exceptions; reject an orphan, accept releases directory and agent include | Historical planning-naming-doc-unindexed |
-| 35 | open | Cancellation tests assert both 1 and 0 for equivalent terminal cancellation; no six-workflow contract control. Reject zero terminal exits, accept optional declines/no-op success | deploy-cancellation-exit-code |
+| 35 | closed | The reviewed six-workflow contract discovers every prompt call site and requires a terminal/optional/action semantic case. It rejects an unclassified prompt, an unregistered workflow and a zero terminal exit, while accepting optional declines/no-op success | deploy-cancellation-exit-code |
 | 36 | closed | The registry schema rejects a local+hosted omission before projection; accepting controls cover all-four membership and valid single-context gates, and both formerly omitted commands run in the publish workflow | publish-context-conformance |
 | 37 | open | Pagination checks validate only declared classes/attributes; omission passes. Discover collection roles and test empty-past-end, accept composite documents | http-api-shape |
 | 38 | open | Raised-type syntax check cannot detect provider error flattened into success. Test final batch status with later progress and valid business outcomes | command-failure-exit-contract |
 | 39 | open | No located semantic guide-review control rejects the obsolete manifest compatibility claim. Named admission-contract review must hold the meaning | module-manifest-absence-guidance |
 | 40 | open | UI tests require ordinary switcher rendering in conflict with the recorded decision. Bind tests/review to policy with onboarding/operator positive controls | saas-workspace-selection-policy |
 
-Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gap 36 closed on 2026-11-06 with passing schema and projection controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
+Historical closed gaps 21,22,23,25,26,28,29,30,31 retain last-known closure with current acceptance unknown; source rechecks are recorded in scratch/history. Gaps 35 and 36 closed on 2026-11-06 with passing focused controls. Gap 41 closes with the 2026-11-06 shared creation guard and its focused controls; its full-suite acceptance is recorded in the reconciliation log. Duplicate old gap 30 is one gap, not two. Gap 33's former unread-content-check claim is no longer true: `adoption_checks.py:192-220`, `adoption_verification.py:197,237`, and CLI recorder/preflight/confirmation/postwrite consumers hold that source path; retain closure without claiming a run. New gaps 37/38 are different clauses from historical published-gate/computed-dispatch gaps 25/21.
 
-Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these seven.
+Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-conventions`; the aggregate lists that job. Registry stations generate local/hosted/publish projections. Actual required branch statuses are unknown. No broad waiver or ignored run is inferred merely because this audit did not execute a station. The runtime-package equality detector's possible inverse-set omission is pending wider guard tracing and is not counted among these six.
 
 ## 8. Consistent by design
 
@@ -1078,10 +1076,9 @@ Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-con
 
 ### To the technical audit — linked live defects
 
-- **deploy-cancellation-exit-code:** push/deploy terminal refusal reports success; Table J.2 and Item 1 provide verified source context and future acceptance. Preserves/promotes the prior standalone lead. No command was invoked.
 - **command-failure-exit-contract:** actual provider lookup failure is printed but process completion remains successful; Table J.1 and Item 2. Preserve useful batch progress and distinguish business blockers from provider errors. Source test evidence only.
 
-`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage was a policy/latent guard hazard, not a demonstrated bad artifact, and SA351 now closes it. The remaining items stay coherence items without pretending technical incidents were reproduced.
+`http-api-shape` establishes a shared documented caller-contract violation, but no current bespoke org UI crash was shown. Publish-context coverage and terminal cancellation were policy/latent guard hazards, not demonstrated bad artifacts, and SA351 and SA350 (a) now close them. The remaining items stay coherence items without pretending technical incidents were reproduced.
 
 ### To the architectural audit — structural roots / standalone leads
 
@@ -1186,9 +1183,10 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 | 2026-11-04 — `ticket-ids-in-shipped-source` | unverified — prior resolved retained; rule 29 source detector; whole-language/source acceptance unavailable; original last_verified unavailable |
 | 2026-11-04 — `constraint-purpose-tokens` | unverified — prior resolved retained; approved abstract/concrete naming and controls; all-name token recount unrun; original last_verified unavailable |
 | 2026-11-04 — `contract-vintage-identity` | unverified — prior resolved retained; four module vintage IDs and 73-step namespace inspected; adoption/rollback unrun; original last_verified unavailable |
+| 2026-11-06 — `deploy-cancellation-exit-code` | resolved — push and deploy railway terminal declines use the shared abort; the reviewed six-workflow suite and focused CLI controls pass; original last_verified "2026-11-04" |
 | 2026-11-06 — `publish-context-conformance` | resolved — SA351 added both publish memberships and metadata; the schema implication, projection currency, gate-suite, and roadmap controls pass; both commands are in the tagged publish path |
 
-New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `publish-context-conformance` and `saas-organization-creation-cardinality` are recorded in §12.
+New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance` and `saas-organization-creation-cardinality` are recorded in §12.
 
 ### Retained historical reconciliation (verbatim archival context)
 

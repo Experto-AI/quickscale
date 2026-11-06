@@ -138,6 +138,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **CRM lists batch their related reads.** Company, stage, contact and deal lists keep their
     declared relation plan, annotate same-organization counts and deal-owner membership, and read
     tags from the scoped prefetch cache, so a page's query count stays flat as it grows to 50 rows.
+  - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
+    report a failed status when the operator declines a preflight or confirmation prompt, matching
+    the documented CLI contract; an optional choice or a completed no-op still succeeds.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

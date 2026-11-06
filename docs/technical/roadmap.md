@@ -113,8 +113,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          C          D           E            F            G           H            I            J*     K*      L*     M
 Track 1: SA353 ───► SA358 ────► SA348(c) ──► SA349 ─────► SA360 ────► SA339(b1)* ─────────────────────────────────► SA361
 Track 2: ✓SA348(b) ──────────► ✓SA354(a) ──► SA354(b) ──► SA355 ────► SA356(a) ──► SA356(b) ──► SA339(b2)*
-Track 3:                       ✓SA347(b) ──► SA350(a) ──► SA350(b) ─► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
-Next ready work: SA353 (track 1), SA354 (b) (track 2), SA350 (a) (track 3)
+Track 3:                       ✓SA347(b) ──► ✓SA350(a) ──► SA350(b) ─► SA357 ─────► SA359 ─────────────── SA339(c1)* ► (c2)*
+Next ready work: SA353 (track 1), SA354 (b) (track 2), SA350 (b) (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -131,7 +131,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|
 | 1 | SA353 → SA358 → SA348 (c) → SA349 → SA360 → SA339 (b1)* → SA361 | SA348 (c) ← SA348 (b) ✓; SA360 ← track 3 DR changes; SA361 ← all required | SA359, SA339 (b2), SA339 (c2) | Orgs manifests/API/theme handed SA348 → SA349; `dr_engine/primitives.py` borrowed from track 3; owns roadmap/CHANGELOG at closeout |
 | 2 | ✓ SA348 (b) → ✓ SA354 (a) → SA354 (b) → SA355 → SA356 (a) → SA356 (b) → SA339 (b2)* | SA339 (b2) ← SA339 (b1) | SA348 (c), SA339 (c1) | Social tests while SA350 (b) owns billing command tests |
-| 3 | ✓ SA347 (b) → SA350 (a) → SA350 (b) → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
+| 3 | ✓ SA347 (b) → ✓ SA350 (a) → SA350 (b) → SA357 → SA359 → SA339 (c1)* → SA339 (c2)* | SA359 ← SA358; SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA360 | SA360, SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
@@ -139,7 +139,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|---|---|
 | 1 | SA353 | yes: no predecessors | yes | after optional-form schema and browser controls pass | after review, serialized queue | — |
 | 2 | SA354 (b) | yes: SA354 (a) merged | yes | after note-recency interleaving controls pass | after review, serialized queue | — |
-| 3 | SA350 (a) | yes: SA347 merged | yes | after cancellation controls pass | after review, serialized queue | — |
+| 3 | SA350 (b) | yes: SA350 (a) merged | yes | after provider batch completion controls pass | after review, serialized queue | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -162,7 +162,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA354 (a) ✓ | tech `crm-list-n-plus-one` | 2-full | 2 | SA348 (b) | E |
 | SA349 | coherence `http-api-shape`; gap 37 | 2-full | 1 | SA348 (c) | F |
 | SA354 (b) | tech `crm-contact-timestamp-regresses` | 2-full | 2 | SA354 (a) | F |
-| SA350 (a) | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
+| SA350 (a) ✓ | coherence `deploy-cancellation-exit-code`; gap 35 | 2-full | 3 | — | F |
 | SA360 | tech `dr-password-whitespace-stripped` | 1 | 1 | SA349 | G |
 | SA355 | tech `publication-model-bounds` | 2-full | 2 | SA354 (b) | G |
 | SA350 (b) | coherence `command-failure-exit-contract`; gap 38 | 2-full | 3 | SA350 (a) | G |
@@ -370,9 +370,7 @@ a finding closes after its last slice, not its first.
 
 - [ ] **SA350 — Make terminal CLI and batch outcomes truthful. Tier 2-full; Track 3.**
   **Scope:** separate outcome families with their own controls, following existing rules.
-  - (a) **Terminal cancellation.** Discover registered proceed gates with reviewed semantic cases,
-    including optional decline-and-continue exceptions; replace contradictory zero-exit tests and
-    document the scripting change. Mocked remote effects only; never push or deploy.
+  - [x] (a) **Terminal cancellation.**
   - (b) **Provider batch completion.** Retain later organization progress and the summary, then raise
     `CommandError` for actual operational errors. Inspect the two unknown forms helper boundaries
     before claiming all seventeen commands conform; report unrelated defects separately.

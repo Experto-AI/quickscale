@@ -758,7 +758,7 @@ class TestRailwayCommand:
 
             result = runner.invoke(railway, ["--project-name", "myapp"], input="n\n")
 
-            assert result.exit_code == 0
+            assert result.exit_code == 1
             assert "You have uncommitted changes" in result.output
             assert "Deployment cancelled" in result.output
 
@@ -836,7 +836,7 @@ class TestRailwayCommand:
                             railway, ["--project-name", "myapp"], input="n\n"
                         )
 
-                        assert result.exit_code == 0
+                        assert result.exit_code == 1
                         assert "Missing required Railway dependencies" in result.output
                         assert "gunicorn" in result.output
                         assert "Deployment cancelled" in result.output
@@ -931,7 +931,7 @@ class TestRailwayCommand:
 
                 result = runner.invoke(railway, input="n\nn\n")
 
-                assert result.exit_code == 0
+                assert result.exit_code == 1
                 assert "poetry.lock is inconsistent" in result.output
                 assert "Deployment cancelled" in result.output
 
