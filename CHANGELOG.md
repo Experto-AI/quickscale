@@ -144,6 +144,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.
+  - **Publication fields are bounded before persistence.** Blog and listing publish requests
+    validate titles, tag names, featured-image alt text, locations and generated slugs against
+    their model-declared lengths and answer a shaped `400` field error instead of a failed
+    database write; a duplicate slug still answers `409`.
   - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
     report a failed status when the operator declines a preflight or confirmation prompt, matching
     the documented CLI contract; an optional choice or a completed no-op still succeeds.

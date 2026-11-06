@@ -20,6 +20,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
+from django.db.models import Model
 from django.utils.text import slugify
 
 from .exceptions import (
@@ -47,6 +48,33 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def _declared_max_length(model: type[Model], field_name: str) -> int | None:
+    """Return a model field's declared maximum length, if it declares one."""
+    max_length = getattr(model._meta.get_field(field_name), "max_length", None)
+    return max_length if isinstance(max_length, int) else None
+
+
+def _max_length_error(max_length: int) -> str:
+    """Return the shared field error for a value above its model bound."""
+    return f"Must be {max_length} characters or fewer"
+
+
+def _generated_slug_error(
+    slug: str,
+    *,
+    model: type[Model],
+    field_name: str,
+    source_field: str,
+) -> dict[str, str] | None:
+    """Return a field error when a generated slug exceeds its model bound."""
+    max_length = _declared_max_length(model, field_name)
+    if max_length is not None and len(slug) > max_length:
+        return {
+            source_field: (f"Must generate a slug of {max_length} characters or fewer")
+        }
+    return None
 
 
 def _parse_price(price: Any, errors: dict[str, str]) -> Decimal | None:
@@ -84,6 +112,10 @@ def create_published_listing_from_payload(
         errors["title"] = "This field is required"
     elif not slugify(title.strip()):
         errors["title"] = "Must include at least one letter or number"
+    else:
+        title_max_length = _declared_max_length(Listing, "title")
+        if title_max_length is not None and len(title.strip()) > title_max_length:
+            errors["title"] = _max_length_error(title_max_length)
 
     description = payload.get("description")
     if not isinstance(description, str) or not description.strip():
@@ -92,6 +124,13 @@ def create_published_listing_from_payload(
     location = payload.get("location")
     if location is not None and not isinstance(location, str):
         errors["location"] = "Must be a string"
+    elif isinstance(location, str):
+        location_max_length = _declared_max_length(Listing, "location")
+        if (
+            location_max_length is not None
+            and len(location.strip()) > location_max_length
+        ):
+            errors["location"] = _max_length_error(location_max_length)
 
     price = payload.get("price")
     parsed_price = _parse_price(price, errors) if price is not None else None
@@ -102,6 +141,14 @@ def create_published_listing_from_payload(
     title_text = str(title).strip()
     description_text = str(description).strip()
     generated_slug = slugify(title_text)
+    slug_error = _generated_slug_error(
+        generated_slug,
+        model=Listing,
+        field_name="slug",
+        source_field="title",
+    )
+    if slug_error is not None:
+        raise ListingPublishValidationError(slug_error)
 
     if Listing.objects.filter(organization=organization, slug=generated_slug).exists():
         raise ListingPublishConflictError("Listing already exists for generated slug")
