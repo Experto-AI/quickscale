@@ -31,7 +31,11 @@ the `qs` naming for the whole product, frontend and backend
 2026-11-07 (fifth round, section 7): custom template tags as the partial syntax, oklch tokens,
 kit packaging (generator-managed CSS copy + `quickscale_ui` package for partials and tags), the
 extension model (template blocks and overriding, plus nav/header slots), and one release built in
-two verified phases. No runtime behavior or template was changed.
+two verified phases. Decided 2026-11-07 (sixth round, section 7): the one-release cut is
+confirmed; kit widgets are hand-written Alpine on native HTML against a WAI-ARIA + axe bar; icons
+through a `{% qs_icon %}` tag inlining Lucide SVGs; dark mode in `localStorage` with an inline head
+script (no cookie); and one htmx rulebook built on `django-htmx`. No runtime behavior or template
+was changed.
 
 **2026-11-07: SA241 rewritten.** `decisions.md` § Frontend Rendering Decisions now states this
 base (templates first, full HTML public pages), and the approved frontend stack is updated. The
@@ -134,7 +138,7 @@ component layer of their own. Django templates can share the tokens but not the 
 |---|---|---|
 | Frontend Rendering Decisions, Decision 1 (SA241) | New application and public pages are React surfaces; module Django pages stay Django until an SA154 item promotes them to React; ❌ a second frontend stack or design source | All pages, public and logged-in, are templates; module pages move onto `ui/` partials instead of being promoted to React; the existing SPA screens are rewritten as templates; React only inside islands. "One design source" is redefined as tokens + CSS component classes (section 1) |
 | Frontend Rendering Decisions, Decision 2 (SA241) | Public catalog and detail pages stay React; Django fills head + crawler summary; ❌ Django-rendered property pages that replace the React surface | Django-rendered catalog and detail pages replace the React surface; the summary becomes the page. Decision 2's rejection of build-time prerender (stale snapshot) still holds and matches build-time prerender being in reserve |
-| Approved frontend stack | React 19+, Vite, shadcn/ui, Tailwind, React Router 7, …; adding or swapping a frontend dependency needs a decision entry; pins in `implementation_contract.md` | Entries for htmx, Alpine.js, vendored Basecoat, `django-vite`, and the Tailwind 4 pin |
+| Approved frontend stack | React 19+, Vite, shadcn/ui, Tailwind, React Router 7, …; adding or swapping a frontend dependency needs a decision entry; pins in `implementation_contract.md` | Entries for htmx, `django-htmx`, Alpine.js (+ `@alpinejs/focus`), Lucide SVGs (`lucide-static`, vendored), `django-vite`, and the Tailwind 4 pin |
 | Blog module scope boundary | Open Graph and JSON-LD are out of scope for the blog module | Blog SEO metadata through the SEO head (`seo_head`) and `BlogPosting` JSON-LD |
 | SA154 roadmap item | Promote property/React pages only for a concrete consumer | The promotion direction reverses: pages move to templates, not to React |
 
@@ -412,11 +416,9 @@ Rendering per request keeps content fresh; caching keeps it cheap. Not designed 
 - **Vary headers the base introduces:**
   - `Vary: HX-Request` on any view that returns a fragment to htmx and a full page otherwise;
     without it a CDN serves fragments as pages.
-  - **Dark-mode cookie (step 13) conflicts with CDN caching:** setting `<html class="dark">`
-    from a cookie means `Vary: Cookie`, which makes public pages effectively uncacheable at a
-    CDN. Options: for anonymous responses, set the class with the inline bootstrap script only
-    (one cache entry); or key the cache on the theme cookie value alone (two entries). Open
-    decision (section 7).
+  - **Dark mode adds no Vary** (decided, sixth round): the preference lives in `localStorage`
+    and an inline head script sets `<html class="dark">`, so every visitor gets the same cached
+    page. No theme cookie, no `Vary: Cookie`.
   - Language: with `i18n_patterns` the language is in the URL, so no `Vary: Accept-Language`.
 - **Static assets:** hashed filenames from Vite's manifest (`django-vite`) and Django's
   `ManifestStaticFilesStorage`, served with long-lived immutable caching (WhiteNoise or CDN).
@@ -429,7 +431,7 @@ Sources read 2026-11-07.
   `/case-studies/:slug`, `/contact`, `/links` (about 900 lines of TSX). Content is static
   (`data/siteContent.ts`); the `motion` library is imported only by the authenticated
   `Dashboard.tsx`, so public pages use CSS transitions only; dark mode is a persisted zustand
-  store (becomes the step 13 cookie). Plain templates plus Alpine cover it. Its planned blog is the
+  store (maps directly onto step 13's `localStorage` preference). Plain templates plus Alpine cover it. Its planned blog is the
   blog module's templates as they are; case studies can become blog posts or follow the same
   pattern.
 - **bap-web:** public pages are home, property list with search, property detail with gallery,
@@ -497,8 +499,8 @@ Other pieces the SPA brought that need a template-side answer:
 - **The QuickScale seam** (`quickscaleSeam.*`, `renderQuickScaleRoot`): the SPA's extension
   points for downstream apps become template blocks, `{% include %}` slots, and template
   overriding.
-- **Client stores** (`stores/themeStore.ts`): dark mode moves to the cookie and inline script
-  (step 13); other client state lives in Alpine components or the URL.
+- **Client stores** (`stores/themeStore.ts`): dark mode moves to `localStorage` and the inline
+  head script (step 13); other client state lives in Alpine components or the URL.
 - **Analytics** (`lib/analytics.ts`, PostHog): page views come from a script in `base.html`;
   events from Alpine or island code.
 - **SPA tests** (`e2e/`, Vitest): page tests become Django view tests plus Playwright against
@@ -531,9 +533,12 @@ experto-ai-web), both small, so a gradual path is not worth its cost.
    (with table, migration-history, content-type, permission, and RLS migrations), settings and
    env vars to `QS_*`, repo tooling to `_QS_*` or make variables.
 1. **Spike: kit widgets.** Build button, card, badge, and an Alpine dropdown in our own kit;
-   compare the look against shadcn and check axe and keyboard behavior. Outcome: the widget
-   pattern (Alpine `x-data` component + `@alpinejs/focus`) every other widget copies, and an
-   effort estimate for the remaining widgets.
+   compare the look against shadcn and check axe and keyboard behavior. Widgets use native
+   `<dialog>`, `popover`, and `<details>` first, then hand-written Alpine + `@alpinejs/focus`;
+   Pines UI (MIT) may serve as reference code, rewritten to the kit classes (decided, sixth
+   round). **Exit bar:** each widget passes its WAI-ARIA Authoring Practices keyboard pattern and
+   axe. Outcome: the widget pattern every other widget copies, and an effort estimate per
+   remaining widget.
 2. **CSS build and template scanning.** Add the project `templates/`, each embedded
    `modules/<name>/` folder, and `src/islands/` to Tailwind 4's `@source` list, written by the
    generator from the module list (relative paths; embedded modules are not pip packages). Kit
@@ -557,7 +562,10 @@ experto-ai-web), both small, so a gradual path is not worth its cost.
    the inline `<style>` in `base.html.j2` with the header, main, and alert partials. Add a form
    renderer (Django `FORM_RENDERER` with field templates built on the partials, so `{{ form }}`
    and `{{ field.as_field_group }}` come out styled) unless a forms library is chosen instead
-   (section 7). Set htmx CSRF headers once in `base.html`.
+   (section 7). Set htmx CSRF headers once in `base.html`. Add the `{% qs_icon %}` tag (Lucide
+   SVGs vendored from `lucide-static` into `quickscale_ui`, inlined, `currentColor`). Add the
+   htmx rulebook on `django-htmx` (section 7, sixth round): helpers for the response
+   conventions, the `#qs-messages` out-of-band region, and one test helper.
 5. **Head, sitemaps, and public entry (SEO head + public entry).** One `seo_head` partial in the
    new `base.html` fills `<title>`, meta description, Open Graph, canonical, and JSON-LD per route
    from module data. The SA241 Decision 2 head fill lives in the SPA document that the release
@@ -589,9 +597,10 @@ experto-ai-web), both small, so a gradual path is not worth its cost.
     `{% island %}` tag, `django-vite` loading per page, shadcn components edited to use the
     component classes, and one documented example island.
 13. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
-    `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in a cookie;
-    the toggle is an Alpine component. Resolve the CDN caching conflict first (section 4,
-    Caching).
+    `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in
+    `localStorage` (default: the OS setting); an inline head script with a CSP nonce sets
+    `.dark` before first paint; the toggle is an Alpine component. No cookie, so caching is
+    unaffected (decided, sixth round).
 14. **Drift guard.** Playwright snapshots of header, card, button set, alert, and form fields
     rendered by the partials and by the shadcn components used in islands, plus axe
     accessibility checks and keyboard-flow checks for dialog, dropdown, and tabs; a conventions
@@ -649,7 +658,7 @@ less shared.
 | Area | What the base covers | What's missing |
 |---|---|---|
 | UI kit | Own kit, Tailwind 4, island shadcn edited to the kit classes (all decided) | Widget spike (step 1) not run |
-| Caching | Direction in section 4 (CDN headers, signal invalidation, fragment cache, hashed assets) | Not designed; dark-mode cookie vs CDN unresolved; invalidation dependency tracking (index, tags, sitemap) |
+| Caching | Direction in section 4 (CDN headers, signal invalidation, fragment cache, hashed assets) | Not designed; invalidation dependency tracking (index, tags, sitemap). Dark mode no longer affects caching (sixth round) |
 | Forms | Step 4 form renderer direction | Renderer vs crispy-forms / widget-tweaks undecided |
 | Accessibility | The drift guard adds axe and keyboard checks | Non-Radix template widgets; no target level (WCAG 2.2 AA?) recorded |
 | API layer | Optional thin adapter over services (section 4) | Which modules keep logic outside services today; DRF vs django-ninja; deprecation path for downstream callers |
@@ -721,6 +730,24 @@ shape the rest.
 - **Release cut:** one breaking release, built and verified in two phases: phase 1 the naming
   migration (step 0) green on its own, phase 2 the frontend (steps 1–16).
 
+**Decided 2026-11-07 (sixth round)**
+
+- **Release cut confirmed:** one breaking release, two verified phases (naming, then frontend).
+  Splitting into two releases was weighed again and rejected.
+- **Kit widgets:** native `<dialog>`/`popover`/`<details>` first, then hand-written Alpine +
+  `@alpinejs/focus`; Pines UI (MIT) only as reference code, rewritten to the kit classes. Bar:
+  each widget passes its WAI-ARIA Authoring Practices keyboard pattern and axe (step 1).
+- **Icons:** `{% qs_icon "name" %}` inlines a Lucide SVG (vendored from `lucide-static` in
+  `quickscale_ui`), styled with `currentColor`; same icon set as island `lucide-react`.
+- **Dark mode:** preference in `localStorage`, defaulting to the OS setting; an inline head
+  script (nonce) sets `.dark` before paint; no cookie, so public pages stay one cache entry.
+- **htmx rulebook, built on `django-htmx`:** one documented set of response conventions
+  (redirect after a successful POST via `HX-Redirect`; messages swapped out-of-band into one
+  `#qs-messages` region; 401/403 on an htmx request redirects to login instead of rendering it
+  inside the fragment; invalid forms re-render the form fragment with 422; error pages replace
+  the whole body), helpers in `quickscale_ui`, and one shared test helper. Modules do not invent
+  their own. Exact rule text is written in step 4.
+
 **Decide when the step comes**
 
 - API framework: modules use DRF today; [headless-theme.md](headless-theme.md) recommends
@@ -730,7 +757,6 @@ shape the rest.
   widget-tweaks.
 - Island bundle budget (React + shadcn edited to the kit classes is decided).
 - Caching: CDN in front by default or `cache_page` only; invalidation granularity on publish.
-- Dark mode vs CDN: inline script only, or a cache key on the theme cookie.
 - Testing pattern for htmx views (full vs partial response, `HX-Request` branch) in module test
   suites.
 - Visual diff threshold and which browsers to snapshot.
@@ -836,7 +862,12 @@ becomes a hard requirement.
 | HSL or hex tokens | Keep HSL triplets, or plain hex/RGB | Decided 2026-11-07: `oklch()`, matching shadcn on Tailwind 4 |
 | Kit CSS via Docker reorder, npm package, or project-only kit | Node reads site-packages; a second npm package; no package | Decided 2026-11-07: managed theme file under the managed-file hash guard |
 | Registry extension API | `register_nav_item()`-style hooks replacing the seam | Decided 2026-11-07: template blocks and overriding, plus nav/header slots only |
-| Two releases or interleaved work | Naming release first, frontend second; or both mixed | Decided 2026-11-07: one release, two verified phases |
+| Two releases or interleaved work | Naming release first, frontend second; or both mixed | Decided 2026-11-07: one release, two verified phases; reconfirmed in the sixth round |
+| Widgets on Basecoat JS or React islands | Basecoat's vanilla widget JS, or every dropdown/select/tabs as a Radix island | Decided 2026-11-07 (sixth round): Basecoat JS is a third behavior tool; islands for common widgets put React on nearly every page |
+| Pines UI as a dependency | Use an Alpine component collection as-is | Decided 2026-11-07 (sixth round): reference code only; its markup and accessibility need rewriting to the kit anyway |
+| Icon sprite or icon font | Vite-built SVG sprite with `<use href>`; or an icon font | Decided 2026-11-07 (sixth round): inline SVG tag; sprite adds a build step and CDN/cross-origin issues, fonts have accessibility and rendering problems |
+| Dark-mode cookie | Theme cookie read by Django (`Vary: Cookie`), or a cache key on the cookie value | Decided 2026-11-07 (sixth round): `localStorage` + inline head script; a cookie breaks or complicates CDN caching for no gain |
+| Per-module htmx handling | Each module picks its own redirect, messages, and error behavior | Decided 2026-11-07 (sixth round): one rulebook on `django-htmx` |
 | Component-to-partial compiler | Compile React components into Django **partials** at build time, as a separate tool | Presentational components only; superseded by the JSX-to-template compiler (now in reserve) |
 
 ### Record: UI kit comparison (decided 2026-11-07: our own kit)
