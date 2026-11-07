@@ -934,7 +934,10 @@ surface.
 ### Frontend Theme Source De-Specialization {#frontend-theme-despecialization-dormant-files}
 
 Applies to the shipped SPA until the templates-first migration release, which removes the
-`window.__QUICKSCALE__` seam in favor of template blocks and island `data-props`.
+`window.__QUICKSCALE__` seam. Its replacement (decided 2026-11-07): `base.html` named blocks
+(`head_extra`, `header`, `nav`, `content`, `footer`, `scripts`), normal template overriding, nav
+items from a setting, nav/header include slots for modules, and island `data-qs-props`
+([design_system.md](design_system.md#templates)).
 
 **Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on
 the same theme version. Project- and module-specific facts flow only through the existing

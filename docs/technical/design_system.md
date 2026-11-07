@@ -9,7 +9,7 @@ React islands. The proposal that led here, the options weighed, and the open wor
 planning doc; this file holds only rules someone can violate.
 
 **Scope and transition:** these rules bind every Django template and every island that a change
-adds or edits, from the release that ships `quickscale_ui` (planning step 5); until then they bind
+adds or edits, from the release that ships `quickscale_ui` (planning step 4); until then they bind
 new templates only where the kit already provides the component. The rules about behavior
 libraries, island runtime, and module stylesheets bind from 2026-11-07. Which pages are templates and where React runs is decided in
 §[Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241). Existing
@@ -31,6 +31,15 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
   component source, and Basecoat's MIT-licensed CSS MAY be copied as a starting point.
 - ✅ The CSS build is Tailwind 4. Kit partials use only kit component classes, never Tailwind
   utilities, so the build never scans the installed kit package.
+- ✅ Design tokens in `design/tokens.css` hold `oklch()` values under shadcn's token names,
+  matching shadcn on Tailwind 4 (decided 2026-11-07). Emails resolve them to literal colors at
+  build time.
+- ✅ `quickscale_ui` ships the `ui/` partials and template tags. The kit stylesheet is a managed
+  theme file in the project's `frontend/`, rendered by `quickscale apply`/`update` under the
+  managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)).
+- ✅ Layout partials (header, footer, main) style themselves with their own component classes
+  (`.qs-header`, …), like every other kit partial.
+- ❌ HSL-triplet or hex values in `design/tokens.css`; a hand edit to the managed kit stylesheet.
 - ✅ Every name the kit or a module puts in the browser carries the `qs` prefix: classes
   `qs-<component>[-<variant>]` and `qs-<module>-<thing>`, custom elements `qs-<name>`, data
   attributes `data-qs-<name>`, events `qs:<module>:<event>`, Alpine components `qs<Name>`, one
@@ -45,6 +54,14 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 - ✅ A module or theme template renders a component (button, card, badge, alert, form field,
   dialog, dropdown, tabs, pagination, header, footer, flash message) only through the kit's
   `ui/` template tags.
+- ✅ Kit components are custom template tags in the kit's tag library: they validate variant
+  names and fail loudly, and pass `hx-*`/`x-*` attributes through one shared `attrs` argument.
+  Django template partials (`{% partialdef %}`) render htmx fragments; plain `{% include %}` is
+  used only for leaf parts (icons).
+- ✅ Downstream projects customize pages through `base.html`'s named blocks and normal template
+  overriding; nav items come from a setting; modules add header or nav entries only through
+  `base.html`'s `ui_slot` include slots.
+- ❌ django-cotton, django-components, Jinja2 macros, or a registry API for extending pages.
 - ✅ Tailwind utilities MAY be used in templates for layout and spacing.
 - ✅ A module stylesheet carries content styling only (for example prose inside a blog post).
 - ❌ A component class name (`.qs-btn`, `.qs-card`, …) or a third-party kit class written directly in a
