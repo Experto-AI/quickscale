@@ -113,9 +113,13 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
 - **`frontend_resources`.** On `headless`, skip `quickscaleSeam.hooks.ts`. Later, export the same
   contract as OpenAPI so external frontends get typed clients (`openapi-typescript`).
 - **Module UIs.** Modules with Django-rendered pages (blog, listings, accounts) keep working.
-  Their CSS comes from the theme's Tailwind build today, which `headless` does not have; see
-  [shared-design-system.md](shared-design-system.md) for that open decision and for the proposal
-  to prerender public blog pages from React.
+  Their CSS comes from the theme's Tailwind build today, which `headless` does not have.
+  [shared-design-system.md](shared-design-system.md) proposes a prebuilt `qs-modules.css` from
+  the theme package (styled through its R12 variants registry and vendored Basecoat). Its
+  templates-first base renders public module pages and auth from the same Django templates on
+  both themes, so `headless` uses the same templates as `showcase_react`, not a fallback. htmx and
+  Alpine ship as static files and need no Node; R17 islands do, so on `headless` a module island
+  works only if the theme package ships it prebuilt.
   A module whose UI exists only in React declares `themes: [showcase_react]` in its manifest and
   is refused at plan time on `headless`.
 - **New optional manifest key `api_routers`.** A module exposes a ninja `Router` that the
@@ -139,7 +143,8 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
    refused.
 2. Module `api_routers` and the OpenAPI export of `frontend_resources`.
 3. Optional `tasks: none | rq | celery` project setting. It is independent of the theme; a job API
-   (upload → convert → download) needs it.
+   (upload → convert → download) needs it. Per-route prerender rebuilding (R14 in
+   [shared-design-system.md](shared-design-system.md)) would too, but R14 is in reserve there.
 4. Possibly an `astro` theme that reuses `has_frontend` and the OpenAPI client.
 
 ## Open decisions
