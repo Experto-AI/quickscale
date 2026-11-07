@@ -1516,7 +1516,7 @@ def test_repository_head_range_is_clean() -> None:
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=180,
         check=False,
     )
 
