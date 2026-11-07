@@ -22,9 +22,9 @@ Contract rules enforced by this command:
 * Tombstone is created in the same transaction as the purge.
 * A destructive purge must be a top-level transaction: approved deletion intent
   is recorded in the append-only purge-authority journal before any row is
-  deleted and marked terminal at the commit boundary, and a caller-owned outer
-  transaction or disabled autocommit is refused before any provider or
-  destructive work.
+  deleted and marked terminal only after the deferred file effects succeed, and
+  a caller-owned outer transaction or disabled autocommit is refused before any
+  provider or destructive work.
 * Every installed module's declared organization media is deleted after the
   row transaction commits; a failed object delete fails the command and a
   re-run retries it through the tombstone path.
@@ -62,7 +62,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, models, transaction
 from django.utils import timezone
 
-from quickscale_core.runtime import collect_capabilities
+from quickscale_core.runtime import PurgeIntent, collect_capabilities
 from quickscale_modules_orgs._purge_plan import (
     _PURGE_ORDER_OVERRIDES as _PURGE_ORDER_OVERRIDES,
     _carries_provider_value as _carries_provider_value,
@@ -332,7 +332,7 @@ class Command(_PurgeSupportMixin, BaseCommand):
         the deferred media deletion has run, so an obligation this boundary
         never performed fails the purge instead of passing silently.  The
         durable intent is recorded before the destructive deletes and marked
-        terminal at the commit boundary.  The transaction lives below the
+        terminal only after the deferred effects complete.  The transaction lives below the
         command in ``_execute_purge_transaction`` (rule 17); the discharge
         calls stay on this module so the declared ``Command.handle`` entry path
         keeps routing every stage (rule 34).
@@ -358,25 +358,20 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator.discharge_stage(RemovalAction.RECORD)
 
         # The pending durable intent is already recorded before the row
-        # deletes; mark it terminal at the commit boundary before a cache
-        # failure can skip the rest.  If the mark fails, the command fails and
-        # the intent may remain pending or visible as terminal without a
-        # durable confirmation; a re-run through the tombstone path retries
-        # the outstanding effects.  The media deletion and the completeness
-        # guard run at the real commit boundary: deleting at an
-        # inner savepoint's release would lose the files to a later rollback,
-        # and the guard must judge every stage after its deferred work actually
-        # ran.
-        transaction.on_commit(
-            lambda: self._mark_purge_terminal(
-                intent,
-                completed_at=timezone.now(),
-            )
-        )
+        # deletes.  The media deletion and the completeness guard run at the
+        # real commit boundary: deleting at an inner savepoint's release would
+        # lose the files to a later rollback, and the guard must judge every
+        # stage after its deferred work actually ran.  The terminal outcome is
+        # appended only after those effects succeed, so a terminal event means
+        # the purge, including its file obligations, is complete; a failure
+        # leaves the intent pending and a re-run through the tombstone path
+        # retries the outstanding effects and appends a new terminal.
         self._invalidate_organization_caches(organization.pk, coordinator=coordinator)
         transaction.on_commit(
             lambda: self._finish_purge_after_commit(
-                organization.pk, coordinator=coordinator
+                organization.pk,
+                coordinator=coordinator,
+                intent=intent,
             )
         )
         self._print_purge_summary(organization, ownership_map)
@@ -479,10 +474,17 @@ class Command(_PurgeSupportMixin, BaseCommand):
         org_id: uuid.UUID,
         *,
         coordinator: RemovalCoordinator,
+        intent: PurgeIntent,
     ) -> None:
-        """Delete media and run the completeness guard at the commit boundary."""
+        """Delete media, run the guard, then mark the effects and terminal."""
         self._delete_organization_media(org_id, coordinator=coordinator)
         coordinator.finish()
+        effects_completed_at = timezone.now()
+        self._mark_purge_effects_complete(
+            intent,
+            completed_at=effects_completed_at,
+        )
+        self._mark_purge_terminal(intent, completed_at=effects_completed_at)
 
     def _delete_organization_media(
         self,

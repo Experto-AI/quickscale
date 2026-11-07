@@ -234,15 +234,16 @@ skipped when organization data is retained.
 
 The purge also records durable intent outside the database. It appends an intent to the
 append-only `.quickscale/backups/purge-authority/<organization-id>.jsonl` journal before any row
-is deleted and marks it terminal at the commit boundary, so a failed write refuses the purge before
+is deleted, appends its deferred-file-effects completion, and marks it terminal, so a failed write refuses the purge before
 deletion and an aborted purge is never read as complete. A terminal mark that fails may leave the
 intent pending or visible as terminal without a durable confirmation; the tombstone retry records a
 new intent and completes the outstanding effects. A destructive purge must
 be a top-level transaction; the command refuses a caller-owned outer transaction or disabled
 autocommit before any provider or destructive work. The journal is outside the database and
-`MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for restore reconciliation.
-Existing `.quickscale/backups/purge-records/` entries remain readable as legacy terminal history
-through `read_legacy_terminal`; the command no longer writes them.
+`MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the DR restore preflight,
+which refuses a recovery point the independent history cannot reconcile. Existing
+`.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
+`read_legacy_terminal`; the command no longer writes them.
 
 ### Tenant isolation
 

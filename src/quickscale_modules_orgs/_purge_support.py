@@ -137,8 +137,8 @@ class _PurgeSupportMixin:
             return
 
         if heal_post_commit_effects:
-            # The intent and media deletion run at the commit boundary;
-            # cache invalidation is safe to run immediately.
+            # The intent, media deletion, and terminal outcome run at the
+            # commit boundary; cache invalidation is safe to run immediately.
             transaction.on_commit(
                 lambda: self._heal_purged_organization(
                     org_id,
@@ -190,8 +190,8 @@ class _PurgeSupportMixin:
         The intent is appended to the append-only authority journal before the
         first row is deleted.  A write failure raises before the transaction
         can commit, so the purge rolls back and nothing is deleted without a
-        recorded intent.  The intent stays pending until the commit boundary
-        marks it terminal.
+        recorded intent.  The intent stays pending until the deferred file
+        effects complete and the terminal outcome is appended.
         """
         try:
             intent = PurgeIntent(
@@ -208,13 +208,33 @@ class _PurgeSupportMixin:
             ) from exc
         return intent
 
+    def _mark_purge_effects_complete(
+        self,
+        intent: PurgeIntent,
+        *,
+        completed_at: datetime,
+    ) -> None:
+        """Append the deferred-file-effects completion for one intent."""
+        try:
+            self._durable_purge_authority().mark_effects_complete(
+                intent,
+                completed_at=completed_at,
+            )
+        except PurgeAuthorityError as exc:
+            raise CommandError(
+                f"Organization {intent.organization_id} was purged, but its "
+                f"durable file-effects completion could not be recorded: {exc}. "
+                "Re-run this command with the same --organization-id to retry "
+                "the remaining effects."
+            ) from exc
+
     def _mark_purge_terminal(
         self,
         intent: PurgeIntent,
         *,
         completed_at: datetime,
     ) -> None:
-        """Append the terminal outcome at the real commit boundary."""
+        """Append the terminal outcome after the deferred effects complete."""
         try:
             self._durable_purge_authority().mark_terminal(
                 intent,
@@ -236,10 +256,20 @@ class _PurgeSupportMixin:
         purged_at: datetime,
         coordinator: RemovalCoordinator,
     ) -> None:
-        """Record and complete a missing intent, then retry the removal effects."""
+        """Record a missing intent, retry the effects, then mark it terminal.
+
+        The terminal outcome is appended only after the retried file effects
+        succeed, so it proves those effects complete; a failure leaves the
+        intent pending for the next tombstone retry.
+        """
         intent = self._record_purge_intent(org_id, recorded_at=purged_at)
-        self._mark_purge_terminal(intent, completed_at=purged_at)
         self._delete_organization_media(org_id, coordinator=coordinator)
+        effects_completed_at = timezone.now()
+        self._mark_purge_effects_complete(
+            intent,
+            completed_at=effects_completed_at,
+        )
+        self._mark_purge_terminal(intent, completed_at=effects_completed_at)
 
     # ------------------------------------------------------------------
     # Transactional execution (rule 17)

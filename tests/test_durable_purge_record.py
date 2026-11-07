@@ -1,8 +1,8 @@
 """The organization purge records durable intent outside the database.
 
 The intent is appended to the append-only purge-authority journal before any
-row is deleted and marked terminal at the commit boundary; a write failure
-refuses the purge before deletion.  These tests exercise the normal record, the
+row is deleted and marked terminal after the deferred file effects complete; a
+write failure refuses the purge before deletion.  These tests exercise the normal record, the
 simulated pre-purge restore, write and terminal-mark failures, the autocommit
 and outer-transaction refusals, the tombstone retry, the intent-before-delete
 ordering, and the dry-run path.
@@ -93,6 +93,8 @@ def test_purge_records_a_terminal_intent(tmp_path: Path) -> None:
     tombstone = OrganizationTombstone.objects.get(organization_id=organization.pk)
     assert state.intent.recorded_at <= tombstone.purged_at
     assert state.terminal.completed_at >= tombstone.purged_at
+    assert state.effects is not None
+    assert state.effects.completed_at <= state.terminal.completed_at
     assert not (tmp_path / ".quickscale" / "backups" / "purge-records").exists()
 
 
@@ -210,7 +212,9 @@ def test_tombstone_retry_records_a_terminal_intent(tmp_path: Path) -> None:
     state = terminal[0]
     assert state.intent.recorded_at == tombstone.purged_at
     assert state.terminal is not None
-    assert state.terminal.completed_at == tombstone.purged_at
+    assert state.terminal.completed_at >= tombstone.purged_at
+    assert state.effects is not None
+    assert state.effects.completed_at <= state.terminal.completed_at
 
 
 @pytest.mark.django_db(transaction=True)
@@ -361,7 +365,9 @@ def test_partial_terminal_append_is_retried_by_the_tombstone(
         with pytest.raises(CommandError, match="could not be marked terminal"):
             _purge(organization, base_dir=tmp_path)
 
-    assert media_deletions == []
+    # The file effects ran before the terminal append, so the failed mark
+    # leaves only the intent pending; the media work is already done.
+    assert media_deletions == [organization.pk]
     assert not Organization.objects.filter(pk=organization.pk).exists()
     assert OrganizationTombstone.objects.filter(
         organization_id=organization.pk
@@ -375,7 +381,9 @@ def test_partial_terminal_append_is_retried_by_the_tombstone(
     with pytest.raises(CommandError, match="already purged"):
         _purge_by_id(organization.pk, base_dir=tmp_path)
 
-    assert media_deletions == [organization.pk]
+    # The retry re-runs the same idempotent effects and appends its own
+    # terminal; the failed attempt stays pending as evidence.
+    assert media_deletions == [organization.pk, organization.pk]
     authority = _authority(tmp_path)
     assert [state.intent.organization_id for state in authority.read_terminal()] == [
         organization.pk
