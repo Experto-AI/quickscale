@@ -320,9 +320,9 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 - **Islands render in light DOM.** No shadow DOM, so the page's Tailwind CSS and tokens apply
   and island shadcn components use the same component classes as template partials. Tailwind
   sources include `src/islands/`.
-- **One data-shaping function per page.** A page's view context and the serializer that feeds
-  an island or an external API client call the same selector/service function, so data is shaped
-  once.
+- **One data-shaping function per page.** A page's view context, an island's props and its
+  island endpoint all use the same selector output (plain dicts), so data is shaped once. DRF
+  serializers exist only in the opt-in API and wrap the same selector (round 10).
 - **htmx setup lives in `base.html`.** A static kit script copies the CSRF cookie into the
   `X-CSRFToken` header of unsafe htmx requests, so `base.html` itself renders no token
   (cache-safe pages); views that answer both full and partial requests branch on `HX-Request`
@@ -533,7 +533,7 @@ worth its cost.
    Pines UI (MIT) may serve as reference code, rewritten to the kit classes. Widgets express
    state through Radix's attributes (`data-state="open"`, `aria-expanded`, …), never their own
    state classes (round 9). **Exit bar:** each widget passes its WAI-ARIA Authoring Practices
-   keyboard pattern and axe, and its states are styled by the same selectors as the shadcn
+   keyboard pattern and axe at WCAG 2.2 AA (round 10), and its states are styled by the same selectors as the shadcn
    counterpart. Outcome: the widget pattern every other widget copies, and an effort estimate per
    remaining widget.
 2. **CSS build and template scanning.** Add the project `templates/`, each embedded
@@ -561,7 +561,8 @@ worth its cost.
    indicator (`htmx-indicator`), toast, avatar, breadcrumb; round 8) as custom template tags on the component classes; layout partials (header,
    footer, main) get their own component classes (`.qs-header`, …), since kit partials use no
    utilities. Write the new `base.html`
-   with its named blocks and the nav/header include slots (extension model, section 7), replacing
+   with its named blocks, the project-owned nav and the header-action include slots (extension
+   model, section 7), replacing
    the inline `<style>` in `base.html.j2` with the header, main, and alert partials. Add the form
    renderer (Django `FORM_RENDERER` with field templates built on the partials, so `{{ form }}`
    and `{{ field.as_field_group }}` come out styled, allauth included). Add the static kit
@@ -596,7 +597,7 @@ worth its cost.
     tree and embeds content in their templates instead of a React surface.
 11. **Retire the SPA.** Rewrite the SPA screens (dashboard, orgs, profile, settings, and the
     module pages in `src/pages/`) as templates; replace the QuickScale seam with the `base.html`
-    blocks, template overriding, and the nav/header slots; move analytics into `base.html`;
+    blocks, template overriding, and the project-owned nav; move analytics into `base.html`;
     remove the React Router shell and catch-all. Endpoints the SPA used are kept as thin
     adapters over services, off by default on `standard` (round 8; section 4, API layer).
 12. **Island convention.** `src/islands/` entries for project islands; module islands declared
@@ -670,12 +671,12 @@ less shared.
 | UI kit | Own kit, Tailwind 4, island shadcn edited to the kit classes | Widget spike (step 1) not run |
 | Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off | Cache lifetimes; when to turn it on |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
-| Accessibility | WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Target level and CI blocking (section 7, Policies) |
+| Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |
 | API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Known gaps (crm serializers, forms views, orgs views) closed in step 9; ninja decided with `headless` |
-| SPA retirement | Step 11 lists the pieces; the seam is replaced by `base.html` blocks, overriding, and nav/header slots (section 7) | Effort not estimated; exact slot list not fixed |
+| SPA retirement | Step 11 lists the pieces; the seam is replaced by `base.html` blocks, overriding, and the project-owned nav (section 7) | Effort not estimated; exact slot list not fixed |
 | App-like screens | Screen island (ladder step 4) | Not tried yet; may turn out too large for an island |
 | Islands | Convention, lifecycle, one-owner rule | Island bundle budget not set; island content is not indexable (by design) |
-| Third-party modules | `ui_contract` declaration (missing or unsupported fails generation), conventions check and drift guard per module | Conventions check severity per rule |
+| Third-party modules | `ui_contract` declaration (missing or unsupported fails generation), conventions check and drift guard per module; embedded only, no pip-installed modules (round 10) | Conventions check severity per rule; Tailwind scanning for pip-installed modules |
 | Downstream migration cost | experto-ai-web is small; bap-web's public pages map cleanly | Logged-in screens are rewritten too; bap-web's `Contact.tsx` questionnaire is a real rewrite; bap's `properties` app vs the listings module is undecided |
 
 ### ❌ Not solved (direction recorded)
@@ -711,7 +712,7 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 5 | Partial syntax: custom template tags, plus template partials for htmx fragments | Section 4, "Partial syntax" |
 | 5 | Tokens in `oklch()` | Section 4, "Tokens and component classes" |
 | 5 | Kit packaging: `quickscale_ui` for partials and tags; kit CSS as a managed file in `frontend/` | Step 2 |
-| 5 | Extension model: `base.html` blocks, template overriding, nav/header slots | Below |
+| 5 | Extension model: `base.html` blocks, template overriding, nav/header slots (nav slots replaced in round 10) | Below |
 | 5–6 | One release in verified phases (naming, then frontend; round 8 moved the kit spike ahead of naming); two releases weighed again in round 6 and rejected | Section 5, "Migration" |
 | 6 | Kit widgets: native HTML first, then hand-written Alpine + `@alpinejs/focus`; WAI-ARIA + axe bar; Pines UI as reference only | Step 1 |
 | 6 | Icons: `{% qs_icon %}` inlining vendored Lucide SVGs | Step 4 |
@@ -733,6 +734,11 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 9 | Kit versioning: `quickscale_ui` ships in lockstep with the other QuickScale packages; `ui_contract: vN` is a separate integer bumped only by a breaking kit change, and each release supports exactly one; the managed kit CSS carries a version stamp that `quickscale check` compares with the installed package | Below |
 | 9 | Theme value `showcase_react` is renamed `standard` in step 0; `quickscale plan` shows it as "QuickScale UI" (pages rendered by Django, with islands) next to "Headless" (`headless`, API only). The label names the option that renders pages with the `quickscale_ui` kit; the config value stays short and descriptive | Step 0 |
 | 9 | One release tracked as milestones: M0 spike (step 1), M1 naming (step 0), M2 kit and base (steps 2–5), M3 modules and services (steps 6–10), M4 SPA retirement, islands, dark mode, drift guard (steps 11–14), M5 downstream (step 15); each milestone is green on its own | Section 5, "Migration" |
+| 10 | Accessibility target: WCAG 2.2 AA; axe fails CI on `serious` and `critical` findings; the step 1 exit bar is final (P1) | Step 1; [design_system.md](../technical/design_system.md) |
+| 10 | Tailwind scanning covers embedded modules only this release; a third-party module must be embedded to install; revisit when a real pip-installed module exists (P2) | Step 2 |
+| 10 | Island data path: props and island endpoints use plain selector dicts; island endpoints validate input with Django forms and use no serializers; serializers stay in the opt-in API (P3) | Below |
+| 10 | Navigation is a project-owned template changed by normal overriding; modules add no nav entries, and installing a module means adding its link by hand. Final, no revisit trigger (P4) | Below |
+| 10 | `frontend_resources` (SA320) is deleted in this release; manifests that declare it fail hard; `headless` derives its API description from code through drf-spectacular (P5) | Step 0 |
 
 Decisions not described elsewhere:
 
@@ -741,8 +747,17 @@ Decisions not described elsewhere:
   and tests; logged-in pages get a default `noindex` object.
 - **Extension model.** `base.html` exposes a fixed set of named blocks (`head_extra`, `header`,
   `nav`, `content`, `footer`, `scripts`); downstream projects customize through normal template
-  overriding; nav items come from a setting. Modules that must add header or nav entries use a
-  small `{% qs_slot %}` include slot, for nav and header actions only.
+  overriding. Navigation is a project-owned template: the project edits it like any other
+  template, and modules add no nav entries (round 10). Modules that must add header actions use a
+  small `{% qs_slot %}` include slot (slot list: P9).
+- **Island data path.** Island props are plain dicts from the page's selector or service,
+  embedded in `data-qs-props`. An island that loads or saves data after render calls a small
+  module-internal endpoint on one of the two sanctioned JSON bases
+  ([decisions.md](../technical/decisions.md#json-api-endpoint-base-contract): session auth,
+  CSRF), validates input with a Django form, and returns the same selector output, with no
+  serializer. It is not part of the opt-in API and ships with the island. DRF stays installed:
+  the sanctioned bases and the webhook views are DRF views; only the public API and its
+  serializers are opt-in (round 10).
 - **htmx rulebook.** One documented set of response conventions: redirect after a successful POST
   via `HX-Redirect`; messages swapped out-of-band into one `#qs-messages` region; 401/403 on an
   htmx request redirects to login instead of rendering inside the fragment; invalid forms
@@ -765,43 +780,80 @@ Decisions not described elsewhere:
 
 ### Open
 
-**Decide when the step comes**
+Every open item below carries a **proposed** answer (written 2026-11-07, round 10 candidates).
+A proposal is not a decision: it moves to the decision log only when approved, and the
+alternatives then move to section 9. "Needed by" is the latest step that can start without it.
 
-- Exact `qs_slot` list (step 4).
-- What happens to the manifest's `frontend_resources` (SA320) once its consumer, the seam's
-  generated hooks, is removed (step 11). It declares API subpaths and payload types, so it is
-  not reused for islands (round 8 adds a separate `islands:` field). Decided here, since this
-  release removes the consumer; [headless-theme.md](headless-theme.md) builds its OpenAPI export
-  on the outcome.
-- Island bundle budget (step 12).
-- Cache lifetimes, and when to turn caching on.
-- Visual diff threshold and which browsers to snapshot (step 14).
-- Exact `islands:` manifest schema and the project-variants hook shape (steps 4 and 12).
+**Decide now:** P1–P5 decided in round 10 (decision log). Text corrections P16–P21 below
+remain open.
 
-**Raised in the round 8 review, not yet decided**
+**Needed by step 4 (kit and base)**
 
-- Effort estimate for the release and for SPA retirement (step 11).
-- Test migration: coverage target for Django view tests + Playwright before `e2e/` and Vitest
-  page tests are deleted.
-- Emails: tokens are `oklch()`, which most email clients don't support; literal values need a
-  hex conversion, and a build-time conversion meets the same Docker order as i18n (the Node
-  stage runs before Python, step 2).
-- Variant names live in the Python tags and in the CSS; whether to add a sync test.
-- Whether `seo_head` (which also emits the dark-mode bootstrap) is renamed (e.g. `qs_head`).
+- **P6.** Rename `seo_head` to `qs_head` (it also emits the dark-mode bootstrap; matches `qs`
+  naming; a later rename is breaking).
+- **P7.** Add a variant sync test: the `.qs-<component>-<variant>` selectors in the kit CSS
+  equal each tag's allowed variants, project variants included.
+- **P8.** Project-variants hook: a setting mapping component to extra variant names
+  (`QS_UI_EXTRA_VARIANTS = {"button": ["brand"]}`), covered by the P7 test against the project
+  CSS layer.
+- **P9.** `qs_slot` list: `header_actions` (nav slots dropped by round 10, P4); new slots only for a
+  concrete module need.
 
-**Policies (small rules, adopt any time)**
+**Needed by step 6 (first module pages)**
 
-- Accessibility target (e.g. WCAG 2.2 AA) and whether axe failures block CI.
-- Progressive enhancement: must public pages work without JS (htmx filters as plain GET forms,
-  galleries as links)? Rule or guideline?
-- Performance budgets: Core Web Vitals targets and JS weight per page and per island.
+- **P10. Progressive enhancement.** Rule for public pages: they work without JS (htmx filters
+  are plain GET forms, galleries are links). Guideline for logged-in pages.
+
+**Needed by step 11 (SPA retirement)**
+
+- **P11. Test migration.** A parity list: every `e2e/` scenario and Vitest page test maps to a
+  named Django view test or Playwright test before it is deleted; the list is M4 exit evidence.
+  No coverage percentage.
+
+**Needed by step 12 (islands)**
+
+- **P12.** `islands:` schema: a list of `{tag, entry}`; `tag` must start with `qs-<module>-`,
+  `entry` must exist under `modules/<name>/`. Nothing more until a module needs it.
+- **P13.** Island bundle budget: React and shared code in one vendor chunk; about 50 KB gzip per
+  island on top; CI warns first, blocks once the first real islands set a baseline.
+
+**Needed by step 14 (drift guard)**
+
+- **P14.** Snapshots in Chromium only, run in Docker for stable fonts; pixel tolerance about
+  0.1%, tuned on the first run.
+- **P15.** Performance budgets: Core Web Vitals "good" thresholds; a public page without islands
+  loads only htmx, the Alpine CSP build, and the kit script.
+
+**Text corrections (proposed, applied with approval)**
+
+- **P16. Caching vs logged-in users.** `cache_page` keys on the URL only and `SessionMiddleware`
+  adds `Vary: Cookie`, so "anonymous-only caching" with "no `Vary: Cookie`" needs a QuickScale
+  cache middleware that bypasses requests carrying a session cookie, plus a documented CDN bypass
+  rule. Built when caching is turned on.
+- **P17. `Vary: Accept-Language`.** Django's `LocaleMiddleware` adds it to every response whose
+  path has no language prefix (`django/middleware/locale.py`), i.e. every default-language page
+  under `prefix_default_language=False`. Proposed: do not install `LocaleMiddleware` while v1 is
+  single-language; when i18n is scheduled, strip the header for unprefixed paths or accept it.
+- **P18. Email colors.** The `oklch()` to hex conversion runs in Python (at `quickscale apply`
+  or at runtime, cached), not in the Node stage; section 6's "at build time" is corrected.
+- **P19. Step order.** Renumber the steps to execution order (spike first) when the plan is
+  written; keep round references valid.
+- **P20. M5.** Downstream adoption is a follow-up milestone after the release, not part of it.
+- **P21. Island components.** Describe them as Radix primitives styled with the kit classes,
+  seeded from shadcn, which is what they are once the `cva` strings are removed.
 
 **Later or elsewhere**
 
+- Effort estimate for the release and for SPA retirement: after the spike (step 1).
+- Cache lifetimes and when to turn caching on. Proposed default when on: `max-age=300`,
+  `stale-while-revalidate=86400`.
+- Emails: whether they need MJML. When to lift the single-language limit.
 - bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
   partials as a project-level app (belongs in bap-web planning).
-- When to lift the single-language limit; whether emails need MJML.
-- Roadmap: whether to schedule this, and under which story ID.
+- Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
+  (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21), SA367 (step 3),
+  SA368 (decision batch D2: P6–P10, htmx rulebook) and SA369 (step 0 decomposition); later steps
+  get IDs as batches D3–D5 close.
 
 ## 8. Module contract changes
 
@@ -829,8 +881,9 @@ Decisions not described elsewhere:
   **fails generation** (big bang, fail hard; section 5). A new `ui_contract` version is a hard
   break with no shims.
 - Modules stop shipping general CSS; only content-specific styles are allowed.
-- Modules render components through the kit's `qs_<component>` template tags, and add header or
-  nav entries only through `base.html`'s `qs_slot` include slots (section 7).
+- Modules render components through the kit's `qs_<component>` template tags, and add header
+  actions only through `base.html`'s `qs_slot` include slots; they add no nav entries (section 7,
+  round 10).
 - `headless` (see [headless-theme.md](headless-theme.md)): modules expose only their API; module
   templates are not emitted. A module with no API cannot be installed on `headless`.
 
@@ -876,7 +929,7 @@ becomes a hard requirement.
 | django-cotton, django-components, Jinja2 macros | Partial syntax alternatives | Django-cotton was discarded early; django-components is a second component framework beside React, with asset handling that overlaps Vite; Jinja2 moves off DTL, which allauth and module templates use; custom template tags need no dependency and validate variants |
 | HSL or hex tokens | Keep HSL triplets, or plain hex/RGB | `oklch()`, matching shadcn on Tailwind 4 |
 | Kit CSS via Docker reorder, npm package, or project-only kit | Node reads site-packages; a second npm package; no package | Managed theme file under the managed-file hash guard |
-| Registry extension API | `register_nav_item()`-style hooks replacing the seam | Template blocks and overriding, plus nav/header slots only |
+| Registry extension API | `register_nav_item()`-style hooks replacing the seam | Template blocks and overriding, plus header slots only |
 | Two releases or interleaved work | Naming release first, frontend second; or both mixed | One release, verified phases (rounds 5 and 6; the spike-first order is round 8) |
 | Widgets on Basecoat JS or React islands | Basecoat fully vendored (CSS + vanilla widget JS), or every dropdown/select/tabs as a Radix island | Basecoat JS is a third behavior tool beside htmx and Alpine (its CSS may still seed our kit); islands for common widgets put React on nearly every page |
 | Pines UI as a dependency | Use an Alpine component collection as-is | Reference code only; its markup and accessibility need rewriting to the kit anyway |
@@ -908,6 +961,13 @@ becomes a hard requirement.
 | Keep `showcase_react` or rename later | No rename, or a second breaking rename after this release | The name no longer describes the theme; a later rename is another breaking change (round 9) |
 | Release without milestones | One story, no checkpoints | No visible progress; a frontend slip strands the rename work (round 9) |
 | Component-to-partial compiler | Compile React components into Django **partials** at build time, as a separate tool | Presentational components only; superseded by the JSX-to-template compiler (now in reserve) |
+| Report-only axe | AA as a goal, axe reports without failing CI | Regressions go unnoticed; contradicts fail-hard (round 10) |
+| WCAG AAA | AAA as the accessibility target | Fights the shadcn palette; some criteria do not apply to a SaaS (round 10) |
+| Pip-module class copies or prebuilt module CSS | `quickscale apply` copies pip modules' templates or class lists into `frontend/`; or pip modules ship prebuilt CSS | Stale managed files; module CSS returns. Deferred until a real pip module exists (round 10) |
+| DRF serializers for islands | Islands always shaped by DRF serializers | Two or three data shapes for one page; logic drifts into serializers (round 10) |
+| Islands on the public API | Islands call `/api/…` | Breaks when the API is off, the default (round 10) |
+| Module nav slots or setting | Project nav from a setting plus module `qs_slot` nav entries; or manifest-declared nav written into a setting | Two mechanisms plus a hide mechanism; registry-like. Nav is a project template (round 10) |
+| Keep `frontend_resources` | Keep it as the declared API list, or keep it unused | A hand-kept copy of the URL conf that drifts, or a dead field (round 10) |
 
 ### Record: UI kit comparison (our own kit chosen)
 

@@ -209,8 +209,8 @@ its private siblings one way and re-exports public names only.
 
 Rewritten 2026-11-07: replaces the SA241 React-first split. Rationale and the options weighed:
 [shared-design-system.md](../planning/shared-design-system.md). Component and island rules:
-[design_system.md](design_system.md). Existing React SPA pages are known gaps that the
-templates-first migration release removes (one breaking release, no coexistence period).
+[design_system.md](design_system.md) (round 10: accessibility, scanning, island data, nav).
+Existing React SPA pages are known gaps that the templates-first migration release removes.
 
 **Decision 1 — Templates first.** Every page, public and logged-in, is a Django template built
 on the `quickscale_ui` kit. Interactivity climbs a ladder and stops at the first step that fits:
@@ -935,8 +935,8 @@ surface.
 
 Applies to the shipped SPA until the templates-first migration release, which removes the
 `window.__QUICKSCALE__` seam. Its replacement (decided 2026-11-07): `base.html` named blocks
-(`head_extra`, `header`, `nav`, `content`, `footer`, `scripts`), normal template overriding, nav
-items from a setting, nav/header include slots for modules, and island `data-qs-props`
+(`head_extra`, `header`, `nav`, `content`, `footer`, `scripts`), normal template overriding, a
+project-owned nav template, header-action include slots for modules, and island `data-qs-props`
 ([design_system.md](design_system.md#templates)).
 
 **Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on

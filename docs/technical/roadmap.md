@@ -190,22 +190,6 @@ a finding closes after its last slice, not its first.
 
 ### Track 1 — Generated frontend, guidance and org API
 
-- [x] **SA351 — Enforce publish membership for local and hosted gates.**
-
-- [x] **SA352 — Preserve publication recovery files across retries and interrupts.**
-
-- [x] **SA353 — Accept blank optional form fields.**
-
-- [x] **SA358 — Correct module admission guidance and its review step.**
-
-- [x] **SA349 — Paginate organizations and migrate every consumer together.**
-
-- [x] **SA360 — Preserve whitespace in PostgreSQL child-process passwords.**
-
-- [x] **SA361 — Verify and document the combined release.**
-
-- [x] **SA362 — Clear the pre-existing quality-gate debt.**
-
 - [ ] **SA363 — Spike the own UI kit widgets against shadcn. Tier 2-full.**
   **Scope:** milestone M0 of [shared-design-system.md](../planning/shared-design-system.md) § 5
   step 1. In a new `quickscale_ui` package, build button, card and badge as component classes and
@@ -215,7 +199,7 @@ a finding closes after its last slice, not its first.
   **Files:** new `quickscale_ui/` package (classes CSS, tags, one widget script), a comparison page
   and its tests.
   **Acceptance:** each widget passes its WAI-ARIA Authoring Practices keyboard pattern and axe at
-  WCAG 2.2 AA (proposal P1, provisional); states are styled by the same selectors as the shadcn
+  WCAG 2.2 AA (P1, decided in round 10); states are styled by the same selectors as the shadcn
   counterpart; a written per-widget effort estimate for the remaining kit. A failed exit bar
   reopens the kit decision before SA365 or the naming migration.
   **Dependencies:** none.
@@ -275,19 +259,6 @@ a finding closes after its last slice, not its first.
 
 ### Track 2 — Module service and model behavior
 
-- [x] **SA338 — Give uploaded media an owner and a purge deletion path.**
-
-- [x] **SA344 — Dispatch background restore only after commit.**
-
-- [x] **SA345 — Restore tenant context through database failures.**
-
-- [x] **SA354 — Bound CRM list queries and preserve contact recency.**
-
-- [x] **SA348 — Align SaaS creation and selection with the recorded policy.**
-
-- [x] **SA355 — Validate blog and listing publication bounds.**
-
-- [x] **SA356 — Keep social destinations and cached payloads current.**
 
 - [ ] **SA364 — Move crm, forms and orgs logic into services. Tier 2-full per slice.**
   **Scope:** step 9 of the plan doc, the known gaps of the binding rule in
@@ -320,21 +291,6 @@ a finding closes after its last slice, not its first.
   **Dependencies:** SA363 (a failed spike reopens the kit before renames are paid for), SA366 (P5).
   why → design system step 0 (M1)
 
-- [x] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
-
-- [x] **SA342 — Make backup migration identity describe the captured schema.**
-
-- [x] **SA343 — Use the privileged migration launcher after forward restore.**
-
-- [x] **SA346 — Remove embedded dependencies with rollback.**
-
-- [x] **SA347 — Bind interrupted apply progress to immutable intent.**
-
-- [x] **SA350 — Make terminal CLI and batch outcomes truthful.**
-
-- [x] **SA357 — Allow Compose to reconcile its own running backend.**
-
-- [x] **SA359 — Close automated-prompt and documentation discovery gaps.**
 
 ## Out of scope for this release
 

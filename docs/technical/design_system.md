@@ -31,6 +31,12 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
   component source, and Basecoat's MIT-licensed CSS MAY be copied as a starting point.
 - ✅ The CSS build is Tailwind 4. Kit partials use only kit component classes, never Tailwind
   utilities, so the build never scans the installed kit package.
+- ✅ The build scans the project's `templates/`, each embedded `modules/<name>/` and
+  `src/islands/` through a generated `@source` list. A pip-installed module is not scanned; it
+  must be embedded to install (round 10).
+- ✅ Every kit component and page meets WCAG 2.2 AA: axe runs in CI and fails it on `serious`
+  or `critical` findings, and every interactive widget passes its WAI-ARIA Authoring Practices
+  keyboard pattern (round 10).
 - ✅ Design tokens in `design/tokens.css` hold `oklch()` values under shadcn's token names,
   matching shadcn on Tailwind 4 (decided 2026-11-07). Emails resolve them to literal colors at
   build time.
@@ -71,8 +77,9 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
   Django template partials (`{% partialdef %}`) render htmx fragments; plain `{% include %}` is
   used only for leaf parts (icons).
 - ✅ Downstream projects customize pages through `base.html`'s named blocks and normal template
-  overriding; nav items come from a setting; modules add header or nav entries only through
-  `base.html`'s `qs_slot` include slots.
+  overriding. Navigation is a project-owned template; installing a module means adding its link
+  by hand. Modules add header actions only through `base.html`'s `qs_slot` include slots.
+- ❌ A module that adds nav entries (through a slot, a setting, or its manifest).
 - ❌ django-cotton, django-components, Jinja2 macros, or a registry API for extending pages.
 - ✅ Tailwind utilities MAY be used in templates for layout and spacing.
 - ✅ A module stylesheet carries content styling only (for example prose inside a blog post).
@@ -87,6 +94,11 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 - ✅ Island components are shadcn/ui components edited to use the kit's component classes in
   place of their `cva` class strings, so templates and islands share one set of classes.
 - ✅ Indexable text is rendered by the template, never only by an island.
+- ✅ Island props are plain dicts from the page's selector or service. An island that loads or
+  saves data after render calls a module-internal endpoint on a sanctioned JSON base
+  ([decisions.md](decisions.md#json-api-endpoint-base-contract)) that validates input with a
+  Django form and returns the same selector output (round 10).
+- ❌ A DRF serializer or the opt-in public API as an island's data source.
 - ❌ Shadow DOM for islands.
 - ❌ Preact, Lit, or another island runtime beside React.
 - ❌ An island component that keeps shadcn's own `cva` class strings for a component the kit
