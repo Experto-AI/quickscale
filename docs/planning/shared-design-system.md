@@ -101,22 +101,15 @@ component layer of their own. Django templates can share the tokens but not the 
 
 ### Recorded decisions this base changed
 
-All rows were updated on 2026-11-07 (`decisions.md`, the blog scope boundary, the SA154 roadmap
-row, the `implementation_contract.md` theme row). The contract's pins change in the migration
-release, since it describes what ships. The middle column is the wording before that update.
-
-| Decision (in `docs/technical/decisions.md`) | What it said | What this base needs |
-|---|---|---|
-| Frontend Rendering Decisions, Decision 1 (SA241) | New application and public pages are React surfaces; module Django pages stay Django until an SA154 item promotes them to React; ❌ a second frontend stack or design source | All pages, public and logged-in, are templates; module pages move onto kit partials instead of being promoted to React; the existing SPA screens are rewritten as templates; React only inside islands. "One design source" is redefined as tokens + CSS component classes (section 1) |
-| Frontend Rendering Decisions, Decision 2 (SA241) | Public catalog and detail pages stay React; Django fills head + crawler summary; ❌ Django-rendered property pages that replace the React surface | Django-rendered catalog and detail pages replace the React surface; the summary becomes the page. Decision 2's rejection of build-time prerender (stale snapshot) still holds and matches build-time prerender being in reserve |
-| Approved frontend stack | React 19+, Vite, shadcn/ui, Tailwind, React Router 7, …; adding or swapping a frontend dependency needs a decision entry; pins in `implementation_contract.md` | Entries for htmx, `django-htmx`, Alpine.js (+ `@alpinejs/focus`), Lucide SVGs (`lucide-static`, vendored), `django-vite`, and the Tailwind 4 pin |
-| Blog module scope boundary | Open Graph and JSON-LD are out of scope for the blog module | Blog SEO metadata through the SEO head (`seo_head`) and `BlogPosting` JSON-LD |
-| SA154 roadmap item | Promote property/React pages only for a concrete consumer | The promotion direction reverses: pages move to templates, not to React |
-
-Decisions that already agree with this base: `auth` and `billing` keep their Django pages
-(Decision 1), and the rejection of Vite SSR prerender and runtime Node (Decision 2).
+On 2026-11-07 the recorded decisions this base contradicted were rewritten to match it:
+`decisions.md` (Frontend Rendering Decisions, the approved frontend stack, the blog scope
+boundary), the SA154 roadmap row, and the `implementation_contract.md` theme row. The
+contract's pins change in the migration release, since it describes what ships.
 
 ## 4. The base: templates first
+
+Everything in this section applies to the `standard` frontend option. `headless` emits no pages
+("Frontend options" below).
 
 Every page starts at the bottom of a ladder and moves up only when the step below gets awkward:
 
@@ -139,8 +132,7 @@ Consequences:
 - One header, one layout, one component set for the whole product. shadcn React survives only
   inside islands, so most of the "components exist twice" cost disappears.
 - The `showcase_react` theme becomes the `standard` frontend option: templates + islands. The
-  other option, `headless`, has no pages at all (section 4, "Frontend options"). The theme value
-  is renamed `standard` in step 0, shown as "QuickScale UI" in `quickscale plan` (round 9).
+  other option, `headless`, has no pages at all (section 4, "Frontend options"). Rename: step 0.
 - Sessions are plain Django sessions: no SPA login handoff, no client-side auth state.
 - The module REST APIs lose their main consumer (section 4, "API layer").
 
@@ -155,9 +147,14 @@ Consequences:
 | Interactivity | Partial updates; small client behavior | **htmx** and **Alpine**, loaded only where a page needs them |
 | Islands | Widgets beyond Alpine | Custom elements; React + shadcn edited to the component classes |
 | App | Logged-in areas | Templates, same as public pages, `noindex` |
-| CSS build | Utilities + component classes | **Tailwind 4**; project and embedded-module templates scanned through a generated `@source` list. `standard` only; `headless` has no pages to style |
+| CSS build | Utilities + component classes | **Tailwind 4**; project and embedded-module templates scanned through a generated `@source` list |
 
 ### Which page gets what
+
+Two names used from here on: the **SEO head** is one `seo_head` partial through which Django
+renders `<head>` for every route (title, description, Open Graph, canonical, JSON-LD, `hreflang`,
+theme class), plus sitemaps; the **public entry** is Django's URL resolver handling every
+request, with a real 404 for unmatched URLs (no SPA catch-all). Both are built in step 5.
 
 | Page | Examples | Head | Body |
 |---|---|---|---|
@@ -172,23 +169,9 @@ Consequences:
 Guard on top of all of it: the **drift guard**, kit regression snapshots of every partial plus
 partial-vs-island parity for components an island reuses (step 14).
 
-Everything in this section applies to the `standard` frontend option. `headless` emits no pages
-(section 4, "Frontend options").
-
 Today the social public pages are Django templates whose content is a client-rendered React
 surface, so crawlers see no content; under this base their content moves into the template, and
 any widget that needs React stays as an island.
-
-### Options in this base
-
-| Order | Name | Option | Pros | Cons | Status |
-|---|---|---|---|---|---|
-| 1 | SEO head | **Django renders `<head>` for every route** (title, description, Open Graph, canonical, JSON-LD, `hreflang`, theme class) through one `seo_head` partial, plus sitemaps. Generalizes SA241 Decision 2's head fill from listings to every route | About a day, since the listings fill and sitemap exist; fixes link previews, AI crawlers, and titles at once; built directly into the new `base.html` (no interim SPA routes, big bang) | None | **Do** |
-| 1 | Public entry | **One public entry.** Django's URL resolver handles every request; unmatched URLs get a real 404 (no SPA catch-all) | Route order lives in one place; no soft 404s | None notable | **Do** with SEO head |
-| 2 | Component classes | **CSS component classes** (`.qs-btn`, `.qs-btn-primary`, `.qs-card`, …) in one file built on the tokens. Templates and island React components use the same class names | One source for component looks; removes module CSS; overrides through CSS layers | shadcn components copied into islands must be edited to use the class names | **Do** |
-| 3 | Template pages | **Server-rendered pages, public and logged-in**: templates on kit partials + htmx/Alpine | Real HTML on every response; always fresh; no prerender, rebuild worker, or shared storage; one renderer, one header, one component set | Existing SPA screens and downstream JSX are rewritten | **Do**: the base |
-| 4 | Islands | **Custom-element islands** for widgets beyond Alpine | shadcn (edited to the kit classes) where it matters; htmx-safe lifecycle; only pages with an island ship its JS | Node build stays (allowed); islands render client-side only | **Do** as the escape hatch |
-| 5 | Drift guard | **Visual snapshot test**: kit regression snapshots of every partial, plus partial-vs-island parity for components an island reuses | Catches remaining drift | Setup and threshold tuning | **Do** |
 
 ### Template pages: Django templates on kit partials
 
@@ -360,7 +343,8 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 - **One head partial.** `seo_head` is the only place that emits meta tags, `hreflang`, and the
   dark-mode class or bootstrap script.
 - **Django owns language.** `i18n_patterns` and `LocaleMiddleware` decide the language; UI strings
-  for islands come from Django catalogs exported to JSON at build time.
+  for islands come from Django catalogs served by `JavaScriptCatalog` at runtime (a build-time
+  export can't work: the Node stage runs before Python, step 2).
 - **Default-language URLs carry no prefix.** Today's URLs (`/blog/post`) stay unchanged; when a second language is added, only it gets a prefix (`/es/…`,
   `prefix_default_language=False`). No public URL changes when i18n is scheduled.
 
@@ -515,8 +499,9 @@ Other pieces the SPA brought that need a template-side answer:
 
 ### Migration: big bang
 
-The whole change ships as **one breaking release**, built in two verified phases: phase 1 is the
-naming migration (step 0), green on its own before phase 2, the frontend (steps 1–16), starts.
+The whole change ships as **one breaking release**, built in verified phases: the kit spike
+(step 1) runs first, then the naming migration (step 0), green on its own before the rest of the
+frontend work (steps 2–15) starts.
 Only two downstream sites exist (bap-web, experto-ai-web), both small, so a gradual path is not
 worth its cost.
 
@@ -530,8 +515,8 @@ worth its cost.
 - The release is tracked as milestones, each green on its own (round 9): **M0** spike (step 1,
   gates everything), **M1** naming (step 0), **M2** kit and base (steps 2–5), **M3** modules and
   services (steps 6–10), **M4** SPA retirement, islands, dark mode, drift guard (steps 11–14),
-  **M5** downstream (step 15). Users still see one breaking release. Step 16 (emails, i18n)
-  is later work, outside the release.
+  **M5** downstream (step 15). Users still see one breaking release. Emails and i18n are later
+  work, outside the release (section 6).
 
 ### Steps
 
@@ -584,7 +569,9 @@ worth its cost.
    (section 4) and ship the `@alpinejs/csp` build. Add the `{% qs_icon %}` tag (Lucide SVGs
    vendored from `lucide-static` into `quickscale_ui`, inlined, `currentColor`; same set as
    island `lucide-react`). Write the htmx rulebook (section 7) on `django-htmx`: helpers for the
-   response conventions, the `#qs-messages` out-of-band region, and one test helper.
+   response conventions, the `#qs-messages` out-of-band region, and one test helper. htmx 2
+   does not swap 4xx/5xx responses by default, so the kit script sets
+   `htmx.config.responseHandling` for the 422 form re-render and full-body error pages.
 5. **Head, sitemaps, and public entry (SEO head + public entry).** One `seo_head` partial in the
    new `base.html` fills `<title>`, meta description, Open Graph, canonical, and JSON-LD per route
    from module data. The SA241 Decision 2 head fill lives in the SPA document that the release
@@ -596,7 +583,7 @@ worth its cost.
    get a 301. `quickscale check` fails when module-declared URL prefixes overlap.
 6. **Blog.** Move the blog module's templates onto kit partials, delete `blog.css`, keep
    only prose styles (possibly `@tailwindcss/typography`). Pagination and tag filters through
-   htmx. JSON-LD `BlogPosting` (needs the blog scope-boundary change, section 3).
+   htmx. JSON-LD `BlogPosting` (allowed by the rewritten blog scope boundary, section 3).
 7. **Listings.** Same for the listings module: index with htmx filters and `hx-push-url`, detail
    with JSON-LD, gallery through Alpine and `<dialog>`. Delete `listings.css`.
 8. **Auth.** allauth's templates are the auth UI, moved onto kit partials; delete `auth.css`.
@@ -632,7 +619,6 @@ worth its cost.
     templates, and a missing `ui_contract` declaration (section 8).
 15. **Downstream adoption.** experto-ai-web first (smallest), then bap-web (search, gallery, then
     the contact questionnaire), including their logged-in screens.
-16. **Later: emails and i18n** (section 6).
 
 ## 6. Status: what the base solves
 
@@ -684,7 +670,7 @@ less shared.
 | UI kit | Own kit, Tailwind 4, island shadcn edited to the kit classes | Widget spike (step 1) not run |
 | Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off | Cache lifetimes; when to turn it on |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
-| Accessibility | WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | No target level (WCAG 2.2 AA?) recorded; whether axe failures block CI |
+| Accessibility | WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Target level and CI blocking (section 7, Policies) |
 | API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Known gaps (crm serializers, forms views, orgs views) closed in step 9; ninja decided with `headless` |
 | SPA retirement | Step 11 lists the pieces; the seam is replaced by `base.html` blocks, overriding, and nav/header slots (section 7) | Effort not estimated; exact slot list not fixed |
 | App-like screens | Screen island (ladder step 4) | Not tried yet; may turn out too large for an island |
@@ -705,8 +691,8 @@ less shared.
 
 ### Decision log
 
-All decided 2026-11-07. Rounds are kept as labels because other docs cite them (the roadmap cites
-"§ 7, fifth round"). Each decision is described once, where the "Details" column points.
+All decided 2026-11-07. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
 |---|---|---|
@@ -726,7 +712,7 @@ All decided 2026-11-07. Rounds are kept as labels because other docs cite them (
 | 5 | Tokens in `oklch()` | Section 4, "Tokens and component classes" |
 | 5 | Kit packaging: `quickscale_ui` for partials and tags; kit CSS as a managed file in `frontend/` | Step 2 |
 | 5 | Extension model: `base.html` blocks, template overriding, nav/header slots | Below |
-| 5–6 | One release in two verified phases (naming, then frontend); two releases weighed again in round 6 and rejected | Section 5, "Migration" |
+| 5–6 | One release in verified phases (naming, then frontend; round 8 moved the kit spike ahead of naming); two releases weighed again in round 6 and rejected | Section 5, "Migration" |
 | 6 | Kit widgets: native HTML first, then hand-written Alpine + `@alpinejs/focus`; WAI-ARIA + axe bar; Pines UI as reference only | Step 1 |
 | 6 | Icons: `{% qs_icon %}` inlining vendored Lucide SVGs | Step 4 |
 | 6 | Dark mode in `localStorage` with an inline head script, no cookie | Step 13; section 4, "Caching" |
@@ -784,8 +770,9 @@ Decisions not described elsewhere:
 - Exact `qs_slot` list (step 4).
 - What happens to the manifest's `frontend_resources` (SA320) once its consumer, the seam's
   generated hooks, is removed (step 11). It declares API subpaths and payload types, so it is
-  not reused for islands (round 8 adds a separate `islands:` field); shared with
-  [headless-theme.md](headless-theme.md) (OpenAPI export).
+  not reused for islands (round 8 adds a separate `islands:` field). Decided here, since this
+  release removes the consumer; [headless-theme.md](headless-theme.md) builds its OpenAPI export
+  on the outcome.
 - Island bundle budget (step 12).
 - Cache lifetimes, and when to turn caching on.
 - Visual diff threshold and which browsers to snapshot (step 14).
@@ -796,16 +783,11 @@ Decisions not described elsewhere:
 - Effort estimate for the release and for SPA retirement (step 11).
 - Test migration: coverage target for Django view tests + Playwright before `e2e/` and Vitest
   page tests are deleted.
-- htmx 2 does not swap 4xx/5xx responses by default, so the rulebook's 422 form re-render and
-  full-body error pages need a `htmx.config.responseHandling` setting in the kit script.
-- i18n build model: "catalogs exported to JSON at build time" conflicts with the Node stage
-  running before Python (step 2); section 6 names the runtime `JavaScriptCatalog` view instead.
 - Emails: tokens are `oklch()`, which most email clients don't support; literal values need a
-  hex conversion, and the build-stage problem above applies.
+  hex conversion, and a build-time conversion meets the same Docker order as i18n (the Node
+  stage runs before Python, step 2).
 - Variant names live in the Python tags and in the CSS; whether to add a sync test.
 - Whether `seo_head` (which also emits the dark-mode bootstrap) is renamed (e.g. `qs_head`).
-- Doc cleanup: the all-"Do" "Options in this base" table, and Accessibility listed both in
-  section 6 and here.
 
 **Policies (small rules, adopt any time)**
 
@@ -895,7 +877,7 @@ becomes a hard requirement.
 | HSL or hex tokens | Keep HSL triplets, or plain hex/RGB | `oklch()`, matching shadcn on Tailwind 4 |
 | Kit CSS via Docker reorder, npm package, or project-only kit | Node reads site-packages; a second npm package; no package | Managed theme file under the managed-file hash guard |
 | Registry extension API | `register_nav_item()`-style hooks replacing the seam | Template blocks and overriding, plus nav/header slots only |
-| Two releases or interleaved work | Naming release first, frontend second; or both mixed | One release, two verified phases (rounds 5 and 6) |
+| Two releases or interleaved work | Naming release first, frontend second; or both mixed | One release, verified phases (rounds 5 and 6; the spike-first order is round 8) |
 | Widgets on Basecoat JS or React islands | Basecoat fully vendored (CSS + vanilla widget JS), or every dropdown/select/tabs as a Radix island | Basecoat JS is a third behavior tool beside htmx and Alpine (its CSS may still seed our kit); islands for common widgets put React on nearly every page |
 | Pines UI as a dependency | Use an Alpine component collection as-is | Reference code only; its markup and accessibility need rewriting to the kit anyway |
 | Icon sprite or icon font | Vite-built SVG sprite with `<use href>`; or an icon font | Inline SVG tag; sprite adds a build step and CDN/cross-origin issues, fonts have accessibility and rendering problems |
