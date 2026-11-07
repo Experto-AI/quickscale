@@ -83,7 +83,6 @@ acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA361 | Verify and document the combined release | 1 | — | Required |
 | SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
 
 A dash means functionally independent of every other row. Table order adds no implicit edges. For a
@@ -94,10 +93,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          F            G           H             I            J*     K*      L*     M
-Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► ✓SA339(b1)* ──────────► ✓SA362 ─► SA361
+Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► ✓SA339(b1)* ──────────► ✓SA362 ─► ✓SA361
 Track 2: ✓SA356 ────────────────────────────────────────► ✓SA339(b2)
 Track 3: ✓SA357 ────► ✓SA359 ─────────────────────────────────── ✓SA339(c1)* ► ✓SA339(c2)*
-Next ready work: SA361 (track 1)
+Next ready work: — (all queued work landed)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -112,15 +111,15 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA361 | SA361 ← all required | — | Isolated purge-store contract; owns roadmap/CHANGELOG at closeout |
+| 1 | — (queue empty) | — | — | Isolated purge-store contract; owns roadmap/CHANGELOG at closeout |
 | 2 | — (queue empty) | — | — | Social tests |
-| 3 | ✓ SA359 → ✓ SA339 (c1) → ✓ SA339 (c2) | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA339 (c1) | SA361 | Convention/gate tests, `.github/workflows/` |
+| 3 | ✓ SA359 → ✓ SA339 (c1) → ✓ SA339 (c2) | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA339 (c1) | — | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA361 | yes: quality debt cleared | yes | after the release gate passes | after review, serialized queue | — |
+| 1 | — (queue empty) | no: queue empty | — | — | — | — |
 | 2 | — (queue empty) | no: queue empty | — | — | — | — |
 | 3 | — (queue empty) | no: queue empty | — | — | — | — |
 
@@ -143,15 +142,15 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA339 (b2) ✓ | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1) | J* |
 | SA339 (c1) ✓ | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2) | K* |
 | SA339 (c2) ✓ | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1) | L* |
-| SA361 | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
+| SA361 ✓ | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
 | SA362 ✓ | quality gate: dead code, complexity, file size, duplication | 2-full | 1 | — | M |
 
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
 that independent defects share a root cause. Ticket-table dependencies are functional only. SA349,
-SA356, SA359, SA360 and SA362 are closed; SA361 remains the release closeout. SA339 (b1) ✓,
-(b2) ✓, (c1) ✓ and (c2) ✓ carry the port/schema, recorded-intent, restore-preflight and
-isolated replay/crash acceptance semantics. These are the complete task dependencies.
+SA356, SA359, SA360, SA361 and SA362 are closed. SA339 (b1) ✓, (b2) ✓, (c1) ✓ and
+(c2) ✓ carry the port/schema, recorded-intent, restore-preflight and isolated replay/crash
+acceptance semantics. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -170,7 +169,7 @@ isolated replay/crash acceptance semantics. These are the complete task dependen
   `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
   generated-project locks. Shared documentation, contract-vintage and release bookkeeping serialize at
   merge even when implementation files are disjoint. SA349 owned orgs manifests/API/theme; track 2 owns
-  social tests. The closeout task SA361 owns shared guides, CHANGELOG, audit status, this roadmap and
+  social tests. The closeout task SA361 owned shared guides, CHANGELOG, audit status, this roadmap and
   generated docs.
   Inspect precise write sets before co-dispatch.
 - Parallel work requires disjoint write ownership and isolated mutable resources. PostgreSQL/browser/
@@ -209,18 +208,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA360 — Preserve whitespace in PostgreSQL child-process passwords.**
 
-- [ ] **SA361 — Verify and document the combined release. Tier 2-full; Track 1.**
-  **Scope:** run the release gate once over the joined tree; reconcile audit status, CHANGELOG, this
-  roadmap and generated docs. No new behavior.
-  **Files:** `CHANGELOG.md`, `docs/technical/roadmap.md`, `docs/others/*-audit.md`.
-  **Acceptance:** `make ci` (or `make ci-e2e` when triggered) and `make release-gate` pass; every
-  required finding is closed or recorded as a watch with a trigger.
-  **Dependencies:** every required ticket.
-  **Sizing:** shared release infrastructure and bookkeeping.
-  **Progress (2026-11-06):** the 20 pre-existing quality fail-column findings are cleared and
-  `make quality` is green; `make ci-e2e` and `make release-gate` remain to be run on the final
-  candidate before this ticket closes.
-  why → release closeout
+- [x] **SA361 — Verify and document the combined release.**
 
 - [x] **SA362 — Clear the pre-existing quality-gate debt.**
 
