@@ -96,8 +96,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          F            G           H             I            J*     K*      L*     M
 Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► ✓SA339(b1)* ──────────► ✓SA362 ─► SA361
 Track 2: ✓SA356 ────────────────────────────────────────► ✓SA339(b2)
-Track 3: ✓SA357 ────► ✓SA359 ─────────────────────────────────────── SA339(c1)* ► (c2)*
-Next ready work: SA361 (track 1) and SA339 (c1)* (track 3)
+Track 3: ✓SA357 ────► ✓SA359 ─────────────────────────────────── ✓SA339(c1)* ► (c2)*
+Next ready work: SA361 (track 1) and SA339 (c2)* (track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -114,7 +114,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|
 | 1 | SA361 | SA361 ← all required | — | Isolated purge-store contract; owns roadmap/CHANGELOG at closeout |
 | 2 | — (queue empty) | — | — | Social tests |
-| 3 | ✓ SA359 → SA339 (c1)* → SA339 (c2)* | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA339 (c1) | SA361 | Convention/gate tests, `.github/workflows/` |
+| 3 | ✓ SA359 → ✓ SA339 (c1) → SA339 (c2)* | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA339 (c1) | SA361 | Convention/gate tests, `.github/workflows/` |
 
 **Track states.**
 
@@ -122,7 +122,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|---|---|
 | 1 | SA361 | yes: quality debt cleared | yes | after the release gate passes | after review, serialized queue | — |
 | 2 | — (queue empty) | no: queue empty | — | — | — | — |
-| 3 | SA339 (c1)* | yes: SA339 (b2) merged | yes | after pre-restore refusal and dry-run replay-plan controls pass | after review, serialized queue | — |
+| 3 | SA339 (c2)* | yes: SA339 (c1) merged | yes | after isolated replay and crash controls pass | after review, serialized queue | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -141,7 +141,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA359 ✓ | coherence gaps 32 and 34 | 2-full | 3 | — | F |
 | SA339 (b1) ✓ | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | — | H* |
 | SA339 (b2) ✓ | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1) | J* |
-| SA339 (c1) | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2) | K* |
+| SA339 (c1) ✓ | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2) | K* |
 | SA339 (c2) | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1) | L* |
 | SA361 | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
 | SA362 ✓ | quality gate: dead code, complexity, file size, duplication | 2-full | 1 | — | M |
@@ -149,9 +149,9 @@ These are scheduling states, not claims that checks passed. Recompute them after
 The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
 before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
 that independent defects share a root cause. Ticket-table dependencies are functional only. SA349,
-SA356, SA359, SA360 and SA362 are closed; SA361 remains the release closeout. SA339 (b1) ✓ and
-(b2) ✓ carry the port/schema and recorded-intent semantics into (c1). These are the complete task
-dependencies.
+SA356, SA359, SA360 and SA362 are closed; SA361 remains the release closeout. SA339 (b1) ✓,
+(b2) ✓ and (c1) ✓ carry the port/schema, recorded-intent and restore-preflight semantics into
+(c2). These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -163,7 +163,8 @@ dependencies.
   completion contracts, billing reconciliation completion, and prompt/doc discovery gates.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Join barriers:** SA339 (b1) hands a module-neutral port/schema to (b2); (b2) hands
-  recorded-intent semantics to (c1). Do not consume files a sibling is changing.
+  recorded-intent semantics to (c1); (c1) hands the refusal barrier and replay plan to (c2). Do not
+  consume files a sibling is changing.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
   generated-project locks. Shared documentation, contract-vintage and release bookkeeping serialize at
@@ -264,11 +265,7 @@ a finding closes after its last slice, not its first.
   - [x] (a) Inventory report (Track 1).
   - [x] (b1) **Independent authority contract and store (Track 1).**
   - [x] (b2) Purge writer integration (Track 2).
-  - [ ] (c1) **Restore refusal barrier and dry-run replay plan (Track 3).** Preflight independent history
-    before destructive restore and media sync; refuse missing/unknown/unreconciled authority; produce a
-    discovered app-obligation replay plan with unrelated-org exclusions. Acceptance: no destructive
-    primitive runs when preflight fails, bypass entry points are covered, readiness cannot be claimed
-    with pending intents. No deletion executor.
+  - [x] (c1) **Restore refusal barrier and dry-run replay plan (Track 3).**
   - [ ] (c2) **Isolated replay/crash acceptance (Track 3).** Connect module-owned idempotent purge
     executors through the port in disposable fixtures; production replay stays disabled. Acceptance:
     backup → purge → DB restore → media sync leaves the purged org's rows and objects absent or refuses

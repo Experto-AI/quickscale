@@ -3731,6 +3731,7 @@ class TestLoadProjectContractVintage:
         assert by_id["sa339b2-purge-writer-binding"] == "package"
         assert by_id["sa339b-durable-purge-record-surface"] == "package"
         assert by_id["sa339b1-purge-authority-port"] == "package"
+        assert by_id["sa339c1-restore-purge-preflight"] == "package"
         package_minimums = {
             step.id: step.package_minimum
             for step in declaration.steps
@@ -3743,6 +3744,7 @@ class TestLoadProjectContractVintage:
             "sa339b2-purge-writer-binding": "0.90.0",
             "sa339b-durable-purge-record-surface": "0.90.0",
             "sa339b1-purge-authority-port": "0.90.0",
+            "sa339c1-restore-purge-preflight": "0.90.0",
         }
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:

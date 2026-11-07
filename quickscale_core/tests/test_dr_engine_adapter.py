@@ -255,6 +255,7 @@ class TestBuildDatabasePlan:
             recorded_project_migration_hashes={
                 "properties": {"0001_initial.py": "project-hash"},
             },
+            recovery_point=None,
             allow_forward=True,
         )
 

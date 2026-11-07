@@ -42,6 +42,7 @@ from quickscale_core.dr_engine.recovery import (
     _resolve_restore_source as _core_resolve_restore_source,
     _restore_execution_allowed as _core_restore_execution_allowed,
 )
+import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
@@ -246,6 +247,31 @@ def _restore_execution_allowed() -> bool:
     return _core_restore_execution_allowed(is_debug=_conf.settings.DEBUG)
 
 
+def _artifact_capture_recovery_point(artifact: Any) -> datetime | None:
+    """Return the capture-start time recorded in one artifact's metadata.
+
+    The artifact row is created after its dump file is written, so its own
+    ``created_at`` cannot bound the captured database state.  Only the capture
+    time recorded in the artifact metadata (or a linked snapshot, which the
+    caller uses first) is conservative enough; an artifact that records
+    neither leaves the recovery point unknown and the preflight fails closed
+    when the project has purge history.
+    """
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    recorded = metadata.get("created_at")
+    if not isinstance(recorded, str) or not recorded.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(recorded)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
 def _execute_restore_for_resolved_source(
     restore_source: ResolvedRestoreSource,
     *,
@@ -256,10 +282,39 @@ def _execute_restore_for_resolved_source(
     recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     recorded_manifest_version: int | None = None,
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
+    recovery_point: datetime | None = None,
     allow_forward: bool = False,
     policy: BackupPolicySnapshot | None = None,
 ) -> RestoreResult:
-    """Run the guarded restore pipeline — Django-backed wrapper around core."""
+    """Run the guarded restore pipeline — Django-backed wrapper around core.
+
+    *recovery_point* is the moment the restore source was captured.  An
+    artifact-backed source derives the earliest recorded capture moment from
+    its linked snapshot or artifact metadata; a restored report passes the
+    recorded database-dump capture time.  The durable purge-authority
+    preflight runs before any connection, lock, or destructive primitive and
+    refuses an unreconciled recovery point.
+    """
+    restore_snapshot: Any = None
+    if restore_source.artifact is not None:
+        restore_snapshot = _persistence.get_authoritative_snapshot_for_artifact(
+            cast("PersistedBackupArtifact", restore_source.artifact)
+        )
+
+    resolved_recovery_point = recovery_point
+    if resolved_recovery_point is None:
+        resolved_recovery_point = _purge_barrier._recovery_point_or_none(
+            getattr(restore_snapshot, "created_at", None)
+        )
+    if resolved_recovery_point is None and restore_source.artifact is not None:
+        resolved_recovery_point = _artifact_capture_recovery_point(
+            restore_source.artifact
+        )
+    _purge_barrier._require_restore_purge_barrier(
+        recovery_point=resolved_recovery_point,
+        operation="Restore",
+    )
+
     default_connection_settings = django.db.connections["default"].settings_dict
     current_engine = str(default_connection_settings.get("ENGINE") or "").strip()
     backup_connection = _connection._resolve_backup_connection(
@@ -271,11 +326,6 @@ def _execute_restore_for_resolved_source(
             operation="restore",
         )
 
-    restore_snapshot: Any = None
-    if restore_source.artifact is not None:
-        restore_snapshot = _persistence.get_authoritative_snapshot_for_artifact(
-            cast("PersistedBackupArtifact", restore_source.artifact)
-        )
     media_warnings = _collect_media_restore_warnings(
         restore_source.artifact,
         restore_snapshot,
@@ -346,6 +396,7 @@ def restore_backup_source(
     recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     recorded_manifest_version: int | None = None,
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
+    recovery_point: datetime | None = None,
     allow_forward: bool = False,
 ) -> RestoreResult:
     """Run guarded restore validation or execution for one restore source.
@@ -355,8 +406,10 @@ def restore_backup_source(
     source that has no artifact row, such as a snapshot report restored by
     file path; a bare file that records none is refused.  The Django-backed
     restore path compares the identity with the installed modules and
-    project-owned apps.  Pass *allow_forward* only when the caller completes
-    the forward migration after the restore (the DR snapshot route does).
+    project-owned apps.  *recovery_point* carries the capture time for a
+    source that has no artifact row; an artifact-backed source derives it from
+    the artifact.  Pass *allow_forward* only when the caller completes the
+    forward migration after the restore (the DR snapshot route does).
     """
     with _resolve_restore_source(
         artifact=artifact,
@@ -375,6 +428,7 @@ def restore_backup_source(
             recorded_migration_hashes=recorded_migration_hashes,
             recorded_manifest_version=recorded_manifest_version,
             recorded_project_migration_hashes=recorded_project_migration_hashes,
+            recovery_point=recovery_point,
             allow_forward=allow_forward,
             policy=policy,
         )

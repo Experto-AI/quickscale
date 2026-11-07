@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 
 import quickscale_core.dr_engine._connection as _connection
+import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine._sidecar as _sidecar
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._paths as _paths
@@ -31,6 +32,7 @@ import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._lock as _lock
 from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
+from quickscale_core._purge_authority_types import PurgeAuthorityError
 import django
 import shutil
 
@@ -541,6 +543,22 @@ def _resume_backup_capture(
         )
 
 
+def _has_retained_recovery_points(local_directory: Path) -> bool:
+    """Return whether the project retains any recovery point.
+
+    The persistence seam is authoritative and independent of the configured
+    backup directory or target; a non-empty current backup directory is an
+    additional conservative signal for files whose rows are not visible.
+    """
+    if _persistence.get_newest_live_snapshot() is not None:
+        return True
+    if _persistence.get_newest_live_artifact() is not None:
+        return True
+    if not local_directory.exists():
+        return False
+    return any(not entry.name.endswith(".lock") for entry in local_directory.iterdir())
+
+
 def create_backup(
     *,
     initiated_by: AbstractBaseUser | None = None,
@@ -573,6 +591,21 @@ def create_backup(
         raise _primitives.BackupConfigurationError("; ".join(issues))
 
     local_directory = _paths.get_local_backup_directory(resolved_policy)
+    # A project can restore only a recovery point it captured, so the first
+    # capture may make the independent purge-authority store explicitly
+    # known-empty.  A store missing while retained recovery points exist is
+    # unavailable authority, never a fresh project; the persistence seam
+    # answers independently of the current backup directory or target.
+    try:
+        _purge_barrier._ensure_purge_authority_store(
+            retained_recovery_points_provider=lambda: _has_retained_recovery_points(
+                local_directory
+            ),
+        )
+    except PurgeAuthorityError as exc:
+        raise _primitives.BackupConfigurationError(
+            f"Could not establish the durable purge-authority store: {exc}"
+        ) from exc
     _primitives._ensure_private_directory(local_directory)
 
     with _lock._backup_creation_lock(local_directory, now=backup_started_at):

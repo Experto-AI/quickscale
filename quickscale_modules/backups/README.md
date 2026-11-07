@@ -14,6 +14,8 @@ Private operational database backups for QuickScale projects.
 - Captured media sets stored inside the snapshot, so a restore covers the database, the media
   bytes and the project schema from one recovery point.
 - A restore advisory lock that serializes destructive restores.
+- A purge-authority preflight that refuses a recovery point the independent deletion history cannot
+  reconcile, before any destructive step.
 - JSON export artifacts for non-PostgreSQL development/test fixture export or operator
   inspection.
 
@@ -45,7 +47,18 @@ changed. Private-remote target mode uploads the captured media next to the dump 
 A missing or unknown manifest version, a manifest without project identity, or any recorded module
 or project migration file that changed or is not installed blocks restore before `pg_restore` runs.
 A version 1 artifact still restores as a database-only recovery point and reports that it has no
-captured media. Restore execution holds a lease keyed to the target database's connection identity
+captured media.
+
+Before a destructive restore or media sync, the engine also reconciles the project's independent
+`.quickscale/backups/purge-authority/` journal with the recovery point. It refuses a recovery point
+at or before a completed organization purge, a pending or provisional intent, an unreadable or
+missing authority, or a live purge tombstone with no independent record. A media sync also
+requires a durable file-effects completion before the recovery point; a terminal alone does
+not prove the captured set is free of purged objects. The refusal lists the
+affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations; replay
+itself is not implemented. The first capture creates the store when it is absent, so a configured
+project with no store refuses recovery; a pending attempt with a later terminal outcome is
+reconciled by it. A snapshot captured after the latest completed purge passes this preflight. Restore execution holds a lease keyed to the target database's connection identity
 in the runtime's temporary directory, so artifact- and file-backed entrypoints contend for the same
 database and two operators cannot replace it concurrently. Backup directories are created owner-only
 (0700), dump, media and sidecar files owner-only (0600), and filenames carry a short random token so
