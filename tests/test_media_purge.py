@@ -145,7 +145,10 @@ def test_failed_media_delete_is_retried_by_the_tombstone_path(
 
     assert not blog_file.exists()
     assert not listing_file.exists()
-    assert attempts == ["blog", "blog", "listings"]
+    # The suite-installed media-obligation app is discovered first by app
+    # label; the first purge reaches it, then fails on blog.  The tombstone
+    # retry repeats the app (idempotent), completes blog, then runs listings.
+    assert attempts == ["obligation", "blog", "obligation", "blog", "listings"]
 
 
 @pytest.mark.django_db(transaction=True)

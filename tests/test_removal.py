@@ -43,6 +43,7 @@ from quickscale_modules_orgs.removal import (
     removal_boundary_implementations,
 )
 from quickscale_modules_orgs.tenancy import get_tenant_models
+from tests.media_obligation_app.apps import MEDIA_OBLIGATION_NAME
 
 
 def _declared(
@@ -291,6 +292,7 @@ def test_discovered_aggregate_is_the_declared_set() -> None:
         BLOG_ORGANIZATION_MEDIA,
         BLOG_PERSONAL_DATA,
         LISTINGS_ORGANIZATION_MEDIA,
+        MEDIA_OBLIGATION_NAME,
         OWNED_PERSONAL_DATA,
         OWNED_TENANT_ROWS,
         CACHE_STATE,
@@ -745,6 +747,7 @@ def test_coordinator_discharge_and_finish_are_idempotent() -> None:
         BILLING_PROVIDER_STATE,
         BLOG_ORGANIZATION_MEDIA,
         LISTINGS_ORGANIZATION_MEDIA,
+        MEDIA_OBLIGATION_NAME,
         OWNED_PERSONAL_DATA,
         OWNED_TENANT_ROWS,
         CACHE_STATE,
@@ -768,6 +771,7 @@ def test_coordinator_records_skips_without_discharging_them() -> None:
     assert {obligation.name for obligation in skipped} == {
         BLOG_ORGANIZATION_MEDIA,
         LISTINGS_ORGANIZATION_MEDIA,
+        MEDIA_OBLIGATION_NAME,
         OWNED_TENANT_ROWS,
         CACHE_STATE,
         PURGE_TOMBSTONE,
