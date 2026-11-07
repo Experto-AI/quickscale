@@ -40,6 +40,16 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 - ✅ Layout partials (header, footer, main) style themselves with their own component classes
   (`.qs-header`, …), like every other kit partial.
 - ❌ HSL-triplet or hex values in `design/tokens.css`; a hand edit to the managed kit stylesheet.
+- ✅ Component states are expressed with Radix's attributes (`data-state="open"`,
+  `aria-expanded`, `aria-selected`, `data-disabled`, …): Alpine widgets set the same attributes
+  Radix sets in islands, and component classes style states only through those selectors
+  (decided 2026-11-07, round 9).
+- ❌ Kit-specific state classes (`.qs-open`, `.is-active`) or a widget that invents its own state
+  mechanism.
+- ✅ `quickscale_ui` is versioned in lockstep with the other QuickScale packages. Compatibility
+  is `ui_contract: vN`, bumped only when the kit removes or renames a component, variant, or tag
+  argument; each release supports exactly one. The managed kit stylesheet carries the version
+  stamp of the package that rendered it, and `quickscale check` fails on a mismatch (round 9).
 - ✅ Every name the kit or a module puts in the browser carries the `qs` prefix: classes
   `qs-<component>[-<variant>]` and `qs-<module>-<thing>`, custom elements `qs-<name>`, data
   attributes `data-qs-<name>`, events `qs:<module>:<event>`, Alpine components `qs<Name>`, one

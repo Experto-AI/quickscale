@@ -139,8 +139,8 @@ Consequences:
 - One header, one layout, one component set for the whole product. shadcn React survives only
   inside islands, so most of the "components exist twice" cost disappears.
 - The `showcase_react` theme becomes the `standard` frontend option: templates + islands. The
-  other option, `headless`, has no pages at all (section 4, "Frontend options"). Whether the
-  theme value itself is renamed to `standard` is open in [headless-theme.md](headless-theme.md).
+  other option, `headless`, has no pages at all (section 4, "Frontend options"). The theme value
+  is renamed `standard` in step 0, shown as "QuickScale UI" in `quickscale plan` (round 9).
 - Sessions are plain Django sessions: no SPA login handoff, no client-side auth state.
 - The module REST APIs lose their main consumer (section 4, "API layer").
 
@@ -169,8 +169,8 @@ Consequences:
 | Error pages | 404, 500 | — | Django templates on kit partials (the 500 page uses no database) |
 | Emails | notifications, auth emails | — | Templates with tokens resolved to literal values (section 6) |
 
-Guard on top of all of it: the **drift guard**, visual snapshots comparing the kit partials with their shadcn
-counterparts.
+Guard on top of all of it: the **drift guard**, kit regression snapshots of every partial plus
+partial-vs-island parity for components an island reuses (step 14).
 
 Everything in this section applies to the `standard` frontend option. `headless` emits no pages
 (section 4, "Frontend options").
@@ -188,7 +188,7 @@ any widget that needs React stays as an island.
 | 2 | Component classes | **CSS component classes** (`.qs-btn`, `.qs-btn-primary`, `.qs-card`, …) in one file built on the tokens. Templates and island React components use the same class names | One source for component looks; removes module CSS; overrides through CSS layers | shadcn components copied into islands must be edited to use the class names | **Do** |
 | 3 | Template pages | **Server-rendered pages, public and logged-in**: templates on kit partials + htmx/Alpine | Real HTML on every response; always fresh; no prerender, rebuild worker, or shared storage; one renderer, one header, one component set | Existing SPA screens and downstream JSX are rewritten | **Do**: the base |
 | 4 | Islands | **Custom-element islands** for widgets beyond Alpine | shadcn (edited to the kit classes) where it matters; htmx-safe lifecycle; only pages with an island ship its JS | Node build stays (allowed); islands render client-side only | **Do** as the escape hatch |
-| 5 | Drift guard | **Visual snapshot test**: kit partial vs shadcn component must match | Catches remaining drift | Setup and threshold tuning | **Do** |
+| 5 | Drift guard | **Visual snapshot test**: kit regression snapshots of every partial, plus partial-vs-island parity for components an island reuses | Catches remaining drift | Setup and threshold tuning | **Do** |
 
 ### Template pages: Django templates on kit partials
 
@@ -527,20 +527,29 @@ worth its cost.
   degrades silently. Third-party modules without a supported `ui_contract` fail generation
   (section 8).
 - The two downstream sites are migrated right after the release (step 15), each in one pass.
+- The release is tracked as milestones, each green on its own (round 9): **M0** spike (step 1,
+  gates everything), **M1** naming (step 0), **M2** kit and base (steps 2–5), **M3** modules and
+  services (steps 6–10), **M4** SPA retirement, islands, dark mode, drift guard (steps 11–14),
+  **M5** downstream (step 15). Users still see one breaking release. Step 16 (emails, i18n)
+  is later work, outside the release.
 
 ### Steps
 
 0. **Naming migration.** Apply [naming-conventions.md](naming-conventions.md) "Release work"
    first, so every later step writes `qs` names: module packages and labels to `qs_<module>`
    (with table, migration-history, content-type, permission, and RLS migrations), settings and
-   env vars to `QS_*`, repo tooling to `_QS_*` or make variables.
+   env vars to `QS_*`, repo tooling to `_QS_*` or make variables. The theme value
+   `showcase_react` becomes `standard`, labeled "QuickScale UI" in `quickscale plan` (round 9).
 1. **Spike: kit widgets. Runs first, before step 0** (round 8): it is the largest technical
    unknown and independent of the naming migration, so a failed exit bar changes the kit
    decision before the renames are paid for. Build button, card, badge, and an Alpine dropdown in our own kit;
    compare the look against shadcn and check axe and keyboard behavior. Widgets use native
    `<dialog>`, `popover`, and `<details>` first, then hand-written Alpine + `@alpinejs/focus`;
-   Pines UI (MIT) may serve as reference code, rewritten to the kit classes. **Exit bar:** each
-   widget passes its WAI-ARIA Authoring Practices keyboard pattern and axe. Outcome: the widget pattern every other widget copies, and an effort estimate per
+   Pines UI (MIT) may serve as reference code, rewritten to the kit classes. Widgets express
+   state through Radix's attributes (`data-state="open"`, `aria-expanded`, …), never their own
+   state classes (round 9). **Exit bar:** each widget passes its WAI-ARIA Authoring Practices
+   keyboard pattern and axe, and its states are styled by the same selectors as the shadcn
+   counterpart. Outcome: the widget pattern every other widget copies, and an effort estimate per
    remaining widget.
 2. **CSS build and template scanning.** Add the project `templates/`, each embedded
    `modules/<name>/` folder, and `src/islands/` to Tailwind 4's `@source` list, written by the
@@ -558,7 +567,9 @@ worth its cost.
    apply overwrites it, so this changes the shipped default for new projects; the two
    downstream sites convert their own tokens in step 15.
 3. **Component classes.** Write the component class file from shadcn's `cva` strings (Basecoat's
-   MIT CSS may seed it), in `@layer components`, on the tokens.
+   MIT CSS may seed it), in `@layer components`, on the tokens. State styles keep shadcn's
+   attribute selectors (`data-[state=open]:`, `aria-*`), so Alpine widgets and Radix islands
+   share them (round 9).
 4. **kit partials and the new `base.html`.** Build the partials (button, badge, card, alert,
    input, select, textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer,
    flash messages, plus the app set the logged-in screens need: table, empty state, loading
@@ -612,8 +623,10 @@ worth its cost.
     `localStorage` (default: the OS setting); an inline head script allowed by its CSP hash sets
     `.dark` before first paint; the toggle is an Alpine component. No cookie, so caching is
     unaffected.
-14. **Drift guard.** Playwright snapshots of header, card, button set, alert, and form fields
-    rendered by the partials and by the shadcn components used in islands, plus axe
+14. **Drift guard** (round 9). Two kinds of Playwright snapshot, with the component classes as
+    the source of truth: kit regression snapshots of every partial (header, card, button set,
+    alert, form fields, widgets in each state), and partial-vs-island parity only for components
+    an island reuses, checking structure and states (`data-state`, `aria-*`), plus axe
     accessibility checks and keyboard-flow checks for dialog, dropdown, and tabs; a conventions
     check in `scripts/module_conventions/` against module CSS, direct kit class names in module
     templates, and a missing `ui_contract` declaration (section 8).
@@ -662,7 +675,7 @@ less shared.
 | Display formatting (dates, money, plurals) | 1 | Django, sent as display strings |
 | Auth UI | 1 | allauth templates |
 | Data shaping and logic | 1 | Services; template views and the optional API are thin adapters over them |
-| Component markup and behavior | **2, only for components used in islands** | kit partials and shadcn React; drift guard |
+| Component markup and behavior | **2, only for components used in islands** | kit partials and shadcn React; shared classes and state attributes, checked by the drift guard's parity snapshots |
 
 ### 🟡 Partly solved
 
@@ -729,6 +742,11 @@ All decided 2026-11-07. Rounds are kept as labels because other docs cite them (
 | 8 | Kit customization: tokens, then a project CSS layer, then template overriding | Below |
 | 8 | Edited shadcn island components are managed theme files under the hash guard | Step 12 |
 | 8 | Kit v1 includes the app set (table, empty state, loading indicator, toast, avatar, breadcrumb); the widget spike runs before step 0 | Steps 1 and 4 |
+| 9 | Drift guard restated: kit regression snapshots of every partial, plus partial-vs-island parity only for components an island reuses; component classes are the source of truth | Step 14 |
+| 9 | Component states use Radix's attribute vocabulary: Alpine widgets set the same `data-state` / `aria-*` attributes Radix sets, and component classes style only those | Steps 1 and 3 |
+| 9 | Kit versioning: `quickscale_ui` ships in lockstep with the other QuickScale packages; `ui_contract: vN` is a separate integer bumped only by a breaking kit change, and each release supports exactly one; the managed kit CSS carries a version stamp that `quickscale check` compares with the installed package | Below |
+| 9 | Theme value `showcase_react` is renamed `standard` in step 0; `quickscale plan` shows it as "QuickScale UI" (pages rendered by Django, with islands) next to "Headless" (`headless`, API only). The label names the option that renders pages with the `quickscale_ui` kit; the config value stays short and descriptive | Step 0 |
+| 9 | One release tracked as milestones: M0 spike (step 1), M1 naming (step 0), M2 kit and base (steps 2–5), M3 modules and services (steps 6–10), M4 SPA retirement, islands, dark mode, drift guard (steps 11–14), M5 downstream (step 15); each milestone is green on its own | Section 5, "Migration" |
 
 Decisions not described elsewhere:
 
@@ -750,6 +768,14 @@ Decisions not described elsewhere:
   component classes, with a project-variants hook so the `qs_ui` tags accept added variants;
   (3) Django template overriding of `qs_ui/<component>.html`. The managed kit CSS is never
   edited, so `quickscale update` never collides with project changes.
+- **Kit versioning.** `quickscale_ui` is versioned in lockstep with the other QuickScale
+  packages (0.90.x today), so its version number says nothing about compatibility. That is
+  `ui_contract`'s job: an integer (`v1`, `v2`, …) bumped only when the kit removes or renames a
+  component, variant, or tag argument. Adding one keeps the contract, so it is safe for every
+  module. Each QuickScale release supports exactly one `ui_contract`; a module declaring another
+  fails generation (hard break, section 8). The managed kit CSS starts with a stamp naming the
+  package version that rendered it; `quickscale check` fails when the stamp differs from the
+  installed package, so a stale CSS file never goes unnoticed.
 
 ### Open
 
@@ -767,8 +793,6 @@ Decisions not described elsewhere:
 
 **Raised in the round 8 review, not yet decided**
 
-- Kit version axes: how the `quickscale_ui` package version, `ui_contract: v1`, and the managed
-  kit CSS relate on `quickscale update` (e.g. when the kit adds a variant).
 - Effort estimate for the release and for SPA retirement (step 11).
 - Test migration: coverage target for Django view tests + Playwright before `e2e/` and Vitest
   page tests are deleted.
@@ -778,12 +802,8 @@ Decisions not described elsewhere:
   running before Python (step 2); section 6 names the runtime `JavaScriptCatalog` view instead.
 - Emails: tokens are `oklch()`, which most email clients don't support; literal values need a
   hex conversion, and the build-stage problem above applies.
-- Drift guard reference: islands use shadcn edited to the kit classes, so the guard compares two
-  renderings of the same classes; decide whether to restate it as "partial vs island" with the
-  component classes as the source of truth.
 - Variant names live in the Python tags and in the CSS; whether to add a sync test.
 - Whether `seo_head` (which also emits the dark-mode bootstrap) is renamed (e.g. `qs_head`).
-- Whether steps 0 and 9 are tracked as separate roadmap milestones inside the one release.
 - Doc cleanup: the all-"Do" "Options in this base" table, and Accessibility listed both in
   section 6 and here.
 
@@ -896,6 +916,15 @@ becomes a hard requirement.
 | Kit eject or tokens-only customization | Project copies and owns the kit; or only tokens may change | Eject ends updates and brings drift back; tokens-only is too rigid and invites hacks (round 8) |
 | Project-owned island shadcn components | shadcn-style "you own the code" in the project | `shadcn add` overwrites the kit-class edits; islands drift from the kit (round 8) |
 | Kit v1 without the app set; spike after step 0 | Only the ~15 public components, modules improvise tables and toasts; spike after the renames | Breaks "components only through partials" on day one; a failed spike after the renames wastes them (round 8) |
+| Partial-vs-shadcn drift guard | Snapshot kit partials against shadcn components | Islands use shadcn edited to the kit classes, so it compares the same CSS with itself; replaced by kit regression + island parity (round 9) |
+| Screenshot-free drift guard | Only axe and keyboard tests, no snapshots | Nothing catches visual regressions of the kit (round 9) |
+| Own state classes | Alpine and edited islands toggle classes such as `.qs-open` | Two state systems; every shadcn island component needs extra edits (round 9) |
+| Per-widget state handling | Each widget picks its own state mechanism | Guaranteed drift between template and island widgets (round 9) |
+| Independent kit version axes | Its own semver for `quickscale_ui`, plus separate versions for `ui_contract` and the kit CSS, with a support range per release | Breaks the lockstep packaging; a compatibility matrix nobody maintains (round 9) |
+| Unversioned kit | Always ship the latest kit CSS, no stamp or contract mapping | Third-party modules break silently; contradicts `ui_contract` (round 9) |
+| `quickscale_ui_theme` as the theme value | Product-named config value matching the prompt label | Repeats "theme" in `theme:`, mismatches `headless`, and is one word from the `quickscale_ui` package; the prompt label carries the clarity instead (round 9) |
+| Keep `showcase_react` or rename later | No rename, or a second breaking rename after this release | The name no longer describes the theme; a later rename is another breaking change (round 9) |
+| Release without milestones | One story, no checkpoints | No visible progress; a frontend slip strands the rename work (round 9) |
 | Component-to-partial compiler | Compile React components into Django **partials** at build time, as a separate tool | Presentational components only; superseded by the JSX-to-template compiler (now in reserve) |
 
 ### Record: UI kit comparison (our own kit chosen)

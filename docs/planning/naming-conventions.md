@@ -474,3 +474,6 @@ files (`quickscale.yml`, `quickscale-operations.md`) keep their names.
    guard added with a control case.
 6. Backups: restore maps or refuses archives taken before the rename.
 7. Remove the ticket number from `QS_SA142_TIMING_ACCEPTANCE` (G7) while renaming.
+8. Theme value `showcase_react` renamed `standard` (schema, validation, generator template tree,
+   `plan` choices labeled "QuickScale UI", docs); generation fails on a leftover
+   `showcase_react` ([shared-design-system.md](shared-design-system.md) § 7, round 9).

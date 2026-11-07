@@ -3,7 +3,11 @@
 Status: proposal. Not on the roadmap and not authoritative; no story ID is assigned yet. Written
 2026-11-06 on `v90` from a read of the generator and one generated project; aligned 2026-11-07
 with [shared-design-system.md](shared-design-system.md), which defines the other frontend option,
-`standard` (templates + islands). No runtime behavior or template has changed.
+`standard` (templates + islands). Names decided 2026-11-07
+([shared-design-system.md](shared-design-system.md) § 7, round 9): this option's theme value is
+`headless`, shown as "Headless" in `quickscale plan`; the other is `standard` (renamed from
+`showcase_react` in the design-system release), shown as "QuickScale UI". No runtime behavior or
+template has changed.
 
 This work lands **after** the design-system release: the SPA, its catch-all route, and the
 QuickScale seam are gone by then, all module logic lives in services, and the module API is an
@@ -96,7 +100,8 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
 
 ## Generator changes
 
-1. **Schema and validation.** Extend `VALID_THEMES` to `{"showcase_react", "headless"}`. Replace
+1. **Schema and validation.** Extend `VALID_THEMES` to `{"standard", "headless"}` (`standard`
+   replaced `showcase_react` in the design-system release). Replace
    `SOLE_VALID_THEME` with a set; keep the recovery-ledger checks per theme.
 2. **Template tree.** Add `themes/headless/` with Django-side overrides only (`urls.py.j2`,
    `api.py.j2`, settings fragment, landing view). Register it in the `generator.py:56` emission
@@ -104,7 +109,8 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
 3. **Shared templates.** Gate the Node stage in `Dockerfile.j2`, the frontend jobs in
    `ci.yml.j2`, and the frontend parts of `docker-compose.yml.j2` and `start.sh.j2` on a derived
    `has_frontend` context variable, not on the theme name, so later themes can reuse it.
-4. **CLI.** Add `--theme` to `plan`; add `headless` to `AVAILABLE_THEMES`; update `cli_help.py`
+4. **CLI.** Add `--theme` to `plan`; add `headless` to `AVAILABLE_THEMES`, shown with the label
+   "Headless" next to "QuickScale UI" (`standard`); update `cli_help.py`
    and the `_plan_new_project.py` preflight.
 5. **Reconfigure.** `_plan_reconfigure.py` refuses a theme switch on an existing project in the
    first version, with a clear message; the switch would create or delete user-owned files.
@@ -147,7 +153,6 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
 
 ## Open decisions
 
-- **Name:** `headless` or `api`; and whether `showcase_react` is renamed `standard`.
 - **API framework:** stay on DRF (the default: what the modules use, and what the design-system
   release keeps) or move to django-ninja (lighter, typed, built-in OpenAPI docs). One framework
   serves both `headless` and the opt-in API on `standard`, so a move to ninja migrates every

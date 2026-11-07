@@ -131,7 +131,7 @@ Branch and generated-project layouts:
 - ❌ Vertical themes (CRM and similar) are not part of the shipped generator
   surface until a release note and this file explicitly add them
 - Transition: the templates-first migration release (§[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241))
-  replaces `showcase_react` with the `standard` (templates + islands) and `headless` options.
+  replaces `showcase_react` with `standard` ("QuickScale UI": templates + islands) and `headless`.
 
 Theme-owned fresh-generation scaffolding is enumerated in
 [generated_project_structure.md §React Starter Output](./generated_project_structure.md#react-starter-output);
