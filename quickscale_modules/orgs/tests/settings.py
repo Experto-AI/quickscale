@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "quickscale_modules_notifications",
     "tests.project_tenant_app.apps.ProjectTenantAppConfig",
     "tests.provider_id_app.apps.ProviderIdAppConfig",
+    "tests.media_obligation_app.apps.MediaObligationAppConfig",
 ]
 
 MIDDLEWARE = [

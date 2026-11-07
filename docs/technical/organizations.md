@@ -770,7 +770,9 @@ A destructive database restore or media sync reconciles that journal before it r
 refuses a recovery point at or before a completed purge, a pending or provisional intent, an
 unreadable or missing authority, or a live `OrganizationTombstone` with no journal or legacy record.
 It emits a dry-run replay plan naming each affected organization's `org/<organization-hex>/` media
-prefix and the discovered `DELETE_FILE` obligations, and it executes no deletion. A media sync
+prefix and the discovered `DELETE_FILE` obligations, and it executes no deletion in production; an
+isolated test-support acceptance drives the installed apps' idempotent executors through the port in
+disposable fixtures. A media sync
 also requires a durable file-effects completion before the recovery point; a terminal alone
 is not proof that the captured set is free of purged objects. The first backup capture creates the
 store when it is absent and no recovery point is retained, so a configured project with no store
