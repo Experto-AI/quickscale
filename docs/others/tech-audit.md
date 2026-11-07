@@ -436,7 +436,7 @@ No new team answers were supplied. Historical “no delegated staff/no live uplo
 - 2026-11-04 — `media-storage-orphans`: **carried**. The org purge now deletes blog and listing
   objects under the organization's owner prefix after the row transaction commits, and a failed
   delete is retried through the tombstone. Row-level media deletion and restore reconciliation
-  remain uncovered; arch `media-ownership-unmodeled` stays open for SA339. Watchlist **24**.
+  remain uncovered; arch `media-ownership-unmodeled` stays open under the SA339 activation watch. Watchlist **24**.
 - 2026-11-04 — **structural smells resolved (SA336 c4).** Generated-project contracts record a
   step only when its proof passes: verified manual targets and informational steps record with no
   flag, the confirmation records only passing steps and proceeds for one invocation, and a

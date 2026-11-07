@@ -9,9 +9,9 @@
 
 ## Goal and finish line
 
-1. No open technical finding, coherence item or enforcement gap remains.
-2. SA339 remains optional until the first real upload or erasure; its production activation has a
-   separate safety boundary (see [SA339](#track-3--lifecycle-dr-and-cli-contracts)).
+1. The templates-first design system ([plan](../planning/shared-design-system.md)) is scheduled
+   up to its next decision gate: step 4 after SA367 + SA368; naming slices after SA369.
+2. SA339 production activation stays a watch until the first real upload or erasure.
 3. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
 **Invariants kept:** frozen module migration history (schema changes append migrations); immutable
@@ -61,7 +61,7 @@ references identify source findings, not evidence that their proposed checks hav
 |---|---|---|
 | SaaS organization cardinality and selection | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy` | Follow the existing one-organization/no-ordinary-switcher decision. Storage stays future-capable; existing memberships are preserved. A multi-organization redesign is a new product decision. |
 | Apply resume intent | arch `apply-resume-unbound-intent` | Bounded immutable-intent option, not a per-step workflow engine. Changed/unidentified intent refuses; never auto-reset uncertain effects. |
-| Purge authority | arch `media-ownership-unmodeled` | Additive preparation and isolated validation only. Production replay/cutover is unscheduled; see the SA339 activation boundary. |
+| Purge authority | arch `media-ownership-unmodeled` | Additive preparation and isolated validation only. Production replay/cutover is unscheduled; see the SA339 activation watch. |
 | Terminal outcomes | coherence `deploy-cancellation-exit-code`, `command-failure-exit-contract` | Terminal declines and operational errors exit nonzero; completed/no-op exits 0; usage errors 2. |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
@@ -75,34 +75,38 @@ purge executors; Compose as the owner of its project's containers.
 
 ## Schedule and parallel execution
 
-The scheduling table owns each ticket's track, dependencies and release requirement. The audit
-integration table owns slice tiers, tracks, dependencies and waves. Task bodies own scope, files and
-acceptance.
+The scheduling table owns each ticket's track, dependencies and release requirement. Task bodies own
+scope, sizing, write ownership and acceptance.
 
 <a id="scheduling-table"></a>
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA339 | Prepare independent purge authority and isolated restore reconciliation | 3 | — | Optional |
+| SA363 | Kit widget spike: our own kit against shadcn, axe and keyboard | 1 | — | Required |
+| SA364 | Move crm, forms and orgs logic into services | 2 | — | Required |
+| SA365 | Tailwind 4, `oklch()` tokens and generated template scanning | 1 | SA363 | Required |
+| SA366 | Decision batch D1: design-system "decide now" items and text corrections | 1 | — | Required |
+| SA367 | Kit component classes on the tokens | 1 | SA363, SA365 | Required |
+| SA368 | Decision batch D2: kit and base decisions before step 4 | 1 | SA366 | Required |
+| SA369 | Decompose the `qs` naming migration into contained slices | 3 | SA363, SA366 | Required |
+| SA370 | Verify and document the combined release | 1 | SA363, SA364, SA365, SA366, SA367, SA368, SA369 | Required |
 
-A dash means functionally independent of every other row. Table order adds no implicit edges. For a
-ticket used as a predecessor, all its open slices must finish.
+A dash means independent of every other row. Table order adds no implicit edges.
 
 Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`. Integration goes into
-`v90`. A ticket's track is its lead; cross-track slices have explicit ownership below.
+`v90`.
 
 ```text
-         F            G           H             I            J*     K*      L*     M
-Track 1: ✓SA348(c) ─► ✓SA349 ─► ✓SA360 ─► ✓SA339(b1)* ──────────► ✓SA362 ─► ✓SA361
-Track 2: ✓SA356 ────────────────────────────────────────► ✓SA339(b2)
-Track 3: ✓SA357 ────► ✓SA359 ─────────────────────────────────── ✓SA339(c1)* ► ✓SA339(c2)*
-Next ready work: — (all queued work landed)
+         N                O                   P
+Track 1: SA366 ─► SA363 ─► SA365 ─► SA368 ─► SA367 ─► SA370 (release close)
+Track 2: SA364 (a) ─► SA364 (b) ─► SA364 (c)
+Track 3:                  SA369
+Next ready work: SA366 (Track 1) and SA364 (a) (Track 2), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
-Waves are earliest scheduling batches, not equal-duration estimates or a global barrier. An optional
-`*` wave can overlap required work on other tracks; an unactivated optional item never blocks a
-required item. If a task blocks, skip only its dependents and continue with ready independent work.
+Waves are a preferred capacity schedule, not a global barrier. If a task blocks, skip its dependents
+and continue with ready independent work on that track.
 Mark landed tasks with ✓.
 
 ### Track board
@@ -111,17 +115,17 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | — (queue empty) | — | — | Isolated purge-store contract; owns roadmap/CHANGELOG at closeout |
-| 2 | — (queue empty) | — | — | Social tests |
-| 3 | ✓ SA359 → ✓ SA339 (c1) → ✓ SA339 (c2) | SA339 (c1) ← SA339 (b2); SA339 (c2) ← SA339 (c1) | — | Convention/gate tests, `.github/workflows/` |
+| 1 | SA366 → SA363 → SA365 → SA368 → SA367 → SA370 | SA370 ← all tickets | SA369 | Generated theme `frontend/`, new `quickscale_ui` package; owns roadmap/CHANGELOG at closeout |
+| 2 | SA364 (a) → (b) → (c) | — | — | crm, forms, orgs module services, views and serializers |
+| 3 | SA369 | SA369 ← SA363, SA366 | SA370 | Writes only its slice plan |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | — (queue empty) | no: queue empty | — | — | — | — |
-| 2 | — (queue empty) | no: queue empty | — | — | — | — |
-| 3 | — (queue empty) | no: queue empty | — | — | — | — |
+| 1 | SA366 | yes: no dependencies | yes | after D1 is recorded | after review, serialized queue | — |
+| 2 | SA364 (a) | yes: no dependencies | yes | module and API tests unchanged | after review, serialized queue | — |
+| 3 | SA369 | no: waits on SA363, SA366 | yes | reviewed slice plan | — | SA363, SA366 |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -136,42 +140,32 @@ These are scheduling states, not claims that checks passed. Recompute them after
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA356 (b) ✓ | tech `social-cache-bulk-invalidation` | 2-full | 2 | — | F |
-| SA359 ✓ | coherence gaps 32 and 34 | 2-full | 3 | — | F |
-| SA339 (b1) ✓ | arch `media-ownership-unmodeled` — authority contract and isolated store | 2-full | 1 | — | H* |
-| SA339 (b2) ✓ | arch `media-ownership-unmodeled` — append intent before existing purge | 2-full | 2 | SA339 (b1) | J* |
-| SA339 (c1) ✓ | arch `media-ownership-unmodeled` — pre-restore refusal and dry-run plan | 2-full | 3 | SA339 (b2) | K* |
-| SA339 (c2) ✓ | arch `media-ownership-unmodeled` — isolated replay/crash acceptance | 2-full | 3 | SA339 (c1) | L* |
-| SA361 ✓ | release closeout; audit status reconciliation | 2-full | 1 | every required ticket | M |
-| SA362 ✓ | quality gate: dead code, complexity, file size, duplication | 2-full | 1 | — | M |
+| SA363 | design system M0: kit widget spike | 2-full | 1 | — | N |
+| SA364 (a) | binding rule gap: crm serializers hold logic | 2-full | 2 | — | N |
+| SA364 (b) | binding rule gap: forms views hold logic | 2-full | 2 | SA364 (a) | O |
+| SA364 (c) | binding rule gap: orgs views hold logic | 2-full | 2 | SA364 (b) | P |
+| SA365 | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | SA363 | O |
+| SA366 | design system decisions D1: P1–P5, P16–P21 | 1 | 1 | — | N |
+| SA367 | design system step 3: component classes | 2-full | 1 | SA363, SA365 | P |
+| SA368 | design system decisions D2: P6–P10, htmx rulebook | 1 | 1 | SA366 | O |
+| SA369 | design system step 0: naming migration decomposition | 2-full | 3 | SA363, SA366 | O |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA363, SA364, SA365, SA366, SA367, SA368, SA369 | P |
 
-The slice table is a dependency DAG: every listed predecessor must merge and pass its owning checks
-before the slice starts. Dependencies within a track include queue/resource ordering; they do not claim
-that independent defects share a root cause. Ticket-table dependencies are functional only. SA349,
-SA356, SA359, SA360, SA361 and SA362 are closed. SA339 (b1) ✓, (b2) ✓, (c1) ✓ and
-(c2) ✓ carry the port/schema, recorded-intent, restore-preflight and isolated replay/crash
-acceptance semantics. These are the complete task dependencies.
+SA364 (services) is independent of the kit chain. SA363 sets the widget pattern SA365 and SA367
+build on; SA366 fixes P1, P2 and P5 for SA363, SA365 and SA369; SA368 needs D1. SA369 waits for the
+spike so a failed exit bar reopens the kit before renames are planned. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
-- Track 1 owns: generated theme/forms, publication scripts/workflows and registry projections,
-  and the isolated purge-store contract.
-- Track 2 owns: module service/model behavior — backups dispatch, org context and creation, CRM,
-  publication input validation, social state/cache and the purge-intent writer.
-- Track 3 owns: apply ledger/orchestration, remove/up lifecycle, DR metadata/adapter/restore, CLI
-  completion contracts, billing reconciliation completion, and prompt/doc discovery gates.
+- Track 1 owns: the generated theme, `quickscale_ui`, design-system docs and decision records.
+- Track 2 owns: crm, forms and orgs services, views and serializers.
+- Track 3 owns: the naming-migration slice plan.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
-- **Join barriers:** SA339 (b1) hands a module-neutral port/schema to (b2); (b2) hands
-  recorded-intent semantics to (c1); (c1) hands the refusal barrier and replay plan to (c2); (c2)
-  closes isolated replay/crash acceptance and leaves production replay disabled. Do not
-  consume files a sibling is changing.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
   generated-project locks. Shared documentation, contract-vintage and release bookkeeping serialize at
-  merge even when implementation files are disjoint. SA349 owned orgs manifests/API/theme; track 2 owns
-  social tests. The closeout task SA361 owned shared guides, CHANGELOG, audit status, this roadmap and
-  generated docs.
-  Inspect precise write sets before co-dispatch.
+  merge even when implementation files are disjoint. The closeout task SA370 owns shared guides,
+  CHANGELOG, audit status, this roadmap and generated docs.
 - Parallel work requires disjoint write ownership and isolated mutable resources. PostgreSQL/browser/
   Docker checks use distinct databases, Compose projects and ports, or serialize the resource.
   Docker-heavy work follows the [execution policy](validation_policy.md#candidate-review-and-integration).
@@ -212,6 +206,73 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA362 — Clear the pre-existing quality-gate debt.**
 
+- [ ] **SA363 — Spike the own UI kit widgets against shadcn. Tier 2-full.**
+  **Scope:** milestone M0 of [shared-design-system.md](../planning/shared-design-system.md) § 5
+  step 1. In a new `quickscale_ui` package, build button, card and badge as component classes and
+  `qs_ui` template tags, plus one Alpine dropdown (`@alpinejs/csp` build, `@alpinejs/focus`) that
+  expresses state through Radix's `data-state` / `aria-*` attributes. Runs on a scratch Tailwind 4
+  setup; it does not change the generated theme. No generated output changes.
+  **Files:** new `quickscale_ui/` package (classes CSS, tags, one widget script), a comparison page
+  and its tests.
+  **Acceptance:** each widget passes its WAI-ARIA Authoring Practices keyboard pattern and axe at
+  WCAG 2.2 AA (proposal P1, provisional); states are styled by the same selectors as the shadcn
+  counterpart; a written per-widget effort estimate for the remaining kit. A failed exit bar
+  reopens the kit decision before SA365 or the naming migration.
+  **Dependencies:** none.
+  why → design system M0
+
+- [ ] **SA365 — Move the theme to Tailwind 4 with generated template scanning. Tier 2-full.**
+  **Scope:** step 2 of the plan doc: `tailwind.preset.js` becomes CSS `@theme`; `tokens.css` values
+  convert from HSL triplets to `oklch()` mapped through `@theme inline`; the generator writes an
+  `@source` list for project `templates/`, each embedded `modules/<name>/` and `src/islands/`
+  (embedded modules only, proposal P2). The SPA keeps building unchanged.
+  **Files:** `themes/showcase_react/` package, preset, tokens, CSS entry and Vite config templates;
+  the generator code that renders them.
+  **Acceptance:** a generated project builds with Tailwind 4; a utility written only in a project or
+  embedded-module template is emitted; the SPA renders with the converted tokens; vintage gate
+  assessed, with adoption guidance for existing projects (`frontend/design/` is project-owned).
+  **Dependencies:** SA363.
+  why → design system step 2
+
+- [ ] **SA366 — Decision batch D1: design-system "decide now" items. Tier 1.**
+  **Scope:** decide proposals P1–P5 and the text corrections P16–P21 of
+  [shared-design-system.md](../planning/shared-design-system.md) § 7 with the owner. Approved items
+  move to the decision log (round 10), alternatives to § 9; binding rules go to `decisions.md` and
+  [design_system.md](design_system.md). No code. P1 makes the SA363 exit bar final; P2 confirms
+  SA365's embedded-only scanning; P5 fixes the manifest schema SA369 plans against.
+  **Files:** the plan doc, `decisions.md`, `design_system.md`; the headless doc if P5 changes it.
+  **Acceptance:** every item P1–P5 and P16–P21 is decided or explicitly deferred with a trigger;
+  no "proposed" item in § 7 "Decide now" remains.
+  **Dependencies:** none. Decision gate for SA368 and SA369.
+  why → design system § 7 open decisions
+
+- [ ] **SA368 — Decision batch D2: kit and base decisions. Tier 1.**
+  **Scope:** decide P6 (`seo_head` vs `qs_head`), P7 (variant sync test), P8 (project-variants
+  hook), P9 (`qs_slot` list), P10 (progressive enhancement), and write the htmx rulebook rule text
+  (plan doc § 7, "Decisions not described elsewhere"). Same recording rules as SA366.
+  **Files:** the plan doc, `design_system.md`, `decisions.md`.
+  **Acceptance:** step 4 can be planned with no open decision; the rulebook text is final.
+  **Dependencies:** SA366. Decision gate for step 4 (scheduled after SA367 and SA368).
+  why → design system § 7 open decisions
+
+- [ ] **SA367 — Write the kit component classes. Tier 2-full.**
+  **Scope:** step 3 of the plan doc: one component class file in `@layer components` on the tokens,
+  from shadcn's `cva` strings (Basecoat MIT CSS may seed it), for the kit v1 set; states styled only
+  through Radix attribute selectors (`data-[state=open]:`, `aria-*`), following the SA363 widget
+  pattern. Rendered into the generated `frontend/` as a managed theme file with a version stamp,
+  under the managed-file hash guard. No template uses it yet.
+  **Files:** `quickscale_ui` CSS source, the theme emission code in `generator.py`, managed-file
+  registration, their tests.
+  **Acceptance:** a generated project builds and emits every class; the managed file is guarded and
+  stamped; vintage gate assessed.
+  **Dependencies:** SA363, SA365.
+  why → design system step 3
+
+- [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
+  **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
+  audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
+  **Dependencies:** SA363–SA369. why → release closeout
+
 ### Track 2 — Module service and model behavior
 
 - [x] **SA338 — Give uploaded media an owner and a purge deletion path.**
@@ -228,7 +289,36 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA356 — Keep social destinations and cached payloads current.**
 
+- [ ] **SA364 — Move crm, forms and orgs logic into services. Tier 2-full per slice.**
+  **Scope:** step 9 of the plan doc, the known gaps of the binding rule in
+  [module_architecture.md](module_architecture.md#module-implementation-checklist): API views and
+  serializers only validate input, call a service and render the result. Behavior-preserving; no
+  API, URL or schema change.
+  - [ ] (a) crm: business rules out of serializers into `services.py`.
+  - [ ] (b) forms: business rules out of views into `services.py`.
+  - [ ] (c) orgs: business rules out of views into `services.py`.
+  **Files:** each module's `services.py`, the views or serializers it empties, and their tests; named
+  per slice in planning.
+  **Acceptance:** existing module and API tests pass unchanged; new service tests cover the moved
+  rules; the module conventions check reports no logic in the slice's views or serializers.
+  **Dependencies:** none; slices run in order on Track 2.
+  why → binding rule gap (plan doc § 8)
+
 ### Track 3 — Lifecycle, DR and CLI contracts
+
+- [ ] **SA369 — Decompose the `qs` naming migration. Tier 2-full (discovery only).**
+  **Scope:** step 0 of the plan doc, per [naming-conventions.md](../planning/naming-conventions.md)
+  "Release work". Inventory every rename (module packages and labels, tables, migration history,
+  content types, permissions, RLS, settings and env vars, tooling, theme value `showcase_react` →
+  `standard`) and split them into contained Tier 2 slices, each with its rollback path and checks.
+  Table renames migrate durable records on two downstream sites: any slice that cannot prove a
+  reversible path is flagged for further decomposition, never executed under this queue. No code
+  change.
+  **Files:** a slice plan added to this roadmap (out-of-scope table until reviewed).
+  **Acceptance:** reviewed slice list with files, dependencies and tiers; the data-migration slices
+  name their rollback and downstream verification.
+  **Dependencies:** SA363 (a failed spike reopens the kit before renames are paid for), SA366 (P5).
+  why → design system step 0 (M1)
 
 - [x] **SA336 — Verify generated-project contract adoption by content and make managed/marker upgrades deterministic.**
 
@@ -246,29 +336,6 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA359 — Close automated-prompt and documentation discovery gaps.**
 
-- [ ] **SA339 — Prepare independent purge authority and isolated restore reconciliation. Tier 2-full per slice; Tracks 1–3.**
-  **Scope:** conditional architecture work. Immutable backups stay immutable; generic orphan deletion
-  and pre-owner object migration remain out of scope. Permanent deletion authority and automatic replay
-  are split because together they can create a Tier 3 transition. Production adoption is excluded until
-  its separate readiness decision; isolated acceptance is not proof of safe rollout.
-  - [x] (a) Inventory report (Track 1).
-  - [x] (b1) **Independent authority contract and store (Track 1).**
-  - [x] (b2) Purge writer integration (Track 2).
-  - [x] (c1) **Restore refusal barrier and dry-run replay plan (Track 3).**
-  - [x] (c2) **Isolated replay/crash acceptance (Track 3).**
-  **Files:** core purge port/store, orgs purge writer, DR restore preflight; named per slice in planning.
-  **Acceptance:** the delivered slice controls: the restore refusal barrier and dry-run plan, and
-  isolated replay/crash acceptance; activation remains per the boundary below.
-  **Dependencies:** per the audit integration table.
-  **Sizing:** each slice bounded; together they approach an irreversible transition.
-  **Activation boundary:** before the first real upload/erasure requiring this guarantee, establish
-  legacy history and retention authority, target/media identity, fail-closed coverage of every restore
-  entry and a tested recovery path. Production replay/cutover is unscheduled; reassess with that
-  evidence and decompose into contained Tier 1/2 tasks, or it requires Tier 3 and cannot execute under
-  this queue. Until activation, prohibit recovery that cannot prove preservation of recorded purges.
-  SA339 is not complete merely because its preparatory slices land.
-  why → arch `media-ownership-unmodeled`
-
 ## Out of scope for this release
 
 <a id="out-of-scope"></a>
@@ -283,9 +350,9 @@ in generated projects.
 |---|---|---|
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
-| SA154 | Tier 1 inventory (React promotion withdrawn 2026-11-07: property pages become templates in the templates-first migration, per decisions.md § Frontend Rendering Decisions): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
-| Templates-first design system | Not scheduled; no story ID yet. Plan source: [shared-design-system.md](../planning/shared-design-system.md) § 5. After the kit-widget spike, includes a first slice that applies the `qs` naming migration ([naming-conventions.md](../planning/naming-conventions.md) "Release work": packages, labels and tables, env vars, tooling) and a prerequisite slice that moves module logic into services for crm (serializers), forms (views), and orgs (views), per the binding rule in `module_architecture.md`. Accepted 2026-11-07: the table renames migrate durable records on the two downstream sites in the same release. | foundational decisions recorded 2026-11-07 (plan doc § 7); remaining open decisions are per-step |
-| React-theme browser coverage | (A) wire `pnpm test:e2e` into generated CI; (B) named journeys; (C) depth-capped link crawler; (D) Docker run within the E2E budget. Each Tier 2-full, ordered. | activation |
+| SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
+| Templates-first design system | Scheduled as SA363–SA369; the rest waits on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14), each scheduled when its milestone nears. Step 4 needs SA367 + SA368; naming slices need the reviewed SA369 plan. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | SA367, SA368, SA369; batches D3–D5 |
+| Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), theme switching on existing projects, story ID. | design-system release; headless decision batch |
 | bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 
 No slice migrates or deletes durable records. An irreversible transition stays outside the Tier 2 labels.
@@ -296,7 +363,7 @@ No slice migrates or deletes durable records. An irreversible transition stays o
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| SA339 production activation | 1–3 | First real upload/erasure requiring restore-surviving purge authority. Reassess against the activation boundary and decompose. |
+| SA339 production activation (arch `media-ownership-unmodeled`) | 1–3 | First real upload/erasure requiring restore-surviving purge authority. First establish legacy history and retention authority, media identity, fail-closed coverage of every restore entry and a tested recovery path; then decompose into Tier 1/2 tasks or keep out of scope. Until then, refuse recovery that cannot prove recorded purges survive. |
 
 **Audit-side watches** (not scheduled until their triggers fire): the
 [architecture](../others/arch-audit.md), [technical](../others/tech-audit.md) and
