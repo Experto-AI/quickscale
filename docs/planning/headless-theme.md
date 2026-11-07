@@ -145,6 +145,9 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
 3. Optional `tasks: none | rq | celery` project setting. It is independent of the theme; a job API
    (upload → convert → download) needs it. Per-route prerender rebuilding ("Publish-time rebuild" in
    [shared-design-system.md](shared-design-system.md)) would too, but it is in reserve there.
+   A known future consumer is the server tier of the PDF tools site ("Fit with the downstream
+   apps" in [shared-design-system.md](shared-design-system.md)): Office→PDF and OCR jobs behind
+   per-IP limits and Turnstile.
 4. Possibly an `astro` theme that reuses `has_frontend` and the OpenAPI client.
 
 ## Open decisions
@@ -154,5 +157,8 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
   ecosystem; what the modules use today: billing, crm, forms, orgs, blog, listings). The same
   framework serves `headless` and the opt-in API on `standard`, so this is one choice, not one
   per option. Recommended: ninja for new code, but a module migration off DRF is real work.
+  Update 2026-11-07: the design-system release keeps DRF and enforces the thin-adapter rule
+  (validate, call a service, serialize), so this choice is made with the `headless` work and a
+  move to ninja then is mechanical ([shared-design-system.md](shared-design-system.md) § 7).
 - **Theme switching on existing projects:** refused in the MVP, or supported.
 - **Roadmap:** whether to schedule this, and under which story ID.

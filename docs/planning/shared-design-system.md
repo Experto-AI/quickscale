@@ -34,8 +34,11 @@ extension model (template blocks and overriding, plus nav/header slots), and one
 two verified phases. Decided 2026-11-07 (sixth round, section 7): the one-release cut is
 confirmed; kit widgets are hand-written Alpine on native HTML against a WAI-ARIA + axe bar; icons
 through a `{% qs_icon %}` tag inlining Lucide SVGs; dark mode in `localStorage` with an inline head
-script (no cookie); and one htmx rulebook built on `django-htmx`. No runtime behavior or template
-was changed.
+script (no cookie); and one htmx rulebook built on `django-htmx`. Decided 2026-11-07 (seventh
+round, section 7): cache-safe pages (anonymous-only caching, off at first), no `hx-boost`, strict
+CSP with the Alpine CSP build, Django's form renderer, no language prefix on default-language
+URLs, and DRF kept for this release behind an enforced thin-adapter rule. No runtime behavior or
+template was changed.
 
 **2026-11-07: SA241 rewritten.** `decisions.md` § Frontend Rendering Decisions now states this
 base (templates first, full HTML public pages), and the approved frontend stack is updated. The
@@ -161,7 +164,8 @@ SPA's screens today (`Dashboard`, `orgs/`, `ProfilePage`, `SettingsPage`, and th
 `BlogPage`, `CrmPage`, `ListingsPage`, `FormsPage`, `Social*PublicPage` under
 `themes/showcase_react/src/pages/`) are rewritten as templates. The logged-in module pages that are
 Django today (billing dashboard and checkout results, CRM dashboard) stay templates and move onto
-`ui/` partials. Navigation between logged-in screens can use `hx-boost` to avoid full reloads.
+`ui/` partials. Navigation between screens is ordinary full page loads; `hx-boost` is not used
+(decided, seventh round).
 
 Consequences:
 
@@ -298,12 +302,21 @@ as the record in section 9.
 **Decision: htmx + Alpine are the ladder step 2 tools.** Native HTML (`<dialog>`, `popover`,
 `<details>`, GET forms) is used first where it suffices; no other step 2 library is considered.
 
-**CSP note.** The standard Alpine build evaluates expressions with `new Function`, which needs
-`'unsafe-eval'` in a Content Security Policy. Projects with a strict CSP use the
-`@alpinejs/csp` build instead: expressions must then be property names or method calls on
-`Alpine.data()` components (no inline JS expressions in attributes), so module templates should
-follow that style from the start. htmx's `hx-on` inline handlers likewise need
-`'unsafe-inline'`/`'unsafe-eval'` and are avoided in module templates.
+**CSP (decided, seventh round): strict by default.** The standard Alpine build evaluates
+expressions with `new Function`, which needs `'unsafe-eval'`. The kit ships the `@alpinejs/csp`
+build instead, and generated projects send a strict Content Security Policy through Django 6.0's
+built-in CSP support. The CSP build accepts only a restricted expression syntax, so component
+logic lives in `Alpine.data()` components registered in JS files and attributes reference them
+(`x-data="qsDropdown"`, `@click="toggle"`); htmx `hx-on` inline handlers are not used. The policy:
+
+- `script-src 'self'` plus the **hash** of the one inline script, the dark-mode bootstrap. A hash,
+  not a nonce: the script never changes, and a nonce baked into a cached page would be reused.
+  Every other script (CSRF header setup, Alpine components, islands) is a static file.
+- `style-src 'self' 'unsafe-inline'`: Radix (inside islands) injects `<style>` elements, and
+  injected styles are a low risk. Templates still write no `style=""` attributes.
+- Extra origins (analytics, CDN, Stripe) come from settings, not hand-edited headers.
+- In development (`DEBUG`), the policy is report-only, because the Vite dev server's
+  hot-reload preamble is an inline script.
 
 ### Islands: custom elements
 
@@ -384,12 +397,16 @@ partials either way.
 - **One data-shaping function per page.** A page's view context and the serializer that feeds
   an island or an external API client call the same selector/service function, so data is shaped
   once.
-- **htmx setup lives in `base.html`.** CSRF through `hx-headers` on `<body>`; views that answer
-  both full and partial requests branch on `HX-Request` and send `Vary: HX-Request`.
-- **CSP-compatible scripts.** Standard Alpine requires `'unsafe-eval'`; Alpine uses the
-  `@alpinejs/csp` build if a strict CSP is adopted (see the CSP note under Template pages);
-  inline scripts (dark-mode bootstrap) carry a nonce; no `hx-on` inline handlers in module
-  templates.
+- **htmx setup lives in `base.html`.** A static kit script copies the CSRF cookie into the
+  `X-CSRFToken` header of unsafe htmx requests, so `base.html` itself renders no token
+  (cache-safe pages); views that answer both full and partial requests branch on `HX-Request`
+  and send `Vary: HX-Request`.
+- **Strict CSP.** `@alpinejs/csp` build; the dark-mode bootstrap is allowed by hash; no `hx-on`
+  inline handlers (see the CSP decision under Template pages).
+- **Cache-safe pages.** A page is cacheable only if it is the same for every anonymous visitor
+  and makes only GET requests (filters, pagination, links). A page with a POST form (login,
+  signup, contact, public forms) renders `{% csrf_token %}` as usual and is never cached; a page
+  that shows the logged-in header or flash messages is never cached. See Caching.
 - **Indexable content stays in the template.** Islands and Alpine add behavior; text that should
   rank is rendered by Django.
 - **Components only through `ui/` partials.** Module templates never use Basecoat, daisyUI, or
@@ -401,17 +418,30 @@ partials either way.
   dark-mode class or bootstrap script.
 - **Django owns language.** `i18n_patterns` and `LocaleMiddleware` decide the language; UI strings
   for islands come from Django catalogs exported to JSON at build time.
+- **Default-language URLs carry no prefix** (decided, seventh round). Today's URLs (`/blog/post`)
+  stay unchanged; when a second language is added, only it gets a prefix (`/es/…`,
+  `prefix_default_language=False`). No public URL changes when i18n is scheduled.
 
 ### Caching
 
-Rendering per request keeps content fresh; caching keeps it cheap. Not designed yet; direction:
+Rendering per request keeps content fresh; caching keeps it cheap.
 
+**Decided (seventh round): pages are cache-safe from day one; caching ships off.** The release
+renders every page fresh. `base.html` and module templates follow the cache-safe rule
+(cross-cutting rules above), so caching can later be turned on by one setting without template
+changes. When it is on:
+
+- **Only anonymous visitors get cached pages.** A response is cacheable only when the request
+  has no authenticated session and no pending messages, and the page has no POST form;
+  logged-in visitors always get a fresh page with their own header. Anonymous visitors on a
+  cached page may have no CSRF cookie yet, which is why cacheable pages make only GET requests.
 - **Anonymous public pages:** `Cache-Control: public, max-age=…` with `stale-while-revalidate`,
-  `ConditionalGetMiddleware` (ETag / Last-Modified), cacheable at a CDN or through `cache_page`.
-  Invalidation on publish, update, and delete through model signals (purge the object's page,
-  its index and tag pages, and the sitemap).
+  `ConditionalGetMiddleware` (ETag / Last-Modified), through `cache_page`; no CDN by default.
+  Invalidation is coarse: any publish, update, or delete bumps one site-wide cache version, so no
+  per-object dependency tracking (index, tag pages, sitemap) is needed.
 - **Fragment caching** (`{% cache %}`) for expensive parts: listings filter facets, tag clouds,
-  navigation.
+  and the anonymous navigation (a per-user part is never fragment-cached without the user in
+  the key).
 - **Logged-in and draft responses:** `private, no-store`.
 - **Vary headers the base introduces:**
   - `Vary: HX-Request` on any view that returns a fragment to htmx and a full page otherwise;
@@ -446,6 +476,31 @@ Sources read 2026-11-07.
   checks showed a soft 404: `/propiedades` returns 200 with the title "bap-web". Its planned blog
   is the blog module; its listings are either the listings module or the existing `properties`
   app on the same partials (section 7). A future map search is the first natural island.
+- **Future work, a third site: a browser-first PDF tools site** (iLovePDF model, ads-only side
+  project; analysis in `~/anotaciones/ilovepdf-analysis.md` § 5o–5p). Not scheduled. Hundreds of
+  anonymous tool pages (one per tool × language) are `standard` templates. Each tool is a
+  client-only island running WASM (pdf-lib, pdf.js, qpdf-wasm), so files never reach the server.
+  Ads load client-side and leave pages cache-safe. Goal: serve almost everything from a CDN so
+  the backend is hit as little as possible. Server tools (Office→PDF, OCR) come later through the
+  opt-in API or a separate `headless` service ([headless-theme.md](headless-theme.md)). Gaps it
+  exposes, to consider when it is scheduled (none blocks this release):
+  - **Static export (freeze).** A `manage.py freeze` (or `django-distill`) that renders every
+    public URL to HTML for Cloudflare Pages or another static host, so no origin runs until a
+    server tool exists. This differs from the reserved build-time prerender (section 9): plain
+    templates with no per-user content need no hydration and read no listings data. A generic
+    feature that any marketing site could use.
+  - **CDN target.** Caching currently says "no CDN by default". The alternative to freezing is
+    an origin behind a CDN, which needs a purge hook on the site-wide cache-version bump and a
+    documented "cache everything for anonymous" rule (Cloudflare's free plan does not cache HTML
+    otherwise).
+  - **Pages × languages at scale.** `i18n_patterns` plus `hreflang` and a sitemap covering every
+    tool × language; data-driven page generation from one template per tool.
+  - **WASM islands.** Loading `.wasm` assets through Vite and `django-vite` with hashed names and
+    immutable caching; large islands loaded only on their own page.
+  - **Third-party ad and consent scripts.** CSP origins for Ad Manager or AdSense and a TCF v2
+    consent banner, without breaking cache-safe pages (no Vary, no cookie-dependent HTML).
+  - **Server tier (later).** A task queue (`headless-theme.md` phasing step 3), per-IP daily
+    limits, Turnstile, and auto-deletion of uploaded files.
 
 ### API layer
 
@@ -475,6 +530,12 @@ module/
 
 - **Services hold every business rule.** Neither template views nor API views contain logic, so
   the API never drifts from the pages.
+- **DRF stays the API framework in this release** (decided, seventh round). django-ninja is
+  decided together with the `headless` work. Safeguard: the existing binding rule in
+  [module_architecture.md](../technical/module_architecture.md#module-implementation-checklist)
+  (API views and serializers only validate input, call a service, and render the result) is
+  enforced in this release, closing its known gaps (step 9). With every endpoint a thin wrapper
+  around a service call, a later move to ninja is mechanical.
 - **Off by default on `standard`.** A project turns it on in `quickscale.yml` when it has an
   external client. On `headless` it is always on.
 - **Island endpoints are not the public API.** An island that loads or saves data after render
@@ -559,10 +620,11 @@ experto-ai-web), both small, so a gradual path is not worth its cost.
    footer, main) get their own component classes (`.qs-header`, …), since kit partials use no
    utilities. Write the new `base.html`
    with its named blocks and the nav/header include slots (extension model, section 7), replacing
-   the inline `<style>` in `base.html.j2` with the header, main, and alert partials. Add a form
+   the inline `<style>` in `base.html.j2` with the header, main, and alert partials. Add the form
    renderer (Django `FORM_RENDERER` with field templates built on the partials, so `{{ form }}`
-   and `{{ field.as_field_group }}` come out styled) unless a forms library is chosen instead
-   (section 7). Set htmx CSRF headers once in `base.html`. Add the `{% qs_icon %}` tag (Lucide
+   and `{{ field.as_field_group }}` come out styled; decided, seventh round). Add the static kit
+   script that copies the CSRF cookie into htmx's `X-CSRFToken` header. Turn on the strict CSP (Django 6.0 built-in,
+   dark-mode script by hash) and ship the `@alpinejs/csp` build. Add the `{% qs_icon %}` tag (Lucide
    SVGs vendored from `lucide-static` into `quickscale_ui`, inlined, `currentColor`). Add the
    htmx rulebook on `django-htmx` (section 7, sixth round): helpers for the response
    conventions, the `#qs-messages` out-of-band region, and one test helper.
@@ -598,7 +660,7 @@ experto-ai-web), both small, so a gradual path is not worth its cost.
     component classes, and one documented example island.
 13. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
     `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in
-    `localStorage` (default: the OS setting); an inline head script with a CSP nonce sets
+    `localStorage` (default: the OS setting); an inline head script allowed by its CSP hash sets
     `.dark` before first paint; the toggle is an Alpine component. No cookie, so caching is
     unaffected (decided, sixth round).
 14. **Drift guard.** Playwright snapshots of header, card, button set, alert, and form fields
@@ -658,10 +720,10 @@ less shared.
 | Area | What the base covers | What's missing |
 |---|---|---|
 | UI kit | Own kit, Tailwind 4, island shadcn edited to the kit classes (all decided) | Widget spike (step 1) not run |
-| Caching | Direction in section 4 (CDN headers, signal invalidation, fragment cache, hashed assets) | Not designed; invalidation dependency tracking (index, tags, sitemap). Dark mode no longer affects caching (sixth round) |
-| Forms | Step 4 form renderer direction | Renderer vs crispy-forms / widget-tweaks undecided |
+| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation (seventh round); ships off | Cache lifetimes; when to turn it on |
+| Forms | Django form renderer on the partials (seventh round) | Field template set written in step 4 |
 | Accessibility | The drift guard adds axe and keyboard checks | Non-Radix template widgets; no target level (WCAG 2.2 AA?) recorded |
-| API layer | Optional thin adapter over services (section 4) | Which modules keep logic outside services today; DRF vs django-ninja; deprecation path for downstream callers |
+| API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Which modules keep logic outside services today; ninja decided with `headless` |
 | SPA retirement | Step 11 lists the pieces; the seam is replaced by `base.html` blocks, overriding, and nav/header slots (section 7) | Effort not estimated; exact slot list not fixed |
 | App-like screens | Screen island (ladder step 4) | Not tried yet; may turn out too large for an island |
 | Islands | Convention, lifecycle, one-owner rule | Island bundle budget not set; island content is not indexable (by design) |
@@ -740,7 +802,8 @@ shape the rest.
 - **Icons:** `{% qs_icon "name" %}` inlines a Lucide SVG (vendored from `lucide-static` in
   `quickscale_ui`), styled with `currentColor`; same icon set as island `lucide-react`.
 - **Dark mode:** preference in `localStorage`, defaulting to the OS setting; an inline head
-  script (nonce) sets `.dark` before paint; no cookie, so public pages stay one cache entry.
+  script (allowed by its CSP hash since the seventh round) sets `.dark` before paint; no
+  cookie, so public pages stay one cache entry.
 - **htmx rulebook, built on `django-htmx`:** one documented set of response conventions
   (redirect after a successful POST via `HX-Redirect`; messages swapped out-of-band into one
   `#qs-messages` region; 401/403 on an htmx request redirects to login instead of rendering it
@@ -748,17 +811,29 @@ shape the rest.
   the whole body), helpers in `quickscale_ui`, and one shared test helper. Modules do not invent
   their own. Exact rule text is written in step 4.
 
+**Decided 2026-11-07 (seventh round)**: the choices that get copied into `base.html` and every
+module template, so they are expensive to change later.
+
+- **Caching: cache-safe pages, caching off at first.** A cacheable page is the same for every
+  anonymous visitor and makes only GET requests; pages with POST forms, the logged-in header, or
+  flash messages are never cached; `base.html` renders no CSRF token (htmx reads the cookie).
+  When turned on: anonymous visitors only, `cache_page` + headers, no CDN by default, coarse
+  site-wide version bump on publish (section 4, Caching).
+- **No `hx-boost`.** Navigation is ordinary page loads; htmx is for partial updates only. Boost
+  ignores the new page's `<head>`, so per-page island scripts and analytics page views would
+  break; it can be added later without touching module templates.
+- **Strict CSP by default:** Django 6.0 built-in CSP, `@alpinejs/csp` build, dark-mode script
+  allowed by hash (not a nonce, which would break cached pages), no `hx-on`; `style-src` keeps
+  `'unsafe-inline'` for Radix inside islands; report-only under `DEBUG` for the Vite dev server.
+- **Forms: Django `FORM_RENDERER`** with field templates on the partials; also styles allauth.
+- **URLs: no prefix for the default language**; only added languages get one later.
+- **API: DRF in this release**, with `module_architecture.md`'s thin-adapter rule enforced
+  (validate, call a service, render). django-ninja is decided with the `headless` work.
+
 **Decide when the step comes**
 
-- API framework: modules use DRF today; [headless-theme.md](headless-theme.md) recommends
-  django-ninja. One framework for both options.
-
-- Form rendering: Django `FORM_RENDERER` with partial-based field templates, or crispy-forms /
-  widget-tweaks.
 - Island bundle budget (React + shadcn edited to the kit classes is decided).
-- Caching: CDN in front by default or `cache_page` only; invalidation granularity on publish.
-- Testing pattern for htmx views (full vs partial response, `HX-Request` branch) in module test
-  suites.
+- Cache lifetimes, and when to turn caching on.
 - Visual diff threshold and which browsers to snapshot.
 
 **Policies (small rules, adopt any time)**
@@ -766,7 +841,6 @@ shape the rest.
 - Accessibility target (e.g. WCAG 2.2 AA) and whether axe failures block CI.
 - Progressive enhancement: must public pages work without JS (htmx filters as plain GET forms,
   galleries as links)? Rule or guideline?
-- CSP: adopt a strict CSP (Alpine CSP build, nonces, no `hx-on`) by default or not.
 - Performance budgets: Core Web Vitals targets and JS weight per page and per island.
 
 **Later or elsewhere**
@@ -868,6 +942,15 @@ becomes a hard requirement.
 | Icon sprite or icon font | Vite-built SVG sprite with `<use href>`; or an icon font | Decided 2026-11-07 (sixth round): inline SVG tag; sprite adds a build step and CDN/cross-origin issues, fonts have accessibility and rendering problems |
 | Dark-mode cookie | Theme cookie read by Django (`Vary: Cookie`), or a cache key on the cookie value | Decided 2026-11-07 (sixth round): `localStorage` + inline head script; a cookie breaks or complicates CDN caching for no gain |
 | Per-module htmx handling | Each module picks its own redirect, messages, and error behavior | Decided 2026-11-07 (sixth round): one rulebook on `django-htmx` |
+| Cache everything, fill personal parts later | Cache pages for all visitors; header avatar, messages, and CSRF fetched by htmx/JS after load | Decided 2026-11-07 (seventh round): header flicker, extra request per page, more moving parts; anonymous-only caching instead |
+| Per-object cache invalidation | Purge each object's page, index, tag pages, and sitemap on publish | Decided 2026-11-07 (seventh round): dependency tracking; a site-wide version bump instead |
+| `hx-boost` navigation | Boosted links, with the htmx head-support extension or all scripts at the end of `<body>` | Decided 2026-11-07 (seventh round): new `<head>` ignored, so island scripts and analytics break; subtle cleanup bugs |
+| Standard Alpine, no CSP | Inline expressions in attributes; no CSP header (or CSP-style authoring without enforcement) | Decided 2026-11-07 (seventh round): no protection, and a later move to CSP rewrites every widget; unenforced style erodes |
+| Nonce for the dark-mode script | Per-request CSP nonce on the inline head script | Decided 2026-11-07 (seventh round): a cached page would reuse one nonce; allowed by hash instead |
+| crispy-forms, widget-tweaks | Third-party form rendering, or per-field classes in templates | Decided 2026-11-07 (seventh round): a dependency and a second styling system; per-field classes bring drift back |
+| Prefixed default-language URLs | `/en/…` on every URL from day one, or deciding later | Decided 2026-11-07 (seventh round): ugly for single-language sites, and deciding later risks changing every indexed URL |
+| django-ninja in this release | Move module APIs off DRF in the big-bang release | Decided 2026-11-07 (seventh round): adds scope to the critical path; revisited with `headless`, made mechanical by the thin-adapter rule |
+| Two API frameworks | DRF for modules, ninja only for `headless` | Decided 2026-11-07 (seventh round): breaks one framework for both options |
 | Component-to-partial compiler | Compile React components into Django **partials** at build time, as a separate tool | Presentational components only; superseded by the JSX-to-template compiler (now in reserve) |
 
 ### Record: UI kit comparison (decided 2026-11-07: our own kit)

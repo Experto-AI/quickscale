@@ -138,7 +138,7 @@ Theme-owned fresh-generation scaffolding is enumerated in
 existing projects adopt equivalents manually; social transport stays theme-agnostic.
 
 The approved frontend stack (2026-11-07, §[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241)):
-Django templates on `quickscale_ui`, Tailwind 4, htmx, Alpine.js, django-vite, Vite, pnpm,
+Django templates on `quickscale_ui`, Tailwind 4, htmx, Alpine.js (CSP build), django-vite, Vite, pnpm,
 TypeScript, React 19+ and shadcn/ui inside islands only, Vitest, Playwright, ESLint + Prettier.
 React Router, TanStack Query, Zustand, and React Hook Form + Zod leave with the SPA in the
 migration release. Shipped pins are in
@@ -220,7 +220,7 @@ region that is an app.
 - ✅ A new page is a Django template view that calls module services
   (§[Module Implementation Requirements](module_architecture.md#module-implementation-checklist)).
 - ✅ React runs only inside islands: custom elements in light DOM, loaded per page.
-- ✅ Logged-in pages carry `noindex`; navigation between them MAY use `hx-boost`.
+- ✅ Logged-in pages carry `noindex`; navigation is ordinary page loads, never `hx-boost`.
 - ❌ A new React SPA page, a client-side router, or a SPA catch-all route.
 - ❌ A second component source for templates beside `quickscale_ui`.
 

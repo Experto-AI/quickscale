@@ -89,3 +89,31 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 - ✅ Logged-in views get a default `seo` object carrying `noindex`.
 - ❌ A public page rendered without `seo`: it fails in debug and in tests.
 - ❌ Meta tags, `hreflang`, or JSON-LD emitted anywhere but the head partial.
+- ✅ URLs in the default language carry no language prefix; when a second language is added,
+  only it gets one (`i18n_patterns` with `prefix_default_language=False`).
+- ❌ A change that moves an existing public URL without a 301 from the old one.
+
+## Behavior, forms, and caching {#behavior}
+
+Decided 2026-11-07 (seventh round); rationale in
+[shared-design-system.md](../planning/shared-design-system.md) § 7.
+
+- ✅ Navigation between pages is an ordinary page load; htmx is used for partial updates.
+- ❌ `hx-boost`: it keeps the old `<head>`, so per-page island scripts and analytics page views
+  do not run.
+- ✅ Generated projects send a strict Content Security Policy through Django's built-in CSP
+  support: `script-src 'self'` plus the hash of the dark-mode bootstrap script; `style-src`
+  allows `'unsafe-inline'` (Radix injects `<style>` inside islands); extra origins come from
+  settings; under `DEBUG` the policy is report-only.
+- ✅ Alpine.js is the `@alpinejs/csp` build. Component logic lives in `Alpine.data()` components
+  in JS files; attributes reference them by name.
+- ❌ Inline `<script>` other than the dark-mode bootstrap; `hx-on` handlers; JS expressions in
+  Alpine attributes beyond what the CSP build accepts; `style=""` attributes in templates.
+- ✅ Django forms render through the project `FORM_RENDERER`, whose field templates are built on
+  the kit's partials, so `{{ form }}` and allauth forms come out styled.
+- ❌ django-crispy-forms, django-widget-tweaks, or per-field classes written in templates.
+- ✅ Pages are cache-safe: a page is cacheable only if it is the same for every anonymous
+  visitor and makes only GET requests. A page with a POST form, the logged-in header, or flash
+  messages is never cached. `base.html` renders no CSRF token; a static kit script copies the
+  CSRF cookie into htmx's `X-CSRFToken` header.
+- ❌ Per-user content (user menu, messages, CSRF token) in a response marked cacheable.
