@@ -482,8 +482,9 @@ module/
   external client. On `headless` it is always on.
 - **Island endpoints are not the public API.** An island that loads or saves data after render
   uses a small module-internal JSON view (session auth, CSRF), shipped with the island.
-- Endpoints that only the SPA used are deleted in the migration release (big bang, section 5);
-  downstream apps that call them are migrated in the same release.
+- Endpoints that only the SPA used are **kept** as thin adapters over services, off by default
+  on `standard` like the rest of the API (round 8). `headless` needs exactly these endpoints, and
+  after step 9 each one is a few lines over a service.
 
 ### Frontend options
 
@@ -519,8 +520,8 @@ naming migration (step 0), green on its own before phase 2, the frontend (steps 
 Only two downstream sites exist (bap-web, experto-ai-web), both small, so a gradual path is not
 worth its cost.
 
-- No coexistence period: the SPA, its catch-all route, the QuickScale seam, and SPA-only API
-  endpoints are removed in the same release, not deprecated. No interim SPA routes in Django.
+- No coexistence period: the SPA, its catch-all route, and the QuickScale seam are removed in
+  the same release (the API endpoints the SPA used stay as thin adapters, section 4), not deprecated. No interim SPA routes in Django.
 - No backward compatibility and no fallbacks. Anything that does not follow the new contract
   **fails hard**: generation, `quickscale check`, or the build stops with an error; nothing
   degrades silently. Third-party modules without a supported `ui_contract` fail generation
@@ -533,7 +534,9 @@ worth its cost.
    first, so every later step writes `qs` names: module packages and labels to `qs_<module>`
    (with table, migration-history, content-type, permission, and RLS migrations), settings and
    env vars to `QS_*`, repo tooling to `_QS_*` or make variables.
-1. **Spike: kit widgets.** Build button, card, badge, and an Alpine dropdown in our own kit;
+1. **Spike: kit widgets. Runs first, before step 0** (round 8): it is the largest technical
+   unknown and independent of the naming migration, so a failed exit bar changes the kit
+   decision before the renames are paid for. Build button, card, badge, and an Alpine dropdown in our own kit;
    compare the look against shadcn and check axe and keyboard behavior. Widgets use native
    `<dialog>`, `popover`, and `<details>` first, then hand-written Alpine + `@alpinejs/focus`;
    Pines UI (MIT) may serve as reference code, rewritten to the kit classes. **Exit bar:** each
@@ -558,7 +561,8 @@ worth its cost.
    MIT CSS may seed it), in `@layer components`, on the tokens.
 4. **kit partials and the new `base.html`.** Build the partials (button, badge, card, alert,
    input, select, textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer,
-   flash messages) as custom template tags on the component classes; layout partials (header,
+   flash messages, plus the app set the logged-in screens need: table, empty state, loading
+   indicator (`htmx-indicator`), toast, avatar, breadcrumb; round 8) as custom template tags on the component classes; layout partials (header,
    footer, main) get their own component classes (`.qs-header`, …), since kit partials use no
    utilities. Write the new `base.html`
    with its named blocks and the nav/header include slots (extension model, section 7), replacing
@@ -595,11 +599,14 @@ worth its cost.
 11. **Retire the SPA.** Rewrite the SPA screens (dashboard, orgs, profile, settings, and the
     module pages in `src/pages/`) as templates; replace the QuickScale seam with the `base.html`
     blocks, template overriding, and the nav/header slots; move analytics into `base.html`;
-    remove the React Router shell and catch-all; delete SPA-only API endpoints (big bang;
-    section 4, API layer).
-12. **Island convention.** `src/islands/` entries, the custom-element wrapper, the
-    `{% qs_island %}` tag, `django-vite` loading per page, shadcn components edited to use the
-    component classes, and one documented example island.
+    remove the React Router shell and catch-all. Endpoints the SPA used are kept as thin
+    adapters over services, off by default on `standard` (round 8; section 4, API layer).
+12. **Island convention.** `src/islands/` entries for project islands; module islands declared
+    in the manifest's `islands:` field (tag name + entry file under `modules/<name>/`), from which
+    the generator writes the Vite entries and `@source` paths and `quickscale check` validates
+    them (round 8). The custom-element wrapper, the `{% qs_island %}` tag, `django-vite` loading
+    per page, shadcn components edited to use the component classes (managed theme files under
+    the hash guard, round 8), and one documented example island.
 13. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
     `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in
     `localStorage` (default: the OS setting); an inline head script allowed by its CSP hash sets
@@ -717,6 +724,11 @@ All decided 2026-11-07. Rounds are kept as labels because other docs cite them (
 | 7 | Forms through Django's `FORM_RENDERER` on the partials | Step 4 |
 | 7 | No URL prefix for the default language | Section 4, "Cross-cutting rules" |
 | 7 | DRF kept in this release, thin-adapter rule enforced; ninja decided with `headless` | Section 4, "API layer" |
+| 8 | Endpoints the SPA used are kept as thin adapters, off by default on `standard` | Section 4, "API layer" |
+| 8 | Module islands declared in a manifest `islands:` field | Step 12 |
+| 8 | Kit customization: tokens, then a project CSS layer, then template overriding | Below |
+| 8 | Edited shadcn island components are managed theme files under the hash guard | Step 12 |
+| 8 | Kit v1 includes the app set (table, empty state, loading indicator, toast, avatar, breadcrumb); the widget spike runs before step 0 | Steps 1 and 4 |
 
 Decisions not described elsewhere:
 
@@ -733,17 +745,47 @@ Decisions not described elsewhere:
   re-render the form fragment with 422; error pages replace the whole body. Helpers live in
   `quickscale_ui` with one shared test helper. Modules do not invent their own. Exact rule text
   is written in step 4.
+- **Kit customization.** A downstream project changes the look in this order: (1) tokens in its
+  own `design/` files; (2) a project-owned CSS file in a later `@layer` that overrides or adds
+  component classes, with a project-variants hook so the `qs_ui` tags accept added variants;
+  (3) Django template overriding of `qs_ui/<component>.html`. The managed kit CSS is never
+  edited, so `quickscale update` never collides with project changes.
 
 ### Open
 
 **Decide when the step comes**
 
 - Exact `qs_slot` list (step 4).
-- What happens to the manifest's `frontend_resources` (SA320) once its only consumer, the seam,
-  is removed (step 11); shared with [headless-theme.md](headless-theme.md).
+- What happens to the manifest's `frontend_resources` (SA320) once its consumer, the seam's
+  generated hooks, is removed (step 11). It declares API subpaths and payload types, so it is
+  not reused for islands (round 8 adds a separate `islands:` field); shared with
+  [headless-theme.md](headless-theme.md) (OpenAPI export).
 - Island bundle budget (step 12).
 - Cache lifetimes, and when to turn caching on.
 - Visual diff threshold and which browsers to snapshot (step 14).
+- Exact `islands:` manifest schema and the project-variants hook shape (steps 4 and 12).
+
+**Raised in the round 8 review, not yet decided**
+
+- Kit version axes: how the `quickscale_ui` package version, `ui_contract: v1`, and the managed
+  kit CSS relate on `quickscale update` (e.g. when the kit adds a variant).
+- Effort estimate for the release and for SPA retirement (step 11).
+- Test migration: coverage target for Django view tests + Playwright before `e2e/` and Vitest
+  page tests are deleted.
+- htmx 2 does not swap 4xx/5xx responses by default, so the rulebook's 422 form re-render and
+  full-body error pages need a `htmx.config.responseHandling` setting in the kit script.
+- i18n build model: "catalogs exported to JSON at build time" conflicts with the Node stage
+  running before Python (step 2); section 6 names the runtime `JavaScriptCatalog` view instead.
+- Emails: tokens are `oklch()`, which most email clients don't support; literal values need a
+  hex conversion, and the build-stage problem above applies.
+- Drift guard reference: islands use shadcn edited to the kit classes, so the guard compares two
+  renderings of the same classes; decide whether to restate it as "partial vs island" with the
+  component classes as the source of truth.
+- Variant names live in the Python tags and in the CSS; whether to add a sync test.
+- Whether `seo_head` (which also emits the dark-mode bootstrap) is renamed (e.g. `qs_head`).
+- Whether steps 0 and 9 are tracked as separate roadmap milestones inside the one release.
+- Doc cleanup: the all-"Do" "Options in this base" table, and Accessibility listed both in
+  section 6 and here.
 
 **Policies (small rules, adopt any time)**
 
@@ -772,7 +814,8 @@ Decisions not described elsewhere:
 - All module logic lives in services (binding rule in `module_architecture.md`; known gaps: crm
   serializers, forms views, orgs views). Template views call them directly; the optional API is a
   thin adapter over the same services (section 4, API layer).
-- Rich widgets ship as custom-element islands registered through the theme's island entries.
+- Rich widgets ship as custom-element islands, declared in the manifest's `islands:` field (tag
+  name + entry file); the generator writes their Vite entries and `@source` paths.
 - Serializers expose server-formatted display values for dates, numbers, and currencies
   (section 4).
 - Module names follow [naming-conventions.md](naming-conventions.md): package and label
@@ -847,6 +890,12 @@ becomes a hard requirement.
 | Prefixed default-language URLs | `/en/…` on every URL from day one, or deciding later | Ugly for single-language sites, and deciding later risks changing every indexed URL |
 | django-ninja in this release | Move module APIs off DRF in the big-bang release | Adds scope to the critical path; revisited with `headless`, made mechanical by the thin-adapter rule |
 | Two API frameworks | DRF for modules, ninja only for `headless` | Breaks one framework for both options |
+| Delete SPA-only endpoints | Remove endpoints only the SPA used; `headless` rebuilds them later, or drop the `headless` claim | `headless` needs them; after step 9 keeping them as thin adapters is cheap (round 8) |
+| Island discovery by convention, or project-only islands | Any `modules/<name>/islands/*.tsx` becomes an entry; or modules ship no islands | Hidden magic with no declared tag name and nothing to fail hard on; project-only islands make every site rebuild module widgets (round 8) |
+| Reuse `frontend_resources` for islands | Repurpose the SA320 field as the island declaration | It declares API subpaths and payload types; one field with two meanings (round 8) |
+| Kit eject or tokens-only customization | Project copies and owns the kit; or only tokens may change | Eject ends updates and brings drift back; tokens-only is too rigid and invites hacks (round 8) |
+| Project-owned island shadcn components | shadcn-style "you own the code" in the project | `shadcn add` overwrites the kit-class edits; islands drift from the kit (round 8) |
+| Kit v1 without the app set; spike after step 0 | Only the ~15 public components, modules improvise tables and toasts; spike after the renames | Breaks "components only through partials" on day one; a failed spike after the renames wastes them (round 8) |
 | Component-to-partial compiler | Compile React components into Django **partials** at build time, as a separate tool | Presentational components only; superseded by the JSX-to-template compiler (now in reserve) |
 
 ### Record: UI kit comparison (our own kit chosen)
