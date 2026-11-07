@@ -55,8 +55,9 @@ at or before a completed organization purge, a pending or provisional intent, an
 missing authority, or a live purge tombstone with no independent record. A media sync also
 requires a durable file-effects completion before the recovery point; a terminal alone does
 not prove the captured set is free of purged objects. The refusal lists the
-affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations; replay
-itself is not implemented. The first capture creates the store when it is absent, so a configured
+affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations;
+production replay is not implemented, and isolated acceptance fixtures exercise those executors
+through the purge-authority port. The first capture creates the store when it is absent, so a configured
 project with no store refuses recovery; a pending attempt with a later terminal outcome is
 reconciled by it. A snapshot captured after the latest completed purge passes this preflight. Restore execution holds a lease keyed to the target database's connection identity
 in the runtime's temporary directory, so artifact- and file-backed entrypoints contend for the same
