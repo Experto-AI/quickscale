@@ -270,7 +270,8 @@ or media sync, the DR preflight reads that journal and both legacy readers; it
 refuses an unreconciled recovery point, and a media sync also requires a durable
 file-effects completion before the recovery point. The refusal lists the affected
 organization prefixes and discovered `DELETE_FILE` obligations without executing
-a deletion.
+a deletion in production; isolated acceptance fixtures drive the same app-owned
+idempotent executors through the port.
 
 A project app (or a module) also declares the personal-data treatment of each of
 its own user-linked fields, beside its anonymization handler where it has one,
