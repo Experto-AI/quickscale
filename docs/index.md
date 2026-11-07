@@ -45,6 +45,8 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 ## Operations
 - [deployment/railway.md](deployment/railway.md): deploy to Railway; [operations](deployment/railway-operations.md) (backups, DR, media), [config as code](deployment/railway-config-as-code.md), [troubleshooting](deployment/railway-troubleshooting.md)
 - [planning/beta-site-migration.md](planning/beta-site-migration.md): keep `bap-web` current with releases
+- [planning/shared-design-system.md](planning/shared-design-system.md): proposal for one design system and SEO across the React theme and Django pages
+- [planning/headless-theme.md](planning/headless-theme.md): proposal for an API-only `headless` theme
 - [planning/naming-conventions.md](planning/naming-conventions.md): current naming state and open decisions
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 
