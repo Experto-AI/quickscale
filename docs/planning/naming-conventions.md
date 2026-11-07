@@ -133,7 +133,7 @@ Supersedes D3 below. The backend follows the same prefix (next section).
 | CSS tokens | shadcn names, unprefixed (listed exception) | `--primary`, `--radius` |
 | CSS tokens QuickScale adds | `--qs-<name>` | `--qs-header-height` |
 | Custom elements | `qs-<name>` | `<qs-map-search>` |
-| Template tag library / tags | `qs_ui` / `ui_<component>` (package stays `quickscale_ui`) | `{% load qs_ui %}{% ui_button %}` |
+| Template tag library / tags | `qs_ui` / `qs_<component>` (package stays `quickscale_ui`); Django does not namespace tag names by library, so the prefix is on each tag | `{% load qs_ui %}{% qs_button %}` |
 | DOM events | `qs:<module>:<event>` | `qs:listings:filtered` |
 | Data attributes | `data-qs-<name>` | `data-qs-props` |
 | Alpine components | `qs<Name>` | `x-data="qsDropdown"` |

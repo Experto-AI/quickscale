@@ -1,18 +1,20 @@
 # Headless theme: API-only generated projects
 
 Status: proposal. Not on the roadmap and not authoritative; no story ID is assigned yet. Written
-2026-11-06 on `v90` from a read of the generator and one generated project. No runtime behavior or
-template was changed. Updated 2026-11-07 after decisions in
-[shared-design-system.md](shared-design-system.md): there are two frontend options, `standard`
-(today's `showcase_react` theme, becoming templates + islands, with the module API off by
-default) and `headless` (API only). The API is an optional thin adapter over module services.
+2026-11-06 on `v90` from a read of the generator and one generated project; aligned 2026-11-07
+with [shared-design-system.md](shared-design-system.md), which defines the other frontend option,
+`standard` (templates + islands). No runtime behavior or template has changed.
+
+This work lands **after** the design-system release: the SPA, its catch-all route, and the
+QuickScale seam are gone by then, all module logic lives in services, and the module API is an
+optional thin adapter over them (off by default on `standard`, always on for `headless`).
 
 ## Motivation
 
-A generated project today always ships the `showcase_react` SPA, served by Django at `/`. Some
-projects want QuickScale only as the backend, with a separate frontend that QuickScale does not
-own: an Astro static site for SEO pages, a mobile app, or a job API called from a static tool
-site. For those projects the SPA, the Node build stage, and the frontend CI jobs are dead weight.
+Some projects want QuickScale only as the backend, with a separate frontend that QuickScale does
+not own: an Astro static site for SEO pages, a mobile app, or a job API called from a static tool
+site. For those projects the template pages, the Node build stage, and the frontend CI jobs are
+dead weight.
 
 ## Current state
 
@@ -23,70 +25,67 @@ site. For those projects the SPA, the Node build stage, and the frontend CI jobs
 - Theme files live in `generator/templates/themes/showcase_react/` and are emitted into
   `frontend/` (`generator.py:56`).
 - `Makefile.j2` already skips frontend targets when `frontend/package.json` is absent.
-- The generated project has no API framework and no CORS package; the SPA talks to Django on the
-  same origin with session cookies and CSRF.
-- Modules may declare `frontend_resources` (SA320), which generate
-  `frontend/src/quickscaleSeam.hooks.ts`.
+- `plan` has no `--theme` flag: the theme comes from the interactive list (`AVAILABLE_THEMES` in
+  `quickscale_cli/commands/plan_selection.py:14`) or from `project.theme` in `quickscale.yml`.
+- The generated project has no CORS package; pages talk to Django on the same origin with session
+  cookies and CSRF.
 
 ## Proposal
 
-Add a second theme, `headless`, next to the existing `showcase_react`. There is no separate
-`--frontend` flag or alias; the theme is the only switch.
-
-Today `plan` has no `--theme` flag: the theme is picked from the interactive list
-(`AVAILABLE_THEMES` in `quickscale_cli/commands/plan_selection.py:14`) or read from
-`project.theme` in `quickscale.yml`. This proposal adds `--theme` for non-interactive use:
+Add a second theme, `headless`, next to the existing one. The theme is the only switch; there is
+no separate `--frontend` flag. `plan` gains `--theme` for non-interactive use, and the interactive
+list gains `("headless", "API only: Django + module APIs, no pages")`:
 
 ```bash
-quickscale plan myapi --theme headless         # new
-quickscale plan myapi --theme showcase_react   # existing default, now also selectable by flag
+quickscale plan myapi --theme headless
 ```
-
-The interactive list gains a second entry:
-`("headless", "API only: Django + django-ninja, no frontend")`.
 
 ```yaml
 # quickscale.yml
 project:
   name: myapi
-  theme: headless          # showcase_react | headless
-  api:
-    framework: ninja       # ninja (default) | none
-    cors_origins: ["https://example.com", "http://localhost:4321"]
+  theme: headless
 ```
+
+The API needs no per-project switch here: it is always on for `headless`. Allowed origins are
+deployment values, so they come from env vars, not `quickscale.yml`.
 
 ### What `headless` emits
 
-| Area | `standard` (today `showcase_react`) | `headless` |
+| Area | `standard` (after the design-system release) | `headless` |
 |---|---|---|
-| `frontend/` | Vite + React + shadcn | not emitted |
-| `templates/index.html` | SPA shell at `/` | not emitted; `/` returns a small landing (name, version, link to `/api/docs`) |
-| `urls.py` | SPA catch-all + modules | `api/` (ninja) + modules + admin + healthcheck; no catch-all |
-| Dockerfile | `node:24-slim` builder stage | Python stages only |
-| CI (`ci.yml.j2`) | frontend lint, test, e2e jobs | backend jobs + OpenAPI schema check |
+| `frontend/` | Tailwind build, kit CSS, React islands (Vite) | not emitted |
+| `/` | template home page | small landing (name, version, link to the API docs) |
+| `urls.py` | template views + modules (+ API when enabled) | API + admin + healthcheck |
+| Module templates | emitted | not emitted |
+| Auth | allauth templates | allauth headless API (`allauth.headless`), no auth pages |
+| Dockerfile | Node build stage | Python stages only |
+| CI (`ci.yml.j2`) | islands tests, Playwright, drift guard | backend jobs + OpenAPI schema check |
 | Makefile | conditional on `frontend/package.json` | unchanged |
-| Settings | same-origin session and CSRF | + `corsheaders`; `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `SESSION_COOKIE_DOMAIN` from env |
-| Dependencies | — | + `django-ninja`, `django-cors-headers` |
+| Settings | same-origin session and CSRF, strict CSP | + `corsheaders`; allowed origins and cookie domain from env |
+| Dependencies | DRF when the API is enabled | DRF + `drf-spectacular` (OpenAPI) + `django-cors-headers` |
 | Django admin | yes | yes |
 
 ### Generated API skeleton
 
+Shown with DRF, the framework the modules use and the design-system release keeps. Whether
+`headless` moves to django-ninja is open (below).
+
 ```python
-# <package>/api.py
-from ninja import NinjaAPI
+# <package>/api_urls.py, mounted at /api/ by the project urls.py
+from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-api = NinjaAPI(title="<project>", version="1", docs_url="/docs")
-
-@api.get("/health")
-def health(request):
-    return {"ok": True}
-
-for router_path, router in collect_module_api_routers():
-    api.add_router(router_path, router)
+urlpatterns = [
+    path("health", health),
+    path("schema", SpectacularAPIView.as_view(), name="api-schema"),
+    path("docs", SpectacularSwaggerView.as_view(url_name="api-schema")),
+    *[path(prefix, include(urls)) for prefix, urls in collect_module_api_urls()],
+]
 ```
 
 ```python
-# settings/base.py, headless additions
+# settings/base.py, headless additions (env var names follow naming-conventions.md)
 INSTALLED_APPS += ["corsheaders"]
 MIDDLEWARE.insert(0, "corsheaders.middleware.CorsMiddleware")
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
@@ -97,68 +96,67 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
 
 ## Generator changes
 
-1. **Schema and validation.** Extend `VALID_THEMES` to `{"showcase_react", "headless"}` and add
-   the `api` block. Replace `SOLE_VALID_THEME` with a set; keep the recovery-ledger checks per
-   theme.
+1. **Schema and validation.** Extend `VALID_THEMES` to `{"showcase_react", "headless"}`. Replace
+   `SOLE_VALID_THEME` with a set; keep the recovery-ledger checks per theme.
 2. **Template tree.** Add `themes/headless/` with Django-side overrides only (`urls.py.j2`,
    `api.py.j2`, settings fragment, landing view). Register it in the `generator.py:56` emission
    map with no `frontend` target.
 3. **Shared templates.** Gate the Node stage in `Dockerfile.j2`, the frontend jobs in
    `ci.yml.j2`, and the frontend parts of `docker-compose.yml.j2` and `start.sh.j2` on a derived
    `has_frontend` context variable, not on the theme name, so later themes can reuse it.
-4. **CLI.** Add `--theme {showcase_react,headless}` to `plan`; add `headless` to
-   `AVAILABLE_THEMES`; update `cli_help.py` and the `_plan_new_project.py` preflight.
+4. **CLI.** Add `--theme` to `plan`; add `headless` to `AVAILABLE_THEMES`; update `cli_help.py`
+   and the `_plan_new_project.py` preflight.
 5. **Reconfigure.** `_plan_reconfigure.py` refuses a theme switch on an existing project in the
    first version, with a clear message; the switch would create or delete user-owned files.
 
 ## Module contract
 
-- **`frontend_resources`.** On `headless`, skip `quickscaleSeam.hooks.ts`. Later, export the same
-  contract as OpenAPI so external frontends get typed clients (`openapi-typescript`).
-- **Module UIs.** Not emitted. `headless` has no pages, so module templates, `ui/` partials,
-  htmx/Alpine, and islands do not apply; the design system in
-  [shared-design-system.md](shared-design-system.md) is the `standard` option's concern. A module
-  with no API (pages only) declares so in its manifest and is refused at plan time on `headless`.
 - **Same services, two adapters.** A module's logic lives in its services; `standard` reaches
-  them through template views (and an opt-in API), `headless` through the API only. The API code
+  them through template views (and the opt-in API), `headless` through the API only. The API code
   is the same on both options.
-- **New optional manifest key `api_routers`.** A module exposes a ninja `Router` that the
-  generated `api.py` mounts (for example `billing` at `/api/billing/`).
-- Add a manifest validation rule and a check in `scripts/module_conventions/` for theme
-  compatibility.
+- **Module pages are not emitted.** Templates, kit partials, htmx/Alpine, and islands are the
+  `standard` option's concern. A module with no API (pages only) declares so in its manifest and
+  is refused at plan time on `headless`; a manifest validation rule and a check in
+  `scripts/module_conventions/` enforce it.
+- **New optional manifest key `api_urls`.** A module exposes its API URLconf, which the generated
+  API mounts (for example `billing` at `/api/billing/`).
+- **Typed clients.** External frontends get types from the OpenAPI schema
+  (`openapi-typescript`). How this relates to the manifest's `frontend_resources` (SA320), whose
+  only consumer today is the seam that the design-system release removes, is open (below).
 
 ## Tests and gates
 
-- Generator test: a `headless` project has no `frontend/`, no Node or pnpm references, and no
-  catch-all route.
-- Offline smoke (`QS_SKIP_POETRY_LOCK=1`): `manage.py check`, `/api/health` returns 200,
-  `/api/openapi.json` is valid.
+- Generator test: a `headless` project has no `frontend/`, no Node or pnpm references, no module
+  templates, and no catch-all route.
+- Offline smoke (`QS_SKIP_POETRY_LOCK=1`): `manage.py check`, `/api/health` returns 200, the
+  OpenAPI schema is valid.
 - Render both themes in the generated-workflow lint
   (`scripts/test_check_generated_workflow_lint.py`).
-- Installing a React-only module on `headless` fails at plan time.
+- Installing a module without an API on `headless` fails at plan time.
 
 ## Phasing
 
-1. **MVP.** `headless` theme, ninja + CORS, no Node, CI and Docker gating. React-only modules are
-   refused.
-2. Module `api_routers` and the OpenAPI export of `frontend_resources`.
-3. Optional `tasks: none | rq | celery` project setting. It is independent of the theme; a job API
-   (upload → convert → download) needs it. Per-route prerender rebuilding ("Publish-time rebuild" in
-   [shared-design-system.md](shared-design-system.md)) would too, but it is in reserve there.
-   A known future consumer is the server tier of the PDF tools site ("Fit with the downstream
-   apps" in [shared-design-system.md](shared-design-system.md)): Office→PDF and OCR jobs behind
-   per-IP limits and Turnstile.
+1. **MVP.** `headless` theme, API + CORS + allauth headless, no Node, CI and Docker gating.
+   Modules without an API are refused.
+2. Module `api_urls` and the OpenAPI client export.
+3. Optional `tasks: none | rq | celery` project setting, independent of the theme. A job API
+   (upload → convert → download) needs it; a known future consumer is the server tier of the
+   PDF tools site ("Fit with the downstream apps" in
+   [shared-design-system.md](shared-design-system.md)).
 4. Possibly an `astro` theme that reuses `has_frontend` and the OpenAPI client.
 
 ## Open decisions
 
 - **Name:** `headless` or `api`; and whether `showcase_react` is renamed `standard`.
-- **API framework:** django-ninja (lighter, typed, built-in OpenAPI docs) or DRF (larger
-  ecosystem; what the modules use today: billing, crm, forms, orgs, blog, listings). The same
-  framework serves `headless` and the opt-in API on `standard`, so this is one choice, not one
-  per option. Recommended: ninja for new code, but a module migration off DRF is real work.
-  Update 2026-11-07: the design-system release keeps DRF and enforces the thin-adapter rule
-  (validate, call a service, serialize), so this choice is made with the `headless` work and a
-  move to ninja then is mechanical ([shared-design-system.md](shared-design-system.md) § 7).
+- **API framework:** stay on DRF (the default: what the modules use, and what the design-system
+  release keeps) or move to django-ninja (lighter, typed, built-in OpenAPI docs). One framework
+  serves both `headless` and the opt-in API on `standard`, so a move to ninja migrates every
+  module. The design-system release enforces the thin-adapter rule (validate, call a service,
+  serialize), which keeps that move mechanical
+  ([shared-design-system.md](shared-design-system.md) § 4, "API layer"). Move only if the headless work
+  shows a concrete gain.
+- **`frontend_resources`:** retire it in favor of the OpenAPI export, or keep it as the source
+  the export is checked against. Its seam consumer goes away in the design-system release, so
+  this belongs to that release or to this work, whichever comes first.
 - **Theme switching on existing projects:** refused in the MVP, or supported.
 - **Roadmap:** whether to schedule this, and under which story ID.

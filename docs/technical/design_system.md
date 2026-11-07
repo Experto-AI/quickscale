@@ -24,9 +24,9 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 [naming-conventions.md](../planning/naming-conventions.md)). Modules that render templates depend on it.
 
 - ✅ The kit is three layers on the design tokens in `design/tokens.css`: component classes
-  (`.qs-btn`, `.qs-btn-primary`, `.qs-card`, …) in one stylesheet inside `@layer components`; `ui/`
-  template partials exposed as custom template tags; and widget behavior written in Alpine.js
-  and native HTML (`<dialog>`, `popover`, `<details>`).
+  (`.qs-btn`, `.qs-btn-primary`, `.qs-card`, …) in one stylesheet inside `@layer components`;
+  template partials in the kit's `qs_ui/` template folder, exposed as custom template tags; and
+  widget behavior written in Alpine.js and native HTML (`<dialog>`, `popover`, `<details>`).
 - ✅ Component classes reproduce shadcn/ui's look: their class strings come from shadcn's
   component source, and Basecoat's MIT-licensed CSS MAY be copied as a starting point.
 - ✅ The CSS build is Tailwind 4. Kit partials use only kit component classes, never Tailwind
@@ -34,7 +34,7 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 - ✅ Design tokens in `design/tokens.css` hold `oklch()` values under shadcn's token names,
   matching shadcn on Tailwind 4 (decided 2026-11-07). Emails resolve them to literal colors at
   build time.
-- ✅ `quickscale_ui` ships the `ui/` partials and template tags. The kit stylesheet is a managed
+- ✅ `quickscale_ui` ships the kit partials and template tags. The kit stylesheet is a managed
   theme file in the project's `frontend/`, rendered by `quickscale apply`/`update` under the
   managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)).
 - ✅ Layout partials (header, footer, main) style themselves with their own component classes
@@ -53,14 +53,16 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 
 - ✅ A module or theme template renders a component (button, card, badge, alert, form field,
   dialog, dropdown, tabs, pagination, header, footer, flash message) only through the kit's
-  `ui/` template tags.
-- ✅ Kit components are custom template tags in the kit's tag library: they validate variant
+  `qs_<component>` template tags.
+- ✅ Kit components are custom template tags in the kit's tag library, named `qs_<component>`
+  (`{% qs_button %}…{% endqs_button %}`, `{% qs_icon %}`, `{% qs_island %}`): Django does not
+  namespace tag names by library, so the prefix is on each tag. They validate variant
   names and fail loudly, and pass `hx-*`/`x-*` attributes through one shared `attrs` argument.
   Django template partials (`{% partialdef %}`) render htmx fragments; plain `{% include %}` is
   used only for leaf parts (icons).
 - ✅ Downstream projects customize pages through `base.html`'s named blocks and normal template
   overriding; nav items come from a setting; modules add header or nav entries only through
-  `base.html`'s `ui_slot` include slots.
+  `base.html`'s `qs_slot` include slots.
 - ❌ django-cotton, django-components, Jinja2 macros, or a registry API for extending pages.
 - ✅ Tailwind utilities MAY be used in templates for layout and spacing.
 - ✅ A module stylesheet carries content styling only (for example prose inside a blog post).
@@ -96,7 +98,8 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 ## Behavior, forms, and caching {#behavior}
 
 Decided 2026-11-07 (seventh round); rationale in
-[shared-design-system.md](../planning/shared-design-system.md) § 7.
+[shared-design-system.md](../planning/shared-design-system.md) § 4, indexed by the § 7 decision
+log.
 
 - ✅ Navigation between pages is an ordinary page load; htmx is used for partial updates.
 - ❌ `hx-boost`: it keeps the old `<head>`, so per-page island scripts and analytics page views
