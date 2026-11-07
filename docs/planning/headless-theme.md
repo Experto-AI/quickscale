@@ -2,7 +2,10 @@
 
 Status: proposal. Not on the roadmap and not authoritative; no story ID is assigned yet. Written
 2026-11-06 on `v90` from a read of the generator and one generated project. No runtime behavior or
-template was changed.
+template was changed. Updated 2026-11-07 after decisions in
+[shared-design-system.md](shared-design-system.md): there are two frontend options, `standard`
+(today's `showcase_react` theme, becoming templates + islands, with the module API off by
+default) and `headless` (API only). The API is an optional thin adapter over module services.
 
 ## Motivation
 
@@ -54,7 +57,7 @@ project:
 
 ### What `headless` emits
 
-| Area | `showcase_react` | `headless` |
+| Area | `standard` (today `showcase_react`) | `headless` |
 |---|---|---|
 | `frontend/` | Vite + React + shadcn | not emitted |
 | `templates/index.html` | SPA shell at `/` | not emitted; `/` returns a small landing (name, version, link to `/api/docs`) |
@@ -112,16 +115,13 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
 
 - **`frontend_resources`.** On `headless`, skip `quickscaleSeam.hooks.ts`. Later, export the same
   contract as OpenAPI so external frontends get typed clients (`openapi-typescript`).
-- **Module UIs.** Modules with Django-rendered pages (blog, listings, accounts) keep working.
-  Their CSS comes from the theme's Tailwind build today, which `headless` does not have.
-  [shared-design-system.md](shared-design-system.md) proposes a prebuilt `qs-modules.css` from
-  the theme package (styled through its R12 variants registry and vendored Basecoat). Its
-  templates-first base renders public module pages and auth from the same Django templates on
-  both themes, so `headless` uses the same templates as `showcase_react`, not a fallback. htmx and
-  Alpine ship as static files and need no Node; R17 islands do, so on `headless` a module island
-  works only if the theme package ships it prebuilt.
-  A module whose UI exists only in React declares `themes: [showcase_react]` in its manifest and
-  is refused at plan time on `headless`.
+- **Module UIs.** Not emitted. `headless` has no pages, so module templates, `ui/` partials,
+  htmx/Alpine, and islands do not apply; the design system in
+  [shared-design-system.md](shared-design-system.md) is the `standard` option's concern. A module
+  with no API (pages only) declares so in its manifest and is refused at plan time on `headless`.
+- **Same services, two adapters.** A module's logic lives in its services; `standard` reaches
+  them through template views (and an opt-in API), `headless` through the API only. The API code
+  is the same on both options.
 - **New optional manifest key `api_routers`.** A module exposes a ninja `Router` that the
   generated `api.py` mounts (for example `billing` at `/api/billing/`).
 - Add a manifest validation rule and a check in `scripts/module_conventions/` for theme
@@ -143,14 +143,16 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
    refused.
 2. Module `api_routers` and the OpenAPI export of `frontend_resources`.
 3. Optional `tasks: none | rq | celery` project setting. It is independent of the theme; a job API
-   (upload → convert → download) needs it. Per-route prerender rebuilding (R14 in
-   [shared-design-system.md](shared-design-system.md)) would too, but R14 is in reserve there.
+   (upload → convert → download) needs it. Per-route prerender rebuilding ("Publish-time rebuild" in
+   [shared-design-system.md](shared-design-system.md)) would too, but it is in reserve there.
 4. Possibly an `astro` theme that reuses `has_frontend` and the OpenAPI client.
 
 ## Open decisions
 
-- **Name:** `headless` or `api`.
+- **Name:** `headless` or `api`; and whether `showcase_react` is renamed `standard`.
 - **API framework:** django-ninja (lighter, typed, built-in OpenAPI docs) or DRF (larger
-  ecosystem). Recommended: ninja.
+  ecosystem; what the modules use today: billing, crm, forms, orgs, blog, listings). The same
+  framework serves `headless` and the opt-in API on `standard`, so this is one choice, not one
+  per option. Recommended: ninja for new code, but a module migration off DRF is real work.
 - **Theme switching on existing projects:** refused in the MVP, or supported.
 - **Roadmap:** whether to schedule this, and under which story ID.

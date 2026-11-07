@@ -25,6 +25,12 @@ This document covers the **frontend of a generated project**: the `showcase_reac
 
 It does not cover the QuickScale CLI or the generator's internals except where they determine emitted frontend paths.
 
+> **Shipped state, pre-migration.** This document describes the React SPA as it ships today.
+> The 2026-11-07 [Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241)
+> and [design_system.md](design_system.md) replace it with Django templates on `quickscale_ui`
+> plus React islands in one migration release. New work follows those rules, not the rules of
+> thumb below where they differ; this document is rewritten in that release.
+
 ---
 
 ## The one-sentence architecture
@@ -41,9 +47,10 @@ React outside such a promotion. Django admin stays as shipped. Public catalog
 and detail pages stay the React surface: Django serves their SPA document with
 the page's head (title, description, canonical link, and Open Graph tags) and a
 plain-HTML crawler summary filled per request from published listings, and a
-browser mounts React as usual (see § Public non-SPA React surfaces). Both
-decisions are owned by
-[decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241).
+browser mounts React as usual (see § Public non-SPA React surfaces). This is the
+shipped SPA design. The rewritten
+[decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241)
+(2026-11-07, templates first) retires it in the migration release; until then it is a known gap.
 
 ---
 
@@ -282,7 +289,7 @@ Each module surface is in one of three states, and **this is the most important 
 
 `social` is the one surface where React is mounted **outside** the SPA router. `templates/social/link_tree.html.j2` and `templates/social/embeds.html.j2` are separate Django-rendered pages that mount React via `renderQuickScaleRoot(surface)`. Given a `surface` argument and `modules.social`, the root renderer bypasses `BrowserRouter` entirely and lazy-renders a single public page. This is the mechanism to reuse for any future publicly-addressable, server-routed React surface.
 
-Public pages that must reach crawlers running no JavaScript stay the React surface: SA153's property catalog and detail pages are served by Django, which fills the SPA document's title, description, canonical link, Open Graph tags, and a plain-HTML summary of the content per request from the same published, organization-scoped listing data the JSON read API serves. A client that runs no JavaScript receives that content; a browser mounts React as usual — `createRoot`, with no hydration and no dehydrated state — which replaces the summary and fetches from the API. The mechanism adds no build step, no new frontend dependency, and no seam change ([decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241), Decision 2).
+Public pages that must reach crawlers running no JavaScript stay the React surface: SA153's property catalog and detail pages are served by Django, which fills the SPA document's title, description, canonical link, Open Graph tags, and a plain-HTML summary of the content per request from the same published, organization-scoped listing data the JSON read API serves. A client that runs no JavaScript receives that content; a browser mounts React as usual — `createRoot`, with no hydration and no dehydrated state — which replaces the summary and fetches from the API. The mechanism adds no build step, no new frontend dependency, and no seam change. It is shipped behavior that the rewritten [decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241) replaces with full Django-rendered pages in the migration release.
 
 ---
 
@@ -302,13 +309,13 @@ Public pages that must reach crawlers running no JavaScript stay the React surfa
 
 ## Rules of thumb
 
-1. **Django owns data and authorization. React owns presentation and navigation within the SPA.** No business rule lives only in TypeScript.
-2. **One seam.** New server state reaches React through `window.__QUICKSCALE__`, validated, or through a DRF endpoint. Nothing else.
+1. **Django owns data and authorization.** No business rule lives only in TypeScript; module logic lives in services ([module_architecture.md](module_architecture.md#module-implementation-checklist)).
+2. **One seam (shipped SPA).** Server state reaches the SPA through `window.__QUICKSCALE__`, validated, or through a DRF endpoint. Islands receive theirs through `data-props`.
 3. **A new URL prefix is a four-place change**: the module's URL wiring, the Vite dev proxy, the shell-pattern list if the SPA should own it, and this document.
 4. **A new server-rendered module surface extends `base.html` through one flat `templates/quickscale_<module>/base.html`.** Do not emit a standalone document or fill the project's `content` block directly.
-5. **New SPA UI uses `src/components/ui/` primitives and the `index.css` tokens.** Do not add ad-hoc CSS to the SPA.
+5. **New UI is a template on `quickscale_ui`** ([design_system.md](design_system.md)); no new SPA pages. Do not add ad-hoc CSS anywhere.
 6. **Do not hash Vite output filenames** unless the Django templates are switched to the manifest first.
-7. **Module frontend pages live in the theme, not in the module**, and are marked `DORMANT` with a lazy import.
+7. **Module pages are module templates.** The theme's `DORMANT` React module pages are shipped state and are removed in the migration release.
 
 ---
 

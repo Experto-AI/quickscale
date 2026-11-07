@@ -419,6 +419,15 @@ code before it works is not shippable.
   rewritten by `quickscale update`, so a module template that depends on a *new*
   block renders empty in every already-generated project — Django ignores a child
   block the parent does not define.
+- ✅ **Business logic lives in services** (decided 2026-11-07). Every write, transaction,
+  permission-dependent decision, and side effect (email, analytics, vendor call) lives in the
+  module's `services.py` or in private `_`-prefixed modules it delegates to. Template views,
+  htmx views, API views, serializers, and forms only validate input, call a service, and render
+  or serialize the result, so the pages and the API cannot drift apart.
+- ❌ `objects.create`, `.save()`, `.delete()`, `.update()` on a queryset, or
+  `transaction.atomic()` in a module's views, API views, serializers, or forms; a serializer or
+  form `create()`/`update()`/`save()` that does more than call a service. Known gaps on
+  2026-11-07: `crm` serializers, `forms` views, `orgs` views and `_api_views.py`.
 - ❌ Do not hand-edit `AVAILABLE_MODULES` — CLI module discovery is
   discovery-derived (`get_discovered_module_names()`); a module only needs to be
   discoverable

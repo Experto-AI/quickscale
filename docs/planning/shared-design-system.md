@@ -1,15 +1,40 @@
 # Shared design system: one look for the React theme and Django-rendered pages
 
-Status: proposal. Not on the roadmap and not authoritative; no story ID is assigned yet. Written
+Status: direction adopted 2026-11-07 and recorded as binding rules in `decisions.md`,
+[design_system.md](../technical/design_system.md), and `module_architecture.md`; this doc stays
+the rationale and the open work. No story ID is assigned yet. Written
 2026-11-06 on `v90` at `d3a17a6b` from a read of the `showcase_react` theme templates and the
 module templates. Restructured 2026-11-07 around a **templates-first base** (Django templates by
 default, htmx/Alpine when needed, React + shadcn only where a widget or area needs it), after a
-read of the bap-web and experto-ai-web sources. The earlier prerender-centric plan (R1, R14, R11)
-is kept in reserve in section 9. No runtime behavior or template was changed.
+read of the bap-web and experto-ai-web sources. The earlier prerender-centric plan (build-time prerender, publish-time rebuild, JSX-to-template compiler)
+is kept in reserve in section 9. Reviewed 2026-11-07: added caching, the DRY/duplication
+accounting, headless and island styling gaps, and the follow-up open decisions. Decided
+2026-11-07: (a) the direction change is accepted (shadcn look, real HTML for SEO, no Node at
+runtime), with details still being refined; (b) the shared style layer is **CSS component
+classes** (`.btn`, `.card`, …), not a JSON registry; (c) **the logged-in area also moves to
+templates**, so the React SPA is retired and React remains only inside islands; (d) there are
+**two frontend options**: `standard` (templates + islands, the module API off by default) and
+`headless` (API only, no pages; see [headless-theme.md](headless-theme.md)). The API is an
+optional thin adapter over module services. Decided 2026-11-07 (second round): (e) **Tailwind 4**;
+(f) **islands run React**; which component library runs inside them follows the UI kit choice;
+(g) **big-bang migration**: one breaking release, no backward compatibility, no fallbacks, fail
+hard (section 5, "Migration"). Decided 2026-11-07 (third round): (h) **our own UI kit**,
+`quickscale_ui` (package in this monorepo, distribution `quickscale-ui`): component classes from shadcn (Basecoat CSS as a starting point), widgets in Alpine +
+native HTML, and islands use shadcn edited to the kit's classes; (i) **all module logic lives in
+services**. Both are recorded as binding rules in
+[design_system.md](../technical/design_system.md) and
+[module_architecture.md](../technical/module_architecture.md#module-implementation-checklist),
+so audits report gaps. No runtime behavior or template was changed.
+
+**2026-11-07: SA241 rewritten.** `decisions.md` § Frontend Rendering Decisions now states this
+base (templates first, full HTML public pages), and the approved frontend stack is updated. The
+blog scope boundary, the SA154 roadmap row, and the `implementation_contract.md` theme row
+were updated the same day; the contract's pins change in the migration release, since it
+describes what ships.
 
 Adopting this base **supersedes recorded decisions**: the Frontend Rendering Decisions (SA241) and
 the approved frontend stack in `docs/technical/decisions.md`, and the blog module's SEO scope
-boundary. Section 3 lists them; nothing here takes effect until those entries are changed.
+boundary. Section 3 lists them; they were changed on 2026-11-07.
 
 **How to read this doc:** sections 1–3 describe the problem. Section 4 is the base we iterate on,
 and section 5 its implementation steps. Section 6 is the status of what the base solves, partly
@@ -56,7 +81,8 @@ that every component exists only once as code.
 - Django stays the only backend. **No Node (or other) server at runtime**: no SSR sidecar, no
   Next.js/Remix/Astro server.
 - Node at **build time** is allowed. The theme already needs it for Vite.
-- Everything else is open, including the router, the component library, and the Tailwind version.
+- Everything else is open, including the router and the component library. Tailwind is 4
+  (decided 2026-11-07).
 
 Theme facts that matter (from `themes/showcase_react/package.json.j2`): `react-router-dom` 7 in
 library (SPA) mode, `tailwindcss` 3.4, Vite 8. Python is 3.14.
@@ -99,10 +125,10 @@ component layer of their own. Django templates can share the tokens but not the 
 
 | Decision (in `docs/technical/decisions.md`) | What it says today | What this base needs |
 |---|---|---|
-| Frontend Rendering Decisions, Decision 1 (SA241) | New application and public pages are React surfaces; module Django pages stay Django until an SA154 item promotes them to React; ❌ a second frontend stack or design source | New public and content pages start as templates; module pages move onto `ui/` partials instead of being promoted to React. "One design source" is redefined as tokens + R12 class strings (section 1) |
-| Frontend Rendering Decisions, Decision 2 (SA241) | Public catalog and detail pages stay React; Django fills head + crawler summary; ❌ Django-rendered property pages that replace the React surface | Django-rendered catalog and detail pages replace the React surface; the summary becomes the page. Decision 2's rejection of build-time prerender (stale snapshot) still holds and matches R1 being in reserve |
+| Frontend Rendering Decisions, Decision 1 (SA241) | New application and public pages are React surfaces; module Django pages stay Django until an SA154 item promotes them to React; ❌ a second frontend stack or design source | All pages, public and logged-in, are templates; module pages move onto `ui/` partials instead of being promoted to React; the existing SPA screens are rewritten as templates; React only inside islands. "One design source" is redefined as tokens + CSS component classes (section 1) |
+| Frontend Rendering Decisions, Decision 2 (SA241) | Public catalog and detail pages stay React; Django fills head + crawler summary; ❌ Django-rendered property pages that replace the React surface | Django-rendered catalog and detail pages replace the React surface; the summary becomes the page. Decision 2's rejection of build-time prerender (stale snapshot) still holds and matches build-time prerender being in reserve |
 | Approved frontend stack | React 19+, Vite, shadcn/ui, Tailwind, React Router 7, …; adding or swapping a frontend dependency needs a decision entry; pins in `implementation_contract.md` | Entries for htmx, Alpine.js, vendored Basecoat, `django-vite`, and the Tailwind 4 pin |
-| Blog module scope boundary | Open Graph and JSON-LD are out of scope for the blog module | Blog SEO metadata through R2 (`seo_head`) and `BlogPosting` JSON-LD |
+| Blog module scope boundary | Open Graph and JSON-LD are out of scope for the blog module | Blog SEO metadata through the SEO head (`seo_head`) and `BlogPosting` JSON-LD |
 | SA154 roadmap item | Promote property/React pages only for a concrete consumer | The promotion direction reverses: pages move to templates, not to React |
 
 Decisions that already agree with this base: `auth` and `billing` keep their Django pages
@@ -116,86 +142,184 @@ Every page starts at the bottom of a ladder and moves up only when the step belo
 |---|---|---|
 | 1 | **Django template** + `ui/` partials + Tailwind | Every public and content page by default |
 | 2 | + **htmx** and/or **Alpine** | Partial updates (filters, pagination, inline forms); small client behavior (toggles, conditional fields, galleries) |
-| 3 | + **R17 island** (React + shadcn inside a custom element) | A widget beyond Alpine: map search, calculator, booking calendar, rich editor, chart |
-| 4 | **SPA route** | An area that is an app: shared client state across the screen, many interacting widgets |
+| 3 | + **island** (React + shadcn inside a custom element) | A widget beyond Alpine: map search, calculator, booking calendar, rich editor, chart |
+| 4 | **Screen island** | A screen region that is an app (shared client state, many interacting widgets, e.g. a kanban board): one larger island owns the whole region, inside a normal template page |
 
-The SPA's own logged-in screens (dashboard, orgs, profile, settings) are already at ladder step 4
-and stay there; the base does not require rewriting them. The logged-in module pages that are
+**Decided: the logged-in area uses the same stack as public pages.** There is no SPA step. The
+SPA's screens today (`Dashboard`, `orgs/`, `ProfilePage`, `SettingsPage`, and the module pages
+`BlogPage`, `CrmPage`, `ListingsPage`, `FormsPage`, `Social*PublicPage` under
+`themes/showcase_react/src/pages/`) are rewritten as templates. The logged-in module pages that are
 Django today (billing dashboard and checkout results, CRM dashboard) stay templates and move onto
-`ui/` partials. Where new logged-in
-screens start is an open decision (section 7).
+`ui/` partials. Navigation between logged-in screens can use `hx-boost` to avoid full reloads.
+
+Consequences:
+
+- One header, one layout, one component set for the whole product. shadcn React survives only
+  inside islands, so most of the "components exist twice" cost disappears.
+- The `showcase_react` theme becomes the `standard` frontend option: templates + islands. The
+  other option, `headless`, has no pages at all (section 4, "Frontend options").
+- Sessions are plain Django sessions: no SPA login handoff, no client-side auth state.
+- The module REST APIs lose their main consumer (section 4, "API layer").
 
 ### Layers
 
 | Layer | Job | Choice |
 |---|---|---|
 | Tokens | Colors, radius, fonts, dark palette | Existing `design/tokens.css` (`--background`, `--primary`, …), unchanged |
-| Variants registry (R12) | Component class strings (button, badge, card, alert, input, …) | One neutral file (TS/JSON) read by template tags and by React's `cva`; Tailwind scans it |
-| `ui/` partials | The only component API module templates may use (`{% ui_button variant="primary" %}`, card, badge, alert, input, select, dialog, pagination, header, footer) | QuickScale-owned, built on R12 |
-| Partial internals | shadcn look and widget behavior | **Basecoat**, vendored (copied into the theme, MIT), not a runtime dependency. Native `<dialog>`, `popover`, `<details>` where they suffice |
+| Component classes | Named classes per component and variant (`.btn`, `.btn-primary`, `.card`, `.badge`, `.alert`, `.input`, …) with shadcn's look | One CSS file built on the tokens; templates and island React components both use the class names |
+| `ui/` partials | The only component API module templates may use (`{% ui_button variant="primary" %}`, card, badge, alert, input, select, dialog, pagination, header, footer) | QuickScale-owned, outputting the component classes |
+| Partial internals | Where the component classes and widget JS come from | **Decided:** our own kit (section 4, "UI kit"); widgets in Alpine. Native `<dialog>`, `popover`, `<details>` where they suffice |
 | Interactivity | Partial updates; small client behavior | **htmx** and **Alpine**, loaded only where a page needs them |
-| Islands (R17) | Widgets beyond Alpine | Custom elements; React + shadcn inside by default |
-| App | Logged-in areas | React SPA as today, `noindex` |
-| CSS build | Utilities + component classes | Tailwind 4 (automatic template detection; required by Basecoat). Prebuilt `qs-modules.css` for `headless` |
+| Islands | Widgets beyond Alpine | Custom elements; React + shadcn inside by default |
+| App | Logged-in areas | Templates, same as public pages, `noindex` |
+| CSS build | Utilities + component classes | **Tailwind 4** (decided); templates scanned through `@source`. `standard` only; `headless` has no pages to style |
 
 ### Which page gets what
 
 | Page | Examples | Head | Body |
 |---|---|---|---|
-| Public and content pages | landing, pricing, about, blog index/posts/tags, listings index and detail, docs, per-org public pages, social public pages (link tree, embeds), public forms (`/forms/:slug`), auth pages | R2 | Templates + `ui/` partials, htmx/Alpine as needed |
-| Filtered, searched, page 2+ views | listings filters, search results, blog page 2+ | R2, `noindex` + canonical to the unfiltered page where the filter set should not be indexed | Same templates, htmx with `hx-push-url` |
-| Rich widgets on those pages | map search, calculators | — | R17 island; indexable text stays in the template |
+| Public and content pages | landing, pricing, about, blog index/posts/tags, listings index and detail, docs, per-org public pages, social public pages (link tree, embeds), public forms (`/forms/:slug`), auth pages | SEO head | Templates + `ui/` partials, htmx/Alpine as needed |
+| Filtered, searched, page 2+ views | listings filters, search results, blog page 2+ | SEO head, `noindex` + canonical to the unfiltered page where the filter set should not be indexed | Same templates, htmx with `hx-push-url` |
+| Rich widgets on those pages | map search, calculators | — | island; indexable text stays in the template |
 | Drafts and previews | unpublished posts and listings | `noindex` | Same template view behind a permission check |
-| Authenticated app | SPA screens: dashboard, orgs, profile, settings | — (`noindex`) | SPA as today |
-| Logged-in module pages | billing dashboard and checkout results, CRM dashboard | — (`noindex`) | Templates on `ui/` partials, as today but without module CSS |
+| Logged-in app | dashboard, orgs, profile, settings, billing dashboard and checkout results, CRM | — (`noindex`) | Templates on `ui/` partials, htmx/Alpine; screen islands where a region is an app |
 | Error pages | 404, 500 | — | Django templates on `ui/` partials (the 500 page uses no database) |
 | Emails | notifications, auth emails | — | Templates with tokens resolved to literal values (section 6) |
 
-Guard on top of all of it: **E**, visual snapshots comparing the `ui/` partials with their shadcn
+Guard on top of all of it: the **drift guard**, visual snapshots comparing the `ui/` partials with their shadcn
 counterparts.
 
-The same templates serve both themes. On `showcase_react` the SPA shell answers only the app
-routes; on `headless` ([headless-theme.md](headless-theme.md)) there is no SPA and the template
-pages are all there is. Either way the template path runs on every project, so it cannot rot as a
-rarely used fallback.
+Everything in this section applies to the `standard` frontend option. `headless` emits no pages
+(section 4, "Frontend options").
 
 Today the social public pages are Django templates whose content is a client-rendered React
 surface, so crawlers see no content; under this base their content moves into the template, and
-any widget that needs React stays as an R17 island.
+any widget that needs React stays as an island.
 
 ### Options in this base
 
-| Order | # | Option | Pros | Cons | Status |
+| Order | Name | Option | Pros | Cons | Status |
 |---|---|---|---|---|---|
-| 0 | — | **Measure**: Search Console coverage and URL Inspection rendered HTML on bap-web and experto-ai-web | Baseline to verify the change; costs an hour | None | **Do first** |
-| 1 | R2 | **Django renders `<head>` for every route** (title, description, Open Graph, canonical, JSON-LD, `hreflang`, theme class) through one `seo_head` partial, plus sitemaps. Generalizes SA241 Decision 2's head fill from listings to every route | About a day, since the listings fill and sitemap exist; fixes link previews, AI crawlers, and titles at once; helps the SPA routes that remain | None for template pages; SPA routes still need JS for the body | **Do** |
-| 1 | R15 | **One public entry.** Django resolves every request in a fixed order: Django route → SPA shell (app prefixes only) → real 404 | Route order lives in one place; no soft 404s | None notable | **Do** with R2 |
-| 2 | R12 | **Shared variants registry.** Component class strings in one neutral file. Template tags output them; React's `cva` reads them; Tailwind scans the file | One source for class strings; removes most module CSS; bounds the class set so a prebuilt CSS file is possible | Markup structure still exists twice (partials and shadcn) | **Do** |
-| 3 | R16 | **Server-rendered public pages**: templates on `ui/` partials (vendored Basecoat) + htmx/Alpine | Real HTML on every response; always fresh; no prerender, rebuild worker, or shared storage; one renderer for both themes | Components exist twice (partials and shadcn in the SPA); public JSX in downstream apps is rewritten | **Do**: the base |
-| 4 | R17 | **Custom-element islands** for widgets beyond Alpine | Real shadcn where it matters; htmx-safe lifecycle; only pages with an island ship its JS | Node build stays (allowed); islands render client-side only | **Do** as the escape hatch |
-| 5 | E | **Visual snapshot test**: `ui/` partial vs shadcn component must match | Catches remaining drift | Setup and threshold tuning | **Do** |
+| 1 | SEO head | **Django renders `<head>` for every route** (title, description, Open Graph, canonical, JSON-LD, `hreflang`, theme class) through one `seo_head` partial, plus sitemaps. Generalizes SA241 Decision 2's head fill from listings to every route | About a day, since the listings fill and sitemap exist; fixes link previews, AI crawlers, and titles at once; also covers SPA routes while they still exist | None | **Do** |
+| 1 | Public entry | **One public entry.** Django's URL resolver handles every request; unmatched URLs get a real 404 (no SPA catch-all) | Route order lives in one place; no soft 404s | None notable | **Do** with SEO head |
+| 2 | Component classes | **CSS component classes** (`.btn`, `.btn-primary`, `.card`, …) in one file built on the tokens. Templates and island React components use the same class names | One source for component looks; removes module CSS; overrides through CSS layers | shadcn components copied into islands must be edited to use the class names | **Do** (decided) |
+| 3 | Template pages | **Server-rendered pages, public and logged-in**: templates on `ui/` partials + htmx/Alpine | Real HTML on every response; always fresh; no prerender, rebuild worker, or shared storage; one renderer, one header, one component set | Existing SPA screens and downstream JSX are rewritten | **Do**: the base |
+| 4 | Islands | **Custom-element islands** for widgets beyond Alpine | Real shadcn where it matters; htmx-safe lifecycle; only pages with an island ship its JS | Node build stays (allowed); islands render client-side only | **Do** as the escape hatch |
+| 5 | Drift guard | **Visual snapshot test**: `ui/` partial vs shadcn component must match | Catches remaining drift | Setup and threshold tuning | **Do** |
 
-### R16: templates on vendored Basecoat
+### Template pages: Django templates on `ui/` partials
 
-**Why vendor Basecoat and wrap it in `ui/` partials.** Basecoat is active (1.1.0, 2026-10-23,
-about 4.4k stars) but young (created 2025-01) and mostly one author's work (88% of commits). Module
-templates never use Basecoat class names directly, so if it stalls, only the partials' internals
-change: to daisyUI 5 themed with our tokens (the durable alternative; Pegasus's default), to
-Tailwind Plus markup, or to hand-written Tailwind. That is about 15 files, not every module
-template. This is the same copy-and-own model shadcn uses.
+Rendering is standard Django Template Language (the `.j2` files are generator templates; the
+generated project's templates are plain DTL).
+
+#### Tokens and component classes
+
+Three layers, each built on the one below:
+
+1. **Tokens**: CSS variables holding design values, in `design/tokens.css`
+   (`--primary: 222 47% 11%`, `--radius: 0.5rem`, a `.dark` block overriding them).
+2. **Tailwind utilities mapped to tokens**: through the preset today (`@theme` in Tailwind 4),
+   `bg-primary` means `background: hsl(var(--primary))`. Changing a token changes every use.
+3. **Component classes** (decided): one CSS file with a named class per component and variant,
+   carrying the strings shadcn keeps in `cva()` today:
+   ```css
+   @layer components {
+     .btn { @apply inline-flex items-center justify-center rounded-md text-sm font-medium …; }
+     .btn-primary { @apply bg-primary text-primary-foreground hover:bg-primary/90; }
+     .btn-outline { @apply border border-input bg-background hover:bg-accent; }
+     .btn-sm { @apply h-9 px-3; }
+   }
+   ```
+   Templates write `class="btn btn-primary"` (through `{% ui_button %}`); island React components
+   write the same class names instead of `cva` strings. Because the classes live in a layer, a
+   utility added at the call site (`class="btn btn-primary w-full"`) wins without
+   `tailwind-merge`.
+
+Tokens keep colors in sync; component classes keep component shapes in sync. This is the model
+Basecoat and daisyUI themselves use, so the kit choice below decides *who writes* this file, not
+whether it exists.
+
+Rejected alternatives for this layer: a JSON registry (`variants.json`) read by Python template
+tags and React's `cva` (needs a Python copy of `cva` and has no safe class merging in templates),
+and a TypeScript source generating that JSON (same problems plus a build step).
+
+#### Partial syntax
+
+A partial is a template file under `ui/` (e.g. `ui/button.html`). The syntax question is only
+how module templates *call* it; every option renders the same partial files, so changing the
+syntax later rewrites call sites, not partials. `django-cotton` was considered and discarded.
+
+| Option | Call site | Pros | Cons | Fit |
+|---|---|---|---|---|
+| **Custom template tags** (`simple_tag`, `inclusion_tag`, `simple_block_tag` from Django 5.2) | `{% ui_button variant="primary" %}Save{% end_ui_button %}` | No dependency; Python validates variant names against a list and fails loudly; standard Django; readable by `quickscale check` | Wordier; named slots (card header/body/footer) need nested block tags; needs a generic `attrs` pass-through for `hx-*` / `x-*` | Strong; no decision entry |
+| **Plain `{% include … with %}`** | `{% include "ui/button.html" with variant="primary" label="Save" %}` | Nothing to build | No block content (no card body); no validation | Leaf parts only (icons) |
+| **Django 6.0 template partials** (`{% partialdef %}`, built in) | `page.html#results` | Built in; renders one fragment for htmx responses | Reuse within a file, not a component library | **Complement**, for htmx fragments |
+| **django-components** | `{% component "button" variant="primary" %}` | Full component system: Python class, slots, own JS/CSS, htmx support | A second component framework beside React; its asset handling overlaps Vite and Basecoat | Poor; too much machinery for ~15 partials |
+| **Jinja2 macros** | `{{ ui.button(…) }}` | Real functions, clean slots via `caller()` | Moves off DTL; allauth and module templates are DTL | Rejected |
+
+**Recommendation:** custom template tags as the component API, plus Django's template partials
+for htmx fragments. Modules pin Django `>=6.0.8,<6.1`, so both `simple_block_tag` (5.2) and
+`{% partialdef %}` (6.0) are available.
+
+#### UI kit inside the partials
+
+Migration is not lock-in: lock-in is being unable to migrate. Every kit below sits behind the
+`ui/` partials, so switching rewrites about 15 partials, never module templates. The owned `ui/`
+API is internal standardization, not a dependency.
+
+Flowbite, Preline, and Tailwind Plus were compared earlier and not chosen: each brings its own
+look and token names, so it needs the same mapping work as daisyUI 5 with less adoption or a paid
+licence.
+
+**Decided 2026-11-07: our own kit.** Component classes copied from shadcn's `cva` strings
+(Basecoat's MIT CSS may seed them), widgets in Alpine + native `<dialog>`/`popover`, and islands
+use real shadcn edited to the same classes. Basecoat's JS (a third behavior tool) and daisyUI 5
+(an outside design language that would also remove shadcn from islands) are rejected (section
+9). Binding rules: [design_system.md](../technical/design_system.md). The comparison below is
+kept as the record.
+
+**Was open: who writes the component classes.** With component classes decided, the kit
+question narrows to three candidates. Each produces the same thing (a CSS file of `.btn`-style
+classes on our tokens, plus some JS for interactive widgets); they differ in who writes and
+maintains it.
+
+| | Basecoat (vendored) | daisyUI 5 | Our own kit |
+|---|---|---|---|
+| What we get | shadcn-look classes on shadcn's token names, plus small vanilla JS for dropdown, tabs, select, popover, toast | Mature classes and native-element widgets; its own token names and look | Classes written from shadcn's `cva` strings; widgets in Alpine + native `<dialog>`/`popover` |
+| Look vs shadcn | Same | Needs a token mapping and tuning to look like shadcn | Same (copied strings) |
+| Tailwind version | **Requires 4** | Requires 4 | Works on 3.4 or 4 |
+| Work up front | Copy files; adapt class names | Mapping file + theming | Write ~15 components and ~5 widgets |
+| Long-term risk | Young, one main author; vendored, so a stall breaks nothing | Lowest | All maintenance ours; widget accessibility is ours to get right |
+| Fit with "own the layer" | Medium: we vendor and then own it | Low: depends on an outside design language | High |
+
+Static components (button, badge, card, alert, input, textarea, label, pagination, header,
+footer) are the easy part for every candidate. The real difference is the interactive widgets
+(dropdown, tabs, select, popover, toast, dialog) and their keyboard and focus handling. Decide
+after a spike: build button, card, badge, and a dropdown on Basecoat and on our own kit, and
+compare look, accessibility (axe + keyboard), and how organic the Tailwind version choice is.
+Whatever is chosen sits behind `ui/` partials, so module templates never see it.
 
 | Library | Age | Stars | State (checked 2026-11-07) | Use |
 |---|---|---|---|---|
-| Basecoat | since 2025-01 | 4.4k | active, 1.1.0; single main author | **default internals**, vendored |
-| daisyUI 5 | since 2020-11 | 42.8k | active, 5.7.x; widely adopted; also one main author, but a much larger user base | **swap-in** if Basecoat stalls or longevity matters more than exact shadcn look |
+| Basecoat | since 2025-01 | 4.4k | active, 1.1.0; single main author (88% of commits) | candidate |
+| daisyUI 5 | since 2020-11 | 42.8k | active, 5.7.x; widely adopted; also one main author, but a much larger user base | candidate |
 | Flowbite | since 2021-07 | 9.4k | company-backed; large issue backlog; not shadcn look | not chosen |
 | Franken UI | since 2024-03 | 2.6k | two contributors, quiet since 2026-06 | rejected |
 | `shadcn-django` | since 2025-02 | 242 | last push 2026-01; one author | rejected |
-| `django-cotton` | since 2024-06 | 1.2k | active | optional partial syntax (open decision) |
 | htmx | since 2020-04 | 49.6k | active, 2.x | interactivity, ladder step 2 |
 | Alpine.js | since 2019-11 | 32.0k | active, 3.x | interactivity, ladder step 2 |
 
-### R17: custom-element islands
+**Decision: htmx + Alpine are the ladder step 2 tools.** Native HTML (`<dialog>`, `popover`,
+`<details>`, GET forms) is used first where it suffices; no other step 2 library is considered.
+
+**CSP note.** The standard Alpine build evaluates expressions with `new Function`, which needs
+`'unsafe-eval'` in a Content Security Policy. Projects with a strict CSP use the
+`@alpinejs/csp` build instead: expressions must then be property names or method calls on
+`Alpine.data()` components (no inline JS expressions in attributes), so module templates should
+follow that style from the start. htmx's `hx-on` inline handlers likewise need
+`'unsafe-inline'`/`'unsafe-eval'` and are avoided in module templates.
+
+### Islands: custom elements
 
 Every island is a custom element, whatever renders inside it. This generalizes the existing
 social mechanism (`renderQuickScaleRoot(surface)` mounted from a Django template, section 3):
@@ -218,28 +342,106 @@ customElements.define('mortgage-calculator', MortgageCalculatorEl)
   pages with an island ship its JS.
 - htmx swaps mount and unmount islands automatically through the custom-element lifecycle; bare
   React roots would need manual `htmx:load` / `htmx:beforeCleanupElement` handling.
-- Default inside: **React + real shadcn**, reusing the SPA's toolchain and components. **Preact**
+- **Decided: islands run React**, reusing the theme's existing Vite toolchain. Which component
+  library runs inside (shadcn edited to use the component classes, shadcn untouched, or plain
+  React on the kit's classes) follows the UI kit decision (section 7). Preact and Lit are not
+  adopted (section 9). Earlier text kept for reference: **Preact**
   (`preact/compat`, about 4 KB) where bundle size matters and the Radix parts used are tested.
   **Lit** (light DOM via `createRenderRoot() { return this }` so Tailwind applies) where a widget
   should outlive React.
+
+#### Decision: light DOM, not shadow DOM
+
+- **Light DOM:** the element's children are ordinary page HTML; page CSS applies and
+  `document.querySelector` finds them. `createRoot(this)` above is light DOM.
+- **Shadow DOM:** the element attaches an encapsulated subtree (`attachShadow()`); page CSS
+  does not reach inside. Useful for widgets embedded on foreign sites, which is not our case.
+
+Light DOM fits the rest of the base; shadow DOM would fight it:
+
+| Concern | Light DOM | Shadow DOM |
+|---|---|---|
+| Tailwind utilities and component classes | Apply as on the page | Need the stylesheet injected into every shadow root |
+| Tokens and the `.dark` class on `<html>` | Inherited | Variables inherit, but `dark:` utilities need the CSS inside |
+| Events to Alpine and other islands | Bubble normally | Retargeted at the boundary; `composed: true` needed |
+| Forms | Inputs submit with an enclosing `<form>` | Need `ElementInternals` to participate |
+| Radix portals | Render into `<body>`, styled by page CSS | Escape the shadow root anyway, then lack its CSS |
+| Cost | Page CSS can leak in: acceptable, it is the same design system | Isolation we don't need |
+
+#### Where Radix fits
+
+shadcn/ui is built on **Radix** primitives: shadcn's Dialog, DropdownMenu, Popover, Select, and
+Tabs are Radix components with Tailwind classes. So Radix is in the stack wherever shadcn runs
+(React islands only, now that the SPA is retired). It gives shadcn its focus handling, keyboard
+navigation, and ARIA, and its portals are the exception noted in the one-owner rule.
+
+**The template kit choice does not remove Radix.** Basecoat, daisyUI, or our own kit only change
+what renders *inside template partials*. Islands keep shadcn and therefore Radix.
+Removing Radix means replacing shadcn on the React side too:
+
+| React-side choice | Radix | Effect |
+|---|---|---|
+| shadcn on Radix (today) | Kept | Strongest accessibility; template kit only has to *look* the same |
+| shadcn on Base UI (verify current shadcn support before relying on it) | Replaced | Same shadcn look; different primitives, same role |
+| React Aria / Ark UI components styled with the component classes | Replaced | Accessible primitives, but our own component code on the React side |
+| Plain React + component classes + native elements (Pegasus-style daisyUI in React) | Removed | One simpler markup model on both sides; complex widgets lose Radix-grade accessibility |
+
+Keeping shadcn on Radix is the default: the template kit is free to change underneath the
+partials either way.
 
 ### Cross-cutting rules
 
 - **One owner per DOM subtree.** A template region belongs to htmx/Alpine or to an island, never
   both; island containers carry `x-ignore`. Islands talk to Alpine and to each other only through
-  bubbling DOM `CustomEvent`s. If islands start sharing state, the area is an app and becomes a
-  SPA route.
+  bubbling DOM `CustomEvent`s. If islands start sharing state, merge them into one screen island
+  that owns the whole region (ladder step 4). Exception: Radix portals (dialogs, popovers) render
+  into `<body>`, outside the island element; that subtree still belongs to the island.
+- **Islands render in light DOM.** No shadow DOM, so the page's Tailwind CSS and tokens apply
+  and island shadcn components use the same component classes as template partials. Tailwind
+  sources include `src/islands/`.
+- **One data-shaping function per page.** A page's view context and the serializer that feeds
+  an island or an external API client call the same selector/service function, so data is shaped
+  once.
+- **htmx setup lives in `base.html`.** CSRF through `hx-headers` on `<body>`; views that answer
+  both full and partial requests branch on `HX-Request` and send `Vary: HX-Request`.
+- **CSP-compatible scripts.** Standard Alpine requires `'unsafe-eval'`; Alpine uses the
+  `@alpinejs/csp` build if a strict CSP is adopted (see the CSP note under Template pages);
+  inline scripts (dark-mode bootstrap) carry a nonce; no `hx-on` inline handlers in module
+  templates.
 - **Indexable content stays in the template.** Islands and Alpine add behavior; text that should
   rank is rendered by Django.
 - **Components only through `ui/` partials.** Module templates never use Basecoat, daisyUI, or
   ad-hoc component classes directly; Tailwind utilities for layout are fine.
 - **Server-formatted display values.** Dates, numbers, currencies, and plurals are formatted by
   Django. Serializers send display strings next to raw values (`published_at` +
-  `published_display`) so islands and the SPA show the same text as templates.
-- **One head partial.** `seo_head` (R2) is the only place that emits meta tags, `hreflang`, and the
+  `published_display`) so islands show the same text as templates.
+- **One head partial.** `seo_head` is the only place that emits meta tags, `hreflang`, and the
   dark-mode class or bootstrap script.
 - **Django owns language.** `i18n_patterns` and `LocaleMiddleware` decide the language; UI strings
-  for islands and the SPA come from Django catalogs exported to JSON at build time.
+  for islands come from Django catalogs exported to JSON at build time.
+
+### Caching
+
+Rendering per request keeps content fresh; caching keeps it cheap. Not designed yet; direction:
+
+- **Anonymous public pages:** `Cache-Control: public, max-age=…` with `stale-while-revalidate`,
+  `ConditionalGetMiddleware` (ETag / Last-Modified), cacheable at a CDN or through `cache_page`.
+  Invalidation on publish, update, and delete through model signals (purge the object's page,
+  its index and tag pages, and the sitemap).
+- **Fragment caching** (`{% cache %}`) for expensive parts: listings filter facets, tag clouds,
+  navigation.
+- **Logged-in and draft responses:** `private, no-store`.
+- **Vary headers the base introduces:**
+  - `Vary: HX-Request` on any view that returns a fragment to htmx and a full page otherwise;
+    without it a CDN serves fragments as pages.
+  - **Dark-mode cookie (step 12) conflicts with CDN caching:** setting `<html class="dark">`
+    from a cookie means `Vary: Cookie`, which makes public pages effectively uncacheable at a
+    CDN. Options: for anonymous responses, set the class with the inline bootstrap script only
+    (one cache entry); or key the cache on the theme cookie value alone (two entries). Open
+    decision (section 7).
+  - Language: with `i18n_patterns` the language is in the URL, so no `Vary: Accept-Language`.
+- **Static assets:** hashed filenames from Vite's manifest (`django-vite`) and Django's
+  `ManifestStaticFilesStorage`, served with long-lived immutable caching (WhiteNoise or CDN).
 
 ### Fit with the downstream apps
 
@@ -249,7 +451,7 @@ Sources read 2026-11-07.
   `/case-studies/:slug`, `/contact`, `/links` (about 900 lines of TSX). Content is static
   (`data/siteContent.ts`); the `motion` library is imported only by the authenticated
   `Dashboard.tsx`, so public pages use CSS transitions only; dark mode is a persisted zustand
-  store (becomes the step 11 cookie). Plain templates plus Alpine cover it. Its planned blog is the
+  store (becomes the step 12 cookie). Plain templates plus Alpine cover it. Its planned blog is the
   blog module's templates as they are; case studies can become blog posts or follow the same
   pattern.
 - **bap-web:** public pages are home, property list with search, property detail with gallery,
@@ -265,155 +467,287 @@ Sources read 2026-11-07.
   is the blog module; its listings are either the listings module or the existing `properties`
   app on the same partials (section 7). A future map search is the first natural island.
 
-### Viable, but later
+### API layer
 
-| # | Option | Why later |
+Today the modules expose REST endpoints (DRF serializers and views in billing, crm, orgs, forms,
+blog, …) and the SPA is their main consumer: `src/pages/` calls `/api/…` for billing balance and
+subscription, org members, invitations, roles and settings, form submission, and the example
+data. With every screen a template, **views call module services directly**, with no HTTP round
+trip, and htmx requests hit ordinary Django views that return HTML fragments, not JSON.
+
+What remains for the APIs:
+
+| Consumer | Needs JSON? | Notes |
 |---|---|---|
-| R4 | **Inertia.js without SSR** (`inertia-django` 2.0.0, Inertia v3) | Could replace the SPA's separate API layer for logged-in areas (Django routing, props from views). Does not touch public pages, which are templates |
+| Template pages and htmx | No | Views call services/selectors; forms are Django forms |
+| Islands | Yes, a little | Props come from the template (`data-props`); an island that loads or saves data later calls a small endpoint |
+| Webhooks (Stripe, …) | Not this layer | Separate views, unchanged |
+| External clients (mobile app, integrations, a separate front end on `headless`) | Yes | The only reason for a public API |
+
+**Decided 2026-11-07: the API is an optional thin adapter over services, off by default.**
+
+```
+module/
+  services.py   ← all logic: create_invite(org, email, role), list_members(org), …
+  views.py      ← template/htmx views: call services, render HTML
+  api/          ← optional: input validation + a service call + output serialization, nothing else
+```
+
+- **Services hold every business rule.** Neither template views nor API views contain logic, so
+  the API never drifts from the pages.
+- **Off by default on `standard`.** A project turns it on in `quickscale.yml` when it has an
+  external client. On `headless` it is always on.
+- **Island endpoints are not the public API.** An island that loads or saves data after render
+  uses a small module-internal JSON view (session auth, CSRF), shipped with the island.
+- Endpoints that only the SPA used are deleted in the migration release (big bang, section 5);
+  downstream apps that call them are migrated in the same release.
+
+### Frontend options
+
+| | `standard` | `headless` |
+|---|---|---|
+| Pages | Templates + `ui/` partials + htmx/Alpine + islands, public and logged-in | None (Django admin, a small landing at `/`) |
+| Module API | Off by default; opt-in | Always on |
+| Node | Build time only (CSS, islands) | None |
+| Typical project | bap-web, experto-ai-web, any SaaS | An Astro static site, a mobile app, or a job service behind a separate front end |
+
+Pegasus makes the same split: Django-rendered pages by default, an optional API, and a separate
+front end as an opt-in mode.
+
+Other pieces the SPA brought that need a template-side answer:
+
+- **The QuickScale seam** (`quickscaleSeam.*`, `renderQuickScaleRoot`): the SPA's extension
+  points for downstream apps become template blocks, `{% include %}` slots, and template
+  overriding.
+- **Client stores** (`stores/themeStore.ts`): dark mode moves to the cookie and inline script
+  (step 12); other client state lives in Alpine components or the URL.
+- **Analytics** (`lib/analytics.ts`, PostHog): page views come from a script in `base.html`;
+  events from Alpine or island code.
+- **SPA tests** (`e2e/`, Vitest): page tests become Django view tests plus Playwright against
+  templates; Vitest stays for islands.
 
 ## 5. Implementation steps
 
-Before any code change, record the decisions listed in section 3 (`decisions.md`,
-`implementation_contract.md` pins, a roadmap note on SA154).
+The decisions listed in section 3 were recorded on 2026-11-07 (`decisions.md`, the
+`implementation_contract.md` theme row, the SA154 roadmap row); the contract's pins change in the
+migration release.
 
-0. **Measure.** Search Console coverage and URL Inspection on bap-web and experto-ai-web, as the
-   baseline to verify steps 1 and 5–6.
-1. **Head, sitemaps, and public entry (R2 + R15).** One `seo_head` partial fills `<title>`, meta
-   description, Open Graph, canonical, and JSON-LD per route from module data, for template pages
-   and the remaining SPA routes, building on the SA241 Decision 2 head fill. Extend the existing
-   listings `sitemap.xml` to the blog. Django resolves Django routes
-   first, then serves the SPA shell only under app prefixes, and returns a real 404 otherwise,
+### Migration: big bang (decided 2026-11-07)
+
+The whole change ships as **one breaking release**. Only two downstream sites exist (bap-web,
+experto-ai-web), both small, so a gradual path is not worth its cost.
+
+- No coexistence period: the SPA, its catch-all route, the QuickScale seam, and SPA-only API
+  endpoints are removed in the same release, not deprecated.
+- No backward compatibility and no fallbacks. Anything that does not follow the new contract
+  **fails hard**: generation, `quickscale check`, or the build stops with an error; nothing
+  degrades silently.
+- Consequences applied in this doc: third-party modules without `ui_contract` fail generation
+  (section 8); a new `ui_contract` version is a hard break; no interim SPA routes in Django
+  (step 2 no longer has to cover SPA routes).
+- The two downstream sites are migrated right after the release (step 14), each in one pass.
+
+1. **Spike: kit widgets.** Build button, card, badge, and an Alpine dropdown in our own kit;
+   compare the look against shadcn and check axe and keyboard behavior. Outcome: the widget
+   pattern (Alpine `x-data` component + `@alpinejs/focus`) every other widget copies, and an
+   effort estimate for the remaining widgets.
+2. **Head, sitemaps, and public entry (SEO head + public entry).** One `seo_head` partial fills
+   `<title>`, meta description, Open Graph, canonical, and JSON-LD per route from module data,
+   building on the SA241 Decision 2 head fill. Extend the existing listings `sitemap.xml` to the
+   blog. Django's URL resolver handles every request and returns a real 404 for unmatched URLs,
    instead of the current 200 from the SPA catch-all. Filtered and search views get `noindex` and
    a canonical to the unfiltered page where needed. Unpublished or deleted objects return 404 (or
-   410); renamed slugs get a 301. `quickscale check` fails when module-declared public prefixes
-   overlap each other or the SPA's app prefixes.
-2. **Tailwind 4 and template scanning.** Upgrade the theme to Tailwind 4 and add the project and
-   installed-module template folders to its sources, generated from the module list.
-3. **Variants registry (R12).** Move `cva` variants into one neutral file; React's `ui/`
-   components read it; add `ui_*` template tags that output the same class strings; add the file
-   to Tailwind sources.
-4. **`ui/` partials on vendored Basecoat.** Copy Basecoat's CSS and JS into the theme; build the
-   partials (button, badge, card, alert, input, select, textarea, checkbox, radio, dialog,
-   dropdown, tabs, pagination, header, footer, flash messages) on R12. Replace the inline `<style>`
-   in `base.html.j2` with the header, main, and alert partials. Decide partial syntax first
-   (section 7).
-5. **Blog.** Move the blog module's public templates onto `ui/` partials, delete `blog.css`, keep
+   410); renamed slugs get a 301. `quickscale check` fails when module-declared URL prefixes
+   overlap.
+3. **CSS build and template scanning.** Add the project and installed-module template folders
+   and `src/islands/` to Tailwind 4's `@source` list, generated from the module list. This step
+   is also the Tailwind 4 migration: `tailwind.preset.js` becomes CSS `@theme`, and `tokens.css`
+   values are mapped through `@theme inline`.
+4. **Component classes.** Write the component class file from shadcn's `cva` strings (or vendor
+   the chosen kit's), in `@layer components`, on the tokens.
+5. **`ui/` partials.** Build the partials (button, badge, card, alert, input, select, textarea,
+   checkbox, radio, dialog, dropdown, tabs, pagination, header, footer, flash messages) on the
+   component classes. Replace the inline `<style>` in `base.html.j2` with the header, main, and
+   alert partials. Add a form renderer (Django `FORM_RENDERER` with field templates built on the
+   partials, so `{{ form }}` and `{{ field.as_field_group }}` come out styled) unless a forms
+   library is chosen instead (section 7). Set htmx CSRF headers once in `base.html`.
+6. **Blog.** Move the blog module's templates onto `ui/` partials, delete `blog.css`, keep
    only prose styles (possibly `@tailwindcss/typography`). Pagination and tag filters through
    htmx. JSON-LD `BlogPosting` (needs the blog scope-boundary change, section 3).
-6. **Listings.** Same for the listings module: index with htmx filters and `hx-push-url`, detail
+7. **Listings.** Same for the listings module: index with htmx filters and `hx-push-url`, detail
    with JSON-LD, gallery through Alpine and `<dialog>`. Delete `listings.css`.
-7. **Auth.** Keep allauth's templates as the auth UI on both themes, moved onto `ui/` partials;
-   delete `auth.css`. One implementation and one set of email links on both themes. SPA routes
-   redirect unauthenticated users to the Django login page and back.
-8. **Remaining module templates** (billing pricing, dashboard and checkout results; CRM
-   dashboard; forms `form_page.html`; error pages): onto `ui/` partials; delete their CSS. Render
-   the social link tree and embeds content in their templates instead of a React surface.
-9. **Island convention (R17).** `src/islands/` entries, the custom-element wrapper, the
-   `{% island %}` tag, `django-vite` loading per page, and one documented example island.
-10. **Prebuilt CSS for `headless`.** In the theme package's CI, build `qs-modules.css` from the
-    R12 file, the vendored Basecoat CSS, and all module templates, so `headless` projects get
-    styled module pages without a Tailwind build.
-11. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
+8. **Auth.** allauth's templates are the auth UI, moved onto `ui/` partials; delete `auth.css`.
+9. **Remaining module templates** (billing pricing, dashboard and checkout results; CRM; forms
+   `form_page.html`; error pages): onto `ui/` partials; delete their CSS. Render the social link
+   tree and embeds content in their templates instead of a React surface.
+10. **Retire the SPA.** Rewrite the SPA screens (dashboard, orgs, profile, settings, and the
+    module pages in `src/pages/`) as templates; replace the QuickScale seam with template blocks;
+    move analytics into `base.html`; remove the React Router shell and catch-all; deprecate
+    SPA-only API endpoints (section 4, API layer).
+11. **Island convention.** `src/islands/` entries, the custom-element wrapper, the
+    `{% island %}` tag, `django-vite` loading per page, shadcn components edited to use the
+    component classes, and one documented example island.
+12. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
     `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in a cookie;
-    Django sets `<html class="dark">` server-side on every page through `seo_head`. A short inline
-    script handles only the "follow system" preference, which the server cannot know. The toggle is
-    an Alpine component in templates and reads the same cookie in the SPA.
-12. **Drift guard (E).** Playwright snapshots of header, card, button set, alert, and form fields
-    rendered by the partials and by shadcn, per module; a conventions check in
-    `scripts/module_conventions/` against module CSS, direct Basecoat/daisyUI class names in module
+    the toggle is an Alpine component. Resolve the CDN caching conflict first (section 4,
+    Caching).
+13. **Drift guard.** Playwright snapshots of header, card, button set, alert, and form fields
+    rendered by the partials and by the shadcn components used in islands, plus axe
+    accessibility checks and keyboard-flow checks for dialog, dropdown, and tabs; a conventions
+    check in `scripts/module_conventions/` against module CSS, direct kit class names in module
     templates, and a missing `ui_contract` declaration (section 8).
-13. **Downstream adoption.** experto-ai-web first (static pages, smallest), then bap-web (search,
-    gallery, then the contact questionnaire). Compare against the step 0 baseline.
-14. **Later: emails and i18n** (section 6).
+14. **Downstream adoption.** experto-ai-web first (smallest), then bap-web (search, gallery, then
+    the contact questionnaire), including their logged-in screens.
+15. **Later: emails and i18n** (section 6).
 
 ## 6. Status: what the base solves
 
-The base solves the two main problems: real HTML on every public page, and one design system
-(tokens + R12 class strings + `ui/` partials, guarded by E). It is an architecture direction, not
-a complete design.
+The base solves the two main problems: real HTML on every page, and one design system (tokens +
+component classes + `ui/` partials, guarded by the drift guard). It is an architecture direction,
+not a complete design.
 
-### ✅ Solved
+### ✅ Addressed by the base
 
-| Problem | Solved by |
+| Problem | Addressed by |
 |---|---|
-| Titles, meta tags, link previews, AI crawlers | R2 |
-| Body SEO for public pages (marketing, blog, listings, per-org, social, forms) | R16: full HTML per request |
-| Fresh content without rebuilds | R16: rendered per request |
-| Class drift between React and Django | R12 |
-| Hand-written module CSS | `ui/` partials (steps 4–8) |
-| Soft 404s, unpublished content, renamed slugs | R15 + views: 404/410, 301 (step 1) |
-| Route conflicts | Django's resolver plus `quickscale check` on module prefixes and SPA app prefixes (step 1) |
+| Titles, meta tags, link previews, AI crawlers | SEO head |
+| Body SEO for public pages (marketing, blog, listings, per-org, social, forms) | Template pages: full HTML per request |
+| Fresh content without rebuilds | Template pages: rendered per request |
+| Look drift between React and Django | One renderer for every page; component classes shared with islands |
+| Hand-written module CSS | `ui/` partials (steps 5–9) |
+| Soft 404s, unpublished content, renamed slugs | Public entry + views: 404/410, 301 (step 2) |
+| Route conflicts | Django's resolver plus `quickscale check` on module prefixes (step 2) |
 | Multi-instance deploys | Nothing is generated at runtime; no shared storage needed |
 | Hydration mismatches | None on template pages; islands render client-side only |
 | Drafts and previews | Same template view behind a permission check, `noindex` |
-| Auth pages | One template implementation on both themes (step 7) |
+| Auth pages | One template implementation (step 8) |
 | Error pages | Django templates on `ui/` partials |
-| `headless` theme CSS | Prebuilt `qs-modules.css` (step 10) |
-| Rich widgets on public pages | R17 islands with real shadcn |
-| Dark mode without a flash | Cookie + `seo_head` (step 11) |
-| Logged-in app | Stays a SPA, `noindex` |
+| Rich widgets | Islands with real shadcn |
+| Logged-in app | Templates, same stack as public pages (step 10) |
+
+### DRY accounting
+
+With the SPA retired, almost everything has one source. Only the shadcn components used inside
+islands repeat a partial's markup, guarded by the drift guard. Pegasus makes a similar trade with
+less shared.
+
+| Thing | Sources | Notes |
+|---|---|---|
+| Tokens | 1 | `tokens.css` |
+| Component looks | 1 | Component classes |
+| Pages | 1 | Templates; `headless` has none |
+| Header, footer, layout | 1 | Template partials |
+| Head and SEO | 1 | `seo_head` |
+| Display formatting (dates, money, plurals) | 1 | Django, sent as display strings |
+| Auth UI | 1 | allauth templates |
+| Data shaping and logic | 1 | Services; template views and the optional API are thin adapters over them |
+| Component markup and behavior | **2, only for components used in islands** | `ui/` partials and shadcn React; drift guard |
 
 ### 🟡 Partly solved
 
 | Area | What the base covers | What's missing |
 |---|---|---|
-| Two component implementations | `ui/` partials and shadcn share tokens and R12 class strings; E snapshots catch drift | Markup structure and widget behavior exist twice; every new shadcn component used in templates needs a partial |
-| Basecoat maturity | Vendored behind `ui/` partials; daisyUI 5 as the swap-in | A swap is still partial-internals work plus a re-run of E |
-| SPA vs templates for new logged-in screens | The ladder says start low, move up when awkward | No rule yet for where a new screen starts; mixed areas risk two styles of the same feature |
-| Islands | Convention, lifecycle, one-owner rule | Island bundle budget not set; island content is not indexable (by design); on `headless` (no Node) a module island works only if the theme package ships it prebuilt |
-| Third-party modules | `ui_contract` declaration, scoped legacy CSS, conventions check and E per module | Compliance is visible, not enforced |
+| UI kit | Own kit, Tailwind 4, island shadcn edited to the kit classes (all decided) | Widget spike (step 1) not run |
+| Caching | Direction in section 4 (CDN headers, signal invalidation, fragment cache, hashed assets) | Not designed; dark-mode cookie vs CDN unresolved; invalidation dependency tracking (index, tags, sitemap) |
+| Island styling | Light DOM, shared component classes, Tailwind scans `src/islands/` | Portal exception to the one-owner rule |
+| Forms | Step 5 form renderer direction | Renderer vs crispy-forms / widget-tweaks undecided |
+| Accessibility | The drift guard adds axe and keyboard checks | Non-Radix template widgets; no target level (WCAG 2.2 AA?) recorded |
+| API layer | Optional thin adapter over services (section 4) | Which modules keep logic outside services today; DRF vs django-ninja; deprecation path for downstream callers |
+| SPA retirement | Step 10 lists the pieces | Effort not estimated; seam replacement not designed |
+| App-like screens | Screen island (ladder step 4) | Not tried yet; may turn out too large for an island |
+| Islands | Convention, lifecycle, one-owner rule | Island bundle budget not set; island content is not indexable (by design) |
+| Third-party modules | `ui_contract` declaration (missing or unsupported fails generation), conventions check and drift guard per module | Conventions check severity per rule |
 | Recorded decisions | Section 3 lists every entry to change | Not changed yet; until they are, this base contradicts `decisions.md` |
-| Downstream migration cost | experto-ai-web is small; bap-web's pages map cleanly | bap-web's `Contact.tsx` questionnaire is a real rewrite; bap's `properties` app vs the listings module is undecided |
+| Downstream migration cost | experto-ai-web is small; bap-web's public pages map cleanly | Logged-in screens are rewritten too; bap-web's `Contact.tsx` questionnaire is a real rewrite; bap's `properties` app vs the listings module is undecided |
 
 ### ❌ Not solved (direction recorded)
 
 - **Emails.** Direction: Django email templates built on the same tokens resolved to literal
   values at build time (email clients don't support CSS variables), with MJML if layouts need it.
 - **i18n.** Direction: Django owns language (section 4); templates use Django's `trans`; island
-  and SPA strings come from Django catalogs exported through `JavaScriptCatalog`; R2 emits
+  strings come from Django catalogs exported through `JavaScriptCatalog`; the SEO head emits
   `hreflang` and per-language sitemaps. Until this is scheduled, v1 is **explicitly
   single-language**.
 
 ## 7. Open decisions
 
-- Whether to supersede SA241 Decisions 1–2 and the frontend stack entry (section 3); everything
-  else depends on it.
-- `ui/` partial internals: vendored Basecoat (default) or daisyUI 5.
-- Partial syntax: `ui_*` template tags with `{% include %}`, or `django-cotton` (`<c-button>`).
-- Default island runtime: React (default), Preact, or Lit, and an island bundle budget.
-- Where new logged-in screens start: templates (ladder step 1) or the SPA.
-- bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
-  partials as a project-level app.
-- Whether to adopt Inertia without SSR (R4) for the logged-in area.
-- Whether non-compliant third-party modules only warn, or fail generation.
+Decided 2026-11-07: the direction change (section 3), CSS component classes (section 4),
+templates for the logged-in area (section 4), the API and frontend options (section 4), Tailwind 4,
+React as the island runtime, and the big-bang migration (section 5). Ordered by how much they
+shape the rest.
+
+**Decide now**
+
+- API framework: modules use DRF today; [headless-theme.md](headless-theme.md) recommends
+  django-ninja. One framework for both options.
+
+**Decide when the step comes**
+
+- Partial syntax: custom template tags (recommended; see "Partial syntax" in section 4) or one of
+  the remaining alternatives listed there.
+- Form rendering: Django `FORM_RENDERER` with partial-based field templates, or crispy-forms /
+  widget-tweaks.
+- Island bundle budget (React + shadcn edited to the kit classes is decided).
+- Caching: CDN in front by default or `cache_page` only; invalidation granularity on publish.
+- Dark mode vs CDN: inline script only, or a cache key on the theme cookie.
+- Testing pattern for htmx views (full vs partial response, `HX-Request` branch) in module test
+  suites.
 - Visual diff threshold and which browsers to snapshot.
+
+**Policies (small rules, adopt any time)**
+
+- Accessibility target (e.g. WCAG 2.2 AA) and whether axe failures block CI.
+- Progressive enhancement: must public pages work without JS (htmx filters as plain GET forms,
+  galleries as links)? Rule or guideline?
+- CSP: adopt a strict CSP (Alpine CSP build, nonces, no `hx-on`) by default or not.
+- Performance budgets: Core Web Vitals targets and JS weight per page and per island.
+
+**Later or elsewhere**
+
+- bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
+  partials as a project-level app (belongs in bap-web planning).
 - When to lift the single-language limit; whether emails need MJML.
 - Roadmap: whether to schedule this, and under which story ID.
 
 ## 8. Module contract changes
 
 - Module templates may assume the theme's `ui/` partials, Tailwind utilities, htmx, and Alpine
-  exist; they use components only through `ui/` partials, never Basecoat or daisyUI class names
-  directly.
+  exist; they use components only through `ui/` partials, never kit class names directly.
 - Module manifests declare their template paths (or the generator derives them) so Tailwind
   scans them.
-- Module manifests declare their reserved public URL prefixes, which `quickscale check` uses for
-  collision detection (R15).
-- Public module pages are template views that provide SEO metadata (R2) and return real 404s.
-  Logged-in module UIs may be SPA routes (`noindex`).
-- Rich widgets ship as R17 custom elements registered through the theme's island entries.
+- Module manifests declare their reserved URL prefixes, which `quickscale check` uses for
+  collision detection (public entry).
+- All module pages, public and logged-in, are template views. Public ones provide SEO metadata
+  (SEO head) and return real 404s; logged-in ones are `noindex`.
+- All module logic lives in services (binding rule in `module_architecture.md`; known gaps: crm
+  serializers, forms views, orgs views). Template views call them directly; the optional API is a
+  thin adapter over the same services (section 4, API layer).
+- Rich widgets ship as custom-element islands registered through the theme's island entries.
 - Serializers expose server-formatted display values for dates, numbers, and currencies
   (section 4).
-- Modules declare `ui_contract: r12`. A module without it still works, but its CSS is loaded
-  scoped under a wrapper class and the generator warns.
+- Modules declare `ui_contract: v1`. A module without it, or with an unsupported version,
+  **fails generation** (big bang, fail hard; section 5). A new `ui_contract` version is a hard
+  break with no shims.
 - Modules stop shipping general CSS; only content-specific styles are allowed.
-- `headless` theme (see [headless-theme.md](headless-theme.md)): there is no Tailwind build, so
-  module templates are styled by the prebuilt `qs-modules.css` from the theme package (step 10).
-  The templates are the same on both themes.
+- `headless` (see [headless-theme.md](headless-theme.md)): modules expose only their API; module
+  templates are not emitted. A module with no API cannot be installed on `headless`.
 
 ## 9. Reserve, rejected, and parked options
 
-Kept here so they are not re-proposed without new information. Option numbers are stable.
+Kept here so they are not re-proposed without new information. Options are named; earlier
+revisions used IDs, mapped here so old references still resolve:
+
+| Former ID | Name | Former ID | Name |
+|---|---|---|---|
+| R1 | Build-time prerender | R10 | Bot prerendering |
+| R2 | SEO head | R11 | JSX-to-template compiler |
+| R3 | shadcn template ports | R12 | Variants registry (now component classes) |
+| R4 | Inertia without SSR | R13 | WASM JS runtime |
+| R5 | Inertia with SSR | R14 | Publish-time rebuild |
+| R6 | Embedded V8 | R15 | Public entry |
+| R7 | Component-to-partial compiler | R16 | Template pages |
+| R8 | Node SSR frameworks | R17 | Islands |
+| R9 | Astro static site | E | Drift guard |
 
 ### Reserve: the prerender-centric plan
 
@@ -422,30 +756,42 @@ public pages and pays for it with build and serving machinery. **Revive it if** 
 out to need Radix-grade UI throughout (not a few islands), or if keeping one component codebase
 becomes a hard requirement.
 
-| # | Option | What it does | Why it is in reserve |
+| Name | Option | What it does | Why it is in reserve |
 |---|---|---|---|
-| R1 | **Build-time prerender of the React theme** (SA241 Decision 2 already rejected the Vite SSR variant for listings: no database at build, stale snapshot) | React Router 7 framework mode, `ssr: false`, `prerender()` reads slugs from Django at build time; static HTML served by Django; error pages prerendered into the template directory | Content is stale until rebuilt; needs a move from library mode to framework mode (or Vike/TanStack Start), hydration rules (no time, randomness, locale, or user at render; auth area as a placeholder), and a build that survives an unreachable database |
-| R14 | **"ISR without Node"** | On publish, a background task rebuilds only that route into shared storage; the SPA shell + R2 head covers routes until rebuilt | Needs a task runner (the `tasks: none \| rq \| celery` setting in [headless-theme.md](headless-theme.md)), a worker with Node, shared storage, and dependency tracking (a new post also changes index, tag pages, and sitemaps) |
-| R11 | **React as a Django template compiler** | Route components with `<Dj.Var>`, `<Dj.For>`, `<Dj.If>` markers compiled into Django templates; data embedded with `json_script` for hydration; could also emit `ui/` partials and email templates | Unproven; route components must use a template-safe subset; Radix parts become islands anyway. Not needed while templates are the base. No competitor does this, so it remains a possible differentiator |
-| R15 storage lookup | Public entry resolving Django route → prerendered file from shared storage → SPA shell, with a `routes.json` manifest checked by `quickscale check` | Only needed with R1 |
-| R3 | **Django templates with shadcn ports** (Basecoat, `django-basecoat`, `shadcn-django`) as a fallback for dynamic pages | Absorbed into R16, which makes vendored Basecoat behind `ui/` partials the base |
+| Build-time prerender | **Build-time prerender of the React theme** (SA241 Decision 2 already rejected the Vite SSR variant for listings: no database at build, stale snapshot) | React Router 7 framework mode, `ssr: false`, `prerender()` reads slugs from Django at build time; static HTML served by Django; error pages prerendered into the template directory | Content is stale until rebuilt; needs a move from library mode to framework mode (or Vike/TanStack Start), hydration rules (no time, randomness, locale, or user at render; auth area as a placeholder), and a build that survives an unreachable database |
+| Publish-time rebuild | **"ISR without Node"** | On publish, a background task rebuilds only that route into shared storage; the SPA shell + SEO head covers routes until rebuilt | Needs a task runner (the `tasks: none \| rq \| celery` setting in [headless-theme.md](headless-theme.md)), a worker with Node, shared storage, and dependency tracking (a new post also changes index, tag pages, and sitemaps) |
+| JSX-to-template compiler | **React as a Django template compiler** | Route components with `<Dj.Var>`, `<Dj.For>`, `<Dj.If>` markers compiled into Django templates; data embedded with `json_script` for hydration; could also emit `ui/` partials and email templates | Unproven; route components must use a template-safe subset; Radix parts become islands anyway. Not needed while templates are the base. No competitor does this, so it remains a possible differentiator |
+| Public entry storage lookup | Public entry resolving Django route → prerendered file from shared storage → SPA shell, with a `routes.json` manifest checked by `quickscale check` | Only needed with build-time prerender |
+| shadcn template ports | **Django templates with shadcn ports** (Basecoat, `django-basecoat`, `shadcn-django`) as a fallback for dynamic pages | Absorbed into Template pages, which makes vendored Basecoat behind `ui/` partials the base |
 
 ### Rejected
 
-| # | Option | Why it doesn't work |
+| Name | Option | Why it doesn't work |
 |---|---|---|
-| R5 | Inertia **with SSR** | `inertia-django[ssr]` calls a separate render server: Node at runtime |
-| R8 | Next.js, Remix, or Astro server output | Node render server at runtime |
-| R10 | Dynamic rendering for bots (prerender.io, Rendertron) | Google calls it a workaround, and it adds an external service |
-| R9 | Astro **static** build with shadcn React islands, next to the SPA | Works, but adds a second front-end app and router; templates + R17 islands do the same with Django. (A separate `astro` theme that replaces the SPA is a different idea, listed as a later phase in [headless-theme.md](headless-theme.md)) |
-| R7 | Compile React components into Django **partials** at build time, as a separate tool | Presentational components only; superseded by R11 (now in reserve) |
+| Inertia with SSR | Inertia **with SSR** | `inertia-django[ssr]` calls a separate render server: Node at runtime |
+| Inertia without SSR | **Inertia.js without SSR** (`inertia-django` 2.0.0, Inertia v3) for the logged-in area | The logged-in area moved to templates (2026-11-07); Inertia would be a third rendering model |
+| JSON variants registry | Component class strings in `variants.json`, read by Python template tags and React's `cva` (or a TS source generating it) | Replaced by CSS component classes (2026-11-07): needs a Python copy of `cva` and has no safe class merging in templates |
+| SPA for logged-in screens | Keep the React SPA for the logged-in area, templates for public pages | Two stacks and two headers; decided 2026-11-07 that the logged-in area uses the same templates as public pages |
+| Node SSR frameworks | Next.js, Remix, or Astro server output | Node render server at runtime |
+| Bot prerendering | Dynamic rendering for bots (prerender.io, Rendertron) | Google calls it a workaround, and it adds an external service |
+| Tailwind 3.4 | Stay on Tailwind 3.4 (`content` globs, JS preset) | Decided 2026-11-07: Tailwind 4 for the long term; shadcn generates v4 code |
+| Gradual migration | SPA and templates side by side, Django routes first, SPA catch-all last, deprecation windows | Decided 2026-11-07: big bang; only two small downstream sites |
+| Scoped legacy module CSS | Modules without `ui_contract` load their CSS under a wrapper class with a warning | Fallback; replaced by fail-hard generation |
+| Preact / Lit islands | Preact (`preact/compat`) or Lit (light DOM) as island runtimes | Decided 2026-11-07: React only, one runtime |
+| Basecoat, fully vendored | Basecoat CSS and its vanilla JS widgets | Decided 2026-11-07: its JS is a third behavior tool beside htmx and Alpine; its CSS may still seed our kit |
+| daisyUI 5 | daisyUI classes in templates and plain React in islands | Decided 2026-11-07: outside design language, needs token mapping, islands lose shadcn and Radix |
+| daisyUI + untouched shadcn | Pegasus model: daisyUI templates, shadcn islands sharing only tokens | Breaks the shared component classes decision; drift never ends |
+| Untouched shadcn in islands | Islands keep shadcn's `cva` strings, drift guard catches differences | Decided 2026-11-07: islands edit shadcn to the kit's classes |
+| Logic in DRF views or serializers | Template views reuse DRF serializers, or logic stays in views | Decided 2026-11-07: services own all logic; serializers and forms only validate |
+| Astro static site | Astro **static** build with shadcn React islands, next to the SPA | Works, but adds a second front-end app and router; templates + islands do the same with Django. (A separate `astro` theme that replaces the SPA is a different idea, listed as a later phase in [headless-theme.md](headless-theme.md)) |
+| Component-to-partial compiler | Compile React components into Django **partials** at build time, as a separate tool | Presentational components only; superseded by the JSX-to-template compiler (now in reserve) |
 
 ### Parked as research notes (not failed, not proven)
 
-| # | Option | What blocks it |
+| Name | Option | What blocks it |
 |---|---|---|
-| R6 | Embedded V8 in Django (`mini-racer`) running `renderToString` | Last release 0.12.4 (2024-06), Python 3.8–3.12 only, looks unmaintained; V8 heap per worker; no Node APIs |
-| R13 | In-process JS through WASM (QuickJS/Javy + `wasmtime-py`, or `quickjs` bindings) | Needs a spike; QuickJS is slower than V8, so results need caching. Arguably within the constraint |
+| Embedded V8 | Embedded V8 in Django (`mini-racer`) running `renderToString` | Last release 0.12.4 (2024-06), Python 3.8–3.12 only, looks unmaintained; V8 heap per worker; no Node APIs |
+| WASM JS runtime | In-process JS through WASM (QuickJS/Javy + `wasmtime-py`, or `quickjs` bindings) | Needs a spike; QuickJS is slower than V8, so results need caching. Arguably within the constraint |
 
 ## 10. Background: prior art
 
@@ -490,27 +836,27 @@ shared** (shadcn's CSS variables mapped onto daisyUI's). Components are implemen
 
 **Reading for QuickScale:** the templates-first base is structurally the Pegasus model (Django
 renders, React where needed), and it shares the same cost: components exist twice. It goes
-further in three ways: class strings are shared through R12, not only tokens; module templates
+further in three ways: component classes are shared, not only tokens; module templates
 reach components only through owned `ui/` partials, so the kit underneath can change; and the
-visual drift test (E) has no Pegasus equivalent. Pegasus moved its React front end's auth pages
+visual drift test (drift guard) has no Pegasus equivalent. Pegasus moved its React front end's auth pages
 to shadcn (2026.3); this base keeps auth in templates instead, so both themes have one auth
 implementation.
 
 ### Other competitors, filtered by the constraint
 
 - **Laravel and Rails React starter kits** (Laravel 13, React 19, Inertia v3, shadcn, Tailwind 4):
-  one design system, but SEO through Inertia SSR, which needs Node at runtime (R5). Without SSR
+  one design system, but SEO through Inertia SSR, which needs Node at runtime (rejected: Inertia with SSR). Without SSR
   they have our SPA's problem.
 - **Next.js SaaS kits** (ShipFast, Makerkit, Supastarter): SEO through a Node server. Excluded.
 - **Rails 8 + Hotwire, Laravel Livewire, Phoenix LiveView, Django + htmx:** one renderer, so one
   design system, with JS added only where needed. Closest to this base; they give up Radix-level
-  widgets unless they add islands, which R17 does.
-- **TanStack Start, Vike:** prerender at build time with no runtime server. Alternatives to R1
+  widgets unless they add islands, which islands do.
+- **TanStack Start, Vike:** prerender at build time with no runtime server. Alternatives to build-time prerender
   (in reserve).
 - **Shopify Hydrogen, Remix SaaS kits:** need a runtime server. Excluded.
 
 Pattern: every competitor with **one** design system either has a JS server at runtime or drops
-React for public pages. This base takes the second route and keeps React for the app and for
+React for public pages. This base takes the second route and keeps React only for
 islands. Competitor entries other than Pegasus have not been re-verified against current docs.
 
 ## Sources
@@ -534,7 +880,6 @@ Library stats checked 2026-11-07 through the GitHub API:
 [Flowbite](https://github.com/themesberg/flowbite) ·
 [Franken UI](https://github.com/franken-ui/ui) ·
 [shadcn-django](https://github.com/SarthakJariwala/shadcn-django) ·
-[django-cotton](https://github.com/wrabit/django-cotton) ·
 [htmx](https://github.com/bigskysoftware/htmx) ·
 [Alpine.js](https://github.com/alpinejs/alpine) ·
 [Lit](https://lit.dev) ·

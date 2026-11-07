@@ -130,14 +130,18 @@ Branch and generated-project layouts:
   user-owned files
 - ❌ Vertical themes (CRM and similar) are not part of the shipped generator
   surface until a release note and this file explicitly add them
+- Transition: the templates-first migration release (§[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241))
+  replaces `showcase_react` with the `standard` (templates + islands) and `headless` options.
 
 Theme-owned fresh-generation scaffolding is enumerated in
 [generated_project_structure.md §React Starter Output](./generated_project_structure.md#react-starter-output);
 existing projects adopt equivalents manually; social transport stays theme-agnostic.
 
-The approved frontend stack (React 19+, TypeScript, Vite, pnpm, shadcn/ui,
-Tailwind, React Router v7, TanStack Query, Zustand, React Hook Form + Zod,
-Vitest, Playwright, ESLint + Prettier) is pinned in
+The approved frontend stack (2026-11-07, §[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241)):
+Django templates on `quickscale_ui`, Tailwind 4, htmx, Alpine.js, django-vite, Vite, pnpm,
+TypeScript, React 19+ and shadcn/ui inside islands only, Vitest, Playwright, ESLint + Prettier.
+React Router, TanStack Query, Zustand, and React Hook Form + Zod leave with the SPA in the
+migration release. Shipped pins are in
 [implementation_contract.md §Runtime Pins](./implementation_contract.md#runtime-pins-and-constraints).
 Adding or swapping a frontend dependency requires a decision entry here.
 
@@ -148,8 +152,8 @@ Adding or swapping a frontend dependency requires a decision entry here.
   not generate a starter-owned billing React page and does not rewrite existing
   project React files to adopt billing
 - ✅ Billing SPA entry points (dashboard cards, sidebar navigation,
-  `modulePaths.billing`, org-dashboard links) are restorable — restoring them is
-  separate implementation work, not a blocked item
+  `modulePaths.billing`, org-dashboard links) are not restored: the SPA is retired in the
+  templates-first migration release, and billing keeps its Django pages
 - ❌ Teams routes, flags, dashboard cards, and navigation stay excluded until
   teams ships as a valid public `quickscale plan` / `quickscale.yml` /
   `quickscale apply` selection
@@ -203,59 +207,45 @@ its private siblings one way and re-exports public names only.
 
 ### Frontend Rendering Decisions {#frontend-rendering-decisions-sa241}
 
-**Decision 1 — Frontend split.** React is the standard frontend for new
-application and public pages — including a public page whose crawlable first
-response Django fills in (Decision 2), where the React surface owns the
-interactive page. Django-rendered surfaces stay Django-rendered on
-the shared design: `auth` and `billing` keep their Django pages, the
-module-shipped Django pages (`blog`, `listings`, and the CRM dashboard) keep
-theirs until an SA154 item promotes a React replacement, and Django admin stays
-as shipped.
+Rewritten 2026-11-07: replaces the SA241 React-first split. Rationale and the options weighed:
+[shared-design-system.md](../planning/shared-design-system.md). Component and island rules:
+[design_system.md](design_system.md). Existing React SPA pages are known gaps that the
+templates-first migration release removes (one breaking release, no coexistence period).
 
-- ✅ A new application page, or a new public page, is built as a React surface
-  in the theme and reaches the browser through the one `window.__QUICKSCALE__`
-  seam or a DRF endpoint (§[Frontend Theme Source
-  De-Specialization](#frontend-theme-despecialization-dormant-files)).
-- ✅ A module-shipped Django page keeps its Django rendering and its existing
-  module base and block contract; promoting it to React is an SA154 inventory
-  item, not an incidental edit.
-- ❌ Rewriting a module's shipped Django page as a React page outside an SA154
-  promotion; a second frontend stack, a second seam, or a second design source.
+**Decision 1 — Templates first.** Every page, public and logged-in, is a Django template built
+on the `quickscale_ui` kit. Interactivity climbs a ladder and stops at the first step that fits:
+template; then htmx and Alpine.js; then a React island for one widget; then a screen island for a
+region that is an app.
 
-**Decision 2 — Django fills the SPA document's head and a crawler summary for
-public catalog and detail pages.** SA153's public catalog and detail pages stay
-the project's React surface. When Django serves the SPA document for one of
-those routes, it reads the same published, organization-scoped listing data the
-JSON read API serves and writes into that document the page's title,
-description, canonical link, Open Graph tags, and a plain-HTML summary of the
-content inside the React root. A client that runs no JavaScript receives that
-content; a browser mounts React as usual, which replaces the summary and fetches
-from the API.
+- ✅ A new page is a Django template view that calls module services
+  (§[Module Implementation Requirements](module_architecture.md#module-implementation-checklist)).
+- ✅ React runs only inside islands: custom elements in light DOM, loaded per page.
+- ✅ Logged-in pages carry `noindex`; navigation between them MAY use `hx-boost`.
+- ❌ A new React SPA page, a client-side router, or a SPA catch-all route.
+- ❌ A second component source for templates beside `quickscale_ui`.
 
-- ✅ The fill happens per request from the database, so a newly published or
-  edited listing is correct in previews and crawls without a rebuild or deploy.
-- ✅ `sitemap.xml` and `robots.txt` are Django views over the published
-  listings, never a hand-maintained list or a build artifact.
-- ✅ The JSON read API remains the React layer's data contract; the summary is
-  a fallback, not a second UI, and carries no interactive behavior.
-- ✅ The SPA document and the `window.__QUICKSCALE__` seam keep their shape; the
-  browser boot mounts with `createRoot`, with no hydration or dehydrated state.
-- ❌ A build-time or runtime React render (Vite SSR, a Node process, or a
-  headless browser); a committed content snapshot; Django-rendered property
-  pages that replace the React surface; a crawler-only document chosen by
-  user-agent detection.
+**Decision 2 — Public pages are complete HTML on the first response.** Django renders the full
+page per request from live data: body, title, description, canonical link, Open Graph tags, and
+JSON-LD, through one head partial. Sitemaps and `robots.txt` are Django views.
 
-**Options considered for Decision 2:**
+- ✅ Content is correct in previews and crawls the moment it is published, with no rebuild.
+- ✅ Unmatched URLs and unpublished objects return a real 404; a renamed slug returns a 301.
+- ✅ Text meant to rank is rendered by the template, never only by an island.
+- ❌ A build-time or runtime React render (Vite SSR, prerender, a Node process, or a headless
+  browser); a committed content snapshot; a crawler-only document chosen by user-agent detection.
+
+**Options considered:**
 
 | Option | Why not chosen |
 |---|---|
-| Prerender the React pages with Vite SSR in the image build | The build has no database, so documents and the sitemap come from a committed snapshot and stay stale until someone re-exports, commits, and redeploys; it also widens the theme seam with route and dehydrated state |
-| Runtime React SSR in a Node renderer | Adds a Node runtime and service to a Python-only, single-service deployment and a second data path |
-| On-demand headless-browser prerender (Playwright plus a cache) | A browser runtime in production plus cache invalidation; fragile |
-| Django-rendered property pages | Replaces the React public surface SA153 delivers |
-| Django fills the SPA document's head and a crawler summary (chosen) | Live data, no new runtime or build step, no seam change; the React page is unchanged |
+| React SPA with a Django-filled head and crawler summary (the 2026 SA241 decision) | The body is empty until JavaScript runs; Django and React pages drift apart in look |
+| Prerender the React pages at build time | No database at build, so content is stale until a rebuild and redeploy |
+| Runtime React SSR in a Node renderer | Adds a Node runtime to a Python-only deployment |
+| Headless-browser or bot prerendering | A browser runtime or external service in production; serves crawlers a different document |
+| React SPA kept for logged-in pages only | Two stacks and two headers |
+| Django templates on one owned kit, React islands only (chosen) | Real HTML on every response, live data, one design source, no Node at runtime |
 
-**Related docs:** [frontend.md](frontend.md) | [roadmap.md](./roadmap.md)
+**Related docs:** [frontend.md](frontend.md) | [design_system.md](design_system.md) | [roadmap.md](./roadmap.md)
 
 ---
 
@@ -318,8 +308,12 @@ around an existing blogging package.
 - ❌ **django-blog-zinnia** — unmaintained (last release 2016), incompatible with Django 4.x+
 - ❌ **Puput** — Wagtail-based, so it inherits Wagtail's complexity
 
-**Scope boundary:** comments, advanced SEO (Open Graph, JSON-LD), related-posts
-algorithms, and scheduled publishing are deliberately **out of scope** — users
+**SEO (2026-11-07):** the blog's public pages provide their title, description, canonical
+link, Open Graph tags, and `BlogPosting` JSON-LD through the shared head partial, as
+§[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241) Decision 2 requires.
+
+**Scope boundary:** comments, related-posts algorithms, and scheduled publishing are
+deliberately **out of scope** — users
 reach for a third party (Disqus/Commento, django-celery-beat). Adding any of them
 to the module requires a decision entry here.
 
@@ -411,6 +405,7 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 | implementation_contract.md | shipped contract, feature matrix, CLI surface | **A** |
 | module_architecture.md | plan/apply state rules, module config, manifest, derivation, wiring, implementation requirements, inventory and presence states | **A** |
 | module_conventions.md | numbered module conventions (rules 1–50) | **A** |
+| design_system.md | UI kit, template component rules, island rules | **A** |
 | release_gates_policy.md | module version lockstep, gate coverage and budget, quality and file-size thresholds | **A** |
 | validation_policy.md | validation entrypoints and tiers, candidate integration, coverage, E2E | **A** |
 | generated_project_structure.md | generated-project layout, artifact placement, generation guardrails | **A** |
@@ -441,8 +436,7 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 
 **Rule:** Update the narrow owner first when changing its slice. Update decisions.md in the same change when the repository-wide ownership map, policy, or tie-breakers change.
 
-Other documents link to the roadmap scheduling table instead of repeating queue
-counts, lane readiness, or dependency prose. Consistency tests validate structural
+Other documents link to the roadmap scheduling table instead of repeating queue counts, lane readiness, or dependency prose. Consistency tests validate structural
 contracts such as task coverage, legal tracks, and valid dependencies; they must
 not hardcode current-status narrative wording. Keep durable execution rules in
 [validation_policy.md](validation_policy.md#candidate-review-and-integration),
@@ -938,6 +932,9 @@ semantics; this decision does not authorize unrelated HTML or URL utility
 surface.
 
 ### Frontend Theme Source De-Specialization {#frontend-theme-despecialization-dormant-files}
+
+Applies to the shipped SPA until the templates-first migration release, which removes the
+`window.__QUICKSCALE__` seam in favor of template blocks and island `data-props`.
 
 **Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on
 the same theme version. Project- and module-specific facts flow only through the existing
