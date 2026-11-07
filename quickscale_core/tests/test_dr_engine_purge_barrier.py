@@ -5,10 +5,15 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from quickscale_core import purge_records
+from django.core.exceptions import ImproperlyConfigured
+
+from quickscale_core._purge_authority_types import PurgeAuthorityError
+from quickscale_core.dr_engine import _purge_barrier
 from quickscale_core.dr_engine.purge_barrier import (
     PurgeReplayObligation,
     RecordedPurge,
@@ -541,3 +546,199 @@ def test_allowed_decision_does_not_raise(tmp_path: Path) -> None:
     )
 
     assert require_restore_purge_barrier(decision, operation="Media sync") is decision
+
+
+def test_resolve_purge_authority_refuses_missing_base_dir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A project with no state area cannot locate the authority store."""
+    monkeypatch.setattr(
+        _purge_barrier._conf, "settings", SimpleNamespace(BASE_DIR=None)
+    )
+    with pytest.raises(PurgeAuthorityError, match="declares no BASE_DIR"):
+        _purge_barrier._resolve_purge_authority()
+
+
+def test_resolve_purge_authority_refuses_missing_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A configured project with no store has unavailable, not fresh, authority."""
+    monkeypatch.setattr(
+        _purge_barrier._conf, "settings", SimpleNamespace(BASE_DIR=tmp_path)
+    )
+    with pytest.raises(PurgeAuthorityError, match="store is missing"):
+        _purge_barrier._resolve_purge_authority()
+
+
+def test_ensure_purge_authority_store_refuses_retained_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing store is not created while retained recovery points exist."""
+    monkeypatch.setattr(
+        _purge_barrier._conf, "settings", SimpleNamespace(BASE_DIR=tmp_path)
+    )
+    with pytest.raises(PurgeAuthorityError, match="retained recovery points exist"):
+        _purge_barrier._ensure_purge_authority_store(
+            retained_recovery_points_provider=lambda: True
+        )
+
+
+def test_collect_replay_obligations_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed capability declaration refuses instead of returning a partial plan."""
+    import quickscale_core.runtime.conventions as conventions
+
+    def _fail(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("malformed declaration")
+
+    monkeypatch.setattr(conventions, "collect_capabilities", _fail)
+    with pytest.raises(PurgeAuthorityError, match="Could not discover"):
+        _purge_barrier._collect_replay_obligations()
+
+
+def test_resolve_purge_authority_returns_none_when_settings_are_unconfigured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process with no Django settings is not a recovery process."""
+
+    class _Unconfigured:
+        def __getattr__(self, name: str) -> object:
+            raise ImproperlyConfigured(name)
+
+    monkeypatch.setattr(_purge_barrier._conf, "settings", _Unconfigured())
+    assert _purge_barrier._resolve_purge_authority() is None
+
+
+def test_resolve_purge_authority_refuses_unreadable_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable authority path fails closed."""
+    monkeypatch.setattr(
+        _purge_barrier._conf, "settings", SimpleNamespace(BASE_DIR=tmp_path)
+    )
+
+    def _fail_stat(*_args: object, **_kwargs: object) -> object:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(_purge_barrier.os, "stat", _fail_stat)
+    with pytest.raises(PurgeAuthorityError, match="is unavailable"):
+        _purge_barrier._resolve_purge_authority()
+
+
+def test_resolve_purge_authority_refuses_non_directory_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A regular file at the authority path is not a store."""
+    monkeypatch.setattr(
+        _purge_barrier._conf, "settings", SimpleNamespace(BASE_DIR=tmp_path)
+    )
+    monkeypatch.setattr(
+        _purge_barrier.os,
+        "stat",
+        lambda *_args, **_kwargs: SimpleNamespace(st_mode=0o100644),
+    )
+    with pytest.raises(PurgeAuthorityError, match="is not a directory"):
+        _purge_barrier._resolve_purge_authority()
+
+
+def test_collect_recorded_purges_returns_empty_without_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A project without the organizations tombstone model records no purges."""
+
+    def _missing_model(*_args: object, **_kwargs: object) -> object:
+        raise LookupError("no tombstone model")
+
+    monkeypatch.setattr(_purge_barrier._django_apps.apps, "get_model", _missing_model)
+    assert _purge_barrier._collect_recorded_purges() == ()
+
+
+def test_ensure_purge_authority_store_creates_a_fresh_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project with no retained history gets the explicit empty store."""
+    monkeypatch.setattr(
+        _purge_barrier._conf, "settings", SimpleNamespace(BASE_DIR=tmp_path)
+    )
+    _purge_barrier._ensure_purge_authority_store(
+        retained_recovery_points_provider=lambda: False
+    )
+    assert _purge_barrier.get_purge_authority_directory(tmp_path).is_dir()
+
+
+def test_ensure_purge_authority_store_skips_unconfigured_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process with no settings has nothing to establish."""
+
+    class _Unconfigured:
+        def __getattr__(self, name: str) -> object:
+            raise ImproperlyConfigured(name)
+
+    monkeypatch.setattr(_purge_barrier._conf, "settings", _Unconfigured())
+    _purge_barrier._ensure_purge_authority_store(
+        retained_recovery_points_provider=lambda: True
+    )
+
+
+def test_collect_recorded_purges_reads_tombstones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The live tombstone rows become recorded purges."""
+
+    class _Objects:
+        def values_list(self, *_args: object) -> list[tuple[str, datetime]]:
+            return [("org-id", NOW)]
+
+    class _Model:
+        objects = _Objects()
+
+    monkeypatch.setattr(
+        _purge_barrier._django_apps.apps, "get_model", lambda *_args: _Model()
+    )
+    recorded = _purge_barrier._collect_recorded_purges()
+    assert recorded[0].organization_id == "org-id"
+    assert recorded[0].purged_at == NOW
+
+
+def test_collect_replay_obligations_keeps_delete_file_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only DELETE_FILE obligations with a name join the replay plan."""
+    import quickscale_core.runtime.conventions as conventions
+
+    class _Action:
+        value = "delete-file"
+
+    class _OtherAction:
+        value = "other"
+
+    class _Entry:
+        name = "quickscale_blog:organization-media"
+        purge_action = _Action()
+        purge_executor = staticmethod(lambda: None)
+
+    class _OtherEntry:
+        name = "quickscale_other:noop"
+        purge_action = _OtherAction()
+        purge_executor = None
+
+    monkeypatch.setattr(
+        conventions,
+        "collect_capabilities",
+        lambda *_args, **_kwargs: [_Entry(), _OtherEntry()],
+    )
+    obligations = _purge_barrier._collect_replay_obligations()
+    assert [item.name for item in obligations] == [_Entry.name]
+    assert obligations[0].executor_declared is True
+
+
+def test_build_restore_purge_barrier_decision_uses_unconfigured_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unconfigured process evaluates as no authority and no recorded purges."""
+    monkeypatch.setattr(_purge_barrier, "_resolve_purge_authority", lambda: None)
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    decision = _purge_barrier._build_restore_purge_barrier_decision(recovery_point=NOW)
+    assert decision.plan.recovery_point == NOW
