@@ -226,7 +226,7 @@ region that is an app.
 
 **Decision 2 — Public pages are complete HTML on the first response.** Django renders the full
 page per request from live data: body, title, description, canonical link, Open Graph tags, and
-JSON-LD, through one head partial. Sitemaps and `robots.txt` are Django views.
+JSON-LD, through one head partial. Sitemaps and `robots.txt` are Django views. Head data contract: [design_system.md](design_system.md#pages-and-seo).
 
 - ✅ Content is correct in previews and crawls the moment it is published, with no rebuild.
 - ✅ Unmatched URLs and unpublished objects return a real 404; a renamed slug returns a 301.

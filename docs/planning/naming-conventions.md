@@ -1,12 +1,25 @@
-# Naming Conventions: Current State and Open Decisions
+# Naming Conventions: Current State and Decisions
 
-Status: draft for iteration. Nothing here is decided. Census taken 2026-11-02 on branch `v90`, tracked files only.
+Status: decided 2026-11-07 (sections marked "decided"); takes effect in the templates-first
+migration release ([shared-design-system.md](shared-design-system.md) § 5), one breaking release
+with no aliases. Until then the current convention below is what
+`scripts/check_module_conventions.py` enforces, and
+[module_conventions.md](../technical/module_conventions.md) rule 33 points here. Census taken
+2026-11-02 (prefixes) and 2026-11-07 (labels, paths) on branch `v90`, tracked files only.
 
-## Summary
+**Decided, in one paragraph:** everything QuickScale names uses `qs`. Browser names use `qs-`
+(`.qs-btn`, `<qs-map-search>`); labels, tables, URL namespaces, template and static folders, and
+commands use `qs_<module>`; settings and env vars use `QS_<MODULE>_`; module Python packages
+become `qs_<module>`; repo-internal env vars use `_QS_`. Product packages (`quickscale`,
+`quickscale_cli`, `quickscale_core`, `quickscale_devtools`, `quickscale_ui`), distribution names,
+the `quickscale` CLI, `quickscale.yml`, `quickscale-operations.md`, and the repo's
+`quickscale_modules/` workspace keep their names.
+
+## Summary (state before the decisions)
 
 Modules have a formal, machine-checked naming convention. Core, the CLI, and repo tooling do not have an equivalent. The main gap is that `QUICKSCALE_` and `QS_` are both in use with no documented boundary, although actual usage is already close to a clean split.
 
-## Current convention
+## Current convention (until the migration release)
 
 Source: `docs/technical/module_conventions.md` rules 1, 25, and 33. Enforcement: `scripts/check_module_conventions.py`.
 
@@ -77,7 +90,7 @@ Rule 33 does not list CSS classes. Module stylesheets use generic names such as 
 
 ### G6. Three spellings of each module (low)
 
-`quickscale-module-auth` (distribution), `quickscale_modules_auth` (package), `quickscale_auth` (label). Singular and plural differ between the first two. Renaming published distributions or packages has a high cost for little benefit.
+`quickscale-module-auth` (distribution), `quickscale_modules_auth` (package), `quickscale_auth` (label). Singular and plural differ between the first two. Renaming published distributions or packages has a high cost for little benefit. (Superseded 2026-11-07 for module packages: they become `qs_<module>`.)
 
 ### G7. Ticket numbers in names (low)
 
@@ -108,37 +121,356 @@ From general knowledge, not checked against current docs. Verify before citing.
 | Wagtail | `WAGTAIL_*`, `wagtailadmin` labels | Closest match to QuickScale's module approach |
 | Bootstrap, Tailwind | `--bs-*`, optional `tw-` | CSS prefixes are the usual fix for clashes |
 
-## Open decisions
+## Frontend namespace (decided 2026-11-07)
 
-### D1. Keep two prefixes or merge them?
+Decided with the templates-first design system ([shared-design-system.md](shared-design-system.md)).
+Supersedes D3 below. The backend follows the same prefix (next section).
 
-- **Recommended: keep both and define them.** `QUICKSCALE_*` is the product contract. `QS_*` is repo tooling that shipped code never reads. This needs one rename (`QS_SKIP_POETRY_LOCK`), and the prefix then shows whether users can rely on a name.
-- Alternative: merge into `QUICKSCALE_*`. One rule, but long tooling names and churn across about 90 tokens with no user benefit.
+| Surface | Pattern | Example |
+|---|---|---|
+| CSS kit components | `qs-<component>[-<variant>]` | `.qs-btn .qs-btn-primary` |
+| CSS module-specific | `qs-<module>-<thing>` | `.qs-blog-prose` |
+| CSS tokens | shadcn names, unprefixed (listed exception) | `--primary`, `--radius` |
+| CSS tokens QuickScale adds | `--qs-<name>` | `--qs-header-height` |
+| Custom elements | `qs-<name>` | `<qs-map-search>` |
+| Template tag library / tags | `qs_ui` / `ui_<component>` (package stays `quickscale_ui`) | `{% load qs_ui %}{% ui_button %}` |
+| DOM events | `qs:<module>:<event>` | `qs:listings:filtered` |
+| Data attributes | `data-qs-<name>` | `data-qs-props` |
+| Alpine components | `qs<Name>` | `x-data="qsDropdown"` |
+| JS global | one object, `window.QuickScale` | `QuickScale.islands` |
 
-### D2. How to handle G3 and G4?
+Existing `qs-topbar`, `qs-alert`, `qs-main` already fit. The `window.__QUICKSCALE__` global and
+`quickscaleSeam` go away with the SPA.
 
-- **Recommended for G3: rename**, to a name that does not read as a typo of the `BACKUPS` family, with a release note. Check first who sets it. Also decide whether it belongs to core or to the module.
-- **Recommended for G4: list as core-owned exceptions.** A rename means migrating deployed environments for a cosmetic gain.
+## Backend moves to `qs` too (decided 2026-11-07)
 
-### D3. Add a CSS rule?
+Decided: the whole product uses `qs`, frontend and backend, in the big-bang release of the
+templates-first design system (no aliases, no fallback reads, rule 6). Module Python packages
+are renamed to match their label (`quickscale_modules_blog` → `qs_blog`; see "Package and folder
+names" below); distribution names, the product packages (`quickscale`, `quickscale_cli`,
+`quickscale_core`, `quickscale_devtools`), and the `quickscale` CLI do not change. Census on `v90`: 200 unique `QUICKSCALE_*` tokens in 398 tracked files;
+module labels in 288 files; 12 app labels.
 
-- **Recommended: `qs-<module>-*` for new classes only**, migrating existing classes when they are touched.
-- Open: use `qs-` or `quickscale-`? `qs-` is shorter and already in use, but it would be another short-form exception.
+| Surface | Today | After |
+|---|---|---|
+| Env vars and settings | `QUICKSCALE_BLOG_API_RATE_LIMIT` | `QS_BLOG_API_RATE_LIMIT` |
+| Core env vars | `QUICKSCALE_ALLOW_BYPASSRLS` | `QS_ALLOW_BYPASSRLS` |
+| Repo tooling env vars (today `QS_*`) | `QS_E2E_*`, `QS_JOBS` | `_QS_*` or no env var (see Tooling below) |
+| Database tables | `quickscale_blog_post` | `qs_blog_post` (follows the label) |
+| Index names | `qs_blog_post_slug_idx` | unchanged |
+| Constraints | `quickscale_<module>_<model>_<purpose>` | `qs_<module>_<model>_<purpose>` |
 
-### D4. Document only, or also enforce?
+What the release must migrate, because these are persisted or deployed:
 
-- **Recommended: add one detector for G1**, failing on a `QS_` env read in shipped `src/`, with a control case. Recent commit history already shows process outweighing delivery, so nothing further unless a real problem appears.
+- **Tables, migration history, content types, permissions:** a migration per module renames
+  each table and rewrites the `app_label` in `django_migrations`, `django_content_type`, and
+  `auth_permission`; generic foreign keys follow the content type rows.
+- **Orgs RLS policies and tenancy references** that name tables.
+- **Deployed environments** (bap-web, experto-ai-web): every `QUICKSCALE_*` variable renamed in
+  Railway/Compose at deploy time; the release fails hard on a leftover `QUICKSCALE_*` variable.
+- **Backups:** archives taken before the release carry old table names; restore must map them or
+  refuse them (decide with the backups module).
 
-### D5. Explain the module spellings (G6)?
+**Open conflict with the migration freeze.** `decisions.md` § Clean-Break Migration History
+freezes module migration files from `0.89.0` (hashes in `scripts/migration_hashes.json`; an
+applied file is never rewritten). A label rename changes the `app_label` that every migration's
+`dependencies` names, so it cannot ship as a new numbered migration alone. Options to decide
+before the release: re-freeze at the migration release (new `0001_initial` per module under
+`qs_` labels, existing sites moved by a one-off operator script or backup and restore), or a
+documented one-time exception to the freeze identity.
 
-- **Recommended: add a short table to `module_conventions.md` and rename nothing.**
+This crosses the roadmap rule that no slice migrates durable records. Accepted 2026-11-07: only
+two small downstream sites exist, and both are migrated in the release (no compatibility path).
 
-## Candidate work, if the recommendations are accepted
+### Tooling: `_QS_*` plus fewer env vars (decided 2026-11-07)
 
-1. Extend rule 33 with the prefix boundary and a closed list of core and CLI names.
-2. Rename `QS_SKIP_POETRY_LOCK` to `QUICKSCALE_SKIP_POETRY_LOCK`, and update its references.
-3. Add the G1 detector and control case.
-4. Resolve `QUICKSCALE_BACKUP_DATABASE_URL`.
-5. List `RUNTIME_*` as exceptions.
-6. Add the CSS rule and the spellings table.
-7. Remove the ticket number from `QS_SA142_TIMING_ACCEPTANCE`.
+Problem: once the product uses `QS_*`, the ~90 repo-tooling names (about 25 families) share its
+namespace and collide with module settings (`QS_BACKUPS_DB_HOST` is a test database knob today,
+while `QS_BACKUPS_*` becomes the backups module's product settings).
+
+1. **Remove what does not need an env var.** Make and linter knobs become make variables or
+   `pyproject.toml` settings without a prefix: `QS_JOBS`, `QS_CI_PARALLEL`, `QS_PYLINT_*`,
+   `QS_RADON_*`, `QS_VULTURE_*` (for example `make test JOBS=8`).
+2. **Prefix the rest with `_QS_`**, the leading underscore marking "internal, not product":
+   `_QS_E2E_BASE_URL`, `_QS_BACKUPS_DB_HOST`, `_QS_DRILL_*`, `_QS_SMOKE_*`.
+3. **Guard:** a conventions check fails on a `_QS_` read in shipped `src/` and on a `QS_` read in
+   repo tooling, so a dropped underscore is caught.
+
+Rejected: `QS_DEV_*` (long, still reads as product), `QSX_*`/`QSDEV_*` (arbitrary tag), tool
+names without a prefix (`E2E_*`, `PYLINT_*`: clash with other tools).
+
+### Label spelling: `qs_<module>` (decided 2026-11-07, option L1)
+
+The label drives tables, URL namespaces, template and static folders, and management commands.
+Example for the blog module:
+
+| Surface | Today | Option L1: `qs_<module>` | Option L2: `qs<module>` |
+|---|---|---|---|
+| App label | `quickscale_blog` | `qs_blog` | `qsblog` |
+| Table | `quickscale_blog_post` | `qs_blog_post` | `qsblog_post` |
+| URL namespace | `{% url 'quickscale_blog:post_detail' %}` | `'qs_blog:post_detail'` | `'qsblog:post_detail'` |
+| Template folder | `templates/quickscale_blog/post_detail.html` | `templates/qs_blog/…` | `templates/qsblog/…` |
+| Static folder | `static/quickscale_blog/css/` | `static/qs_blog/…` | `static/qsblog/…` |
+| Management command | `quickscale_backups_create` | `qs_backups_create` | `qsbackups_create` |
+| Settings / env | `QUICKSCALE_BLOG_*` | `QS_BLOG_*` | `QS_BLOG_*` |
+| Lookup in code | `apps.get_model("quickscale_blog", "Post")` | `("qs_blog", "Post")` | `("qsblog", "Post")` |
+
+Chosen: L1. It matches the table example given (`qs_blog_post`), the existing `qs_` index prefix, and the
+env split (`QS_BLOG_`). L2 is Django's own default style (`auth_user`, `django_content_type`
+have no separator after the app part) but makes the table read `qsblog_post`.
+
+### Directory and file names (decided 2026-11-07)
+
+| Surface | Example today | Rename? | Analysis |
+|---|---|---|---|
+| Template folders | `templates/quickscale_blog/` | **Follow the label** | Django convention is template folder = app label; it is also what downstream projects override, so it must match the namespace they see |
+| Static folders | `static/quickscale_blog/` | **Follow the label** | Same convention; collected paths change, hashed names regenerate anyway |
+| Management command files | `quickscale_backups_create.py` | **Follow the label** | The file name is the command name |
+| Template tag libraries | `quickscale_orgs_debug`; the kit's library (new) | Follow the label (`qs_orgs_debug`, `qs_ui`) | The library name is typed in `{% load %}` in every template |
+| Embedded module folders | `modules/blog/` | No | Already unprefixed |
+| Module package folders | `quickscale_modules_blog/` | **Yes**, to `qs_blog/` | Package name = label (decided 2026-11-07, see below) |
+| Product packages and their project folders | `quickscale/`, `quickscale_cli/`, `quickscale_core/`, `quickscale_devtools/`, `quickscale_ui/` (new) | No | Product-named; core and CLI are published on PyPI |
+| Repo module workspace | `quickscale_modules/` | No | Not a package; keeps the same `quickscale_` form as its sibling folders |
+| Generated docs and config | `quickscale-operations.md`, `quickscale.yml` | No (decided 2026-11-07) | User-facing product name; kept |
+| Repo docs and scripts | `scripts/module_conventions/` | No | Not shipped |
+
+Full paths that change. Two parts change: the package folder (`quickscale_modules_<m>` → `qs_<m>`)
+and the label part (`quickscale_<m>` → `qs_<m>`); the workspace folder `quickscale_modules/` stays.
+
+Template folders:
+
+```
+quickscale_modules/analytics/src/quickscale_modules_analytics/templates/quickscale_analytics/
+→ quickscale_modules/analytics/src/qs_analytics/templates/qs_analytics/
+```
+
+```
+quickscale_modules/auth/src/quickscale_modules_auth/templates/quickscale_auth/
+→ quickscale_modules/auth/src/qs_auth/templates/qs_auth/
+```
+
+```
+quickscale_modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/
+→ quickscale_modules/billing/src/qs_billing/templates/qs_billing/
+```
+
+```
+quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/
+→ quickscale_modules/blog/src/qs_blog/templates/qs_blog/
+```
+
+```
+quickscale_modules/crm/src/quickscale_modules_crm/templates/quickscale_crm/
+→ quickscale_modules/crm/src/qs_crm/templates/qs_crm/
+```
+
+```
+quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/
+→ quickscale_modules/forms/src/qs_forms/templates/qs_forms/
+```
+
+```
+quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/
+→ quickscale_modules/listings/src/qs_listings/templates/qs_listings/
+```
+
+```
+quickscale_modules/notifications/src/quickscale_modules_notifications/templates/quickscale_notifications/
+→ quickscale_modules/notifications/src/qs_notifications/templates/qs_notifications/
+```
+
+```
+quickscale_modules/orgs/src/quickscale_modules_orgs/templates/quickscale_orgs/
+→ quickscale_modules/orgs/src/qs_orgs/templates/qs_orgs/
+```
+
+Admin template folders:
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/templates/admin/quickscale_backups/
+→ quickscale_modules/backups/src/qs_backups/templates/admin/qs_backups/
+```
+
+```
+quickscale_modules/orgs/src/quickscale_modules_orgs/templates/admin/quickscale_orgs/
+→ quickscale_modules/orgs/src/qs_orgs/templates/admin/qs_orgs/
+```
+
+Static folders:
+
+```
+quickscale_modules/auth/src/quickscale_modules_auth/static/quickscale_auth/
+→ quickscale_modules/auth/src/qs_auth/static/qs_auth/
+```
+
+```
+quickscale_modules/billing/src/quickscale_modules_billing/static/quickscale_billing/
+→ quickscale_modules/billing/src/qs_billing/static/qs_billing/
+```
+
+```
+quickscale_modules/blog/src/quickscale_modules_blog/static/quickscale_blog/
+→ quickscale_modules/blog/src/qs_blog/static/qs_blog/
+```
+
+```
+quickscale_modules/crm/src/quickscale_modules_crm/static/quickscale_crm/
+→ quickscale_modules/crm/src/qs_crm/static/qs_crm/
+```
+
+```
+quickscale_modules/listings/src/quickscale_modules_listings/static/quickscale_listings/
+→ quickscale_modules/listings/src/qs_listings/static/qs_listings/
+```
+
+Template tag files:
+
+```
+quickscale_modules/analytics/src/quickscale_modules_analytics/templatetags/quickscale_analytics.py
+→ quickscale_modules/analytics/src/qs_analytics/templatetags/qs_analytics.py
+```
+
+```
+quickscale_modules/orgs/src/quickscale_modules_orgs/templatetags/quickscale_orgs_debug.py
+→ quickscale_modules/orgs/src/qs_orgs/templatetags/qs_orgs_debug.py
+```
+
+Management commands:
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_create.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_create.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_dr_adapter_call.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_dr_adapter_call.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_pin.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_pin.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_prune.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_prune.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_record_verification.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_record_verification.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_report.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_report.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_restore.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_sync_media.py
+```
+
+```
+quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_validate.py
+→ quickscale_modules/backups/src/qs_backups/management/commands/qs_backups_validate.py
+```
+
+```
+quickscale_modules/billing/src/quickscale_modules_billing/management/commands/quickscale_billing_reconcile_checkouts.py
+→ quickscale_modules/billing/src/qs_billing/management/commands/qs_billing_reconcile_checkouts.py
+```
+
+```
+quickscale_modules/forms/src/quickscale_modules_forms/management/commands/quickscale_forms_anonymize_submissions.py
+→ quickscale_modules/forms/src/qs_forms/management/commands/qs_forms_anonymize_submissions.py
+```
+
+```
+quickscale_modules/forms/src/quickscale_modules_forms/management/commands/quickscale_forms_seed_presets.py
+→ quickscale_modules/forms/src/qs_forms/management/commands/qs_forms_seed_presets.py
+```
+
+```
+quickscale_modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_check_tenant_isolation.py
+→ quickscale_modules/orgs/src/qs_orgs/management/commands/qs_orgs_check_tenant_isolation.py
+```
+
+```
+quickscale_modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_create_site_org.py
+→ quickscale_modules/orgs/src/qs_orgs/management/commands/qs_orgs_create_site_org.py
+```
+
+```
+quickscale_modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_promote_to_saas.py
+→ quickscale_modules/orgs/src/qs_orgs/management/commands/qs_orgs_promote_to_saas.py
+```
+
+```
+quickscale_modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_purge_organization.py
+→ quickscale_modules/orgs/src/qs_orgs/management/commands/qs_orgs_purge_organization.py
+```
+
+```
+quickscale_modules/storage/src/quickscale_modules_storage/management/commands/quickscale_storage_media_inventory.py
+→ quickscale_modules/storage/src/qs_storage/management/commands/qs_storage_media_inventory.py
+```
+
+In generated projects the same folders sit under `modules/<m>/…`.
+
+### Package and folder names (decided 2026-11-07)
+
+- **Module packages take the label name (option 2B):** `quickscale_modules_blog` → `qs_blog`, so
+  a module has one name for its import, Django label, tables, template folder, and URL namespace
+  (`from qs_blog.services import …`). Modules are not on PyPI (they ship by git subtree), so no
+  published install breaks; about 528 files with `quickscale_modules_*` imports, the subtree
+  split branches, generated `INSTALLED_APPS`, and the two downstream sites change in the
+  release. Distribution names (`quickscale-module-blog`) stay.
+- **Product packages keep their names:** `quickscale`, `quickscale_cli`, `quickscale_core`,
+  `quickscale_devtools`, and the new kit `quickscale_ui` (core and CLI are on PyPI; the product
+  name is user-facing). Their Django labels and tag libraries still follow `qs_` (`qs_ui`).
+- **The repo workspace stays `quickscale_modules/` (option 1A):** it sits beside the product
+  package folders, which keep `quickscale_`. Rejected: `qs_modules/` (mixed prefixes at the top
+  level) and `modules/`.
+- Example: `quickscale_modules/blog/src/qs_blog/templates/qs_blog/`.
+
+Everything Django derives from the label follows the label; embedded folders and product-named
+files (`quickscale.yml`, `quickscale-operations.md`) keep their names.
+
+## Earlier open decisions (2026-11-02), resolved
+
+- **D1. Two prefixes or one?** Superseded: the product uses `QS_`; repo tooling uses `_QS_` or
+  no env var. `QS_SKIP_POETRY_LOCK` is read by the shipped generator, so it is a product name
+  and keeps `QS_`.
+- **D2. G3 and G4.** Still open, now as: does `QS_BACKUP_DATABASE_URL` (renamed in the
+  release) still read as a typo of `QS_BACKUPS_*`, and do `RUNTIME_DATABASE_URL`,
+  `RUNTIME_DB_ROLE`, `RUNTIME_DB_PASSWORD` join the `QS_` family in the same release or stay
+  listed exceptions. Decide when the release is planned.
+- **D3. CSS rule.** Superseded by "Frontend namespace".
+- **D4. Enforcement.** Superseded by the tooling guard (no `_QS_` read in shipped `src/`, no
+  `QS_` read in repo tooling) plus the existing conventions check updated to the `qs_` stems.
+- **D5. Module spellings.** Now distribution `quickscale-module-blog`, package `qs_blog`, label
+  `qs_blog`: add this short table to `module_conventions.md` in the release.
+
+## Release work (templates-first migration release)
+
+1. Rule 33, rule 1, and rule 25 in `module_conventions.md`, and the naming matrix in
+   `repository_layout.md`, rewritten to the `qs` stems; the conventions check updated.
+2. Module packages renamed to `qs_<module>`; imports, subtree split branches, generated
+   `INSTALLED_APPS`, and module manifests updated.
+3. Labels renamed to `qs_<module>` with a migration per module (tables, `django_migrations`,
+   content types, permissions) plus orgs RLS policies and tenancy references; template, static,
+   command, and tag-library names follow.
+4. `QUICKSCALE_*` settings and env vars renamed to `QS_*`; generated `.env` templates, docs, and
+   both downstream deployments updated; generation and startup fail on a leftover
+   `QUICKSCALE_*` variable.
+5. Tooling env vars: make and linter knobs out of env vars; the rest to `_QS_*`; the tooling
+   guard added with a control case.
+6. Backups: restore maps or refuses archives taken before the rename.
+7. Remove the ticket number from `QS_SA142_TIMING_ACCEPTANCE` (G7) while renaming.

@@ -712,7 +712,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `adapter.py` fails harness rule 12); a table created by `RunSQL` (blog's
   throttle-counter table goes with its hand-written limiter, rule 9).
 
-**33. Shared-namespace stems.**
+**33. Shared-namespace stems.** (The migration release renames them to `qs_` / `QS_`, per [naming-conventions.md](../planning/naming-conventions.md).)
 - ✅ Every name a module places in a namespace shared with the project or other modules carries the
   `quickscale_<module>` stem, and rule 2's table lists the namespace: labels, URL namespaces,
   template folders, commands, cache keys, session keys, constraints, reverse accessors on

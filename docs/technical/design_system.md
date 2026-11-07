@@ -19,16 +19,22 @@ them as findings, and the migration release removes them.
 ## The QuickScale UI kit {#ui-kit}
 
 **Decision (2026-11-07):** QuickScale writes and owns its UI kit, `quickscale_ui`: a package in
-this monorepo (distribution name `quickscale-ui`, Django app and template tag library
-`quickscale_ui`). Modules that render templates depend on it.
+this monorepo (distribution name `quickscale-ui`; Django app label and template tag library
+`quickscale_ui` until the migration release, `qs_ui` from it, per
+[naming-conventions.md](../planning/naming-conventions.md)). Modules that render templates depend on it.
 
 - ✅ The kit is three layers on the design tokens in `design/tokens.css`: component classes
-  (`.btn`, `.btn-primary`, `.card`, …) in one stylesheet inside `@layer components`; `ui/`
+  (`.qs-btn`, `.qs-btn-primary`, `.qs-card`, …) in one stylesheet inside `@layer components`; `ui/`
   template partials exposed as custom template tags; and widget behavior written in Alpine.js
   and native HTML (`<dialog>`, `popover`, `<details>`).
 - ✅ Component classes reproduce shadcn/ui's look: their class strings come from shadcn's
   component source, and Basecoat's MIT-licensed CSS MAY be copied as a starting point.
-- ✅ The CSS build is Tailwind 4.
+- ✅ The CSS build is Tailwind 4. Kit partials use only kit component classes, never Tailwind
+  utilities, so the build never scans the installed kit package.
+- ✅ Every name the kit or a module puts in the browser carries the `qs` prefix: classes
+  `qs-<component>[-<variant>]` and `qs-<module>-<thing>`, custom elements `qs-<name>`, data
+  attributes `data-qs-<name>`, events `qs:<module>:<event>`, Alpine components `qs<Name>`, one
+  global `window.QuickScale`. shadcn token names (`--primary`, `--radius`, …) stay unprefixed.
 - ❌ daisyUI, Flowbite, Preline, Franken UI, Basecoat's JavaScript, or any other component
   library as a runtime dependency of templates.
 - ❌ A second behavior library beside htmx and Alpine.js (jQuery, Basecoat JS, Flowbite JS,
@@ -41,7 +47,7 @@ this monorepo (distribution name `quickscale-ui`, Django app and template tag li
   `ui/` template tags.
 - ✅ Tailwind utilities MAY be used in templates for layout and spacing.
 - ✅ A module stylesheet carries content styling only (for example prose inside a blog post).
-- ❌ A component class name (`.btn`, `.card`, …) or a third-party kit class written directly in a
+- ❌ A component class name (`.qs-btn`, `.qs-card`, …) or a third-party kit class written directly in a
   module template.
 - ❌ A module stylesheet that styles buttons, cards, forms, alerts, navigation, or page chrome.
 
@@ -56,3 +62,13 @@ this monorepo (distribution name `quickscale-ui`, Django app and template tag li
 - ❌ Preact, Lit, or another island runtime beside React.
 - ❌ An island component that keeps shadcn's own `cva` class strings for a component the kit
   defines.
+
+## Pages and SEO {#pages-and-seo}
+
+- ✅ A public view passes a `seo` context object (title, description, canonical, image,
+  JSON-LD), built by one core helper; the head partial reads only that object.
+- ✅ A model with public pages MAY offer `get_seo()`; the view and the sitemap both call it, so
+  page and sitemap data come from one place.
+- ✅ Logged-in views get a default `seo` object carrying `noindex`.
+- ❌ A public page rendered without `seo`: it fails in debug and in tests.
+- ❌ Meta tags, `hreflang`, or JSON-LD emitted anywhere but the head partial.

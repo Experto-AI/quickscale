@@ -48,7 +48,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/beta-site-migration.md](planning/beta-site-migration.md): keep `bap-web` current with releases
 - [planning/shared-design-system.md](planning/shared-design-system.md): proposal for one design system and SEO across the React theme and Django pages
 - [planning/headless-theme.md](planning/headless-theme.md): proposal for an API-only `headless` theme
-- [planning/naming-conventions.md](planning/naming-conventions.md): current naming state and open decisions
+- [planning/naming-conventions.md](planning/naming-conventions.md): naming decisions (`qs` prefix across the product) and the rename list for the migration release
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 
 ## Audits (open findings only; not authoritative)
