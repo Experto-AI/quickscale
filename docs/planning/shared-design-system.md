@@ -145,7 +145,7 @@ Consequences:
 | kit partials | The only component API module templates may use (`{% qs_button variant="primary" %}`, card, badge, alert, input, select, dialog, pagination, header, footer) | QuickScale-owned, outputting the component classes |
 | Partial internals | Where the component classes and widget JS come from | Our own kit (section 4, "UI kit"); widgets in Alpine. Native `<dialog>`, `popover`, `<details>` where they suffice |
 | Interactivity | Partial updates; small client behavior | **htmx** and **Alpine**, loaded only where a page needs them |
-| Islands | Widgets beyond Alpine | Custom elements; React + shadcn edited to the component classes |
+| Islands | Widgets beyond Alpine | Custom elements; React with the kit React components |
 | App | Logged-in areas | Templates, same as public pages, `noindex` |
 | CSS build | Utilities + component classes | **Tailwind 4**; project and embedded-module templates scanned through a generated `@source` list |
 
@@ -223,8 +223,8 @@ alternatives (django-cotton, django-components, Jinja2 macros) are in section 9.
 
 The kit is **our own**, `quickscale_ui` (package in this monorepo, distribution `quickscale-ui`):
 component classes copied from shadcn's `cva` strings (Basecoat's MIT CSS may seed them), widgets
-in Alpine + native `<dialog>`/`popover`/`<details>`, and islands use real shadcn edited to the
-same classes. Binding rules: [design_system.md](../technical/design_system.md). The kit sits
+in Alpine + native `<dialog>`/`popover`/`<details>`, and islands use the kit React components
+(Radix primitives styled with the `quickscale_ui` component classes, seeded from shadcn, round 11). Binding rules: [design_system.md](../technical/design_system.md). The kit sits
 behind the kit partials, so replacing it rewrites about 15 partials, never module templates.
 The candidates compared, and the htmx/Alpine library checks, are in section 9.
 
@@ -270,8 +270,8 @@ customElements.define('qs-mortgage-calculator', MortgageCalculatorEl)
   pages with an island ship its JS.
 - htmx swaps mount and unmount islands automatically through the custom-element lifecycle; bare
   React roots would need manual `htmx:load` / `htmx:beforeCleanupElement` handling.
-- Islands run React with shadcn edited to the kit's component classes, reusing the theme's
-  existing Vite toolchain.
+- Islands run React with the kit React components (Radix primitives styled with the `quickscale_ui` component classes, seeded from shadcn),
+  reusing the theme's existing Vite toolchain.
 
 #### Light DOM, not shadow DOM
 
@@ -342,7 +342,8 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
   `published_display`) so islands show the same text as templates.
 - **One head partial.** `seo_head` is the only place that emits meta tags, `hreflang`, and the
   dark-mode class or bootstrap script.
-- **Django owns language.** `i18n_patterns` and `LocaleMiddleware` decide the language; UI strings
+- **Django owns language.** Once i18n is scheduled, `i18n_patterns` and `LocaleMiddleware` decide
+  the language (v1 is single-language and does not install `LocaleMiddleware`, round 11); UI strings
   for islands come from Django catalogs served by `JavaScriptCatalog` at runtime (a build-time
   export can't work: the Node stage runs before Python, step 2).
 - **Default-language URLs carry no prefix.** Today's URLs (`/blog/post`) stay unchanged; when a second language is added, only it gets a prefix (`/es/…`,
@@ -361,6 +362,9 @@ changes. When it is on:
   has no authenticated session and no pending messages, and the page has no POST form;
   logged-in visitors always get a fresh page with their own header. Anonymous visitors on a
   cached page may have no CSRF cookie yet, which is why cacheable pages make only GET requests.
+  `cache_page` keys on the URL only and sessions add `Vary: Cookie`, so a small QuickScale cache
+  middleware bypasses the cache for any request carrying a session cookie, and the docs give the
+  matching CDN bypass rule; built when caching is turned on (round 11).
 - **Anonymous public pages:** `Cache-Control: public, max-age=…` with `stale-while-revalidate`,
   `ConditionalGetMiddleware` (ETag / Last-Modified), through `cache_page`; no CDN by default.
   Invalidation is coarse: any publish, update, or delete bumps one site-wide cache version, so no
@@ -375,7 +379,9 @@ changes. When it is on:
   - **Dark mode adds no Vary**: the preference lives in `localStorage`
     and an inline head script sets `<html class="dark">`, so every visitor gets the same cached
     page. No theme cookie, no `Vary: Cookie`.
-  - Language: with `i18n_patterns` the language is in the URL, so no `Vary: Accept-Language`.
+  - Language: v1 does not install `LocaleMiddleware`, so no `Vary: Accept-Language` (it adds that
+    header to every unprefixed default-language page). When i18n is scheduled, strip it for
+    unprefixed paths or accept it (round 11).
 - **Static assets:** hashed filenames from Vite's manifest (`django-vite`) and Django's
   `ManifestStaticFilesStorage`, served with long-lived immutable caching (WhiteNoise or CDN).
 
@@ -515,10 +521,14 @@ worth its cost.
 - The release is tracked as milestones, each green on its own (round 9): **M0** spike (step 1,
   gates everything), **M1** naming (step 0), **M2** kit and base (steps 2–5), **M3** modules and
   services (steps 6–10), **M4** SPA retirement, islands, dark mode, drift guard (steps 11–14),
-  **M5** downstream (step 15). Users still see one breaking release. Emails and i18n are later
+  **M5** downstream (step 15), a follow-up milestone after the release, not part of it
+  (round 11). Users still see one breaking release. Emails and i18n are later
   work, outside the release (section 6).
 
 ### Steps
+
+Step numbers are kept as labels because other docs cite them. Execution order: 1, 0, 2–14,
+then 15 after the release (round 11).
 
 0. **Naming migration.** Apply [naming-conventions.md](naming-conventions.md) "Release work"
    first, so every later step writes `qs` names: module packages and labels to `qs_<module>`
@@ -604,7 +614,7 @@ worth its cost.
     in the manifest's `islands:` field (tag name + entry file under `modules/<name>/`), from which
     the generator writes the Vite entries and `@source` paths and `quickscale check` validates
     them (round 8). The custom-element wrapper, the `{% qs_island %}` tag, `django-vite` loading
-    per page, shadcn components edited to use the component classes (managed theme files under
+    per page, the kit React components (managed theme files under
     the hash guard, round 8), and one documented example island.
 13. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
     `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in
@@ -668,7 +678,7 @@ less shared.
 
 | Area | What the base covers | What's missing |
 |---|---|---|
-| UI kit | Own kit, Tailwind 4, island shadcn edited to the kit classes | Widget spike (step 1) not run |
+| UI kit | Own kit, Tailwind 4, kit React components in islands | Widget spike (step 1) not run |
 | Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off | Cache lifetimes; when to turn it on |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |
@@ -682,7 +692,8 @@ less shared.
 ### ❌ Not solved (direction recorded)
 
 - **Emails.** Direction: Django email templates built on the same tokens resolved to literal
-  values at build time (email clients don't support CSS variables), with MJML if layouts need it.
+  hex values by Python at `quickscale apply`, or at runtime with caching, never in the Node stage
+  (email clients don't support CSS variables or `oklch()`; round 11), with MJML if layouts need it.
 - **i18n.** Direction: Django owns language (section 4); templates use Django's `trans`; island
   strings come from Django catalogs exported through `JavaScriptCatalog`; the SEO head emits
   `hreflang` and per-language sitemaps. Until this is scheduled, v1 is **explicitly
@@ -692,7 +703,7 @@ less shared.
 
 ### Decision log
 
-All decided 2026-11-07. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
 round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
@@ -704,7 +715,7 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 2 | Tailwind 4 | Step 2 |
 | 2 | Islands run React | Section 4, "Islands" |
 | 2 | Big-bang migration: one breaking release, fail hard | Section 5, "Migration" |
-| 3 | Our own UI kit, `quickscale_ui`; islands use shadcn edited to its classes | Section 4, "UI kit"; [design_system.md](../technical/design_system.md) |
+| 3 | Our own UI kit, `quickscale_ui`; islands use the kit React components (named in round 11) | Section 4, "UI kit"; [design_system.md](../technical/design_system.md) |
 | 3 | All module logic lives in services | Section 4, "API layer"; [module_architecture.md](../technical/module_architecture.md#module-implementation-checklist) |
 | 4 | Tailwind scanning through a generated `@source` list (verified with Tailwind 4.3.5) | Step 2 |
 | 4 | `qs` naming for the whole product, shipped in the same release | [naming-conventions.md](naming-conventions.md); step 0 |
@@ -727,7 +738,7 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 8 | Endpoints the SPA used are kept as thin adapters, off by default on `standard` | Section 4, "API layer" |
 | 8 | Module islands declared in a manifest `islands:` field | Step 12 |
 | 8 | Kit customization: tokens, then a project CSS layer, then template overriding | Below |
-| 8 | Edited shadcn island components are managed theme files under the hash guard | Step 12 |
+| 8 | Kit React components in islands are managed theme files under the hash guard | Step 12 |
 | 8 | Kit v1 includes the app set (table, empty state, loading indicator, toast, avatar, breadcrumb); the widget spike runs before step 0 | Steps 1 and 4 |
 | 9 | Drift guard restated: kit regression snapshots of every partial, plus partial-vs-island parity only for components an island reuses; component classes are the source of truth | Step 14 |
 | 9 | Component states use Radix's attribute vocabulary: Alpine widgets set the same `data-state` / `aria-*` attributes Radix sets, and component classes style only those | Steps 1 and 3 |
@@ -739,6 +750,12 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 10 | Island data path: props and island endpoints use plain selector dicts; island endpoints validate input with Django forms and use no serializers; serializers stay in the opt-in API (P3) | Below |
 | 10 | Navigation is a project-owned template changed by normal overriding; modules add no nav entries, and installing a module means adding its link by hand. Final, no revisit trigger (P4) | Below |
 | 10 | `frontend_resources` (SA320) is deleted in this release; manifests that declare it fail hard; `headless` derives its API description from code through drf-spectacular (P5) | Step 0 |
+| 11 | Anonymous-only caching uses a QuickScale cache middleware that bypasses requests carrying a session cookie, plus a documented CDN bypass rule; built when caching is turned on (P16) | Section 4, "Caching" |
+| 11 | v1 does not install `LocaleMiddleware`, so no `Vary: Accept-Language`; revisit when i18n is scheduled (P17) | Section 4, "Caching" |
+| 11 | Email colors: `oklch()` to hex in Python at `quickscale apply` or at runtime with caching, not in the Node stage (P18) | Section 6, "Not solved" |
+| 11 | Step numbers stay as labels; a note gives the execution order (P19) | Section 5, "Steps" |
+| 11 | M5 downstream adoption is a follow-up milestone after the release (P20) | Section 5, "Migration" |
+| 11 | Island components are named **QuickScale UI React components** ("kit React components"): Radix primitives styled with the `quickscale_ui` component classes, seeded from shadcn. The React half of `quickscale_ui`, not a separate kit; we own the files, upgrade Radix through npm, and never pull shadcn updates or use the shadcn CLI (P21) | Section 4, "Islands"; [design_system.md](../technical/design_system.md) |
 
 Decisions not described elsewhere:
 
@@ -784,8 +801,7 @@ Every open item below carries a **proposed** answer (written 2026-11-07, round 1
 A proposal is not a decision: it moves to the decision log only when approved, and the
 alternatives then move to section 9. "Needed by" is the latest step that can start without it.
 
-**Decide now:** P1–P5 decided in round 10 (decision log). Text corrections P16–P21 below
-remain open.
+**Decide now:** P1–P5 decided in round 10, text corrections P16–P21 in round 11 (decision log).
 
 **Needed by step 4 (kit and base)**
 
@@ -824,24 +840,6 @@ remain open.
 - **P15.** Performance budgets: Core Web Vitals "good" thresholds; a public page without islands
   loads only htmx, the Alpine CSP build, and the kit script.
 
-**Text corrections (proposed, applied with approval)**
-
-- **P16. Caching vs logged-in users.** `cache_page` keys on the URL only and `SessionMiddleware`
-  adds `Vary: Cookie`, so "anonymous-only caching" with "no `Vary: Cookie`" needs a QuickScale
-  cache middleware that bypasses requests carrying a session cookie, plus a documented CDN bypass
-  rule. Built when caching is turned on.
-- **P17. `Vary: Accept-Language`.** Django's `LocaleMiddleware` adds it to every response whose
-  path has no language prefix (`django/middleware/locale.py`), i.e. every default-language page
-  under `prefix_default_language=False`. Proposed: do not install `LocaleMiddleware` while v1 is
-  single-language; when i18n is scheduled, strip the header for unprefixed paths or accept it.
-- **P18. Email colors.** The `oklch()` to hex conversion runs in Python (at `quickscale apply`
-  or at runtime, cached), not in the Node stage; section 6's "at build time" is corrected.
-- **P19. Step order.** Renumber the steps to execution order (spike first) when the plan is
-  written; keep round references valid.
-- **P20. M5.** Downstream adoption is a follow-up milestone after the release, not part of it.
-- **P21. Island components.** Describe them as Radix primitives styled with the kit classes,
-  seeded from shadcn, which is what they are once the `cva` strings are removed.
-
 **Later or elsewhere**
 
 - Effort estimate for the release and for SPA retirement: after the spike (step 1).
@@ -851,7 +849,7 @@ remain open.
 - bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
   partials as a project-level app (belongs in bap-web planning).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
-  (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21), SA367 (step 3),
+  (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
   SA368 (decision batch D2: P6–P10, htmx rulebook) and SA369 (step 0 decomposition); later steps
   get IDs as batches D3–D5 close.
 
@@ -911,6 +909,12 @@ becomes a hard requirement.
 | Name | Option | Why it doesn't work |
 |---|---|---|
 | shadcn template ports | **Django templates with shadcn ports** (Basecoat, `django-basecoat`, `shadcn-django`) as a fallback for dynamic pages | Absorbed into Template pages; the partials are built on our own kit (Basecoat CSS may only seed it) |
+| `Vary: Cookie` page cache | Let `cache_page` and caches split entries by cookie | Analytics and other cookies make nearly every entry unique; CDNs often skip caching; session-bypass middleware instead (round 11, P16) |
+| `LocaleMiddleware` in v1 | Install it now and strip or accept `Vary: Accept-Language` | Splits caches by browser language on a single-language product; deferred to i18n (round 11, P17) |
+| Email hex from the Node build | Node writes a hex JSON that Python reads, or a hand-kept hex palette | Ties emails to the frontend build, or drifts from the tokens (round 11, P18) |
+| Renumber steps | Renumber steps to execution order, or cite milestones only | Churns every step reference in roadmap and tickets for a label (round 11, P19) |
+| M5 inside the release | Downstream adoption as release scope | Ties the release to paused downstream projects (round 11, P20) |
+| "shadcn" island components | Keep calling island components shadcn, or give them a new kit name | Implies shadcn upstream updates; a new name adds a third meaning beside the package and the theme label (round 11, P21) |
 | Inertia with SSR | Inertia **with SSR** | `inertia-django[ssr]` calls a separate render server: Node at runtime |
 | Inertia without SSR | **Inertia.js without SSR** (`inertia-django` 2.0.0, Inertia v3) for the logged-in area | The logged-in area moved to templates (2026-11-07); Inertia would be a third rendering model |
 | JSON variants registry | Component class strings in `variants.json`, read by Python template tags and React's `cva` (or a TS source generating it) | Replaced by CSS component classes (2026-11-07): needs a Python copy of `cva` and has no safe class merging in templates |
@@ -951,7 +955,7 @@ becomes a hard requirement.
 | Kit eject or tokens-only customization | Project copies and owns the kit; or only tokens may change | Eject ends updates and brings drift back; tokens-only is too rigid and invites hacks (round 8) |
 | Project-owned island shadcn components | shadcn-style "you own the code" in the project | `shadcn add` overwrites the kit-class edits; islands drift from the kit (round 8) |
 | Kit v1 without the app set; spike after step 0 | Only the ~15 public components, modules improvise tables and toasts; spike after the renames | Breaks "components only through partials" on day one; a failed spike after the renames wastes them (round 8) |
-| Partial-vs-shadcn drift guard | Snapshot kit partials against shadcn components | Islands use shadcn edited to the kit classes, so it compares the same CSS with itself; replaced by kit regression + island parity (round 9) |
+| Partial-vs-shadcn drift guard | Snapshot kit partials against shadcn components | Islands use the kit React components on the same classes, so it compares the same CSS with itself; replaced by kit regression + island parity (round 9) |
 | Screenshot-free drift guard | Only axe and keyboard tests, no snapshots | Nothing catches visual regressions of the kit (round 9) |
 | Own state classes | Alpine and edited islands toggle classes such as `.qs-open` | Two state systems; every shadcn island component needs extra edits (round 9) |
 | Per-widget state handling | Each widget picks its own state mechanism | Guaranteed drift between template and island widgets (round 9) |

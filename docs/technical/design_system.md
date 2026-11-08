@@ -38,8 +38,8 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
   or `critical` findings, and every interactive widget passes its WAI-ARIA Authoring Practices
   keyboard pattern (round 10).
 - ✅ Design tokens in `design/tokens.css` hold `oklch()` values under shadcn's token names,
-  matching shadcn on Tailwind 4 (decided 2026-11-07). Emails resolve them to literal colors at
-  build time.
+  matching shadcn on Tailwind 4 (decided 2026-11-07). Emails resolve them to hex in Python at
+  `quickscale apply` or at runtime with caching, never in the Node stage (round 11).
 - ✅ `quickscale_ui` ships the kit partials and template tags. The kit stylesheet is a managed
   theme file in the project's `frontend/`, rendered by `quickscale apply`/`update` under the
   managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)).
@@ -91,8 +91,11 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
 
 - ✅ A widget beyond what Alpine.js covers ships as an island: a custom element, rendering in
   light DOM, with React inside.
-- ✅ Island components are shadcn/ui components edited to use the kit's component classes in
-  place of their `cva` class strings, so templates and islands share one set of classes.
+- ✅ Island components are the **QuickScale UI React components** ("kit React components"):
+  Radix primitives styled with the `quickscale_ui` component classes, seeded from shadcn. They are
+  the React half of `quickscale_ui`, not a separate kit, so templates and islands share one set of
+  classes. We own these files; Radix is upgraded through npm (round 11).
+- ❌ Pulling shadcn upstream updates or using the shadcn CLI on kit React components.
 - ✅ Indexable text is rendered by the template, never only by an island.
 - ✅ Island props are plain dicts from the page's selector or service. An island that loads or
   saves data after render calls a module-internal endpoint on a sanctioned JSON base

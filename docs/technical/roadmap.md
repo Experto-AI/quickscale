@@ -85,11 +85,10 @@ scope, sizing, write ownership and acceptance.
 | SA363 | Kit widget spike: our own kit against shadcn, axe and keyboard | 1 | — | Required |
 | SA364 | Move crm, forms and orgs logic into services | 2 | — | Required |
 | SA365 | Tailwind 4, `oklch()` tokens and generated template scanning | 1 | SA363 | Required |
-| SA366 | Decision batch D1: design-system "decide now" items and text corrections | 1 | — | Required |
 | SA367 | Kit component classes on the tokens | 1 | SA363, SA365 | Required |
-| SA368 | Decision batch D2: kit and base decisions before step 4 | 1 | SA366 | Required |
-| SA369 | Decompose the `qs` naming migration into contained slices | 3 | SA363, SA366 | Required |
-| SA370 | Verify and document the combined release | 1 | SA363, SA364, SA365, SA366, SA367, SA368, SA369 | Required |
+| SA368 | Decision batch D2: kit and base decisions before step 4 | 1 | — | Required |
+| SA369 | Decompose the `qs` naming migration into contained slices | 3 | SA363 | Required |
+| SA370 | Verify and document the combined release | 1 | SA363, SA364, SA365, SA367, SA368, SA369 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -98,10 +97,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          N                O                   P
-Track 1: SA366 ─► SA363 ─► SA365 ─► SA368 ─► SA367 ─► SA370 (release close)
+Track 1: SA363 ─► SA365 ─► SA368 ─► SA367 ─► SA370 (release close)
 Track 2: SA364 (a) ─► SA364 (b) ─► SA364 (c)
 Track 3:                  SA369
-Next ready work: SA366 (Track 1) and SA364 (a) (Track 2), in parallel
+Next ready work: SA363 (Track 1) and SA364 (a) (Track 2), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -115,17 +114,17 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA366 → SA363 → SA365 → SA368 → SA367 → SA370 | SA370 ← all tickets | SA369 | Generated theme `frontend/`, new `quickscale_ui` package; owns roadmap/CHANGELOG at closeout |
+| 1 | SA363 → SA365 → SA368 → SA367 → SA370 | SA370 ← all tickets | SA369 | Generated theme `frontend/`, new `quickscale_ui` package; owns roadmap/CHANGELOG at closeout |
 | 2 | SA364 (a) → (b) → (c) | — | — | crm, forms, orgs module services, views and serializers |
-| 3 | SA369 | SA369 ← SA363, SA366 | SA370 | Writes only its slice plan |
+| 3 | SA369 | SA369 ← SA363 | SA370 | Writes only its slice plan |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA366 | yes: no dependencies | yes | after D1 is recorded | after review, serialized queue | — |
+| 1 | SA363 | yes: no dependencies | yes | widget exit bar met or kit decision reopened | after review, serialized queue | — |
 | 2 | SA364 (a) | yes: no dependencies | yes | module and API tests unchanged | after review, serialized queue | — |
-| 3 | SA369 | no: waits on SA363, SA366 | yes | reviewed slice plan | — | SA363, SA366 |
+| 3 | SA369 | no: waits on SA363 | yes | reviewed slice plan | — | SA363 |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -145,14 +144,13 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA364 (b) | binding rule gap: forms views hold logic | 2-full | 2 | SA364 (a) | O |
 | SA364 (c) | binding rule gap: orgs views hold logic | 2-full | 2 | SA364 (b) | P |
 | SA365 | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | SA363 | O |
-| SA366 | design system decisions D1: P1–P5, P16–P21 | 1 | 1 | — | N |
 | SA367 | design system step 3: component classes | 2-full | 1 | SA363, SA365 | P |
-| SA368 | design system decisions D2: P6–P10, htmx rulebook | 1 | 1 | SA366 | O |
-| SA369 | design system step 0: naming migration decomposition | 2-full | 3 | SA363, SA366 | O |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA363, SA364, SA365, SA366, SA367, SA368, SA369 | P |
+| SA368 | design system decisions D2: P6–P10, htmx rulebook | 1 | 1 | — | O |
+| SA369 | design system step 0: naming migration decomposition | 2-full | 3 | SA363 | O |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA363, SA364, SA365, SA367, SA368, SA369 | P |
 
 SA364 (services) is independent of the kit chain. SA363 sets the widget pattern SA365 and SA367
-build on; SA366 fixes P1, P2 and P5 for SA363, SA365 and SA369; SA368 needs D1. SA369 waits for the
+build on; Decision batch D1 (P1–P5, P16–P21) is recorded in the plan doc. SA369 waits for the
 spike so a failed exit bar reopens the kit before renames are planned. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -218,25 +216,13 @@ a finding closes after its last slice, not its first.
   **Dependencies:** SA363.
   why → design system step 2
 
-- [ ] **SA366 — Decision batch D1: design-system "decide now" items. Tier 1.**
-  **Scope:** decide proposals P1–P5 and the text corrections P16–P21 of
-  [shared-design-system.md](../planning/shared-design-system.md) § 7 with the owner. Approved items
-  move to the decision log (round 10), alternatives to § 9; binding rules go to `decisions.md` and
-  [design_system.md](design_system.md). No code. P1 makes the SA363 exit bar final; P2 confirms
-  SA365's embedded-only scanning; P5 fixes the manifest schema SA369 plans against.
-  **Files:** the plan doc, `decisions.md`, `design_system.md`; the headless doc if P5 changes it.
-  **Acceptance:** every item P1–P5 and P16–P21 is decided or explicitly deferred with a trigger;
-  no "proposed" item in § 7 "Decide now" remains.
-  **Dependencies:** none. Decision gate for SA368 and SA369.
-  why → design system § 7 open decisions
-
 - [ ] **SA368 — Decision batch D2: kit and base decisions. Tier 1.**
   **Scope:** decide P6 (`seo_head` vs `qs_head`), P7 (variant sync test), P8 (project-variants
   hook), P9 (`qs_slot` list), P10 (progressive enhancement), and write the htmx rulebook rule text
-  (plan doc § 7, "Decisions not described elsewhere"). Same recording rules as SA366.
+  (plan doc § 7, "Decisions not described elsewhere"). Approved items move to the decision log, alternatives to § 9; binding rules go to `decisions.md` and [design_system.md](design_system.md).
   **Files:** the plan doc, `design_system.md`, `decisions.md`.
   **Acceptance:** step 4 can be planned with no open decision; the rulebook text is final.
-  **Dependencies:** SA366. Decision gate for step 4 (scheduled after SA367 and SA368).
+  **Dependencies:** none. Decision gate for step 4 (scheduled after SA367 and SA368).
   why → design system § 7 open decisions
 
 - [ ] **SA367 — Write the kit component classes. Tier 2-full.**
@@ -288,7 +274,7 @@ a finding closes after its last slice, not its first.
   **Files:** a slice plan added to this roadmap (out-of-scope table until reviewed).
   **Acceptance:** reviewed slice list with files, dependencies and tiers; the data-migration slices
   name their rollback and downstream verification.
-  **Dependencies:** SA363 (a failed spike reopens the kit before renames are paid for), SA366 (P5).
+  **Dependencies:** SA363 (a failed spike reopens the kit before renames are paid for). P5 is decided.
   why → design system step 0 (M1)
 
 
