@@ -151,7 +151,7 @@ Consequences:
 
 ### Which page gets what
 
-Two names used from here on: the **SEO head** is one `seo_head` partial through which Django
+Two names used from here on: the **SEO head** is one `qs_head` partial through which Django
 renders `<head>` for every route (title, description, Open Graph, canonical, JSON-LD, `hreflang`,
 theme class), plus sitemaps; the **public entry** is Django's URL resolver handling every
 request, with a real 404 for unmatched URLs (no SPA catch-all). Both are built in step 5.
@@ -244,6 +244,7 @@ logic lives in `Alpine.data()` components registered in JS files and attributes 
 - `style-src 'self' 'unsafe-inline'`: Radix (inside islands) injects `<style>` elements, and
   injected styles are a low risk. Templates still write no `style=""` attributes.
 - Extra origins (analytics, CDN, Stripe) come from settings, not hand-edited headers.
+- Violations go to a CSP `report-to` endpoint and the project's error tracker (round 12, P10).
 - In development (`DEBUG`), the policy is report-only, because the Vite dev server's
   hot-reload preamble is an inline script.
 
@@ -335,12 +336,15 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
   that shows the logged-in header or flash messages is never cached. See Caching.
 - **Indexable content stays in the template.** Islands and Alpine add behavior; text that should
   rank is rendered by Django.
+- **Server HTML is the page.** Public content, links, and filter and pagination URLs are in the
+  server-rendered HTML; widgets have no no-JS fallback, and JS failures are detected instead
+  (section 7, round 12, P10).
 - **Components only through kit partials.** Module templates never use Basecoat, daisyUI, or
   ad-hoc component classes directly; Tailwind utilities for layout are fine.
 - **Server-formatted display values.** Dates, numbers, currencies, and plurals are formatted by
   Django. Serializers send display strings next to raw values (`published_at` +
   `published_display`) so islands show the same text as templates.
-- **One head partial.** `seo_head` is the only place that emits meta tags, `hreflang`, and the
+- **One head partial.** `qs_head` is the only place that emits meta tags, `hreflang`, and the
   dark-mode class or bootstrap script.
 - **Django owns language.** Once i18n is scheduled, `i18n_patterns` and `LocaleMiddleware` decide
   the language (v1 is single-language and does not install `LocaleMiddleware`, round 11); UI strings
@@ -359,7 +363,8 @@ renders every page fresh. `base.html` and module templates follow the cache-safe
 changes. When it is on:
 
 - **Only anonymous visitors get cached pages.** A response is cacheable only when the request
-  has no authenticated session and no pending messages, and the page has no POST form;
+  has no authenticated session and no pending messages, is not an htmx request (round 12), and
+  the page has no POST form;
   logged-in visitors always get a fresh page with their own header. Anonymous visitors on a
   cached page may have no CSRF cookie yet, which is why cacheable pages make only GET requests.
   `cache_page` keys on the URL only and sessions add `Vary: Cookie`, so a small QuickScale cache
@@ -571,19 +576,23 @@ then 15 after the release (round 11).
    indicator (`htmx-indicator`), toast, avatar, breadcrumb; round 8) as custom template tags on the component classes; layout partials (header,
    footer, main) get their own component classes (`.qs-header`, …), since kit partials use no
    utilities. Write the new `base.html`
-   with its named blocks, the project-owned nav and the header-action include slots (extension
-   model, section 7), replacing
+   with its named blocks and the project-owned nav, and no module slots (extension model,
+   section 7), replacing
    the inline `<style>` in `base.html.j2` with the header, main, and alert partials. Add the form
    renderer (Django `FORM_RENDERER` with field templates built on the partials, so `{{ form }}`
    and `{{ field.as_field_group }}` come out styled, allauth included). Add the static kit
    script that copies the CSRF cookie into htmx's `X-CSRFToken` header. Turn on the strict CSP
    (section 4) and ship the `@alpinejs/csp` build. Add the `{% qs_icon %}` tag (Lucide SVGs
    vendored from `lucide-static` into `quickscale_ui`, inlined, `currentColor`; same set as
-   island `lucide-react`). Write the htmx rulebook (section 7) on `django-htmx`: helpers for the
-   response conventions, the `#qs-messages` out-of-band region, and one test helper. htmx 2
-   does not swap 4xx/5xx responses by default, so the kit script sets
-   `htmx.config.responseHandling` for the 422 form re-render and full-body error pages.
-5. **Head, sitemaps, and public entry (SEO head + public entry).** One `seo_head` partial in the
+   island `lucide-react`). Implement the htmx rulebook (section 7, rule text final in round 12)
+   on `django-htmx`: response helpers, the messages and login-redirect middleware, the
+   `#qs-messages` out-of-band region, the fragment-URL redirect, the `responseHandling` config
+   and one test helper. Add the variant sync test and `QS_UI_EXTRA_VARIANTS` (P7, P8). Add the
+   P10 detection: the global htmx error handler, JS error and CSP violation reporting, island
+   mount-failure state, the `data-qs-ready` marker, and the four Playwright checks (JS-off public
+   URL list, JS-on errors, CSP violations, asset URLs return 200); each later module step adds
+   its public URLs to the JS-off list.
+5. **Head, sitemaps, and public entry (SEO head + public entry).** One `qs_head` partial in the
    new `base.html` fills `<title>`, meta description, Open Graph, canonical, and JSON-LD per route
    from module data. The SA241 Decision 2 head fill lives in the SPA document that the release
    deletes, so it is a reference, not a base to extend. Views pass the `seo` context object
@@ -668,7 +677,7 @@ less shared.
 | Component looks | 1 | Component classes |
 | Pages | 1 | Templates; `headless` has none |
 | Header, footer, layout | 1 | Template partials |
-| Head and SEO | 1 | `seo_head` |
+| Head and SEO | 1 | `qs_head` |
 | Display formatting (dates, money, plurals) | 1 | Django, sent as display strings |
 | Auth UI | 1 | allauth templates |
 | Data shaping and logic | 1 | Services; template views and the optional API are thin adapters over them |
@@ -703,7 +712,7 @@ less shared.
 
 ### Decision log
 
-Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
 round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
@@ -756,6 +765,12 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 11 | Step numbers stay as labels; a note gives the execution order (P19) | Section 5, "Steps" |
 | 11 | M5 downstream adoption is a follow-up milestone after the release (P20) | Section 5, "Migration" |
 | 11 | Island components are named **QuickScale UI React components** ("kit React components"): Radix primitives styled with the `quickscale_ui` component classes, seeded from shadcn. The React half of `quickscale_ui`, not a separate kit; we own the files, upgrade Radix through npm, and never pull shadcn updates or use the shadcn CLI (P21) | Section 4, "Islands"; [design_system.md](../technical/design_system.md) |
+| 12 | The head partial is `qs_head` (it also emits the dark-mode bootstrap) (P6) | Section 4, "Cross-cutting rules" |
+| 12 | Variant sync test: `.qs-<component>-<variant>` selectors equal each tag's variants; size modifiers are a separate declared list (P7) | Below, "Variant sync" |
+| 12 | Project variants through the `QS_UI_EXTRA_VARIANTS` setting, checked by the P7 test (P8) | Below, "Variant sync" |
+| 12 | No `qs_slot`: modules document header markup the project adds by hand (P9) | Below, "Extension model" |
+| 12 | Server HTML is the page: public content, links and filter/pagination URLs in server HTML; no widget fallbacks; JS failures detected in CI and production (P10) | Below |
+| 12 | htmx rulebook text final: seven rules (submit, messages, 401/403, 422, errors, fragments, URLs) | Below |
 
 Decisions not described elsewhere:
 
@@ -765,8 +780,8 @@ Decisions not described elsewhere:
 - **Extension model.** `base.html` exposes a fixed set of named blocks (`head_extra`, `header`,
   `nav`, `content`, `footer`, `scripts`); downstream projects customize through normal template
   overriding. Navigation is a project-owned template: the project edits it like any other
-  template, and modules add no nav entries (round 10). Modules that must add header actions use a
-  small `{% qs_slot %}` include slot (slot list: P9).
+  template, and modules add no nav entries (round 10). There are no module slots: a module that
+  wants a header action documents the markup the project adds by hand (round 12, P9).
 - **Island data path.** Island props are plain dicts from the page's selector or service,
   embedded in `data-qs-props`. An island that loads or saves data after render calls a small
   module-internal endpoint on one of the two sanctioned JSON bases
@@ -775,15 +790,85 @@ Decisions not described elsewhere:
   serializer. It is not part of the opt-in API and ships with the island. DRF stays installed:
   the sanctioned bases and the webhook views are DRF views; only the public API and its
   serializers are opt-in (round 10).
-- **htmx rulebook.** One documented set of response conventions: redirect after a successful POST
-  via `HX-Redirect`; messages swapped out-of-band into one `#qs-messages` region; 401/403 on an
-  htmx request redirects to login instead of rendering inside the fragment; invalid forms
-  re-render the form fragment with 422; error pages replace the whole body. Helpers live in
-  `quickscale_ui` with one shared test helper. Modules do not invent their own. Exact rule text
-  is written in step 4.
+- **htmx rulebook (round 12).** Helpers live in `quickscale_ui` on `django-htmx`, with one
+  shared test helper; modules do not invent their own. Precedent: Hotwire/Turbo requires
+  redirect-after-submit, 422 for invalid forms and full rendering of error responses.
+  1. *Successful submit.* A submission that completes something (create, edit, checkout) answers
+     with `HX-Redirect` to the next page (Post/Redirect/Get), never `HX-Location`. Inline actions
+     (toggle, delete a row, like) return their fragment, plus out-of-band pieces when other parts
+     of the page change.
+  2. *Messages.* Django messages are swapped out-of-band into the single `#qs-messages` region in
+     `base.html`, rendered with the kit alert partial. Middleware attaches them to every htmx
+     response with pending messages, except a response carrying `HX-Redirect` (the messages wait
+     for the next page); views never write the out-of-band markup. No `HX-Trigger` + JS toast
+     mechanism.
+  3. *Not logged in / 403.* Django answers an anonymous or expired session with a 302 to
+     `LOGIN_URL` (not a 401), and htmx would follow it and swap the login page into the target.
+     Kit middleware turns that redirect on an htmx request into `HX-Redirect` to login with
+     `?next=` from the `HX-Current-URL` header (the page URL, never the fragment URL). 403: the
+     response sends `HX-Reswap: none` and carries an out-of-band "You don't have permission"
+     message for `#qs-messages`, so nothing swaps into the target. A logged-in user is never
+     redirected to login.
+  4. *Invalid form.* Re-render the form fragment with HTTP 422. The kit's htmx setup script sets
+     `htmx.config.responseHandling = [{code: "204", swap: false}, {code: "[23]..", swap: true},
+     {code: "422", swap: true}, {code: "403", swap: true}, {code: "[45]..", swap: false,
+     error: true}]`; the 403 entry lets its out-of-band message apply (rule 3). The P10 JS-on
+     Playwright test covers "submit an invalid form → errors render".
+  5. *Errors.* 5xx replaces the whole body with the error page and reports the error. Any other
+     4xx on an htmx request shows the visible error message and reports it. A network
+     failure (`htmx:sendError`) shows the visible "Something went wrong, reload" message and
+     reports the error. All three go through the one global htmx error handler (P10); never a silent
+     no-op.
+  6. *Serving fragments.* A fragment of the same page uses the same URL: a kit helper renders the
+     `{% partialdef %}` partial when `request.htmx` is set and it is not a history-restore request
+     (`request.htmx.history_restore_request`), and the full page otherwise. A history-restore
+     request (Back after a pushed URL misses htmx's cache) always gets the full page; the P10
+     JS-on test covers "filter, navigate away, Back, page intact". A fragment
+     reused across pages or loaded lazily gets its own small URL, using the page's data-shaping
+     function. No `hx-select` on heavy pages. Fragment responses are never page-cached: responses
+     that vary on `HX-Request` send `Vary: HX-Request`, and the anonymous-page cache (P16) skips
+     htmx requests.
+  7. *URLs.* `hx-push-url="true"` for state a user would share or bookmark (filters, search,
+     pagination, tabs that are real views); those URLs return the full page when loaded directly
+     (P10). No push for actions or small updates (toggles, inline edits, lazy loads, polling);
+     `hx-replace-url` only for live-typing inputs. Fragment URLs are normal resource sub-paths
+     named for their content (`/tasks/list/`, `/orders/42/items/`), with no `_partials` prefix or
+     `?fragment=` parameter; their URL names carry a `_fragment` suffix in the module namespace
+     (`qs_tasks:list_fragment`). A non-htmx request to a fragment URL redirects to its parent
+     page. Endpoint kinds stay separate: fragment URLs return HTML, island endpoints return JSON
+     on the sanctioned JSON bases, the public API stays under `/api/`; htmx never calls JSON
+     endpoints and islands never call fragment URLs.
+
+  Helper code is written in step 4.
+- **Server HTML is the page (round 12, P10).** No widget fallbacks; JS failures are loud and
+  detected.
+  - Public pages (hard rule): content, links, and the URLs for filters and pagination are in the
+    server-rendered HTML, because crawlers and link previews read only HTML. This is not a
+    fallback; GET forms enhanced with `hx-get` meet it at no extra cost.
+  - No widget fallbacks anywhere (no carousel-as-list, dialog-as-link, tabs-as-`<details>`). A
+    broken widget breaks visibly and is detected. Islands that need JS by nature (for example
+    the WASM PDF tools) show only a one-line `<noscript>` message; the surrounding text and links
+    still render on the server.
+  - Logged-in pages: no JS-off rule; the same detection applies.
+  - CI detection (Playwright): (1) JS-off test over a list of public URLs: key content, links and
+    filter/pagination URLs present, and the filter form submits; (2) JS-on test fails on any
+    uncaught exception or console error; (3) fails on any CSP violation
+    (`securitypolicyviolation`); (4) every script and stylesheet URL in the rendered HTML returns
+    200.
+  - Production detection: JS error reporting (`window.onerror`, `unhandledrejection`) to the
+    project's error tracker; a CSP `report-to` endpoint; one global `htmx:responseError` /
+    `htmx:sendError` handler that reports and shows a visible "Something went wrong, reload"
+    message; island elements report mount failures and render a visible error state; kit JS sets
+    `data-qs-ready` on `<html>` after it initializes, so a synthetic check can alert on a page
+    that never becomes ready.
+- **Variant sync (round 12, P7, P8).** Variant classes are named `.qs-<component>-<variant>`;
+  size modifiers (`.qs-btn-sm`) are a separately declared list per tag, not variants. A test
+  checks that the variant selectors in the kit CSS equal each tag's allowed variants. Projects
+  add variants through `QS_UI_EXTRA_VARIANTS = {"button": ["brand"]}`, and the same test checks
+  them against the project CSS layer.
 - **Kit customization.** A downstream project changes the look in this order: (1) tokens in its
   own `design/` files; (2) a project-owned CSS file in a later `@layer` that overrides or adds
-  component classes, with a project-variants hook so the `qs_ui` tags accept added variants;
+  component classes, with `QS_UI_EXTRA_VARIANTS` so the `qs_ui` tags accept added variants;
   (3) Django template overriding of `qs_ui/<component>.html`. The managed kit CSS is never
   edited, so `quickscale update` never collides with project changes.
 - **Kit versioning.** `quickscale_ui` is versioned in lockstep with the other QuickScale
@@ -801,24 +886,8 @@ Every open item below carries a **proposed** answer (written 2026-11-07, round 1
 A proposal is not a decision: it moves to the decision log only when approved, and the
 alternatives then move to section 9. "Needed by" is the latest step that can start without it.
 
-**Decide now:** P1–P5 decided in round 10, text corrections P16–P21 in round 11 (decision log).
-
-**Needed by step 4 (kit and base)**
-
-- **P6.** Rename `seo_head` to `qs_head` (it also emits the dark-mode bootstrap; matches `qs`
-  naming; a later rename is breaking).
-- **P7.** Add a variant sync test: the `.qs-<component>-<variant>` selectors in the kit CSS
-  equal each tag's allowed variants, project variants included.
-- **P8.** Project-variants hook: a setting mapping component to extra variant names
-  (`QS_UI_EXTRA_VARIANTS = {"button": ["brand"]}`), covered by the P7 test against the project
-  CSS layer.
-- **P9.** `qs_slot` list: `header_actions` (nav slots dropped by round 10, P4); new slots only for a
-  concrete module need.
-
-**Needed by step 6 (first module pages)**
-
-- **P10. Progressive enhancement.** Rule for public pages: they work without JS (htmx filters
-  are plain GET forms, galleries are links). Guideline for logged-in pages.
+**Decide now:** P1–P5 decided in round 10, text corrections P16–P21 in round 11, P6–P10 and the
+htmx rulebook in round 12 (decision log).
 
 **Needed by step 11 (SPA retirement)**
 
@@ -850,7 +919,7 @@ alternatives then move to section 9. "Needed by" is the latest step that can sta
   partials as a project-level app (belongs in bap-web planning).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
-  SA368 (decision batch D2: P6–P10, htmx rulebook) and SA369 (step 0 decomposition); later steps
+  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09) and SA369 (step 0 decomposition); later steps
   get IDs as batches D3–D5 close.
 
 ## 8. Module contract changes
@@ -880,8 +949,8 @@ alternatives then move to section 9. "Needed by" is the latest step that can sta
   break with no shims.
 - Modules stop shipping general CSS; only content-specific styles are allowed.
 - Modules render components through the kit's `qs_<component>` template tags, and add header
-  actions only through `base.html`'s `qs_slot` include slots; they add no nav entries (section 7,
-  round 10).
+  no slots: a module documents any header markup the project adds by hand, and adds no nav
+  entries (section 7, rounds 10 and 12).
 - `headless` (see [headless-theme.md](headless-theme.md)): modules expose only their API; module
   templates are not emitted. A module with no API cannot be installed on `headless`.
 
@@ -933,7 +1002,7 @@ becomes a hard requirement.
 | django-cotton, django-components, Jinja2 macros | Partial syntax alternatives | Django-cotton was discarded early; django-components is a second component framework beside React, with asset handling that overlaps Vite; Jinja2 moves off DTL, which allauth and module templates use; custom template tags need no dependency and validate variants |
 | HSL or hex tokens | Keep HSL triplets, or plain hex/RGB | `oklch()`, matching shadcn on Tailwind 4 |
 | Kit CSS via Docker reorder, npm package, or project-only kit | Node reads site-packages; a second npm package; no package | Managed theme file under the managed-file hash guard |
-| Registry extension API | `register_nav_item()`-style hooks replacing the seam | Template blocks and overriding, plus header slots only |
+| Registry extension API | `register_nav_item()`-style hooks replacing the seam | Template blocks and overriding; no slots (round 12) |
 | Two releases or interleaved work | Naming release first, frontend second; or both mixed | One release, verified phases (rounds 5 and 6; the spike-first order is round 8) |
 | Widgets on Basecoat JS or React islands | Basecoat fully vendored (CSS + vanilla widget JS), or every dropdown/select/tabs as a Radix island | Basecoat JS is a third behavior tool beside htmx and Alpine (its CSS may still seed our kit); islands for common widgets put React on nearly every page |
 | Pines UI as a dependency | Use an Alpine component collection as-is | Reference code only; its markup and accessibility need rewriting to the kit anyway |
@@ -972,6 +1041,12 @@ becomes a hard requirement.
 | Islands on the public API | Islands call `/api/…` | Breaks when the API is off, the default (round 10) |
 | Module nav slots or setting | Project nav from a setting plus module `qs_slot` nav entries; or manifest-declared nav written into a setting | Two mechanisms plus a hide mechanism; registry-like. Nav is a project template (round 10) |
 | Keep `frontend_resources` | Keep it as the declared API list, or keep it unused | A hand-kept copy of the URL conf that drifts, or a dead field (round 10) |
+| Keep `seo_head`, or split the head tag | Keep the SEO-only name; or `seo_head` plus a separate dark-mode tag | Breaks `qs` naming and hides the dark-mode script; two tags invite a missing one (round 12, P6) |
+| Variants generated from CSS, or unchecked | Tags read their variant list from the kit CSS; or no sync test | CSS parsing at runtime is fragile and hides the list; without a test, drift ships (round 12, P7) |
+| Free or override-only project variants | Tags accept any variant string; or projects override the partial to add a variant | A typo renders an unstyled component; whole-partial overrides go stale (round 12, P8) |
+| `qs_slot` header slots | `header_actions` slot, or a broader set (`footer`, `user_menu`, `body_end`) | A permanent contract for few users; modules document markup instead, like nav (round 12, P9) |
+| No-JS fallbacks, or a guideline | Every widget works without JS (public or everywhere); or progressive enhancement as an unchecked guideline | Per-widget fallback cost for little benefit; an unchecked guideline drifts. Detection instead (round 12, P10) |
+| htmx variants | `HX-Location` after submit; `HX-Trigger` + JS toasts; 200 for invalid forms; redirect to login on 403; `_partials`/`?fragment=` URLs | Rulebook rules 1–7 (round 12) |
 
 ### Record: UI kit comparison (our own kit chosen)
 

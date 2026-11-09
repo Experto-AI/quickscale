@@ -234,6 +234,14 @@ JSON-LD, through one head partial. Sitemaps and `robots.txt` are Django views. H
 - ❌ A build-time or runtime React render (Vite SSR, prerender, a Node process, or a headless
   browser); a committed content snapshot; a crawler-only document chosen by user-agent detection.
 
+**Decision 3 — Server HTML is the page; JS fails loudly (2026-11-09).** Public pages carry
+content, links and filter/pagination URLs in the server-rendered HTML; no page carries a no-JS
+widget fallback. JavaScript failures are detected in CI and production instead. Rules:
+[design_system.md](design_system.md#htmx).
+
+- ✅ Every htmx response follows the one rulebook in `quickscale_ui`.
+- ❌ A widget fallback, or an htmx or island error that fails silently.
+
 **Options considered:**
 
 | Option | Why not chosen |

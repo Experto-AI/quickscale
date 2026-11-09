@@ -10,7 +10,7 @@
 ## Goal and finish line
 
 1. The templates-first design system ([plan](../planning/shared-design-system.md)) is scheduled
-   up to its next decision gate: step 4 after SA367 + SA368; naming slices after SA369.
+   up to its next decision gate: step 4 after SA367; naming slices after SA369.
 2. SA339 production activation stays a watch until the first real upload or erasure.
 3. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
@@ -86,9 +86,8 @@ scope, sizing, write ownership and acceptance.
 | SA364 | Move crm, forms and orgs logic into services | 2 | — | Required |
 | SA365 | Tailwind 4, `oklch()` tokens and generated template scanning | 1 | SA363 | Required |
 | SA367 | Kit component classes on the tokens | 1 | SA363, SA365 | Required |
-| SA368 | Decision batch D2: kit and base decisions before step 4 | 1 | — | Required |
 | SA369 | Decompose the `qs` naming migration into contained slices | 3 | SA363 | Required |
-| SA370 | Verify and document the combined release | 1 | SA363, SA364, SA365, SA367, SA368, SA369 | Required |
+| SA370 | Verify and document the combined release | 1 | SA363, SA364, SA365, SA367, SA369 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -97,7 +96,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          N                O                   P
-Track 1: SA363 ─► SA365 ─► SA368 ─► SA367 ─► SA370 (release close)
+Track 1: SA363 ─► SA365 ─► SA367 ─► SA370 (release close)
 Track 2: SA364 (a) ─► SA364 (b) ─► SA364 (c)
 Track 3:                  SA369
 Next ready work: SA363 (Track 1) and SA364 (a) (Track 2), in parallel
@@ -114,7 +113,7 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA363 → SA365 → SA368 → SA367 → SA370 | SA370 ← all tickets | SA369 | Generated theme `frontend/`, new `quickscale_ui` package; owns roadmap/CHANGELOG at closeout |
+| 1 | SA363 → SA365 → SA367 → SA370 | SA370 ← all tickets | SA369 | Generated theme `frontend/`, new `quickscale_ui` package; owns roadmap/CHANGELOG at closeout |
 | 2 | SA364 (a) → (b) → (c) | — | — | crm, forms, orgs module services, views and serializers |
 | 3 | SA369 | SA369 ← SA363 | SA370 | Writes only its slice plan |
 
@@ -145,12 +144,11 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA364 (c) | binding rule gap: orgs views hold logic | 2-full | 2 | SA364 (b) | P |
 | SA365 | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | SA363 | O |
 | SA367 | design system step 3: component classes | 2-full | 1 | SA363, SA365 | P |
-| SA368 | design system decisions D2: P6–P10, htmx rulebook | 1 | 1 | — | O |
 | SA369 | design system step 0: naming migration decomposition | 2-full | 3 | SA363 | O |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA363, SA364, SA365, SA367, SA368, SA369 | P |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA363, SA364, SA365, SA367, SA369 | P |
 
 SA364 (services) is independent of the kit chain. SA363 sets the widget pattern SA365 and SA367
-build on; Decision batch D1 (P1–P5, P16–P21) is recorded in the plan doc. SA369 waits for the
+build on; decision batches D1 (P1–P5, P16–P21) and D2 (P6–P10, htmx rulebook) are recorded in the plan doc. SA369 waits for the
 spike so a failed exit bar reopens the kit before renames are planned. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -216,15 +214,6 @@ a finding closes after its last slice, not its first.
   **Dependencies:** SA363.
   why → design system step 2
 
-- [ ] **SA368 — Decision batch D2: kit and base decisions. Tier 1.**
-  **Scope:** decide P6 (`seo_head` vs `qs_head`), P7 (variant sync test), P8 (project-variants
-  hook), P9 (`qs_slot` list), P10 (progressive enhancement), and write the htmx rulebook rule text
-  (plan doc § 7, "Decisions not described elsewhere"). Approved items move to the decision log, alternatives to § 9; binding rules go to `decisions.md` and [design_system.md](design_system.md).
-  **Files:** the plan doc, `design_system.md`, `decisions.md`.
-  **Acceptance:** step 4 can be planned with no open decision; the rulebook text is final.
-  **Dependencies:** none. Decision gate for step 4 (scheduled after SA367 and SA368).
-  why → design system § 7 open decisions
-
 - [ ] **SA367 — Write the kit component classes. Tier 2-full.**
   **Scope:** step 3 of the plan doc: one component class file in `@layer components` on the tokens,
   from shadcn's `cva` strings (Basecoat MIT CSS may seed it), for the kit v1 set; states styled only
@@ -241,7 +230,7 @@ a finding closes after its last slice, not its first.
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA363–SA369. why → release closeout
+  **Dependencies:** SA363–SA367, SA369. why → release closeout
 
 ### Track 2 — Module service and model behavior
 
@@ -293,7 +282,7 @@ in generated projects.
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
-| Templates-first design system | Scheduled as SA363–SA369; the rest waits on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14), each scheduled when its milestone nears. Step 4 needs SA367 + SA368; naming slices need the reviewed SA369 plan. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | SA367, SA368, SA369; batches D3–D5 |
+| Templates-first design system | Scheduled as SA363–SA369; the rest waits on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14), each scheduled when its milestone nears. Step 4 needs SA367 (batch D2 is decided); naming slices need the reviewed SA369 plan. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | SA367, SA369; batches D3–D5 |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), theme switching on existing projects, story ID. | design-system release; headless decision batch |
 | bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 

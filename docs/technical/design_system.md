@@ -78,8 +78,17 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
   used only for leaf parts (icons).
 - ✅ Downstream projects customize pages through `base.html`'s named blocks and normal template
   overriding. Navigation is a project-owned template; installing a module means adding its link
-  by hand. Modules add header actions only through `base.html`'s `qs_slot` include slots.
-- ❌ A module that adds nav entries (through a slot, a setting, or its manifest).
+  by hand. A module that wants a header action documents the markup the project adds by hand
+  (round 12).
+- ❌ A module that adds nav entries or header markup (through a slot, a setting, or its manifest);
+  a `qs_slot` tag.
+- ✅ Variant classes are named `.qs-<component>-<variant>`; size modifiers (`.qs-btn-sm`) are a
+  separately declared list per tag. A test checks that the kit CSS variant selectors equal each
+  tag's allowed variants, project variants included (round 12).
+- ✅ A project adds variants only through `QS_UI_EXTRA_VARIANTS = {"button": ["brand"]}` plus the
+  classes in its own CSS layer (round 12).
+- ❌ A tag that accepts an undeclared variant; a project override of a kit partial only to add a
+  variant.
 - ❌ django-cotton, django-components, Jinja2 macros, or a registry API for extending pages.
 - ✅ Tailwind utilities MAY be used in templates for layout and spacing.
 - ✅ A module stylesheet carries content styling only (for example prose inside a blog post).
@@ -115,6 +124,7 @@ this monorepo (distribution name `quickscale-ui`; Django app label and template 
   page and sitemap data come from one place.
 - ✅ Logged-in views get a default `seo` object carrying `noindex`.
 - ❌ A public page rendered without `seo`: it fails in debug and in tests.
+- ✅ The head partial is the `{% qs_head %}` tag; it also emits the dark-mode bootstrap (round 12).
 - ❌ Meta tags, `hreflang`, or JSON-LD emitted anywhere but the head partial.
 - ✅ URLs in the default language carry no language prefix; when a second language is added,
   only it gets one (`i18n_patterns` with `prefix_default_language=False`).
@@ -141,7 +151,39 @@ log.
   the kit's partials, so `{{ form }}` and allauth forms come out styled.
 - ❌ django-crispy-forms, django-widget-tweaks, or per-field classes written in templates.
 - ✅ Pages are cache-safe: a page is cacheable only if it is the same for every anonymous
-  visitor and makes only GET requests. A page with a POST form, the logged-in header, or flash
+  visitor and makes only GET requests. htmx requests are never served from the page cache. A page with a POST form, the logged-in header, or flash
   messages is never cached. `base.html` renders no CSRF token; a static kit script copies the
   CSRF cookie into htmx's `X-CSRFToken` header.
 - ❌ Per-user content (user menu, messages, CSRF token) in a response marked cacheable.
+
+## JavaScript failure and htmx responses {#htmx}
+
+Decided 2026-11-09 (round 12); full rule text in
+[shared-design-system.md](../planning/shared-design-system.md) § 7, "htmx rulebook" and "Server
+HTML is the page".
+
+- ✅ Public pages carry their content, links, and filter and pagination URLs in the
+  server-rendered HTML; filters are GET forms enhanced with `hx-get`.
+- ❌ Widget fallbacks (carousel-as-list, dialog-as-link, tabs-as-`<details>`). An island that
+  needs JS by nature shows only a one-line `<noscript>` message.
+- ✅ JS failures are detected: CI runs a JS-off test over public URLs, a JS-on test that fails on
+  uncaught exceptions, console errors and CSP violations, and a check that every script and
+  stylesheet URL returns 200. Production reports JS errors and CSP violations, one global htmx
+  error handler reports and shows "Something went wrong, reload", islands show a visible error
+  state on mount failure, and kit JS sets `data-qs-ready` on `<html>`.
+- ❌ A silent no-op on an htmx error.
+- ✅ htmx responses use the `quickscale_ui` helpers on `django-htmx`: `HX-Redirect` after a
+  completing submit; fragments for inline actions; messages out-of-band into `#qs-messages` via
+  middleware, held back on an `HX-Redirect`; a login redirect on an htmx request becomes
+  `HX-Redirect` to login with `?next=` from `HX-Current-URL`; 403 sends `HX-Reswap: none` and an
+  out-of-band permission message; invalid forms re-render with 422; 5xx replaces the body; other
+  4xx show the visible error message.
+- ✅ Same-page fragments use the page URL and a `{% partialdef %}`; shared or lazy fragments get
+  their own sub-path URL named `qs_<module>:<thing>_fragment`, which redirects non-htmx requests to
+  its parent page. History-restore requests (`HX-History-Restore-Request`) always get the full
+  page. Responses that vary on `HX-Request` send `Vary: HX-Request` and are never page-cached.
+- ✅ `hx-push-url="true"` only for shareable state (filters, search, pagination, real tabs), whose
+  URLs return the full page when loaded directly; `hx-replace-url` only for live-typing inputs.
+- ❌ `HX-Location`; `HX-Trigger` + JS toasts for messages; redirecting a logged-in user to login
+  on 403; `_partials` URL prefixes or `?fragment=` parameters; `hx-select` on heavy pages; htmx
+  calling JSON endpoints or islands calling fragment URLs; per-module htmx conventions.
