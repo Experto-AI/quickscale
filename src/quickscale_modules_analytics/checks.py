@@ -42,7 +42,7 @@ def check_analytics_settings(
     The resolved host must be an absolute http(s) URL with a hostname and a
     valid port, and a live runtime must resolve a non-empty PostHog API key.
     A runtime that analytics itself excludes (``DEBUG`` with
-    ``QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG``) does not need the key, because the
+    ``QS_ANALYTICS_EXCLUDE_DEBUG``) does not need the key, because the
     configurator disables capture before it resolves one.
     """
     if not module_settings_are_supplied("analytics"):
@@ -76,7 +76,7 @@ def check_analytics_settings(
     ):
         messages.append(
             Error(
-                "QUICKSCALE_ANALYTICS_POSTHOG_HOST must be an absolute http(s) "
+                "QS_ANALYTICS_POSTHOG_HOST must be an absolute http(s) "
                 f"URL with a hostname and a valid port, got {host!r}.",
                 id="quickscale_analytics.E004",
             )
@@ -87,8 +87,8 @@ def check_analytics_settings(
             Error(
                 "Analytics is enabled but the PostHog API key environment "
                 f"variable {snapshot.posthog_api_key_env_var!r} named by "
-                "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR is empty. Set "
-                "the key or set QUICKSCALE_ANALYTICS_ENABLED=False.",
+                "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR is empty. Set "
+                "the key or set QS_ANALYTICS_ENABLED=False.",
                 id="quickscale_analytics.E003",
             )
         )
