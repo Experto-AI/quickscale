@@ -87,7 +87,7 @@ def _handle_event(
     stripe_client: _StripeClient,
 ) -> Any:
     secret = "whsec_invoice_guard"
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", secret)
     return handle_stripe_event(
         body=f'{{"id":"{event["id"]}"}}'.encode("utf-8"),
         signature="t=1,v1=test-signature",

@@ -37,9 +37,9 @@ class TestBillingManifestAdapterSettings:
     def test_defaults_include_declared_throttle_scopes(self) -> None:
         spec = _billing_manifest_adapter({})
 
-        assert spec.settings["QUICKSCALE_BILLING_ENABLED"] is True
-        assert spec.settings["QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE"] == 25
-        assert spec.settings["QUICKSCALE_BILLING_PLANS_PER_PAGE"] == 25
+        assert spec.settings["QS_BILLING_ENABLED"] is True
+        assert spec.settings["QS_BILLING_TRANSACTIONS_PER_PAGE"] == 25
+        assert spec.settings["QS_BILLING_PLANS_PER_PAGE"] == 25
         assert "REST_FRAMEWORK" not in spec.settings
         assert dict(spec.throttle_scopes) == {
             "quickscale_billing_checkout": "30/hour",
@@ -66,7 +66,7 @@ class TestBillingManifestAdapterSettings:
     def test_canonical_rate_reaches_both_scopes(self) -> None:
         spec = _billing_manifest_adapter({"api_rate_limit": " 10/minute "})
 
-        assert spec.settings["QUICKSCALE_BILLING_API_RATE_LIMIT"] == "10/minute"
+        assert spec.settings["QS_BILLING_API_RATE_LIMIT"] == "10/minute"
         assert dict(spec.throttle_scopes) == {
             "quickscale_billing_checkout": "10/minute",
             "quickscale_billing_portal": "10/minute",
@@ -80,7 +80,7 @@ class TestBillingPostHook:
         spec = ModuleWiringSpec(
             apps=("quickscale_modules_billing",),
             middleware=("some.middleware",),
-            settings={"QUICKSCALE_BILLING_API_RATE_LIMIT": "30/hour"},
+            settings={"QS_BILLING_API_RATE_LIMIT": "30/hour"},
             throttle_scopes={
                 "quickscale_billing_checkout": "30/hour",
                 "quickscale_billing_portal": "30/hour",
@@ -104,7 +104,7 @@ class TestBillingPostHook:
         }
         spec = ModuleWiringSpec(
             apps=("rest_framework", "quickscale_modules_billing"),
-            settings={"QUICKSCALE_BILLING_API_RATE_LIMIT": "30/hour"},
+            settings={"QS_BILLING_API_RATE_LIMIT": "30/hour"},
             pre_home_url_includes=(),
             url_includes=(("billing/", "quickscale_modules_billing.urls"),),
             throttle_scopes=scopes,
@@ -125,14 +125,14 @@ class TestBillingSecretProjection:
         """Manifest defaults project the three Stripe secrets."""
         spec = _billing_manifest_adapter({})
 
-        assert spec.settings["QUICKSCALE_BILLING_PUBLISHABLE_KEY"] == (
+        assert spec.settings["QS_BILLING_PUBLISHABLE_KEY"] == (
             "__QS_ENV__:STRIPE_PUBLISHABLE_KEY"
         )
-        assert spec.settings["QUICKSCALE_BILLING_SECRET_KEY"] == (
+        assert spec.settings["QS_BILLING_SECRET_KEY"] == (
             "__QS_ENV__:STRIPE_SECRET_KEY"
         )
-        assert spec.settings["QUICKSCALE_BILLING_WEBHOOK_SECRET"] == (
-            "__QS_ENV__:QUICKSCALE_BILLING_WEBHOOK_SECRET"
+        assert spec.settings["QS_BILLING_WEBHOOK_SECRET"] == (
+            "__QS_ENV__:QS_BILLING_WEBHOOK_SECRET"
         )
 
     def test_projects_configured_env_var_names(self) -> None:
@@ -145,13 +145,11 @@ class TestBillingSecretProjection:
             }
         )
 
-        assert spec.settings["QUICKSCALE_BILLING_PUBLISHABLE_KEY"] == (
+        assert spec.settings["QS_BILLING_PUBLISHABLE_KEY"] == (
             "__QS_ENV__:OPS_PUBLISHABLE_KEY"
         )
-        assert spec.settings["QUICKSCALE_BILLING_SECRET_KEY"] == (
-            "__QS_ENV__:OPS_SECRET_KEY"
-        )
-        assert spec.settings["QUICKSCALE_BILLING_WEBHOOK_SECRET"] == (
+        assert spec.settings["QS_BILLING_SECRET_KEY"] == ("__QS_ENV__:OPS_SECRET_KEY")
+        assert spec.settings["QS_BILLING_WEBHOOK_SECRET"] == (
             "__QS_ENV__:OPS_WEBHOOK_SECRET"
         )
 
@@ -165,9 +163,9 @@ class TestBillingSecretProjection:
             }
         )
 
-        assert spec.settings["QUICKSCALE_BILLING_PUBLISHABLE_KEY"] == ""
-        assert spec.settings["QUICKSCALE_BILLING_SECRET_KEY"] == ""
-        assert spec.settings["QUICKSCALE_BILLING_WEBHOOK_SECRET"] == (
+        assert spec.settings["QS_BILLING_PUBLISHABLE_KEY"] == ""
+        assert spec.settings["QS_BILLING_SECRET_KEY"] == ""
+        assert spec.settings["QS_BILLING_WEBHOOK_SECRET"] == (
             "__QS_ENV__:OPS_WEBHOOK_SECRET"
         )
 

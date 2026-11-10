@@ -7,14 +7,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_BILLING_ENABLED
+      django_setting: QS_BILLING_ENABLED
       description: "Enable the billing runtime and Stripe-backed services."
       validation: {}
 
     publishable_key_env_var:
       type: string
       default: "STRIPE_PUBLISHABLE_KEY"
-      django_setting: QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR
+      django_setting: QS_BILLING_PUBLISHABLE_KEY_ENV_VAR
       description: "Environment-variable name containing the Stripe publishable key used by billing checkout flows."
       validation:
         pattern: ^(?:[A-Z][A-Z0-9_]*)?$
@@ -22,23 +22,25 @@ config:
     secret_key_env_var:
       type: string
       default: "STRIPE_SECRET_KEY"
-      django_setting: QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR
+      django_setting: QS_BILLING_SECRET_KEY_ENV_VAR
       description: "Environment-variable name containing the Stripe secret key for server-side API calls."
       validation:
         pattern: ^(?:[A-Z][A-Z0-9_]*)?$
 
     webhook_secret_env_var:
       type: string
-      default: "QUICKSCALE_BILLING_WEBHOOK_SECRET"
-      django_setting: QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR
+      default: "QS_BILLING_WEBHOOK_SECRET"
+      django_setting: QS_BILLING_WEBHOOK_SECRET_ENV_VAR
       description: "Environment-variable name containing the Stripe webhook signing secret."
       validation:
         pattern: ^(?:[A-Z][A-Z0-9_]*)?$
+        excludes:
+          values: ["QUICKSCALE_BILLING_WEBHOOK_SECRET"]
 
     currency:
       type: string
       default: "usd"
-      django_setting: QUICKSCALE_BILLING_CURRENCY
+      django_setting: QS_BILLING_CURRENCY
       description: "ISO 4217 billing currency code; Checkout refuses a plan whose currency differs from this value or from its Stripe price."
       validation:
         choices:
@@ -71,7 +73,7 @@ config:
     api_rate_limit:
       type: string
       default: "30/hour"
-      django_setting: QUICKSCALE_BILLING_API_RATE_LIMIT
+      django_setting: QS_BILLING_API_RATE_LIMIT
       description: "Throttle rate per client for billing's Stripe-calling checkout and portal endpoints. Format: '<count>/<period>'."
       validation:
         pattern: ^\d+/(second|minute|hour|day)$
@@ -79,7 +81,7 @@ config:
     transactions_per_page:
       type: integer
       default: 25
-      django_setting: QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE
+      django_setting: QS_BILLING_TRANSACTIONS_PER_PAGE
       description: "Number of credit transactions per page in the ledger list API."
       validation:
         min: 1
@@ -87,7 +89,7 @@ config:
     plans_per_page:
       type: integer
       default: 25
-      django_setting: QUICKSCALE_BILLING_PLANS_PER_PAGE
+      django_setting: QS_BILLING_PLANS_PER_PAGE
       description: "Number of plans per page in the public plan catalog API."
       validation:
         min: 1
@@ -199,6 +201,43 @@ retired_options:
   billing_currency: >-
     Legacy config key 'billing_currency' is no longer supported. Use 'currency'
     instead.
+
+# Retired Django setting names are refused at startup with the message
+# declared here; the generic settings check reads this section.
+retired_settings:
+  QUICKSCALE_BILLING_ENABLED: >-
+    Legacy setting 'QUICKSCALE_BILLING_ENABLED' is no longer supported. Use
+    'QS_BILLING_ENABLED' instead.
+  QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR' is no longer
+    supported. Use 'QS_BILLING_PUBLISHABLE_KEY_ENV_VAR' instead.
+  QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR' is no longer
+    supported. Use 'QS_BILLING_SECRET_KEY_ENV_VAR' instead.
+  QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR' is no longer
+    supported. Use 'QS_BILLING_WEBHOOK_SECRET_ENV_VAR' instead.
+  QUICKSCALE_BILLING_CURRENCY: >-
+    Legacy setting 'QUICKSCALE_BILLING_CURRENCY' is no longer supported. Use
+    'QS_BILLING_CURRENCY' instead.
+  QUICKSCALE_BILLING_API_RATE_LIMIT: >-
+    Legacy setting 'QUICKSCALE_BILLING_API_RATE_LIMIT' is no longer supported.
+    Use 'QS_BILLING_API_RATE_LIMIT' instead.
+  QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE' is no longer
+    supported. Use 'QS_BILLING_TRANSACTIONS_PER_PAGE' instead.
+  QUICKSCALE_BILLING_PLANS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_BILLING_PLANS_PER_PAGE' is no longer supported.
+    Use 'QS_BILLING_PLANS_PER_PAGE' instead.
+  QUICKSCALE_BILLING_PUBLISHABLE_KEY: >-
+    Legacy setting 'QUICKSCALE_BILLING_PUBLISHABLE_KEY' is no longer supported.
+    Use 'QS_BILLING_PUBLISHABLE_KEY' instead.
+  QUICKSCALE_BILLING_SECRET_KEY: >-
+    Legacy setting 'QUICKSCALE_BILLING_SECRET_KEY' is no longer supported. Use
+    'QS_BILLING_SECRET_KEY' instead.
+  QUICKSCALE_BILLING_WEBHOOK_SECRET: >-
+    Legacy setting 'QUICKSCALE_BILLING_WEBHOOK_SECRET' is no longer supported.
+    Use 'QS_BILLING_WEBHOOK_SECRET' instead.
 
 contract_vintage:
   id: sa280-stripe-webhook-version
