@@ -28,6 +28,8 @@ def test_lint_context_discovers_every_shipped_module(
     assert context["selected_modules"] == discovered
     assert "orgs" in context["selected_modules"]
     assert "social" in context["selected_modules"]
+    assert '@source "../../templates";' in context["tailwind_sources"]
+    assert ".qs-btn" in context["kit_styles"]
 
 
 def test_discovery_fails_loudly_without_workspace(
