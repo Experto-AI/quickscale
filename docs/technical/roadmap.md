@@ -233,7 +233,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [ ] **SA375 — Build the kit partials. Tier 2-full; Track 1.**
   **Scope:** template tags on the SA367 classes, copying the spike pattern; layout classes
   (`.qs-header`, `.qs-footer`, `.qs-main`); P7 variant sync test and P8 `QS_UI_EXTRA_VARIANTS`.
-  (a) button, badge, card, alert, input, select, textarea, checkbox, radio, pagination, header,
+  (a) ✓ button, badge, card, alert, input, select, textarea, checkbox, radio, pagination, header,
   footer, flash messages. (b) dialog, dropdown, tabs, toast (Alpine + Radix state attributes),
   table, empty state, loading indicator, avatar, breadcrumb. No page uses them yet.
   **Files:** `quickscale_ui/src/quickscale_ui/templatetags/`, `quickscale_ui/src/quickscale_ui/templates/qs_ui/`, `quickscale_ui/src/quickscale_ui/static/quickscale_ui/`, managed

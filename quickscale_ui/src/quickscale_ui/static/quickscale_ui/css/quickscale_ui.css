@@ -162,6 +162,13 @@
     @apply text-sm text-muted-foreground;
   }
 
+  /* The secondary and accent surfaces need the alert's own text color to keep AA contrast. */
+  .qs-alert-info .qs-alert-description,
+  .qs-alert-success .qs-alert-description,
+  .qs-alert-warning .qs-alert-description {
+    @apply text-current;
+  }
+
   .qs-alert-default {
     @apply bg-background text-foreground;
   }
@@ -215,20 +222,38 @@
   }
 
   .qs-checkbox {
-    @apply h-4 w-4 shrink-0 appearance-none rounded-sm border border-primary bg-transparent ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+    @apply h-6 w-6 shrink-0 appearance-none rounded-sm border border-primary bg-transparent ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
   }
 
+  /* Native choice controls use a 24px target (WCAG 2.2); the check and dot glyphs stay smaller. */
+  .qs-checkbox-field,
+  .qs-radio-field {
+    @apply flex items-center gap-2 text-sm;
+  }
+
+  .qs-checkbox-control,
+  .qs-radio-control {
+    @apply relative flex h-6 w-6 shrink-0 items-center justify-center;
+  }
+
+  .qs-checkbox:checked,
   .qs-checkbox[data-state='checked'],
   .qs-checkbox[aria-checked='true'] {
     @apply bg-primary text-primary-foreground;
   }
 
   .qs-checkbox-indicator {
-    @apply flex items-center justify-center text-current;
+    @apply pointer-events-none absolute inset-0 hidden items-center justify-center text-primary-foreground;
   }
 
   .qs-checkbox-indicator > svg {
     @apply h-4 w-4;
+  }
+
+  .qs-checkbox:checked ~ .qs-checkbox-indicator,
+  .qs-checkbox[data-state='checked'] ~ .qs-checkbox-indicator,
+  .qs-checkbox[aria-checked='true'] ~ .qs-checkbox-indicator {
+    @apply flex;
   }
 
   .qs-radio-group {
@@ -236,16 +261,23 @@
   }
 
   .qs-radio {
-    @apply aspect-square h-4 w-4 rounded-full border border-primary text-primary ring-offset-background focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply aspect-square h-6 w-6 appearance-none rounded-full border border-primary text-primary ring-offset-background focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
+  .qs-radio:checked,
   .qs-radio[data-state='checked'],
   .qs-radio[aria-checked='true'] {
     @apply border-primary;
   }
 
   .qs-radio-indicator {
-    @apply flex items-center justify-center;
+    @apply pointer-events-none absolute inset-0 hidden items-center justify-center text-primary;
+  }
+
+  .qs-radio:checked ~ .qs-radio-indicator,
+  .qs-radio[data-state='checked'] ~ .qs-radio-indicator,
+  .qs-radio[aria-checked='true'] ~ .qs-radio-indicator {
+    @apply flex;
   }
 
   .qs-radio-dot {
@@ -325,6 +357,10 @@
 
   .qs-pagination-link[aria-current='page'] {
     @apply border border-input bg-background shadow-sm;
+  }
+
+  .qs-pagination-link[aria-disabled='true'] {
+    @apply pointer-events-none opacity-50;
   }
 
   .qs-pagination-ellipsis {
