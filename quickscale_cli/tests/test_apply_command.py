@@ -373,7 +373,7 @@ modules:
         [
             (
                 {"mode": "invalid"},
-                "QUICKSCALE_ORGS_MODE (modules.orgs.mode) must be one of: solo, saas",
+                "QS_ORGS_MODE (modules.orgs.mode) must be one of: solo, saas",
             ),
         ],
     )
@@ -415,7 +415,7 @@ modules:
 
         error_output = capsys.readouterr().err
         assert "Blog module configuration is incomplete for apply" in error_output
-        assert "QUICKSCALE_BLOG_POSTS_PER_PAGE" in error_output
+        assert "QS_BLOG_POSTS_PER_PAGE" in error_output
 
     def test_apply_adapter_guidance_replaces_the_shared_hint(self, capsys):
         """The notifications adapter supplies its live-delivery remediation."""

@@ -23,9 +23,9 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_LISTINGS_ENABLED` | Mount the module's pages and API. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
-| `per_page` | integer | `12` | `QUICKSCALE_LISTINGS_PER_PAGE` | Number of listings per page. |
-| `api_rate_limit` | string | `5/hour` | `QUICKSCALE_LISTINGS_API_RATE_LIMIT` | Throttle rate for the listing publish API, keyed per authenticated user. Format: `<count>/<period>`. |
+| `enabled` | boolean | `true` | `QS_LISTINGS_ENABLED` | Mount the module's pages and API. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
+| `per_page` | integer | `12` | `QS_LISTINGS_PER_PAGE` | Number of listings per page. |
+| `api_rate_limit` | string | `5/hour` | `QS_LISTINGS_API_RATE_LIMIT` | Throttle rate for the listing publish API, keyed per authenticated user. Format: `<count>/<period>`. |
 
 ## Public surface
 
@@ -120,7 +120,7 @@ and `quickscale_modules_listings` to `INSTALLED_APPS`, mounts the module URLs un
 composes `REST_FRAMEWORK` through the runtime helper so the shared error handler, core's default
 throttle classes, and the proxy state are installed, and runs `python manage.py migrate`.
 Pass every module-contributed key — such as this module's
-`quickscale_listings_api` throttle rate from `QUICKSCALE_LISTINGS_API_RATE_LIMIT` — as the
+`quickscale_listings_api` throttle rate from `QS_LISTINGS_API_RATE_LIMIT` — as the
 helper's contribution; replacing the dict drops them:
 
 ```python
@@ -129,7 +129,7 @@ from quickscale_core.runtime.settings import compose_rest_framework
 REST_FRAMEWORK = compose_rest_framework(
     {
         "DEFAULT_THROTTLE_RATES": {
-            "quickscale_listings_api": QUICKSCALE_LISTINGS_API_RATE_LIMIT,
+            "quickscale_listings_api": QS_LISTINGS_API_RATE_LIMIT,
         },
     },
     use_x_forwarded_for=USE_X_FORWARDED_FOR,

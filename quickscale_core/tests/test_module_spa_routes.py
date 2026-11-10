@@ -279,9 +279,7 @@ def test_generated_context_processor_billing_url_follows_routes_and_enabled(
         set_urlconf(mounted_root)
         clear_url_caches()
         for mode in ("solo", "saas"):
-            monkeypatch.setattr(
-                django_settings, "QUICKSCALE_ORGS_MODE", mode, raising=False
-            )
+            monkeypatch.setattr(django_settings, "QS_ORGS_MODE", mode, raising=False)
             assert billing_url(anonymous) == "/billing/pricing/"
             assert billing_url(authenticated) == "/billing/dashboard/"
 

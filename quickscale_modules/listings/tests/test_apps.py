@@ -73,9 +73,9 @@ def test_delete_organization_media_delegates_to_storage(
 
 def test_startup_check_refuses_a_wrong_typed_setting(settings) -> None:
     """Rule 3: a wrong-typed declared setting fails startup naming the setting."""
-    settings.QUICKSCALE_LISTINGS_PER_PAGE = "12"
+    settings.QS_LISTINGS_PER_PAGE = "12"
 
-    with pytest.raises(ImproperlyConfigured, match="QUICKSCALE_LISTINGS_PER_PAGE"):
+    with pytest.raises(ImproperlyConfigured, match="QS_LISTINGS_PER_PAGE"):
         apps.get_app_config("quickscale_listings").ready()
 
 
@@ -83,7 +83,7 @@ def test_startup_check_refuses_a_retired_setting(settings) -> None:
     """Rule 6: a retired setting name fails startup naming the replacement."""
     settings.LISTINGS_PER_PAGE = 12
 
-    with pytest.raises(ImproperlyConfigured, match="QUICKSCALE_LISTINGS_PER_PAGE"):
+    with pytest.raises(ImproperlyConfigured, match="QS_LISTINGS_PER_PAGE"):
         apps.get_app_config("quickscale_listings").ready()
 
 

@@ -2123,7 +2123,7 @@ class TestFormCallerParity:
         with org_scope(session_form.organization):
             assert not FormSubmission.all_objects.filter(form=session_form).exists()
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_staff_session_resolves_system_org(
         self, api_client, form, form_field, email_field, staff_user
     ):

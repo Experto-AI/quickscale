@@ -28,8 +28,8 @@ def test_services_reexports_the_module_error_base() -> None:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_AUTH_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_AUTH_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_AUTH_ENABLED`` both ways."""
+    with override_settings(QS_AUTH_ENABLED=True):
         assert services.is_enabled() is True
-    with override_settings(QUICKSCALE_AUTH_ENABLED=False):
+    with override_settings(QS_AUTH_ENABLED=False):
         assert services.is_enabled() is False

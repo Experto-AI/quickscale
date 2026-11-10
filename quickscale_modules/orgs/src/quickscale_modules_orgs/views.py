@@ -308,9 +308,9 @@ class InviteView(
 
 
 class OrgListPagination(PlainListPagination):
-    """Organization list page size driven by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE."""
+    """Organization list page size driven by QS_ORGS_ORGANIZATIONS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE"
+    page_size_setting = "QS_ORGS_ORGANIZATIONS_PER_PAGE"
 
 
 class OrgApiListCreateView(OrgApiBaseView):

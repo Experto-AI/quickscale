@@ -487,11 +487,11 @@ class TestBlogManifestEntryPoint:
 
     def test_posts_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("blog", self._BLOG_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BLOG_POSTS_PER_PAGE") == 10
+        assert spec.settings.get("QS_BLOG_POSTS_PER_PAGE") == 10
 
     def test_enable_rss_setting(self) -> None:
         spec = build_manifest_wiring_spec("blog", self._BLOG_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BLOG_RSS_ENABLED") is True
+        assert spec.settings.get("QS_BLOG_RSS_ENABLED") is True
 
     def test_markdownx_settings_live_in_storage(self) -> None:
         """Rule 41: blog writes none of the shared editor's global settings."""
@@ -507,9 +507,9 @@ class TestBlogManifestEntryPoint:
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("blog", self._BLOG_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_BLOG_POSTS_PER_PAGE",
-            "QUICKSCALE_BLOG_RSS_ENABLED",
-            "QUICKSCALE_BLOG_API_RATE_LIMIT",
+            "QS_BLOG_POSTS_PER_PAGE",
+            "QS_BLOG_RSS_ENABLED",
+            "QS_BLOG_API_RATE_LIMIT",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
@@ -547,7 +547,7 @@ class TestListingsManifestEntryPoint:
 
     def test_listings_per_page_default(self) -> None:
         spec = build_manifest_wiring_spec("listings", None)
-        assert spec.settings.get("QUICKSCALE_LISTINGS_PER_PAGE") == 12
+        assert spec.settings.get("QS_LISTINGS_PER_PAGE") == 12
 
     def test_markdownx_settings_live_in_storage(self) -> None:
         """Rule 41: listings writes none of the shared editor's global settings."""
@@ -557,7 +557,7 @@ class TestListingsManifestEntryPoint:
 
     def test_custom_listings_per_page(self) -> None:
         spec = build_manifest_wiring_spec("listings", {"per_page": 24})
-        assert spec.settings.get("QUICKSCALE_LISTINGS_PER_PAGE") == 24
+        assert spec.settings.get("QS_LISTINGS_PER_PAGE") == 24
 
     def test_retired_listings_per_page_key_is_refused(self) -> None:
         from quickscale_core.contracts.module_options import sanitize_module_options

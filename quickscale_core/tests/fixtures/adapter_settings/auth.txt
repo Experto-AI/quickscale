@@ -18,7 +18,7 @@ MODULE_SETTINGS: dict[str, object] = {'ACCOUNT_ADAPTER': 'quickscale_modules_aut
  'AUTH_USER_MODEL': 'quickscale_auth.User',
  'LOGIN_REDIRECT_URL': '/accounts/profile/',
  'LOGOUT_REDIRECT_URL': '/',
- 'QUICKSCALE_AUTH_ENABLED': True,
+ 'QS_AUTH_ENABLED': True,
  'SESSION_COOKIE_AGE': 1209600,
  'SITE_ID': 1}
 
@@ -27,7 +27,7 @@ MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'auth': {'ema
                                  'validation': {'choices': ['none',
                                                             'optional',
                                                             'mandatory']}},
-          'enabled': {'setting': 'QUICKSCALE_AUTH_ENABLED',
+          'enabled': {'setting': 'QS_AUTH_ENABLED',
                       'type': 'boolean',
                       'validation': {}},
           'registration_enabled': {'setting': 'ACCOUNT_ALLOW_REGISTRATION',

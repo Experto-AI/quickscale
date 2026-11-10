@@ -113,9 +113,7 @@ def test_core_module_setting_name_control() -> None:
     corpus = replace(
         _corpus(module),
         core_files={
-            "runtime.py": (
-                "from django.conf import settings\n\nMODE = settings.QUICKSCALE_ORGS_MODE\n"
-            )
+            "runtime.py": ("from django.conf import settings\n\nMODE = settings.QS_ORGS_MODE\n")
         },
     )
     assert any(
@@ -129,9 +127,7 @@ def test_aliased_core_setting_read_control() -> None:
     corpus = replace(
         _corpus(module),
         core_files={
-            "runtime.py": (
-                "from django.conf import settings as cfg\n\nMODE = cfg.QUICKSCALE_ORGS_MODE\n"
-            )
+            "runtime.py": ("from django.conf import settings as cfg\n\nMODE = cfg.QS_ORGS_MODE\n")
         },
     )
     assert any(

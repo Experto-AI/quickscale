@@ -1078,7 +1078,7 @@ def test_apply_updates_blog_enable_rss_for_existing_embedded_project() -> None:
         )
 
         settings_modules = (package_dir / "settings" / "modules.py").read_text()
-        assert "'QUICKSCALE_BLOG_RSS_ENABLED': False" in settings_modules
+        assert "'QS_BLOG_RSS_ENABLED': False" in settings_modules
 
         state = yaml.safe_load((project_path / ".quickscale" / "state.yml").read_text())
         assert state["modules"]["blog"]["options"]["rss_enabled"] is False

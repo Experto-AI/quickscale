@@ -75,7 +75,7 @@ class TestSeamInventory:
         modules = {module.name: module for module in seam_modules()}
 
         assert modules["auth"].app_label == "quickscale_modules_auth"
-        assert modules["auth"].enabled_setting == "QUICKSCALE_AUTH_ENABLED"
+        assert modules["auth"].enabled_setting == "QS_AUTH_ENABLED"
         assert modules["notifications"].app_label == "quickscale_modules_notifications"
         assert modules["notifications"].enabled_setting == ("QS_NOTIFICATIONS_ENABLED")
 
@@ -108,7 +108,7 @@ class TestSeamResolution:
     def test_flags_require_installed_and_enabled(self) -> None:
         settings_obj = _settings(
             INSTALLED_APPS=["quickscale_modules_auth", "quickscale_modules_crm"],
-            QUICKSCALE_AUTH_ENABLED=True,
+            QS_AUTH_ENABLED=True,
             # Installed but switched off: the flag must be false.
             QS_CRM_ENABLED=False,
         )
@@ -138,8 +138,8 @@ class TestSeamResolution:
                 "quickscale_modules_social",
                 "quickscale_modules_analytics",
             ],
-            QUICKSCALE_BLOG_ENABLED=True,
-            QUICKSCALE_LISTINGS_ENABLED=True,
+            QS_BLOG_ENABLED=True,
+            QS_LISTINGS_ENABLED=True,
             QS_CRM_ENABLED=True,
             QS_SOCIAL_ENABLED=True,
             QS_ANALYTICS_ENABLED=True,
@@ -198,10 +198,10 @@ class TestSeamResolution:
                 "quickscale_modules_listings",
                 "quickscale_modules_crm",
             ],
-            QUICKSCALE_BLOG_ENABLED=True,
-            QUICKSCALE_LISTINGS_ENABLED=True,
+            QS_BLOG_ENABLED=True,
+            QS_LISTINGS_ENABLED=True,
             QS_CRM_ENABLED=True,
-            QUICKSCALE_BLOG_RSS_ENABLED=True,
+            QS_BLOG_RSS_ENABLED=True,
         )
         reverse = _RecordingReverse(
             {
@@ -231,8 +231,8 @@ class TestSeamResolution:
     def test_document_feed_falls_back_to_the_index_when_rss_is_off(self) -> None:
         settings_obj = _settings(
             INSTALLED_APPS=["quickscale_modules_blog"],
-            QUICKSCALE_BLOG_ENABLED=True,
-            QUICKSCALE_BLOG_RSS_ENABLED=False,
+            QS_BLOG_ENABLED=True,
+            QS_BLOG_RSS_ENABLED=False,
         )
         reverse = _RecordingReverse(
             {"quickscale_blog:post_list": "/blog/", "home": "/"}
@@ -247,7 +247,7 @@ class TestSeamResolution:
     def test_disabled_and_absent_documents_fall_back_home(self) -> None:
         settings_obj = _settings(
             INSTALLED_APPS=["quickscale_modules_blog"],
-            QUICKSCALE_BLOG_ENABLED=False,
+            QS_BLOG_ENABLED=False,
         )
         reverse = _RecordingReverse({"home": "/"})
 
@@ -365,7 +365,7 @@ class TestSeamApiBaseResolution:
                 "quickscale_modules_crm",
                 "quickscale_modules_forms",
             ],
-            QUICKSCALE_ORGS_ENABLED=True,
+            QS_ORGS_ENABLED=True,
             QS_BILLING_ENABLED=True,
             QS_CRM_ENABLED=True,
             QS_FORMS_ENABLED=True,
@@ -401,7 +401,7 @@ class TestSeamApiBaseResolution:
     def test_non_default_mount_still_cuts_at_the_api_boundary(self) -> None:
         settings_obj = _settings(
             INSTALLED_APPS=["quickscale_modules_orgs"],
-            QUICKSCALE_ORGS_ENABLED=True,
+            QS_ORGS_ENABLED=True,
         )
         reverse = _RecordingReverse(
             {"quickscale_orgs:api_list_create": "/tenant/acme/orgs/api/", "home": "/"}
@@ -414,7 +414,7 @@ class TestSeamApiBaseResolution:
     def test_disabled_and_absent_api_bases_fall_back_home(self) -> None:
         settings_obj = _settings(
             INSTALLED_APPS=["quickscale_modules_orgs"],
-            QUICKSCALE_ORGS_ENABLED=False,
+            QS_ORGS_ENABLED=False,
         )
         reverse = _RecordingReverse({"home": "/"})
 
@@ -427,7 +427,7 @@ class TestSeamApiBaseResolution:
     def test_route_without_api_boundary_fails_loud(self, path) -> None:
         settings_obj = _settings(
             INSTALLED_APPS=["quickscale_modules_orgs"],
-            QUICKSCALE_ORGS_ENABLED=True,
+            QS_ORGS_ENABLED=True,
         )
         reverse = _RecordingReverse(
             {"quickscale_orgs:api_list_create": path, "home": "/"}
@@ -813,14 +813,14 @@ class TestSeamTemplateTags:
             raising=False,
         )
         for name in (
-            "QUICKSCALE_BLOG_ENABLED",
-            "QUICKSCALE_BLOG_RSS_ENABLED",
-            "QUICKSCALE_LISTINGS_ENABLED",
+            "QS_BLOG_ENABLED",
+            "QS_BLOG_RSS_ENABLED",
+            "QS_LISTINGS_ENABLED",
             "QS_CRM_ENABLED",
             "QS_SOCIAL_ENABLED",
             "QS_ANALYTICS_ENABLED",
             "QS_SOCIAL_LINK_TREE_ENABLED",
-            "QUICKSCALE_ORGS_ENABLED",
+            "QS_ORGS_ENABLED",
             "QS_BILLING_ENABLED",
             "QS_FORMS_ENABLED",
         ):

@@ -221,7 +221,7 @@ _SEAM_DOCUMENT_PATHS: tuple[tuple[str, str, tuple[SeamRoute, ...]], ...] = (
         "blogFeed",
         "blog",
         (
-            SeamRoute("quickscale_blog:feed", "QUICKSCALE_BLOG_RSS_ENABLED"),
+            SeamRoute("quickscale_blog:feed", "QS_BLOG_RSS_ENABLED"),
             SeamRoute("quickscale_blog:post_list"),
         ),
     ),

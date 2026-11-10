@@ -1380,7 +1380,7 @@ class TestProductionReadyFeatures:
         schema = {
             "listings": {
                 "per_page": {
-                    "setting": "QUICKSCALE_LISTINGS_PER_PAGE",
+                    "setting": "QS_LISTINGS_PER_PAGE",
                     "type": "integer",
                     "validation": {"min": 1},
                 }
@@ -1394,12 +1394,12 @@ class TestProductionReadyFeatures:
             target_output=base_output,
             target_module_name="base",
             config_values={},
-            module_settings={"QUICKSCALE_LISTINGS_PER_PAGE": 12},
+            module_settings={"QS_LISTINGS_PER_PAGE": 12},
             module_settings_schema=schema,
         )
 
         assert namespace["MODULE_SETTINGS_SCHEMA"] == schema
-        assert namespace["QUICKSCALE_LISTINGS_PER_PAGE"] == 12
+        assert namespace["QS_LISTINGS_PER_PAGE"] == 12
 
     def test_local_settings_preserve_default_storage_backend(
         self, jinja_env: Environment, test_context: dict[str, str]

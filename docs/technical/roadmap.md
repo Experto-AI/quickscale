@@ -88,8 +88,7 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA372 | Core, CLI, deploy and backups env-var rename | 3 | — | Required |
-| SA373 | Module settings env-var rename | 2 | — | Required |
-| SA370 | Verify and document the combined release | 1 | SA372, SA373 | Required |
+| SA370 | Verify and document the combined release | 1 | SA372 | Required |
 | SA375 | M2: kit partials and variant sync | 1 | — | Optional |
 | SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | SA370, SA375 | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
@@ -110,9 +109,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: SA375 (a) ─► (b) ─► SA370 ◄┐ ─► SA376 ─► SA377 ─► SA378 ─► SA379 ─► … ─► SA385
-Track 2: SA373 ✓ (a) ─► ✓ (b) ─► (c) ┤      R: SA381 ─► SA383 ───────────────────────┘
+Track 2: ✓SA373 ─────────────────────┤      R: SA381 ─► SA383 ───────────────────────┘
 Track 3: SA372 (a) ─► (b) ─► (c) ──┘     Q: SA380 (after SA376) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA375 (a) (Track 1), SA373 (c) (Track 2) and SA372 (a) (Track 3), in parallel
+Next ready work: SA375 (b) (Track 1) and SA372 (a) (Track 3), in parallel; Track 2 waits on SA379, SA380
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -126,15 +125,15 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA375 (a) → (b) → SA370 → SA376 → SA377 → SA378 → SA379 → SA385 | SA370 ← v0.90 tickets; SA385 ← SA383, SA384 | SA380–SA384 | Owns roadmap/CHANGELOG/audits at closeouts; M2: `quickscale_ui`, theme `base.html.j2`, settings templates |
-| 2 | SA373 ✓ (a) → ✓ (b) → (c) → SA381 → SA383 | SA381 ← SA379, SA380 | SA372 (c), SA370, SA385 | Module packages, READMEs, `module.yml`; SA373 (a) also edits theme templates (`base.html.j2`, social) |
+| 2 | ✓ SA373 → SA381 → SA383 | SA381 ← SA379, SA380 | SA372 (c), SA370, SA385 | Module packages, READMEs, `module.yml`; SA373 also edited theme templates (`base.html.j2`, social, index.html) |
 | 3 | SA372 (a) → (b) → (c) → SA380 → SA382 → SA384 | SA372 (c) ← SA373; SA380 ← SA376; SA382 ← SA379 | SA370, SA381, SA385 | Generator env templates, CI, conventions scripts; merge after SA373 on shared generator templates. SA380 edits blog/listings sitemaps before SA381/SA382 |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA375 (a) | yes: no dependencies | yes | `quickscale_ui` suite, axe and keyboard checks | after review, serialized queue; yields to SA370 once SA372 and SA373 merge | — |
-| 2 | SA373 (c) | yes: SA373 (b) met | yes | module suites, conventions check | after review, serialized queue | — |
+| 1 | SA375 (b) | yes: SA375 (a) met | yes | `quickscale_ui` suite, axe and keyboard checks | after review, serialized queue; yields to SA370 once SA372 merges | — |
+| 2 | SA381 | no: waits on SA379, SA380 | yes | blog integration suite | after review, serialized queue | SA379, SA380 |
 | 3 | SA372 (a) | yes | yes | generated deploy posture and fresh generate+boot | after review, serialized queue | — |
 
 Column meanings:
@@ -152,9 +151,8 @@ These are scheduling states, not claims that checks passed. Recompute them after
 |---|---|---|---|---|---|
 | SA372 (a) | ENV: core/CLI/deploy names, `RUNTIME_*` | 2-full | 3 | — | P |
 | SA372 (b) | ENV: backups/DR names, `QS_BACKUPS_DB_URL` merge | 2-full | 3 | SA372 (a) | P |
-| SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373 | P |
-| SA373 (a–c) | ENV: module `QS_<MODULE>_*` settings | 2-full | 2 | — | P |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA372, SA373 | P |
+| SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b) | P |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA372 | P |
 | SA375 (a–b) | design system step 4: partials, P7, P8 | 2-full | 1 | — | P |
 | SA376 | step 4: `base.html`, form renderer, icons | 2-full | 1 | SA370, SA375 | Q |
 | SA377 | step 4: strict CSP (§ 4) | 2-full | 1 | SA376 | Q |
@@ -167,8 +165,8 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA384 (a–d) | step 10: remaining module templates | 2-full | 3 | SA382 | R |
 | SA385 | M2 closeout | 2-full | 1 | SA383, SA384 | R |
 
-SA372 (a) and (b) and SA373 own disjoint names. SA372 (c) turns enforcement on only after every
-rename has landed. SA370 consumes all v0.90 work. SA375 writes only `quickscale_ui/`, which
+SA372 (a) and (b) own disjoint names. SA372 (c) turns enforcement on only after every rename
+has landed; the module rename (SA373) is complete. SA370 consumes all v0.90 work. SA375 writes only `quickscale_ui/`, which
 no rename touches, so it runs during v0.90; the rest of M2 starts from the closed release. SA376
 consumes SA375's partials. SA377 and SA378 both edit `base.html` and settings, so they serialize;
 SA379 checks what SA377 and SA378 emit. SA380 needs the new `base.html` for `qs_head`. Module steps
@@ -179,8 +177,7 @@ and SA382 → SA384 serialize per track only for capacity. SA385 consumes M2. Th
 
 - Track 1 owns: release closeouts (SA370, SA385); M2 `quickscale_ui`, theme base templates and
   generated settings (SA375–SA379).
-- Track 2 owns: module packages' settings reads, READMEs and `module.yml` env declarations (SA373);
-  M2 blog and auth templates (SA381, SA383).
+- Track 2 owns: M2 blog and auth templates (SA381, SA383).
 - Track 3 owns: `scripts/module_conventions/`, `module_conventions.md`, core/CLI/deploy env reads,
   generator env templates, CI workflows and the backups module (SA372); M2 SEO head, sitemaps,
   listings and the remaining module templates (SA380, SA382, SA384).
@@ -223,7 +220,7 @@ a finding closes after its last slice, not its first.
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA372, SA373. why → release closeout
+  **Dependencies:** SA372. why → release closeout
 
 #### Milestone M2 — kit and base (design system steps 4–5)
 
@@ -335,17 +332,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 
 - [x] **SA364 — Move crm, forms and orgs logic into services.**
 
-- [ ] **SA373 — Rename module settings to `QS_<MODULE>_*`. Tier 2-full; Track 2.**
-  **Scope:** every `QUICKSCALE_<MODULE>_*` setting and env var outside backups becomes `QS_<MODULE>_*`
-  (ENV rules 1–3), with readers, `module.yml` declarations, generated `.env` examples, docs and test
-  fixtures in the same slice; no fallback read. Slices: (a) ✓ billing, social, notifications; (b) ✓ analytics,
-  storage, crm, forms; (c) blog, listings, orgs, auth and the demo/test fixtures. Packages and labels
-  keep their names (N2–N8).
-  **Files:** per slice, the modules' `settings`/`apps.py` readers, `module.yml`, READMEs, tests.
-  **Acceptance:** `git grep 'QUICKSCALE_<MODULE>_'` for the slice's modules is empty; module integration
-  suites and `make check-module-conventions` pass; a leftover old name is not read; vintage gate assessed.
-  **Dependencies:** none.
-  **Sizing:** mechanical, many edit sites, no data change. why → naming ENV
+- [x] **SA373 — Rename module settings to `QS_<MODULE>_*`.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
@@ -371,7 +358,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   deploy posture and fresh generate+boot pass. (b) backups integration and a restore drill pass.
   (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only
   `DATABASE_URL` and history docs; `make check QUIET=1` passes; vintage gate assessed with adoption steps.
-  **Dependencies:** (c) after SA373.
+  **Dependencies:** (c) after (b).
   **Sizing:** mechanical rename split by owner; the Railway update is an operator gate at release.
   why → naming ENV
 

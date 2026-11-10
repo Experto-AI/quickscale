@@ -635,7 +635,7 @@ class TestRegisterModuleChecks:
 _LISTINGS_SCHEMA = {
     "listings": {
         "per_page": {
-            "setting": "QUICKSCALE_LISTINGS_PER_PAGE",
+            "setting": "QS_LISTINGS_PER_PAGE",
             "type": "integer",
             "validation": {"min": 1},
         }
@@ -665,7 +665,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -678,7 +678,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE="12",
+            QS_LISTINGS_PER_PAGE="12",
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
@@ -686,7 +686,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in message
+        assert "QS_LISTINGS_PER_PAGE" in message
         assert "must be an integer" in message
         assert "quickscale apply" in message
 
@@ -697,7 +697,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=0,
+            QS_LISTINGS_PER_PAGE=0,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
@@ -705,7 +705,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in message
+        assert "QS_LISTINGS_PER_PAGE" in message
         assert "must be >= 1" in message
         assert "quickscale apply" in message
 
@@ -721,7 +721,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PER_PAGE is not set" in message
+        assert "QS_LISTINGS_PER_PAGE is not set" in message
         assert "quickscale apply" in message
 
     def test_missing_schema_fails_startup(self, system_check_registry) -> None:
@@ -800,8 +800,8 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            MODULE_SETTINGS={"QUICKSCALE_LISTINGS_PER_PAGE": 12},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            MODULE_SETTINGS={"QS_LISTINGS_PER_PAGE": 12},
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -816,14 +816,14 @@ class TestRegisterModuleSettingsCheck:
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
             MODULE_SETTINGS={},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
                     self._app_config(), "listings"
                 )
 
-        assert "QUICKSCALE_LISTINGS_PER_PAGE is not set" in str(excinfo.value)
+        assert "QS_LISTINGS_PER_PAGE is not set" in str(excinfo.value)
 
     def test_library_default_does_not_satisfy_a_declared_setting(
         self, system_check_registry, monkeypatch: pytest.MonkeyPatch
@@ -895,7 +895,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             assert conventions.module_settings_are_supplied("listings") is True
         with override_settings(MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA):
@@ -914,12 +914,12 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             conventions,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            MODULE_SETTINGS={"QUICKSCALE_LISTINGS_PER_PAGE": 12},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            MODULE_SETTINGS={"QS_LISTINGS_PER_PAGE": 12},
+            QS_LISTINGS_PER_PAGE=12,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
@@ -927,7 +927,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PROJECTED is not set" in message
+        assert "QS_LISTINGS_PROJECTED is not set" in message
         assert "quickscale apply" in message
 
     def test_managed_projection_present_registers_the_check(
@@ -939,16 +939,16 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             conventions,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
             MODULE_SETTINGS={
-                "QUICKSCALE_LISTINGS_PER_PAGE": 12,
-                "QUICKSCALE_LISTINGS_PROJECTED": "value",
+                "QS_LISTINGS_PER_PAGE": 12,
+                "QS_LISTINGS_PROJECTED": "value",
             },
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
-            QUICKSCALE_LISTINGS_PROJECTED="value",
+            QS_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PROJECTED="value",
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -963,11 +963,11 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             conventions,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -984,27 +984,27 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             _settings_supplied,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            MODULE_SETTINGS={"QUICKSCALE_LISTINGS_PER_PAGE": 12},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            MODULE_SETTINGS={"QS_LISTINGS_PER_PAGE": 12},
+            QS_LISTINGS_PER_PAGE=12,
         ):
             assert conventions.module_settings_are_supplied("listings") is False
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
             MODULE_SETTINGS={
-                "QUICKSCALE_LISTINGS_PER_PAGE": 12,
-                "QUICKSCALE_LISTINGS_PROJECTED": "value",
+                "QS_LISTINGS_PER_PAGE": 12,
+                "QS_LISTINGS_PROJECTED": "value",
             },
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
-            QUICKSCALE_LISTINGS_PROJECTED="value",
+            QS_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PROJECTED="value",
         ):
             assert conventions.module_settings_are_supplied("listings") is True
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             assert conventions.module_settings_are_supplied("listings") is True
 
@@ -1020,7 +1020,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
             LISTINGS_PER_PAGE=12,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
@@ -1030,7 +1030,7 @@ class TestRegisterModuleSettingsCheck:
 
         message = str(excinfo.value)
         assert "Legacy setting 'LISTINGS_PER_PAGE' is no longer supported" in message
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in message
+        assert "QS_LISTINGS_PER_PAGE" in message
 
     def test_control_unreadable_manifest_fails_hard(
         self, system_check_registry
@@ -1051,7 +1051,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(
                 self._app_config(),
@@ -1070,7 +1070,7 @@ class TestRegisterModuleSettingsCheck:
         retired = {
             "LISTINGS_PER_PAGE": (
                 "Legacy setting 'LISTINGS_PER_PAGE' is no longer supported. "
-                "Use 'QUICKSCALE_LISTINGS_PER_PAGE' instead."
+                "Use 'QS_LISTINGS_PER_PAGE' instead."
             )
         }
         with override_settings(MODULE_SETTINGS_SCHEMA=None, LISTINGS_PER_PAGE=12):

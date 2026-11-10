@@ -44,8 +44,8 @@ def test_wrong_shaped_values_are_refused(option_name: str, value: object) -> Non
 def test_manifest_projects_settings_and_throttle_scope() -> None:
     result = _listings_manifest_adapter({"api_rate_limit": " 7/hour "})
 
-    assert result.settings["QUICKSCALE_LISTINGS_PER_PAGE"] == 12
-    assert result.settings["QUICKSCALE_LISTINGS_API_RATE_LIMIT"] == "7/hour"
+    assert result.settings["QS_LISTINGS_PER_PAGE"] == 12
+    assert result.settings["QS_LISTINGS_API_RATE_LIMIT"] == "7/hour"
     assert dict(result.throttle_scopes) == {"quickscale_listings_api": "7/hour"}
     # Rule 41: the shared Markdownx mount and its global settings are
     # storage's; listings writes none of them.
@@ -63,7 +63,7 @@ def test_disabled_module_drops_url_mounts_and_keeps_apps() -> None:
                 "markdownx",
                 "quickscale_modules_listings",
             ),
-            settings={"QUICKSCALE_LISTINGS_API_RATE_LIMIT": "5/hour"},
+            settings={"QS_LISTINGS_API_RATE_LIMIT": "5/hour"},
             pre_home_url_includes=(),
             url_includes=(
                 ("listings/", "quickscale_modules_listings.urls"),

@@ -165,8 +165,7 @@ CASE_BUILDERS = {
         _with_files(
             _golden_module(),
             views=(
-                "from django.conf import settings\n\n\n"
-                "RATE = settings.QUICKSCALE_BLOG_POSTS_PER_PAGE\n"
+                "from django.conf import settings\n\n\nRATE = settings.QS_BLOG_POSTS_PER_PAGE\n"
             ),
         )
     ),
@@ -823,7 +822,7 @@ EXACT_FINDINGS = (
     (
         "settings_read",
         "rule_4_public_surface",
-        ("rule 4: demo: views.py:4 reads blog's setting QUICKSCALE_BLOG_POSTS_PER_PAGE",),
+        ("rule 4: demo: views.py:4 reads blog's setting QS_BLOG_POSTS_PER_PAGE",),
     ),
     (
         "unknown_capability",

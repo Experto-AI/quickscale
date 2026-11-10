@@ -104,11 +104,7 @@ CASE_BUILDERS = {
     ),
     "core_setting": lambda: _core_files(
         _corpus(_golden_module()),
-        {
-            "runtime.py": (
-                "from django.conf import settings\n\nMODE = settings.QUICKSCALE_ORGS_MODE\n"
-            )
-        },
+        {"runtime.py": ("from django.conf import settings\n\nMODE = settings.QS_ORGS_MODE\n")},
     ),
     "getenv": lambda: _corpus(
         _with_files(_golden_module(), services='import os\n\nKEY = os.getenv("DEMO_KEY")\n')
@@ -178,7 +174,7 @@ EXACT_FINDINGS = (
     (
         "core_setting",
         "rule_5_dependency_direction",
-        ("rule 5: core runtime.py:3 names module setting QUICKSCALE_ORGS_MODE",),
+        ("rule 5: core runtime.py:3 names module setting QS_ORGS_MODE",),
     ),
     (
         "getenv",

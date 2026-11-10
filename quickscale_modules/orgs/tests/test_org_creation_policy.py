@@ -46,7 +46,7 @@ def test_html_second_creation_is_refused_without_rows_or_session_change(
     client, settings
 ) -> None:
     """An existing member's HTML create re-renders the form with a refusal."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     user = _create_user("existing-html")
     organization = Organization.objects.create(name="Existing", slug="existing")
     OrganizationMembership.objects.create(
@@ -75,7 +75,7 @@ def test_json_second_creation_is_refused_without_rows_or_session_change(
     client, settings
 ) -> None:
     """The JSON transport returns a 400 field map and leaves no session key."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     user = _create_user("existing-json")
     organization = Organization.objects.create(
         name="Existing Json", slug="existing-json"
@@ -171,7 +171,7 @@ def test_invitation_acceptance_can_add_a_membership_in_another_organization(
     client, settings
 ) -> None:
     """Invitation acceptance remains a sanctioned second-membership path."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     inviter = _create_user("invite-owner")
     invited_user = _create_user("cross-org-invitee")
     existing_organization = Organization.objects.create(

@@ -144,10 +144,10 @@ def test_services_reexports_the_module_error_bases() -> None:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_ORGS_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_ORGS_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_ORGS_ENABLED`` both ways."""
+    with override_settings(QS_ORGS_ENABLED=True):
         assert services.is_enabled() is True
-    with override_settings(QUICKSCALE_ORGS_ENABLED=False):
+    with override_settings(QS_ORGS_ENABLED=False):
         assert services.is_enabled() is False
 
 
@@ -661,7 +661,7 @@ def test_create_invitation_refuses_the_pending_cap(org: Organization) -> None:
     inviter = _user("create-cap-inviter")
     _invitation(org, inviter, email="first@example.com")
 
-    with override_settings(QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT=1):
+    with override_settings(QS_ORGS_PENDING_INVITATION_LIMIT=1):
         with pytest.raises(OrgsValidationError) as error:
             services.create_invitation(
                 organization=org,

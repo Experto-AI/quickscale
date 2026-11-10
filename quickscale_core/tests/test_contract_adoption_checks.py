@@ -467,6 +467,9 @@ def test_sa373_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:
     (tmp_path / "templates" / "base.html").write_text(
         "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
     )
+    (tmp_path / "templates" / "index.html").write_text(
+        "settings.QS_ORGS_MODE\n", encoding="utf-8"
+    )
     (tmp_path / "templates" / "social" / "link_tree.html").write_text(
         "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
     )

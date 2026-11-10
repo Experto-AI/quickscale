@@ -7,14 +7,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_ORGS_ENABLED
+      django_setting: QS_ORGS_ENABLED
       description: "Enable the orgs module. Off keeps the module installed with its data intact and mounts none of its organization URLs."
       validation: {}
 
     mode:
       type: string
       default: "solo"
-      django_setting: QUICKSCALE_ORGS_MODE
+      django_setting: QS_ORGS_MODE
       description: "Organization runtime mode (solo or saas)"
       validation:
         choices: ["solo", "saas"]
@@ -22,7 +22,7 @@ config:
     invite_rate_limit:
       type: string
       default: "20/day"
-      django_setting: QUICKSCALE_ORGS_INVITE_RATE_LIMIT
+      django_setting: QS_ORGS_INVITE_RATE_LIMIT
       description: "Throttle rate for organization invitation sends, per sender and per organization. Format: '<count>/<period>'."
       validation:
         pattern: ^\d+/(second|minute|hour|day)$
@@ -30,7 +30,7 @@ config:
     pending_invitation_limit:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT
+      django_setting: QS_ORGS_PENDING_INVITATION_LIMIT
       description: "Maximum active pending invitations one organization may hold; further invitations are refused until older ones are revoked or expire."
       validation:
         min: 1
@@ -38,7 +38,7 @@ config:
     organizations_per_page:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE
+      django_setting: QS_ORGS_ORGANIZATIONS_PER_PAGE
       description: "Number of organizations per page in the organization list API."
       validation:
         min: 1
@@ -277,9 +277,24 @@ contract_vintage:
 # Retired Django setting names are refused at startup with the message
 # declared here; the generic settings check reads this section.
 retired_settings:
+  QUICKSCALE_ORGS_ENABLED: >-
+    Legacy setting 'QUICKSCALE_ORGS_ENABLED' is no longer supported. Use
+    'QS_ORGS_ENABLED' instead.
+  QUICKSCALE_ORGS_MODE: >-
+    Legacy setting 'QUICKSCALE_ORGS_MODE' is no longer supported. Use
+    'QS_ORGS_MODE' instead.
+  QUICKSCALE_ORGS_INVITE_RATE_LIMIT: >-
+    Legacy setting 'QUICKSCALE_ORGS_INVITE_RATE_LIMIT' is no longer supported.
+    Use 'QS_ORGS_INVITE_RATE_LIMIT' instead.
+  QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT: >-
+    Legacy setting 'QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT' is no longer
+    supported. Use 'QS_ORGS_PENDING_INVITATION_LIMIT' instead.
+  QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE' is no longer
+    supported. Use 'QS_ORGS_ORGANIZATIONS_PER_PAGE' instead.
   QUICKSCALE_MODE: >-
     Legacy setting 'QUICKSCALE_MODE' is no longer supported. Use
-    'QUICKSCALE_ORGS_MODE' instead.
+    'QS_ORGS_MODE' instead.
 
 derivation:
   wiring_projections:

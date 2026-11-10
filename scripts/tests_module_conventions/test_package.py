@@ -856,9 +856,7 @@ def test_cross_module_setting_read_control() -> None:
     module = _golden_module()
     broken = _with_files(
         module,
-        views=(
-            "from django.conf import settings\n\n\nRATE = settings.QUICKSCALE_BLOG_POSTS_PER_PAGE\n"
-        ),
+        views=("from django.conf import settings\n\n\nRATE = settings.QS_BLOG_POSTS_PER_PAGE\n"),
     )
     assert any(
         "reads blog's setting" in violation
@@ -1206,10 +1204,7 @@ def test_aliased_settings_read_control() -> None:
     module = _golden_module()
     broken = _with_files(
         module,
-        views=(
-            "from django.conf import settings as cfg\n\n\n"
-            "RATE = cfg.QUICKSCALE_BLOG_POSTS_PER_PAGE\n"
-        ),
+        views=("from django.conf import settings as cfg\n\n\nRATE = cfg.QS_BLOG_POSTS_PER_PAGE\n"),
     )
     assert any(
         "reads blog's setting" in violation
@@ -1304,9 +1299,7 @@ def test_qualified_settings_read_control() -> None:
     module = _golden_module()
     broken = _with_files(
         module,
-        views=(
-            "import django.conf as conf\n\n\nRATE = conf.settings.QUICKSCALE_BLOG_POSTS_PER_PAGE\n"
-        ),
+        views=("import django.conf as conf\n\n\nRATE = conf.settings.QS_BLOG_POSTS_PER_PAGE\n"),
     )
     assert any(
         "reads blog's setting" in violation
@@ -1318,9 +1311,7 @@ def test_unaliased_qualified_settings_read_control() -> None:
     module = _golden_module()
     broken = _with_files(
         module,
-        views=(
-            "import django.conf\n\n\nRATE = django.conf.settings.QUICKSCALE_BLOG_POSTS_PER_PAGE\n"
-        ),
+        views=("import django.conf\n\n\nRATE = django.conf.settings.QS_BLOG_POSTS_PER_PAGE\n"),
     )
     assert any(
         "reads blog's setting" in violation
@@ -1332,10 +1323,7 @@ def test_parent_module_settings_read_control() -> None:
     module = _golden_module()
     broken = _with_files(
         module,
-        views=(
-            "from django import conf as cfg\n\n\n"
-            "RATE = cfg.settings.QUICKSCALE_BLOG_POSTS_PER_PAGE\n"
-        ),
+        views=("from django import conf as cfg\n\n\nRATE = cfg.settings.QS_BLOG_POSTS_PER_PAGE\n"),
     )
     assert any(
         "reads blog's setting" in violation
@@ -1344,9 +1332,7 @@ def test_parent_module_settings_read_control() -> None:
     corpus = replace(
         _corpus(module),
         core_files={
-            "runtime.py": (
-                "from django import conf as cfg\n\nMODE = cfg.settings.QUICKSCALE_ORGS_MODE\n"
-            )
+            "runtime.py": ("from django import conf as cfg\n\nMODE = cfg.settings.QS_ORGS_MODE\n")
         },
     )
     assert any(

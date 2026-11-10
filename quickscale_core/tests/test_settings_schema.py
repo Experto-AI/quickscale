@@ -68,14 +68,14 @@ class TestCompileSettingsSchema:
             _option(
                 "per_page",
                 option_type="integer",
-                setting="QUICKSCALE_LISTINGS_PER_PAGE",
+                setting="QS_LISTINGS_PER_PAGE",
                 validation={"min": 1},
             )
         )
 
         assert compile_settings_schema(manifest) == {
             "per_page": {
-                "setting": "QUICKSCALE_LISTINGS_PER_PAGE",
+                "setting": "QS_LISTINGS_PER_PAGE",
                 "type": "integer",
                 "validation": {"min": 1},
             }
@@ -83,13 +83,13 @@ class TestCompileSettingsSchema:
 
     def test_immutable_option_is_excluded(self) -> None:
         manifest = _manifest(
-            _option("mode", setting="QUICKSCALE_ORGS_MODE"),
+            _option("mode", setting="QS_ORGS_MODE"),
             _option("private_media_enabled", option_type="boolean"),
         )
 
         assert compile_settings_schema(manifest) == {
             "mode": {
-                "setting": "QUICKSCALE_ORGS_MODE",
+                "setting": "QS_ORGS_MODE",
                 "type": "string",
                 "validation": {},
             }
@@ -152,7 +152,7 @@ class TestCompileSettingsSchema:
             REPO_ROOT / "quickscale_modules" / "listings" / "module.yml"
         )
 
-        assert schema["per_page"]["setting"] == "QUICKSCALE_LISTINGS_PER_PAGE"
+        assert schema["per_page"]["setting"] == "QS_LISTINGS_PER_PAGE"
 
 
 class TestCollectSettingIssues:
@@ -164,12 +164,12 @@ class TestCollectSettingIssues:
                 _option(
                     "per_page",
                     option_type="integer",
-                    setting="QUICKSCALE_LISTINGS_PER_PAGE",
+                    setting="QS_LISTINGS_PER_PAGE",
                     validation={"min": 1},
                 ),
                 _option(
                     "mode",
-                    setting="QUICKSCALE_ORGS_MODE",
+                    setting="QS_ORGS_MODE",
                     validation={"choices": ["solo", "saas"]},
                 ),
             )
@@ -188,14 +188,14 @@ class TestCollectSettingIssues:
         issues = collect_setting_issues("demo", self._schema(), {"per_page": "12"})
 
         assert [issue.message for issue in issues] == [
-            "QUICKSCALE_LISTINGS_PER_PAGE (modules.demo.per_page) must be an integer"
+            "QS_LISTINGS_PER_PAGE (modules.demo.per_page) must be an integer"
         ]
 
     def test_minimum_violation_names_the_rule(self) -> None:
         issues = collect_setting_issues("demo", self._schema(), {"per_page": 0})
 
         assert [issue.message for issue in issues] == [
-            "QUICKSCALE_LISTINGS_PER_PAGE (modules.demo.per_page) must be >= 1"
+            "QS_LISTINGS_PER_PAGE (modules.demo.per_page) must be >= 1"
         ]
 
     def _list_schema(self) -> dict[str, dict[str, object]]:
@@ -285,7 +285,7 @@ class TestRenderSettingsSchema:
     def test_schema_is_rendered_under_its_module_name(self) -> None:
         schema = {
             "per_page": {
-                "setting": "QUICKSCALE_LISTINGS_PER_PAGE",
+                "setting": "QS_LISTINGS_PER_PAGE",
                 "type": "integer",
                 "validation": {"min": 1},
             }
@@ -299,7 +299,7 @@ class TestRenderSettingsSchema:
             in content
         )
         assert "'listings': {'per_page': {" in content
-        assert "'setting': 'QUICKSCALE_LISTINGS_PER_PAGE'" in content
+        assert "'setting': 'QS_LISTINGS_PER_PAGE'" in content
 
     def test_empty_specs_render_an_empty_schema(self) -> None:
         content = render_settings_modules_py({})
@@ -315,11 +315,7 @@ class TestModuleWiringSpecSchema:
 
     def test_no_schema_contributes_nothing(self) -> None:
         content = render_settings_modules_py(
-            {
-                "listings": ModuleWiringSpec(
-                    settings={"QUICKSCALE_LISTINGS_PER_PAGE": 12}
-                )
-            }
+            {"listings": ModuleWiringSpec(settings={"QS_LISTINGS_PER_PAGE": 12})}
         )
 
         assert (

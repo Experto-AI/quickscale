@@ -31,11 +31,11 @@ class TestOrgsManifestAdapter:
             "quickscale_modules_orgs.middleware.TenantMiddleware",
         )
         assert spec.settings == {
-            "QUICKSCALE_ORGS_ENABLED": True,
-            "QUICKSCALE_ORGS_MODE": "solo",
-            "QUICKSCALE_ORGS_INVITE_RATE_LIMIT": "20/day",
-            "QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT": 50,
-            "QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE": 50,
+            "QS_ORGS_ENABLED": True,
+            "QS_ORGS_MODE": "solo",
+            "QS_ORGS_INVITE_RATE_LIMIT": "20/day",
+            "QS_ORGS_PENDING_INVITATION_LIMIT": 50,
+            "QS_ORGS_ORGANIZATIONS_PER_PAGE": 50,
         }
         assert dict(spec.throttle_scopes) == {
             "quickscale_orgs_invite": "20/day",
@@ -50,7 +50,7 @@ class TestOrgsManifestAdapter:
         """SaaS mode keeps the org mount after the project's home route."""
         spec = _orgs_manifest_adapter({"mode": "saas"})
 
-        assert spec.settings["QUICKSCALE_ORGS_MODE"] == "saas"
+        assert spec.settings["QS_ORGS_MODE"] == "saas"
         assert spec.pre_home_url_includes == ()
         assert spec.url_includes == (("orgs/", "quickscale_modules_orgs.urls"),)
 
@@ -78,7 +78,7 @@ class TestOrgsManifestAdapter:
         """Rule 1 (D3): off drops the mount in either mode and keeps the app."""
         spec = _orgs_manifest_adapter({"enabled": False, "mode": mode})
 
-        assert spec.settings["QUICKSCALE_ORGS_ENABLED"] is False
+        assert spec.settings["QS_ORGS_ENABLED"] is False
         assert "quickscale_modules_orgs" in spec.apps
         assert spec.pre_home_url_includes == ()
         assert spec.url_includes == ()
@@ -92,7 +92,7 @@ class TestOrgsManifestAdapter:
         expected_mode = raw_mode.strip().lower()
         spec = _orgs_manifest_adapter({"mode": raw_mode})
 
-        assert spec.settings["QUICKSCALE_ORGS_MODE"] == expected_mode
+        assert spec.settings["QS_ORGS_MODE"] == expected_mode
         if expected_mode == "solo":
             assert spec.pre_home_url_includes
             assert not spec.url_includes

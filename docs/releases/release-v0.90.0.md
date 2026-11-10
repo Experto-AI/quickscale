@@ -36,7 +36,7 @@ a missing marker pair or a modified region body as drift.
   workspace is a full document navigation through `/orgs/<slug>/select/`, which records the active
   organization before the SPA loads, so flat blog, listings, and CRM content follow it.
 - **Organization lists keep every page.** The organization JSON API returns one bare page sized by
-  `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE`, and the generated theme follows pages to the empty
+  `QS_ORGS_ORGANIZATIONS_PER_PAGE`, and the generated theme follows pages to the empty
   page, so a multi-membership account keeps every workspace reachable.
 - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
   `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
@@ -102,7 +102,7 @@ a missing marker pair or a modified region body as drift.
 
 - **The organization list API returns a bare page.** `GET /orgs/api/` no longer wraps memberships
   in `{"organizations": [...]}`. It returns one page sized by
-  `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` (default 50), ordered by organization name then id, and
+  `QS_ORGS_ORGANIZATIONS_PER_PAGE` (default 50), ordered by organization name then id, and
   answers `[]` past the end. A client that reads the old envelope, including a retained user-owned
   `useOrgs.ts`, sees no organizations until it adopts the paged consumer.
 

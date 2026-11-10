@@ -89,8 +89,9 @@ dependencies, and defines its read-only admin surface. A conformance test enforc
   setting (the operator's value, else the manifest default) into the managed `settings/modules.py`,
   together with a `MODULE_SETTINGS_SCHEMA` holding each setting's type and the manifest's
   validation rules.
-- ✅ Module code reads `settings.QUICKSCALE_<MODULE>_<NAME>` directly, with no default. The
-  manifest default is the only default and is applied by `apply`, never at runtime.
+- ✅ Module code reads its manifest-declared setting — `settings.QS_<MODULE>_<NAME>` — directly,
+  with no default. The manifest default is the only default and is applied by `apply`, never at
+  runtime.
 - ✅ Each module calls the generic startup check from `quickscale_core.runtime` for its own
   label in `AppConfig.ready()` (rule 10). The check validates every declared setting against the schema,
   with the same validation vocabulary `plan`/`apply` use (the option's `validation` block), without coercion, and
@@ -172,7 +173,7 @@ unprojected manifest keys" prohibition. Moving a module between layers is a deci
 
 **6. No legacy names.** Renames land in one release, in modules, core, CLI, generator templates,
 tests, fixtures, and docs together — including names quoted elsewhere in this file, which now
-carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
+carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
 `quickscale_<module>` app labels).
 - ❌ Aliases, `LegacyKeyAlias` entries, or fallback reads for a renamed option or setting.
 - ✅ `apply` refuses a retired option key — in `quickscale.yml` and in `.quickscale/state.yml` — and
@@ -185,7 +186,8 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   only in `module.yml` — the secret and derived settings `apply` writes beyond the declared
   options included — and the generic settings check validates them against the managed wiring
   (rule 10).
-- ❌ A module check naming its own setting names (`QUICKSCALE_<MODULE>_*`), or calling
+- ❌ A module check naming its own setting names (`QS_<MODULE>_*` or the retired
+  `QUICKSCALE_<MODULE>_*`), or calling
   `projected_setting_names` in `checks.py` (harness rule 6).
 
 **7. URLs.**
@@ -646,7 +648,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `INSTALLED_APPS` and `MIDDLEWARE` in sorted module-name order (`_sort_module_items`), because
   that order is fixed by the module set and no module selects it; the composition offers no
   `before`/`after` override.
-- ✅ Core generator templates carry no module's setting (the theme is rule 31's surface): a template that reads `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
+- ✅ Core generator templates carry no module's setting (the theme is rule 31's surface): a template that reads `QS_<MODULE>_*` or the retired `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
 **31. The theme seam.**
 - ✅ The seam's producer is the versioned runtime library: the theme's `index.html.j2` and its two
   public social pages render `window.__QUICKSCALE__.modules`, `modulePaths`,

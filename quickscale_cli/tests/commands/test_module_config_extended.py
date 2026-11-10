@@ -921,8 +921,8 @@ class TestModuleWiringSpecs:
 
         _, _, settings, urls = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_BLOG_RSS_ENABLED"] is False
-        assert settings["QUICKSCALE_BLOG_API_RATE_LIMIT"] == "15/minute"
+        assert settings["QS_BLOG_RSS_ENABLED"] is False
+        assert settings["QS_BLOG_API_RATE_LIMIT"] == "15/minute"
         assert ("blog/", "quickscale_modules_blog.urls") in urls
         assert ("markdownx/", "quickscale_modules_blog.markdownx_urls") not in urls
 

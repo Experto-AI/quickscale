@@ -426,7 +426,7 @@ class TestOperatorReadScopeCapability:
         with (
             patch("django.db.connection", mock_conn),
             patch("quickscale_modules_orgs.current_org.logger") as mock_logger,
-            override_settings(QUICKSCALE_ORGS_ENABLED=True),
+            override_settings(QS_ORGS_ENABLED=True),
         ):
             cursor = mock_conn.cursor.return_value.__enter__.return_value
             with config.command_operator_read_scope(
@@ -459,7 +459,7 @@ class TestOperatorReadScopeCapability:
         """A switched-off module refuses the scope instead of reading hidden rows."""
         config = apps.get_app_config("quickscale_orgs")
 
-        with override_settings(QUICKSCALE_ORGS_ENABLED=False):
+        with override_settings(QS_ORGS_ENABLED=False):
             with pytest.raises(CommandError, match="switched off"):
                 with config.command_operator_read_scope(
                     command="quickscale_storage_media_inventory",

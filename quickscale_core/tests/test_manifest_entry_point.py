@@ -2095,16 +2095,16 @@ class TestBlogManifestBoundary:
     def test_valid_options_flow_to_canonical_settings(self) -> None:
         spec = build_manifest_wiring_spec("blog", {"posts_per_page": 10})
 
-        assert spec.settings["QUICKSCALE_BLOG_POSTS_PER_PAGE"] == 10
-        assert spec.settings["QUICKSCALE_BLOG_RSS_ENABLED"] is True
-        assert spec.settings["QUICKSCALE_BLOG_API_RATE_LIMIT"] == "5/hour"
+        assert spec.settings["QS_BLOG_POSTS_PER_PAGE"] == 10
+        assert spec.settings["QS_BLOG_RSS_ENABLED"] is True
+        assert spec.settings["QS_BLOG_API_RATE_LIMIT"] == "5/hour"
         assert dict(spec.throttle_scopes) == {"quickscale_blog_api": "5/hour"}
 
     def test_declared_scope_rate_follows_the_overridden_option(self) -> None:
         """The declared scope carries the project's canonical option value."""
         spec = build_manifest_wiring_spec("blog", {"api_rate_limit": " 45/minute "})
 
-        assert spec.settings["QUICKSCALE_BLOG_API_RATE_LIMIT"] == "45/minute"
+        assert spec.settings["QS_BLOG_API_RATE_LIMIT"] == "45/minute"
         assert dict(spec.throttle_scopes) == {"quickscale_blog_api": "45/minute"}
 
 
@@ -2125,7 +2125,7 @@ class TestListingsManifestBoundary:
     def test_valid_options_flow_to_canonical_settings(self) -> None:
         spec = build_manifest_wiring_spec("listings", {"per_page": 24})
 
-        assert spec.settings["QUICKSCALE_LISTINGS_PER_PAGE"] == 24
+        assert spec.settings["QS_LISTINGS_PER_PAGE"] == 24
         assert dict(spec.throttle_scopes) == {"quickscale_listings_api": "5/hour"}
 
 

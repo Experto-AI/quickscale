@@ -45,9 +45,9 @@ def test_wrong_shaped_values_are_refused(option_name: str, value: object) -> Non
 def test_manifest_projects_settings_and_throttle_scope() -> None:
     result = _blog_manifest_adapter({"api_rate_limit": " 5/hour "})
 
-    assert result.settings["QUICKSCALE_BLOG_POSTS_PER_PAGE"] == 10
-    assert result.settings["QUICKSCALE_BLOG_RSS_ENABLED"] is True
-    assert result.settings["QUICKSCALE_BLOG_API_RATE_LIMIT"] == "5/hour"
+    assert result.settings["QS_BLOG_POSTS_PER_PAGE"] == 10
+    assert result.settings["QS_BLOG_RSS_ENABLED"] is True
+    assert result.settings["QS_BLOG_API_RATE_LIMIT"] == "5/hour"
     assert dict(result.throttle_scopes) == {"quickscale_blog_api": "5/hour"}
     # Rule 41: the shared Markdownx mount and its global settings are
     # storage's; blog writes none of them.
@@ -60,7 +60,7 @@ def test_disabled_module_drops_url_mounts_and_keeps_apps() -> None:
     result = _blog_post_hook(
         ModuleWiringSpec(
             apps=("rest_framework", "markdownx", "quickscale_modules_blog"),
-            settings={"QUICKSCALE_BLOG_API_RATE_LIMIT": "5/hour"},
+            settings={"QS_BLOG_API_RATE_LIMIT": "5/hour"},
             pre_home_url_includes=(),
             url_includes=(
                 ("blog/", "quickscale_modules_blog.urls"),

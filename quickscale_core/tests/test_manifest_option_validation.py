@@ -66,12 +66,12 @@ class TestOptionValidationEngine:
                 "per_page",
                 option_type="integer",
                 default=12,
-                setting="QUICKSCALE_LISTINGS_PER_PAGE",
+                setting="QS_LISTINGS_PER_PAGE",
             )
         )
         issues = validate_module_options(manifest, {"per_page": "twelve"})
         assert issues == [
-            "QUICKSCALE_LISTINGS_PER_PAGE (modules.demo.per_page) must be an integer"
+            "QS_LISTINGS_PER_PAGE (modules.demo.per_page) must be an integer"
         ]
 
     def test_boolean_is_not_an_integer(self) -> None:
@@ -86,14 +86,12 @@ class TestOptionValidationEngine:
             _option(
                 "mode",
                 default="solo",
-                setting="QUICKSCALE_ORGS_MODE",
+                setting="QS_ORGS_MODE",
                 validation={"choices": ["solo", "saas"]},
             )
         )
         issues = validate_module_options(manifest, {"mode": "team"})
-        assert issues == [
-            "QUICKSCALE_ORGS_MODE (modules.demo.mode) must be one of: solo, saas"
-        ]
+        assert issues == ["QS_ORGS_MODE (modules.demo.mode) must be one of: solo, saas"]
 
     def test_range_enforces_minimum_and_maximum(self) -> None:
         manifest = _manifest(
@@ -792,12 +790,12 @@ class TestPlanApplyEnforcement:
     def test_wrong_type_fails_with_the_setting_name(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config('  listings:\n    per_page: "twelve"\n'))
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in str(exc_info.value)
+        assert "QS_LISTINGS_PER_PAGE" in str(exc_info.value)
 
     def test_violated_range_fails_with_the_setting_name(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config("  listings:\n    per_page: 0\n"))
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in str(exc_info.value)
+        assert "QS_LISTINGS_PER_PAGE" in str(exc_info.value)
 
     def test_violated_required_when_fails_with_the_setting_name(self) -> None:
         body = (

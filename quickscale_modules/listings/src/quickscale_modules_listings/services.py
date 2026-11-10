@@ -33,12 +33,12 @@ from .models import Listing
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_LISTINGS_ENABLED``.
+    """Return whether the module is enabled by ``QS_LISTINGS_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_LISTINGS_ENABLED)
+    return bool(settings.QS_LISTINGS_ENABLED)
 
 
 __all__ = [

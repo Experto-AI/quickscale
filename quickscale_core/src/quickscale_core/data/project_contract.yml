@@ -294,13 +294,13 @@ steps:
     class: manual
     content_check:
       path: "templates/index.html"
-      contains: "settings.QUICKSCALE_ORGS_MODE"
+      contains: "settings.QS_ORGS_MODE"
     minimum: "0.89.0"
-    title: "Adopt the QUICKSCALE_ORGS_MODE rename in project templates"
+    title: "Adopt the QS_ORGS_MODE setting in project templates"
     adoption_steps:
-      - "Compare and manually adopt the current <package>/context_processors.py: the billing dashboard URL reads the deployment mode from QUICKSCALE_ORGS_MODE instead of the retired QUICKSCALE_MODE, so a project still reading the old name sends a saas request to the solo billing path without any error."
-      - "Compare and manually adopt the current templates/index.html: window.__QUICKSCALE__.owner.mode reads settings.QUICKSCALE_ORGS_MODE, so the React shell reports the deployment mode the settings actually declare."
-      - "Remove QUICKSCALE_MODE from the project's settings and run `quickscale apply`: the orgs startup check refuses the retired name with the replacement named, and the managed settings/modules.py then carries QUICKSCALE_ORGS_MODE from the module's manifest."
+      - "Compare and manually adopt the current <package>/context_processors.py: the billing dashboard URL reads the deployment mode from QS_ORGS_MODE instead of the retired QUICKSCALE_MODE, so a project still reading an old name sends a saas request to the solo billing path without any error."
+      - "Compare and manually adopt the current templates/index.html: window.__QUICKSCALE__.owner.mode reads settings.QS_ORGS_MODE, so the React shell reports the deployment mode the settings actually declare."
+      - "Remove QUICKSCALE_MODE and the superseded QUICKSCALE_ORGS_MODE from the project's settings and run `quickscale apply`: the orgs startup check refuses the retired names with their replacements named, and the managed settings/modules.py then carries QS_ORGS_MODE from the module's manifest."
   - id: sa219-module-enabled-flags
     class: manual
     content_check:
@@ -887,7 +887,7 @@ steps:
     minimum: "0.89.0"
     title: "Adopt paged organization listing"
     adoption_steps:
-      - "Update the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded) so `GET /orgs/api/` returns one bare page of memberships sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` instead of the previous `{\"organizations\": [...]}` envelope; a page past the end answers `[]`. A plain update records this step once the four frontend targets verify; updating the embedded module is a required part of the same release but is not witnessed by this content check."
+      - "Update the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded) so `GET /orgs/api/` returns one bare page of memberships sized by `QS_ORGS_ORGANIZATIONS_PER_PAGE` instead of the previous `{\"organizations\": [...]}` envelope; a page past the end answers `[]`. A plain update records this step once the four frontend targets verify; updating the embedded module is a required part of the same release but is not witnessed by this content check."
       - "Compare and manually adopt the current frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, and frontend/src/components/orgs/OrgSwitcher.tsx: `useOrgs` follows pages until the empty page so no organization is lost, and both consumers read the bare array. Replace any user-owned import of the removed `OrgListResponse` payload type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`."
 
   - id: sa339b1-purge-authority-port
@@ -951,6 +951,8 @@ steps:
       targets:
         - path: "templates/base.html"
           contains: "settings.QS_SOCIAL_ENABLED"
+        - path: "templates/index.html"
+          contains: "settings.QS_ORGS_MODE"
         - path: "templates/social/link_tree.html"
           contains: "settings.QS_SOCIAL_ENABLED"
           optional: true
@@ -961,10 +963,20 @@ steps:
     title: "Adopt the QS_ module setting names"
     adoption_steps:
       - "Before regenerating, inspect `quickscale.yml`: a project created with the previous defaults persists `modules.billing.webhook_secret_env_var: QUICKSCALE_BILLING_WEBHOOK_SECRET` and `modules.notifications.webhook_secret_env_var: QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET`. Change each old default to `QS_BILLING_WEBHOOK_SECRET` / `QS_NOTIFICATIONS_WEBHOOK_SECRET`; keep a genuinely custom variable name unchanged. The manifests now reject the two old default values, so `quickscale plan`/`apply` refuse them instead of rendering a read of the retired variable."
-      - "Update the embedded analytics, billing, crm, forms, notifications, social, and storage modules (`quickscale update`, or `quickscale apply` when the modules are not embedded) and run the command against a clean tree: the manifests now declare `QS_ANALYTICS_*`, `QS_BILLING_*`, `QS_CRM_*`, `QS_FORMS_*`, `QS_NOTIFICATIONS_*`, `QS_SOCIAL_*`, and `QS_STORAGE_*`, so `settings/modules.py` carries the new names and each module's generic settings check refuses a leftover old setting with `quickscale_settings.E004`."
-      - "Compare and manually adopt the current templates/base.html and, when the project carries the fresh-generation public social pages, templates/social/link_tree.html and templates/social/embeds.html: every module setting read is now `settings.QS_SOCIAL_*` (`QS_SOCIAL_ENABLED`, `QS_SOCIAL_LINK_TREE_ENABLED`, `QS_SOCIAL_EMBEDS_ENABLED`, and the projected path settings), so a project that keeps the old attribute names renders no Social navigation and no public social page. Rebuild the frontend after the edit."
-      - "Rename the deployment environment variables in Railway, Compose, and any local `.env`: `QUICKSCALE_BILLING_*` to `QS_BILLING_*` and `QUICKSCALE_NOTIFICATIONS_*` to `QS_NOTIFICATIONS_*`. The `webhook_secret_env_var` default is now `QS_BILLING_WEBHOOK_SECRET`/`QS_NOTIFICATIONS_WEBHOOK_SECRET`, so a deployment left on the old key names boots an enabled module with empty secrets; re-set each credential under the new name."
-      - "Remove every `QUICKSCALE_ANALYTICS_*`, `QUICKSCALE_BILLING_*`, `QUICKSCALE_CRM_*`, `QUICKSCALE_FORMS_*`, `QUICKSCALE_NOTIFICATIONS_*`, `QUICKSCALE_SOCIAL_*`, and `QUICKSCALE_STORAGE_*` setting from the project's settings; the manifest no longer reads it and the generic settings check refuses it as retired. Re-run `quickscale apply` or `quickscale update` to record this step."
+      - "Update the embedded analytics, auth, billing, blog, crm, forms, listings, notifications, orgs, social, and storage modules (`quickscale update`, or `quickscale apply` when the modules are not embedded) and run the command against a clean tree: the manifests now declare `QS_ANALYTICS_*`, `QS_AUTH_*`, `QS_BILLING_*`, `QS_BLOG_*`, `QS_CRM_*`, `QS_FORMS_*`, `QS_LISTINGS_*`, `QS_NOTIFICATIONS_*`, `QS_ORGS_*`, `QS_SOCIAL_*`, and `QS_STORAGE_*`, so `settings/modules.py` carries the new names and each module's generic settings check refuses a leftover old setting with `quickscale_settings.E004`."
+      - "Compare and manually adopt the current templates/base.html, templates/index.html and, when the project carries the fresh-generation public social pages, templates/social/link_tree.html and templates/social/embeds.html: every module setting read is now `settings.QS_SOCIAL_*` (`QS_SOCIAL_ENABLED`, `QS_SOCIAL_LINK_TREE_ENABLED`, `QS_SOCIAL_EMBEDS_ENABLED`, and the projected path settings) and the shell's `owner.mode` reads `settings.QS_ORGS_MODE`, so a project that keeps the old attribute names renders no Social navigation, no public social page, or the wrong deployment mode. Rebuild the frontend after the edit."
+      - "Rename the deployment environment variables in Railway, Compose, and any local `.env`: `QUICKSCALE_BILLING_*` to `QS_BILLING_*`, `QUICKSCALE_NOTIFICATIONS_*` to `QS_NOTIFICATIONS_*`, `QUICKSCALE_BLOG_*` to `QS_BLOG_*`, `QUICKSCALE_LISTINGS_*` to `QS_LISTINGS_*`, `QUICKSCALE_ORGS_*` to `QS_ORGS_*`, and `QUICKSCALE_AUTH_*` to `QS_AUTH_*`. The `webhook_secret_env_var` default is now `QS_BILLING_WEBHOOK_SECRET`/`QS_NOTIFICATIONS_WEBHOOK_SECRET`, so a deployment left on the old key names boots an enabled module with empty secrets; re-set each credential under the new name."
+      - "Remove every `QUICKSCALE_ANALYTICS_*`, `QUICKSCALE_AUTH_*`, `QUICKSCALE_BILLING_*`, `QUICKSCALE_BLOG_*`, `QUICKSCALE_CRM_*`, `QUICKSCALE_FORMS_*`, `QUICKSCALE_LISTINGS_*`, `QUICKSCALE_NOTIFICATIONS_*`, `QUICKSCALE_ORGS_*`, `QUICKSCALE_SOCIAL_*`, and `QUICKSCALE_STORAGE_*` setting from the project's settings; the manifest no longer reads it and the generic settings check refuses it as retired. Re-run `quickscale apply` or `quickscale update` to record this step."
+
+  - id: sa373c-orgs-mode-setting
+    class: manual
+    content_check:
+      path: "templates/index.html"
+      contains: "settings.QS_ORGS_MODE"
+    minimum: "0.90.0"
+    title: "Adopt the QS_ORGS_MODE read in the React shell"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/index.html: window.__QUICKSCALE__.owner.mode reads settings.QS_ORGS_MODE, so a project that keeps the previous settings.QUICKSCALE_ORGS_MODE attribute reports the solo deployment mode in a saas installation. Rebuild the frontend after the edit."
 
   - id: sa373b-scheduled-enabled-setting
     class: informational

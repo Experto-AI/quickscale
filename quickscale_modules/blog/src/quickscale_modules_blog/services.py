@@ -40,12 +40,12 @@ from .models import BlogMediaAsset, Category, Post, Tag
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_BLOG_ENABLED``.
+    """Return whether the module is enabled by ``QS_BLOG_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_BLOG_ENABLED)
+    return bool(settings.QS_BLOG_ENABLED)
 
 
 __all__ = [
@@ -89,12 +89,12 @@ def _generated_slug_error(
 
 def _image_upload_limits() -> tuple[int, int, int, set[str]]:
     """Read the module's upload limits and allowed formats."""
-    max_upload_bytes = int(settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES)
-    max_upload_width = int(settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH)
-    max_upload_height = int(settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT)
+    max_upload_bytes = int(settings.QS_BLOG_API_UPLOAD_MAX_BYTES)
+    max_upload_width = int(settings.QS_BLOG_API_UPLOAD_MAX_WIDTH)
+    max_upload_height = int(settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT)
     allowed_formats = {
         str(image_format).upper()
-        for image_format in settings.QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS
+        for image_format in settings.QS_BLOG_API_ALLOWED_IMAGE_FORMATS
     }
     return max_upload_bytes, max_upload_width, max_upload_height, allowed_formats
 

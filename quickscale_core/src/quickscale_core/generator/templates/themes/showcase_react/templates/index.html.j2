@@ -22,7 +22,7 @@
 {% seam_module_flags %}
         },
         owner: {
-          mode: "{% if settings.QUICKSCALE_ORGS_MODE == 'saas' %}saas{% else %}solo{% endif %}",
+          mode: "{% if settings.QS_ORGS_MODE == 'saas' %}saas{% else %}solo{% endif %}",
           currentOrgSlug: {% if request.org and request.org.slug %}"{{ request.org.slug|escapejs }}"{% else %}null{% endif %}
         },
         modulePaths: {

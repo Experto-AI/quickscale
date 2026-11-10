@@ -43,10 +43,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.
-  - **Module settings use the `QS_` stem.** Analytics, billing, crm, forms, notifications,
-    social and storage read `QS_ANALYTICS_*`, `QS_BILLING_*`, `QS_CRM_*`, `QS_FORMS_*`,
-    `QS_NOTIFICATIONS_*`, `QS_SOCIAL_*` and `QS_STORAGE_*` settings and environment variables;
-    a leftover `QUICKSCALE_<MODULE>_*` setting refuses startup as retired.
+  - **Module settings use the `QS_` stem.** Analytics, auth, billing, blog, crm, forms,
+    listings, notifications, orgs, social and storage read `QS_ANALYTICS_*`, `QS_AUTH_*`,
+    `QS_BILLING_*`, `QS_BLOG_*`, `QS_CRM_*`, `QS_FORMS_*`, `QS_LISTINGS_*`,
+    `QS_NOTIFICATIONS_*`, `QS_ORGS_*`, `QS_SOCIAL_*` and `QS_STORAGE_*` settings and
+    environment variables; a leftover `QUICKSCALE_<MODULE>_*` setting refuses startup as
+    retired.
   - **Repo tooling leaves the product env-var namespace.** Runner scripts read `_QS_*`
     variables, `make test-integration JOBS=N` and `make ci CI_PARALLEL=0` replace the
     tooling `QS_*` knobs, and no tooling reads `QS_`; the shipped generator keeps its
@@ -174,7 +176,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     full document navigation through `/orgs/<slug>/select/`, which records the active organization
     before the SPA loads so flat blog, listings, and CRM content follow it.
   - **Organization lists paginate.** `GET /orgs/api/` answers one bare page of the acting user's
-    memberships, sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` with a deterministic order and
+    memberships, sized by `QS_ORGS_ORGANIZATIONS_PER_PAGE` with a deterministic order and
     an empty page past the end, and the generated theme follows pages so no organization is lost.
   - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
     that declares local and hosted contexts without the publish context, and the publish workflow

@@ -103,7 +103,7 @@ class InviteForm(forms.Form):
     """Create a pending organization invitation with deterministic validation.
 
     Beyond the duplicate checks, the organization's active pending-invitation
-    count is capped by ``QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT``; the cap
+    count is capped by ``QS_ORGS_PENDING_INVITATION_LIMIT``; the cap
     is enforced under the organization's row lock by the module service, so two
     concurrent sends cannot both pass it.
     """
