@@ -49,16 +49,15 @@ _ALL_MODULES = [
 def test_render_includes_each_modules_declared_blocks() -> None:
     content = render_project_block_content(_ALL_MODULES, package_name="demo")
 
-    assert (
-        "QUICKSCALE_MODULE_PHONY := check-tenant-isolation test-tenant-isolation"
-        in (content.make)
+    assert "QS_MODULE_PHONY := check-tenant-isolation test-tenant-isolation" in (
+        content.make
     )
-    assert "QUICKSCALE_TEST_ENV := QUICKSCALE_ALLOW_BYPASSRLS=1" in content.make
-    assert 'QUICKSCALE_ALLOW_BYPASSRLS: "1"' in content.ci_test_env
+    assert "QS_TEST_ENV := QS_ALLOW_BYPASSRLS=1" in content.make
+    assert 'QS_ALLOW_BYPASSRLS: "1"' in content.ci_test_env
     assert "check-tenant-isolation: ## Run tenant isolation conformance check" in (
         content.make
     )
-    assert "\tQUICKSCALE_REQUIRE_TENANT_ISOLATION=1 poetry run pytest" in content.make
+    assert "\tQS_REQUIRE_TENANT_ISOLATION=1 poetry run pytest" in content.make
     assert "demo.settings.local" in content.ci_steps
     assert "tenant-isolation:" in content.ci_jobs
     assert "postgres:18.6" in content.ci_jobs
@@ -157,7 +156,7 @@ def test_sync_splices_content_at_the_marker_indentation(tmp_path: Path) -> None:
     makefile = (tmp_path / MAKEFILE_RELATIVE_PATH).read_text()
     assert "check-tenant-isolation:" in makefile
     workflow = (tmp_path / CI_WORKFLOW_RELATIVE_PATH).read_text()
-    assert '        QUICKSCALE_ALLOW_BYPASSRLS: "1"' in workflow
+    assert '        QS_ALLOW_BYPASSRLS: "1"' in workflow
     assert "    - name: Run migrations" in workflow
     assert "  tenant-isolation:" in workflow
     compose = (tmp_path / COMPOSE_RELATIVE_PATH).read_text()
@@ -217,14 +216,14 @@ def test_restore_managed_region_content_preserves_outside_edits() -> None:
     baseline = (
         "USER_LINE := original\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := old\n"
+        "QS_MODULE_PHONY := old\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := original\n"
     )
     current = (
         "USER_LINE := operator-edit\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-operator-tail\n"
     )
@@ -233,8 +232,8 @@ def test_restore_managed_region_content_preserves_outside_edits() -> None:
 
     assert "USER_LINE := operator-edit" in restored
     assert "USER_TAIL := keep-operator-tail" in restored
-    assert "QUICKSCALE_MODULE_PHONY := old" in restored
-    assert "QUICKSCALE_MODULE_PHONY := new" not in restored
+    assert "QS_MODULE_PHONY := old" in restored
+    assert "QS_MODULE_PHONY := new" not in restored
 
 
 def test_restore_managed_region_content_refuses_a_marker_mismatch() -> None:

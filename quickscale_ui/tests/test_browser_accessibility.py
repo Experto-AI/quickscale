@@ -135,7 +135,9 @@ def test_dropdown_keyboard_pattern(browser, assets: Assets) -> None:
         expect(menu).to_be_visible()
         expect(trigger).to_have_attribute("aria-expanded", "true")
         expect(trigger).to_have_attribute("data-state", "open")
-        assert active_element_text(page) == "Profile"
+        page.wait_for_function(
+            "() => document.activeElement.textContent.trim() === 'Profile'"
+        )
         expect(menu.locator('[role="menuitem"]').nth(0)).to_have_attribute(
             "data-highlighted", "true"
         )
@@ -179,7 +181,9 @@ def test_dropdown_keyboard_pattern(browser, assets: Assets) -> None:
 
         trigger.press("ArrowDown")
         expect(menu).to_be_visible()
-        assert active_element_text(page) == "Profile"
+        page.wait_for_function(
+            "() => document.activeElement.textContent.trim() === 'Profile'"
+        )
         page.keyboard.press("Tab")
         expect(menu).to_be_hidden()
         assert (
@@ -379,11 +383,25 @@ COMPONENTS_TEMPLATE = "kit_components.html"
 
 
 def load_components(page: Page, assets: Assets) -> None:
-    """Render the static component page and attach the built kit stylesheet."""
+    """Render the component page and attach the built kit stylesheet and JS."""
     page.set_content(render_to_string(COMPONENTS_TEMPLATE))
     page.add_style_tag(path=str(assets.css))
     page.add_style_tag(
         content="*, *::before, *::after { transition: none !important; }"
+    )
+    page.add_script_tag(path=str(assets.js))
+    page.wait_for_function(
+        "() => document.querySelector('[data-qs-tabs]')"
+        " && document.querySelector('[data-qs-tabs]')._x_dataStack"
+    )
+
+
+def dialog_keeps_focus(page: Page) -> bool:
+    """Return whether focus stays in the open dialog or its cyclic body stop."""
+    return page.evaluate(
+        "() => { const dialog = document.getElementById('invite-dialog');"
+        " const active = document.activeElement;"
+        " return dialog.contains(active) || active === document.body; }"
     )
 
 
@@ -409,6 +427,158 @@ def test_native_choice_widgets_follow_their_keyboard_pattern(
         expect(daily).to_be_checked()
         page.keyboard.press("Space")
         expect(daily).to_be_checked()
+    finally:
+        page.close()
+
+
+def test_dialog_keyboard_pattern(browser, assets: Assets) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        trigger = page.locator(".qs-dialog-trigger")
+        dialog = page.locator("#invite-dialog")
+        expect(dialog).to_be_hidden()
+
+        trigger.focus()
+        page.keyboard.press("Enter")
+        expect(dialog).to_be_visible()
+        expect(trigger).to_have_attribute("aria-expanded", "true")
+        expect(dialog).to_have_attribute("data-state", "open")
+        assert dialog_keeps_focus(page)
+
+        for _ in range(8):
+            page.keyboard.press("Tab")
+            assert dialog_keeps_focus(page)
+
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        expect(trigger).to_have_attribute("aria-expanded", "false")
+        expect(dialog).to_have_attribute("data-state", "closed")
+        assert page.evaluate(
+            "() => document.activeElement === "
+            "document.querySelector('.qs-dialog-trigger')"
+        )
+
+        trigger.click()
+        expect(dialog).to_be_visible()
+        violations = axe_violations(page)
+        assert violations == [], json.dumps(violations, indent=2)
+    finally:
+        page.close()
+
+
+def test_tabs_keyboard_pattern(browser, assets: Assets) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        profile = page.locator("#account-tabs-profile-tab")
+        billing = page.locator("#account-tabs-billing-tab")
+        security = page.locator("#account-tabs-security-tab")
+        profile_panel = page.locator("#account-tabs-profile-panel")
+        billing_panel = page.locator("#account-tabs-billing-panel")
+
+        expect(profile).to_have_attribute("aria-selected", "true")
+        profile.focus()
+        page.keyboard.press("ArrowRight")
+        expect(billing).to_have_attribute("aria-selected", "true")
+        expect(billing).to_have_attribute("tabindex", "0")
+        expect(profile).to_have_attribute("aria-selected", "false")
+        expect(profile).to_have_attribute("tabindex", "-1")
+        expect(billing_panel).to_be_visible()
+        expect(profile_panel).to_be_hidden()
+        assert (
+            page.evaluate("() => document.activeElement.id")
+            == "account-tabs-billing-tab"
+        )
+
+        page.keyboard.press("End")
+        expect(security).to_have_attribute("aria-selected", "true")
+        page.keyboard.press("Home")
+        expect(profile).to_have_attribute("aria-selected", "true")
+        page.keyboard.press("ArrowLeft")
+        expect(security).to_have_attribute("aria-selected", "true")
+
+        billing.click()
+        expect(billing).to_have_attribute("aria-selected", "true")
+        expect(billing_panel).to_be_visible()
+        expect(profile_panel).to_be_hidden()
+    finally:
+        page.close()
+
+
+def test_toast_dismisses_and_times_out(browser, assets: Assets) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        saved = page.locator("#toast-saved")
+        expect(saved).to_be_visible()
+        background = saved.evaluate("el => getComputedStyle(el).backgroundColor")
+        assert background not in ("rgba(0, 0, 0, 0)", "transparent")
+        saved.locator(".qs-toast-close").click()
+        expect(saved).to_have_attribute("data-state", "closed")
+        expect(saved).to_be_hidden()
+
+        expect(page.locator("#toast-auto")).to_be_hidden(timeout=6000)
+    finally:
+        page.close()
+
+
+def test_avatar_falls_back_when_the_image_fails(browser, assets: Assets) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        loaded = page.locator(".qs-avatar").nth(0)
+        expect(loaded).to_have_attribute("data-state", "loaded")
+        expect(loaded).to_have_attribute("aria-label", "Ada Lovelace")
+        expect(loaded.locator(".qs-avatar-fallback")).to_be_hidden()
+
+        broken = page.locator(".qs-avatar").nth(1)
+        expect(broken).to_have_attribute("data-state", "fallback")
+        expect(broken).to_have_attribute("aria-label", "Grace Hopper")
+        expect(broken.locator(".qs-avatar-image")).to_be_hidden()
+        expect(broken.locator(".qs-avatar-fallback")).to_be_visible()
+    finally:
+        page.close()
+
+
+def test_toast_pause_survives_pointer_leave_while_focused(
+    browser, assets: Assets
+) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        toast = page.locator("#toast-auto")
+        expect(toast).to_be_visible()
+
+        toast.hover()
+        toast.locator(".qs-toast-close").focus()
+        page.mouse.move(0, 0)
+        page.wait_for_timeout(3300)
+        expect(toast).to_be_visible()
+
+        page.locator("#id_name").click()
+        expect(toast).to_be_hidden(timeout=5000)
+    finally:
+        page.close()
+
+
+def test_toast_pause_survives_focus_leave_while_hovered(
+    browser, assets: Assets
+) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        toast = page.locator("#toast-auto")
+        expect(toast).to_be_visible()
+
+        toast.hover()
+        toast.locator(".qs-toast-close").focus()
+        page.evaluate("() => document.getElementById('id_name').focus()")
+        page.wait_for_timeout(3300)
+        expect(toast).to_be_visible()
+
+        page.mouse.move(0, 0)
+        expect(toast).to_be_hidden(timeout=5000)
     finally:
         page.close()
 

@@ -207,8 +207,8 @@ def _drill_environment(
     environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
     environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
-    environment.pop("RUNTIME_DATABASE_URL", None)
-    environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
+    environment.pop("QS_RUNTIME_DB_URL", None)
+    environment.pop("QS_PRIVILEGED_COMMAND", None)
     if privileged_url is None:
         environment.pop("DATABASE_URL", None)
     else:
@@ -318,7 +318,7 @@ def _configure_production_environment(
     """Set both production URLs; no dedicated backup URL, so DATABASE_URL wins."""
     monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
     monkeypatch.setenv("DATABASE_URL", scratch["privileged_url"])
-    monkeypatch.setenv("RUNTIME_DATABASE_URL", scratch["runtime_url"])
+    monkeypatch.setenv("QS_RUNTIME_DB_URL", scratch["runtime_url"])
 
 
 def test_runtime_role_cannot_dump_a_force_rls_table(

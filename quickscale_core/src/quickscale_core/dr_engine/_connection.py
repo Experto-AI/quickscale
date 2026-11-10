@@ -34,8 +34,8 @@ from django.db import connections as _django_connections
 import quickscale_core.dr_engine.primitives as _primitives
 
 _POSTGRESQL_ENGINE = "django.db.backends.postgresql"
-_BACKUP_DATABASE_URL_ENV_VAR = "QUICKSCALE_BACKUP_DATABASE_URL"
-_DATABASE_URL_ENV_VAR = "DATABASE_URL"
+_BACKUP_DB_URL_ENV_VAR = "QUICKSCALE_BACKUP_DATABASE_URL"
+_DB_URL_ENV_VAR = "DATABASE_URL"
 
 #: The URL parameters that become Django connection ``OPTIONS``.  The one
 #: translation table in ``primitives`` owns the libpq environment variable each
@@ -84,8 +84,8 @@ def _resolve_backup_connection(
         return ResolvedBackupConnection(dict(default_settings), None, "default")
 
     for environment_variable in (
-        _BACKUP_DATABASE_URL_ENV_VAR,
-        _DATABASE_URL_ENV_VAR,
+        _BACKUP_DB_URL_ENV_VAR,
+        _DB_URL_ENV_VAR,
     ):
         database_url = _read_configuration_value(environment_variable)
         if database_url:
@@ -201,8 +201,8 @@ def _ensure_backup_connection_is_privileged(
                 f"or BYPASSRLS; role '{role_name}' has neither. Backups never "
                 "run under the restricted runtime role, which cannot dump a "
                 "FORCE-RLS table or own the objects a restore recreates. Set "
-                f"{_BACKUP_DATABASE_URL_ENV_VAR} (preferred) or "
-                f"{_DATABASE_URL_ENV_VAR} to the privileged role's connection "
+                f"{_BACKUP_DB_URL_ENV_VAR} (preferred) or "
+                f"{_DB_URL_ENV_VAR} to the privileged role's connection "
                 "string."
             )
 
@@ -214,8 +214,8 @@ def _ensure_backup_connection_is_privileged(
                     "Backup restore requires a PostgreSQL superuser or the "
                     f"owner of every table it recreates; role '{role_name}' "
                     f"does not own {not_owned_count} table(s). Set "
-                    f"{_BACKUP_DATABASE_URL_ENV_VAR} (preferred) or "
-                    f"{_DATABASE_URL_ENV_VAR} to the migration role's "
+                    f"{_BACKUP_DB_URL_ENV_VAR} (preferred) or "
+                    f"{_DB_URL_ENV_VAR} to the migration role's "
                     "connection string."
                 )
 

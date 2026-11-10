@@ -12,7 +12,7 @@ CI_WORKFLOW_RELATIVE_PATH = ".github/workflows/ci.yml"
 
 _ENV_EXAMPLE_NAME = ".env.example"
 
-_RUNTIME_DATABASE_URL_NAME = "RUNTIME_DATABASE_URL"
+_QS_RUNTIME_DB_URL_NAME = "QS_RUNTIME_DB_URL"
 
 _CI_TEST_JOB_KEY = "test"
 
@@ -87,7 +87,7 @@ def project_ci_test_environment(recipient_path: Path) -> dict[str, str]:
 
 
 def project_declared_runtime_database_url(recipient_path: Path) -> str | None:
-    """Return the project's declared host ``RUNTIME_DATABASE_URL``, if any.
+    """Return the project's declared host ``QS_RUNTIME_DB_URL``, if any.
 
     The generated ``.env.example`` documents the restricted NOSUPERUSER role
     local development connects as. Host-run verification commands run the
@@ -105,7 +105,7 @@ def project_declared_runtime_database_url(recipient_path: Path) -> str | None:
         if not stripped or stripped.startswith("#"):
             continue
         name, separator, raw = stripped.partition("=")
-        if separator and name.strip() == _RUNTIME_DATABASE_URL_NAME:
+        if separator and name.strip() == _QS_RUNTIME_DB_URL_NAME:
             declared = raw.strip().strip("'\"")
     return declared or None
 
@@ -123,5 +123,5 @@ def merge_project_verification_environment(
         environment.setdefault(name, value)
     runtime_database_url = project_declared_runtime_database_url(recipient_path)
     if runtime_database_url is not None:
-        environment.setdefault(_RUNTIME_DATABASE_URL_NAME, runtime_database_url)
+        environment.setdefault(_QS_RUNTIME_DB_URL_NAME, runtime_database_url)
     return environment

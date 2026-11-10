@@ -1261,9 +1261,7 @@ def test_single_name_template_branch_and_constant_control() -> None:
     assert checker.rule_37_module_lists(derived) == []
     envelope = replace(
         corpus,
-        core_files={
-            "generator/templates/project_name/config.j2": ("QUICKSCALE_FRONTEND_ORIGIN=example\n")
-        },
+        core_files={"generator/templates/project_name/config.j2": ("QS_FRONTEND_ORIGIN=example\n")},
     )
     assert checker.rule_37_module_lists(envelope) == []
     # The theme's declared module surface is the recorded exception.
@@ -1271,7 +1269,7 @@ def test_single_name_template_branch_and_constant_control() -> None:
         corpus,
         core_files={
             "generator/templates/themes/showcase_react/templates/index.html.j2": (
-                "QUICKSCALE_FRONTEND_ORIGIN\n"
+                "QS_FRONTEND_ORIGIN\n"
             )
         },
     )

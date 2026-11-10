@@ -14,7 +14,7 @@ The checks:
 
 1. ``check_rls_role`` — the always-on BYPASSRLS/SUPERUSER
    boot guard, with its two narrow exemptions (a sanctioned privileged
-   command, or the ``QUICKSCALE_ALLOW_BYPASSRLS=1`` escape hatch).
+   command, or the ``QS_ALLOW_BYPASSRLS=1`` escape hatch).
 2. ``check_tenant_isolation`` — warns when tenant models lack
    ``organization_id`` or the exact FORCE-RLS policy contract.
 3. ``check_model_classification`` — warns when a concrete project
@@ -126,12 +126,12 @@ _PRIVILEGED_COMMANDS: frozenset[str] = frozenset({"migrate", "createcachetable"}
 
 
 def _is_privileged_command() -> bool:
-    """Return ``True`` when ``QUICKSCALE_PRIVILEGED_COMMAND`` is set to a
+    """Return ``True`` when ``QS_PRIVILEGED_COMMAND`` is set to a
     sanctioned privileged DB command.
 
     Sanctioned values (``migrate`` and ``createcachetable``) are exempt from
     the BYPASSRLS/SUPERUSER boot guard because the generated ``start.sh``
-    sets this env var alongside ``RUNTIME_DATABASE_URL=""`` so that
+    sets this env var alongside ``QS_RUNTIME_DB_URL=""`` so that
     database DDL/DML runs under the superuser ``DATABASE_URL`` with
     ``BYPASSRLS`` (and thus also ``SUPERUSER``).  All other management
     commands and non-manage.py startup (gunicorn, WSGI) must still fail
@@ -152,13 +152,13 @@ def _is_privileged_command() -> bool:
     widened from a ``== "migrate"`` check to a
     membership test against ``_PRIVILEGED_COMMANDS`` so that
     ``createcachetable`` (and future sanctioned values) also skip the
-    boot guard without requiring the ``QUICKSCALE_ALLOW_BYPASSRLS=1``
+    boot guard without requiring the ``QS_ALLOW_BYPASSRLS=1``
     escape hatch.
 
-    For the separate ``QUICKSCALE_ALLOW_BYPASSRLS=1`` escape
+    For the separate ``QS_ALLOW_BYPASSRLS=1`` escape
     hatch see ``check_rls_role``.
     """
-    return os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND") in _PRIVILEGED_COMMANDS
+    return os.environ.get("QS_PRIVILEGED_COMMAND") in _PRIVILEGED_COMMANDS
 
 
 def check_rls_role(
@@ -170,10 +170,10 @@ def check_rls_role(
     The guard is always active (regardless of ``QS_ORGS_MODE``
     or ``DEBUG``) with two narrow exemptions:
 
-    1. ``QUICKSCALE_PRIVILEGED_COMMAND`` set to a sanctioned value
+    1. ``QS_PRIVILEGED_COMMAND`` set to a sanctioned value
        (``migrate`` or ``createcachetable``) — see
        :func:`_is_privileged_command`.
-    2. ``QUICKSCALE_ALLOW_BYPASSRLS=1`` env-var escape hatch — for
+    2. ``QS_ALLOW_BYPASSRLS=1`` env-var escape hatch — for
        intentional single-tenant/development use, never runtime serving.
 
     This module guard declares its sanctioned command set in
@@ -192,7 +192,7 @@ def check_rls_role(
     """
     # ---- Escape hatch --------------------------------------------------
     # Explicit non-serving opt-in for single-tenant/development environments.
-    if os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1":
+    if os.environ.get("QS_ALLOW_BYPASSRLS") == "1":
         return []
 
     # ---- Privileged command exemption ----------------------------------

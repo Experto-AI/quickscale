@@ -395,9 +395,7 @@ def test_quickscale_credential_default_exception_controls() -> None:
         "lacks the QUICKSCALE_DEMO_ stem" in violation
         for violation in _violations(checker.rule_1_settings_names, module)
     )
-    checker.QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS.setdefault("demo", {})[
-        "webhook_secret_env_var"
-    ] = {
+    checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.setdefault("demo", {})["webhook_secret_env_var"] = {
         "default": "QUICKSCALE_OTHER_WEBHOOK_SECRET",
         "why": "control fixture: the demo module's own shared namespace",
     }
@@ -416,12 +414,12 @@ def test_quickscale_credential_default_exception_controls() -> None:
             for violation in _violations(checker.rule_1_settings_names, drifted)
         )
     finally:
-        del checker.QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS["demo"]
+        del checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS["demo"]
 
 
 def test_recorded_credential_exceptions_are_reasoned() -> None:
     """SA263: every recorded QuickScale exception states its reason."""
-    for module_name, options in checker.QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS.items():
+    for module_name, options in checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.items():
         for option_key, entry in options.items():
             assert entry["why"].strip(), f"{module_name}.{option_key} needs a reason"
             assert entry["default"].startswith("QUICKSCALE_"), (

@@ -481,8 +481,8 @@ class TestExecuteDatabaseRestore:
         assert command[0] == sys.executable
         assert command[-2:] == ["migrate", "--noinput"]
         environment = run.call_args.kwargs["env"]
-        assert environment["QUICKSCALE_PRIVILEGED_COMMAND"] == "migrate"
-        assert environment["RUNTIME_DATABASE_URL"] == ""
+        assert environment["QS_PRIVILEGED_COMMAND"] == "migrate"
+        assert environment["QS_RUNTIME_DB_URL"] == ""
         assert environment["DATABASE_URL"] == self._PRIVILEGED_URL
         call_command.assert_called_once()
         assert call_command.call_args.args[0] == "check"
@@ -572,7 +572,7 @@ class TestExecuteDatabaseRestore:
         assert command[-2:] == ["migrate", "--noinput"]
         environment = run.call_args.kwargs["env"]
         assert "DATABASE_URL" not in environment
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" not in environment
+        assert "QS_PRIVILEGED_COMMAND" not in environment
         call_command.assert_called_once()
         assert call_command.call_args.args[0] == "check"
         assert result["migrate_message"] == "migrated in child"

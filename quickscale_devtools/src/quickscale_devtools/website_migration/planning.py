@@ -1,7 +1,10 @@
 """Website migration report planning and planned-action assembly."""
 
 from .classification import _classify_donor_files
-from .compatibility import _validate_runtime_compatibility
+from .compatibility import (
+    _validate_legacy_env_names,
+    _validate_runtime_compatibility,
+)
 from .constants import (
     DESIGN_LAYER_RELATIVE_DIR,
     DRY_RUN_REASON,
@@ -680,6 +683,7 @@ def _prepare_report_plan(report: WebsiteMigrationReport) -> None:
     _validate_fresh_first_frontend_dependency_targets(report)
     _validate_project_app_targets(report)
     _validate_design_port_targets(report)
+    _validate_legacy_env_names(report)
     _validate_identity_reconciliation(report)
     if not report.blockers:
         _build_report_planned_actions(report)

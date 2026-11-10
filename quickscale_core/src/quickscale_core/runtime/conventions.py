@@ -132,7 +132,7 @@ _RegisteredCheck = Callable[..., Sequence[CheckMessage]]
 #: happens, and it is effective only in a ``collectstatic`` invocation, so a
 #: value left in a serving environment (a Compose ``.env``, a platform
 #: variable) never bypasses the checks.  The launcher never sets it.
-_SKIP_EAGER_CHECKS_ENV_VAR = "QUICKSCALE_SKIP_MODULE_CHECKS"
+_SKIP_EAGER_CHECKS_ENV_VAR = "QS_SKIP_MODULE_CHECKS"
 
 #: The one Django command the skip is effective for.
 _SKIP_EAGER_CHECKS_COMMAND = "collectstatic"
@@ -426,7 +426,7 @@ def register_module_checks(
     checks tagged with ``app_config.label``, so ``manage.py check`` reports
     them (including warning-level messages, which do not block startup).
 
-    A one-shot ``QUICKSCALE_SKIP_MODULE_CHECKS`` naming this label (or
+    A one-shot ``QS_SKIP_MODULE_CHECKS`` naming this label (or
     ``all``) skips the eager run and only registers the callables, and only
     while the invoked command is ``collectstatic``.  The generated image build
     uses it for its credential-free ``collectstatic`` step; a skip value that

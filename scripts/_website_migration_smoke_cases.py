@@ -94,8 +94,8 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
     compatible_start_script = (recipient / "start.sh").read_text()
     with (recipient / "start.sh").open("a") as start_script:
         start_script.write(
-            "\nQUICKSCALE_PRIVILEGED_COMMAND=unsupported_migration "
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            "\nQS_PRIVILEGED_COMMAND=unsupported_migration "
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         )
     donor_before = _snapshot_tree(donor)
     recipient_before = _snapshot_tree(recipient)
@@ -123,7 +123,7 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
     (recipient / "start.sh").write_text(
         compatible_start_script
         + '\nruntime_command="${1:-migrate}"\n'
-        + 'QUICKSCALE_PRIVILEGED_COMMAND="$runtime_command" '
+        + 'QS_PRIVILEGED_COMMAND="$runtime_command" '
         + 'python manage.py "$runtime_command"\n'
     )
     donor_before = _snapshot_tree(donor)
@@ -139,7 +139,7 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
     _require(dynamic["status"] == "blocked", "fresh-first dynamic command did not block")
     _require(
         any(
-            "QUICKSCALE_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
+            "QS_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
             for blocker in dynamic["blockers"]
         ),
         f"fresh-first dynamic blocker was not actionable: {dynamic['blockers']}",

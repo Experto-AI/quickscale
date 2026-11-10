@@ -1788,7 +1788,7 @@ def test_apply_refreshes_module_project_regions(tmp_path: Path) -> None:
     workflow_text = workflow.read_text()
     assert "tenant-isolation:" in workflow_text
     assert "quickscale_orgs_check_tenant_isolation" in workflow_text
-    assert 'QUICKSCALE_ALLOW_BYPASSRLS: "1"' in workflow_text
+    assert 'QS_ALLOW_BYPASSRLS: "1"' in workflow_text
     compose = (project / COMPOSE_RELATIVE_PATH).read_text()
     assert "- STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}" in compose
     assert "- RESEND_API_KEY=${RESEND_API_KEY:-}" in compose

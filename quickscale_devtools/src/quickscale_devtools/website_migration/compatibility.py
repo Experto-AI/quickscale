@@ -29,6 +29,20 @@ import re
 from pathlib import Path
 
 
+#: Environment names retired by the QS_ core/CLI/deploy rename (SA372a).
+#: A donor settings module that still reads one of these must adopt the
+#: current contract before it is migrated; the migration never reads an old
+#: name on the project's behalf.
+_LEGACY_ENV_NAMES: tuple[str, ...] = (
+    "RUNTIME_DATABASE_URL",
+    "RUNTIME_DB_ROLE",
+    "RUNTIME_DB_PASSWORD",
+    "QUICKSCALE_PRIVILEGED_COMMAND",
+    "QUICKSCALE_NON_DB_COMMAND",
+    "QUICKSCALE_ALLOW_BYPASSRLS",
+)
+
+
 def _render_effective_launcher_text(
     report: WebsiteMigrationReport, launcher_path: Path
 ) -> str:
@@ -368,8 +382,8 @@ def _collect_launcher_command_mismatches(
 ]:
     """Collect launcher command references and every mismatch they carry."""
     referenced_commands: dict[str, set[str]] = {
-        "QUICKSCALE_PRIVILEGED_COMMAND": set(),
-        "QUICKSCALE_NON_DB_COMMAND": set(),
+        "QS_PRIVILEGED_COMMAND": set(),
+        "QS_NON_DB_COMMAND": set(),
     }
     command_sources: dict[tuple[str, str], list[Path]] = {}
     package_mismatches: list[str] = []
@@ -413,6 +427,35 @@ def _collect_launcher_command_mismatches(
         command_sources,
         launcher_command_mismatches,
         package_mismatches,
+    )
+
+
+def _validate_legacy_env_names(report: WebsiteMigrationReport) -> None:
+    """Refuse a donor settings module that still reads a retired env name.
+
+    Runs after the design-layer check, so a pre-Tailwind donor keeps its
+    earlier adoption blocker and is not masked by the later rename.
+    """
+    donor = report.donor
+    if report.blockers or donor is None:
+        return
+    settings_path = donor.package_dir / "settings" / "production.py"
+    try:
+        settings_text = settings_path.read_text()
+    except OSError as exc:
+        _record_runtime_compatibility_failure(
+            report,
+            f"Unable to read effective production settings {settings_path}: {exc}",
+        )
+        return
+    legacy_names = [name for name in _LEGACY_ENV_NAMES if name in settings_text]
+    if not legacy_names:
+        return
+    _record_runtime_compatibility_failure(
+        report,
+        f"{settings_path} still reads the retired environment names "
+        f"{', '.join(legacy_names)}. Adopt the QS_ core, CLI and deploy names "
+        "(the sa372a-env-var-rename contract step) before migrating.",
     )
 
 
@@ -465,8 +508,8 @@ def _validate_runtime_compatibility(report: WebsiteMigrationReport) -> None:
 
     detail_parts = []
     for environment_name in (
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_NON_DB_COMMAND",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_NON_DB_COMMAND",
     ):
         rendered = ", ".join(sorted(referenced_commands[environment_name])) or "(none)"
         detail_parts.append(f"{environment_name}: {rendered}")

@@ -32,7 +32,7 @@ import django
 
 def _get_source_environment() -> str:
     """Return the active QuickScale environment name with a conservative default."""
-    return os.getenv("QUICKSCALE_ENVIRONMENT", "local").strip() or "local"
+    return os.getenv("QS_ENVIRONMENT", "local").strip() or "local"
 
 
 def _get_project_slug() -> str:
@@ -222,9 +222,7 @@ def _build_release_metadata(*, captured_at: datetime) -> dict[str, Any]:
         "project_slug": _get_project_slug(),
         "source_environment": _get_source_environment(),
         "status": "ready",
-        "app_version": str(
-            getattr(_conf.settings, "QUICKSCALE_APP_VERSION", "unknown")
-        ),
+        "app_version": str(getattr(_conf.settings, "QS_APP_VERSION", "unknown")),
         "django_version": django.get_version(),
         "module_versions": _collect_module_versions(),
         "migration_hashes": _collect_module_migration_hashes(),
@@ -385,14 +383,12 @@ def _build_backup_metadata(
         "database_engine": database_engine,
         "database_name": database_name,
         "django_version": django.get_version(),
-        "environment": os.getenv("QUICKSCALE_ENVIRONMENT", "local") or "local",
+        "environment": os.getenv("QS_ENVIRONMENT", "local") or "local",
         "target_mode": target_mode,
         "module_versions": _collect_module_versions(),
         "migration_hashes": _collect_module_migration_hashes(),
         "project_migration_hashes": _collect_project_migration_hashes(),
-        "app_version": str(
-            getattr(_conf.settings, "QUICKSCALE_APP_VERSION", "unknown")
-        ),
+        "app_version": str(getattr(_conf.settings, "QS_APP_VERSION", "unknown")),
     }
     resolved_database_server_version = database_server_version
     if resolved_database_server_version is None:

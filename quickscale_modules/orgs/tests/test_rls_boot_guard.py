@@ -9,11 +9,11 @@ to fail the guard).
 The guard is always active (regardless of ``QS_ORGS_MODE`` or
 ``DEBUG``) with two narrow exemptions:
 
-1. ``QUICKSCALE_PRIVILEGED_COMMAND`` set to a sanctioned privileged
+1. ``QS_PRIVILEGED_COMMAND`` set to a sanctioned privileged
    DB command (``migrate``, ``createcachetable``) — ``start.sh`` sets
-   this env var alongside ``RUNTIME_DATABASE_URL=""`` so DDL/DML runs
+   this env var alongside ``QS_RUNTIME_DB_URL=""`` so DDL/DML runs
    under the superuser ``DATABASE_URL``.
-2. ``QUICKSCALE_ALLOW_BYPASSRLS=1`` non-serving env-var escape hatch — for
+2. ``QS_ALLOW_BYPASSRLS=1`` non-serving env-var escape hatch — for
    intentional single-tenant/development use.
 
 The module guard declares its sanctioned command set in
@@ -72,7 +72,7 @@ def _clear_escape_hatch(monkeypatch: pytest.MonkeyPatch) -> None:
     fixture clears it before every test so that tests
     exercising the guard work correctly without the env var interfering.
     """
-    monkeypatch.delenv("QUICKSCALE_ALLOW_BYPASSRLS", raising=False)
+    monkeypatch.delenv("QS_ALLOW_BYPASSRLS", raising=False)
 
 
 def _mock_postgres_connection(rolbypassrls: bool, rolsuper: bool = False) -> MagicMock:
@@ -202,18 +202,18 @@ def test_rls_guard_noop_on_sqlite(settings: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Escape hatch: QUICKSCALE_ALLOW_BYPASSRLS=1
+# Escape hatch: QS_ALLOW_BYPASSRLS=1
 # ---------------------------------------------------------------------------
 
 
 def test_rls_guard_escape_hatch_bypasses_in_saas_prod(settings: Any) -> None:
-    """Escape hatch ``QUICKSCALE_ALLOW_BYPASSRLS=1`` bypasses the guard."""
+    """Escape hatch ``QS_ALLOW_BYPASSRLS=1`` bypasses the guard."""
     settings.QS_ORGS_MODE = "saas"
     settings.DEBUG = False
 
     mock_conn = _mock_postgres_connection(rolbypassrls=True)
 
-    with patch.dict(os.environ, {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}):
+    with patch.dict(os.environ, {"QS_ALLOW_BYPASSRLS": "1"}):
         with patch("quickscale_modules_orgs.checks.connection", mock_conn):
             assert check_rls_role() == []
 
@@ -225,7 +225,7 @@ def test_rls_guard_escape_hatch_bypasses_in_solo(settings: Any) -> None:
 
     mock_conn = _mock_postgres_connection(rolbypassrls=True)
 
-    with patch.dict(os.environ, {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}):
+    with patch.dict(os.environ, {"QS_ALLOW_BYPASSRLS": "1"}):
         with patch("quickscale_modules_orgs.checks.connection", mock_conn):
             assert check_rls_role() == []
 
@@ -237,7 +237,7 @@ def test_rls_guard_escape_hatch_bypasses_with_debug(settings: Any) -> None:
 
     mock_conn = _mock_postgres_connection(rolbypassrls=True)
 
-    with patch.dict(os.environ, {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}):
+    with patch.dict(os.environ, {"QS_ALLOW_BYPASSRLS": "1"}):
         with patch("quickscale_modules_orgs.checks.connection", mock_conn):
             assert check_rls_role() == []
 
@@ -250,7 +250,7 @@ def test_rls_guard_escape_hatch_exact_value(settings: Any) -> None:
     mock_conn = _mock_postgres_connection(rolbypassrls=True)
 
     # Value "0" must NOT bypass
-    with patch.dict(os.environ, {"QUICKSCALE_ALLOW_BYPASSRLS": "0"}):
+    with patch.dict(os.environ, {"QS_ALLOW_BYPASSRLS": "0"}):
         with patch("quickscale_modules_orgs.checks.connection", mock_conn):
             messages = check_rls_role()
 
@@ -264,7 +264,7 @@ def test_rls_guard_escape_hatch_empty_value_does_not_bypass(settings: Any) -> No
 
     mock_conn = _mock_postgres_connection(rolbypassrls=True)
 
-    with patch.dict(os.environ, {"QUICKSCALE_ALLOW_BYPASSRLS": ""}):
+    with patch.dict(os.environ, {"QS_ALLOW_BYPASSRLS": ""}):
         with patch("quickscale_modules_orgs.checks.connection", mock_conn):
             messages = check_rls_role()
 
@@ -289,7 +289,7 @@ def test_rls_guard_reports_when_mode_unset(settings: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _is_privileged_command: sanctioned QUICKSCALE_PRIVILEGED_COMMAND values
+# _is_privileged_command: sanctioned QS_PRIVILEGED_COMMAND values
 # are exempt; unrecognised, empty, and non-DB vars are not
 # ---------------------------------------------------------------------------
 
@@ -300,20 +300,20 @@ def test_privileged_command_set_names_every_sanctioned_member() -> None:
 
 
 def test_is_privileged_command_true_for_migrate() -> None:
-    """``QUICKSCALE_PRIVILEGED_COMMAND=migrate`` is a sanctioned value."""
+    """``QS_PRIVILEGED_COMMAND=migrate`` is a sanctioned value."""
     with patch.dict(
         os.environ,
-        {"QUICKSCALE_PRIVILEGED_COMMAND": "migrate"},
+        {"QS_PRIVILEGED_COMMAND": "migrate"},
         clear=True,
     ):
         assert _is_privileged_command() is True
 
 
 def test_is_privileged_command_true_for_createcachetable() -> None:
-    """``QUICKSCALE_PRIVILEGED_COMMAND=createcachetable`` is now sanctioned."""
+    """``QS_PRIVILEGED_COMMAND=createcachetable`` is now sanctioned."""
     with patch.dict(
         os.environ,
-        {"QUICKSCALE_PRIVILEGED_COMMAND": "createcachetable"},
+        {"QS_PRIVILEGED_COMMAND": "createcachetable"},
         clear=True,
     ):
         assert _is_privileged_command() is True
@@ -329,7 +329,7 @@ def test_is_privileged_command_false_for_non_db_command() -> None:
     """Non-DB command env vars must NOT be exempt."""
     with patch.dict(
         os.environ,
-        {"QUICKSCALE_NON_DB_COMMAND": "collectstatic"},
+        {"QS_NON_DB_COMMAND": "collectstatic"},
         clear=True,
     ):
         assert _is_privileged_command() is False
@@ -339,31 +339,31 @@ def test_is_privileged_command_false_for_empty_privileged_command() -> None:
     """Empty string value must NOT be exempt."""
     with patch.dict(
         os.environ,
-        {"QUICKSCALE_PRIVILEGED_COMMAND": ""},
+        {"QS_PRIVILEGED_COMMAND": ""},
         clear=True,
     ):
         assert _is_privileged_command() is False
 
 
 def test_is_privileged_command_false_for_unrecognised_value() -> None:
-    """Unrecognised ``QUICKSCALE_PRIVILEGED_COMMAND`` values must NOT be
+    """Unrecognised ``QS_PRIVILEGED_COMMAND`` values must NOT be
     exempt — the set is not a catch-all escape hatch."""
     with patch.dict(
         os.environ,
-        {"QUICKSCALE_PRIVILEGED_COMMAND": "unknown_value"},
+        {"QS_PRIVILEGED_COMMAND": "unknown_value"},
         clear=True,
     ):
         assert _is_privileged_command() is False
 
 
 # ---------------------------------------------------------------------------
-# ready() lifecycle seam: sanctioned QUICKSCALE_PRIVILEGED_COMMAND values
+# ready() lifecycle seam: sanctioned QS_PRIVILEGED_COMMAND values
 # are exempt; all other commands fail-closed
 # ---------------------------------------------------------------------------
 
 
 def test_ready_skips_check_for_migration_command(settings: Any) -> None:
-    """``ready()`` must NOT raise for ``QUICKSCALE_PRIVILEGED_COMMAND=migrate``
+    """``ready()`` must NOT raise for ``QS_PRIVILEGED_COMMAND=migrate``
     even with BYPASSRLS."""
     settings.QS_ORGS_MODE = "saas"
     settings.DEBUG = False
@@ -372,7 +372,7 @@ def test_ready_skips_check_for_migration_command(settings: Any) -> None:
     with patch("quickscale_modules_orgs.checks.connection", mock_conn):
         with patch.dict(
             os.environ,
-            {"QUICKSCALE_PRIVILEGED_COMMAND": "migrate"},
+            {"QS_PRIVILEGED_COMMAND": "migrate"},
             clear=True,
         ):
             config = QuickscaleOrgsConfig(
@@ -383,7 +383,7 @@ def test_ready_skips_check_for_migration_command(settings: Any) -> None:
 
 def test_ready_skips_check_for_createcachetable_command(settings: Any) -> None:
     """``ready()`` must NOT raise for
-    ``QUICKSCALE_PRIVILEGED_COMMAND=createcachetable`` even with BYPASSRLS."""
+    ``QS_PRIVILEGED_COMMAND=createcachetable`` even with BYPASSRLS."""
     settings.QS_ORGS_MODE = "saas"
     settings.DEBUG = False
     mock_conn = _mock_postgres_connection(rolbypassrls=True)
@@ -391,7 +391,7 @@ def test_ready_skips_check_for_createcachetable_command(settings: Any) -> None:
     with patch("quickscale_modules_orgs.checks.connection", mock_conn):
         with patch.dict(
             os.environ,
-            {"QUICKSCALE_PRIVILEGED_COMMAND": "createcachetable"},
+            {"QS_PRIVILEGED_COMMAND": "createcachetable"},
             clear=True,
         ):
             config = QuickscaleOrgsConfig(
@@ -405,7 +405,7 @@ def test_ready_installs_backstops_under_privileged_command(settings: Any) -> Non
 
     ``ready()`` must still connect the last-owner ``pre_delete``
     backstop and the ``connection_created`` priming install when
-    ``QUICKSCALE_PRIVILEGED_COMMAND=migrate``.  The backstop is connected
+    ``QS_PRIVILEGED_COMMAND=migrate``.  The backstop is connected
     sender-free, so it also fires for the historical model class a data
     migration deletes through (covered by
     ``test_models.test_historical_model_delete_of_last_owner_in_multi_member_org_is_refused``).
@@ -427,7 +427,7 @@ def test_ready_installs_backstops_under_privileged_command(settings: Any) -> Non
         with patch("quickscale_modules_orgs.checks.connection", mock_conn):
             with patch.dict(
                 os.environ,
-                {"QUICKSCALE_PRIVILEGED_COMMAND": "migrate"},
+                {"QS_PRIVILEGED_COMMAND": "migrate"},
                 clear=True,
             ):
                 sys.modules.pop("quickscale_modules_orgs.receivers", None)
@@ -473,7 +473,7 @@ def test_ready_rejects_unrecognised_command_under_bypassrls(settings: Any) -> No
     with patch("quickscale_modules_orgs.checks.connection", mock_conn):
         with patch.dict(
             os.environ,
-            {"QUICKSCALE_PRIVILEGED_COMMAND": "not_a_sanctioned_command"},
+            {"QS_PRIVILEGED_COMMAND": "not_a_sanctioned_command"},
             clear=True,
         ):
             config = QuickscaleOrgsConfig(

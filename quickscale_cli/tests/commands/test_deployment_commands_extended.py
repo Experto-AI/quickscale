@@ -9,7 +9,7 @@ import quickscale_cli.commands._deploy_steps as _deploy_steps
 import click
 import pytest
 
-from quickscale_core.generator.runtime_database import RUNTIME_DB_ROLE
+from quickscale_core.generator.runtime_database import QS_RUNTIME_DB_ROLE
 
 from quickscale_cli.commands._deploy_steps import (
     _check_and_upgrade_railway_cli,
@@ -759,13 +759,13 @@ class TestRemainingHelpers:
             "myapp",
             None,
             "Postgres",
-            {"RUNTIME_DB_PASSWORD": "p@ss:/w%rd#"},
+            {"QS_RUNTIME_DB_PASSWORD": "p@ss:/w%rd#"},
         )
 
         batch_vars = mock_batch.call_args[0][0]
-        assert batch_vars["RUNTIME_DB_PASSWORD"] == "p@ss:/w%rd#"
-        url = batch_vars["RUNTIME_DATABASE_URL"]
-        assert f"postgresql://{RUNTIME_DB_ROLE}:p%40ss%3A%2Fw%25rd%23@" in url
+        assert batch_vars["QS_RUNTIME_DB_PASSWORD"] == "p@ss:/w%rd#"
+        url = batch_vars["QS_RUNTIME_DB_URL"]
+        assert f"postgresql://{QS_RUNTIME_DB_ROLE}:p%40ss%3A%2Fw%25rd%23@" in url
         assert "p@ss" not in url
 
     @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
@@ -780,11 +780,11 @@ class TestRemainingHelpers:
         _configure_env_vars_step("myapp", None, "PostgreSQL", {})
 
         batch_vars = mock_batch.call_args[0][0]
-        password = batch_vars["RUNTIME_DB_PASSWORD"]
-        assert batch_vars["RUNTIME_DB_ROLE"] == RUNTIME_DB_ROLE
+        password = batch_vars["QS_RUNTIME_DB_PASSWORD"]
+        assert batch_vars["QS_RUNTIME_DB_ROLE"] == QS_RUNTIME_DB_ROLE
         assert len(password) == 48 and all(c in "0123456789abcdef" for c in password)
-        assert batch_vars["RUNTIME_DATABASE_URL"] == (
-            f"postgresql://{RUNTIME_DB_ROLE}:{password}"
+        assert batch_vars["QS_RUNTIME_DB_URL"] == (
+            f"postgresql://{QS_RUNTIME_DB_ROLE}:{password}"
             "@${{PostgreSQL.PGHOST}}:${{PostgreSQL.PGPORT}}/${{PostgreSQL.PGDATABASE}}"
         )
         assert password not in capsys.readouterr().out
@@ -810,32 +810,54 @@ class TestRemainingHelpers:
         mock_batch.return_value = (True, [])
 
         _configure_env_vars_step(
-            "myapp", None, "Postgres", {"RUNTIME_DB_PASSWORD": "f" * 48}
+            "myapp", None, "Postgres", {"QS_RUNTIME_DB_PASSWORD": "f" * 48}
         )
 
         batch_vars = mock_batch.call_args[0][0]
-        assert batch_vars["RUNTIME_DB_PASSWORD"] == "f" * 48
-        assert f"{RUNTIME_DB_ROLE}:{'f' * 48}@" in batch_vars["RUNTIME_DATABASE_URL"]
+        assert batch_vars["QS_RUNTIME_DB_PASSWORD"] == "f" * 48
+        assert f"{QS_RUNTIME_DB_ROLE}:{'f' * 48}@" in batch_vars["QS_RUNTIME_DB_URL"]
 
     @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
     @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
     def test_configure_env_vars_leaves_operator_managed_url(
         self, mock_secret, mock_batch
     ):
-        """A hand-set RUNTIME_DATABASE_URL without the CLI password is not overwritten."""
+        """A hand-set QS_RUNTIME_DB_URL without the CLI password is not overwritten."""
         mock_secret.return_value = "secret-key"
         mock_batch.return_value = (True, [])
 
         _configure_env_vars_step(
-            "myapp", None, "Postgres", {"RUNTIME_DATABASE_URL": "postgresql://mine"}
+            "myapp", None, "Postgres", {"QS_RUNTIME_DB_URL": "postgresql://mine"}
         )
 
         batch_vars = mock_batch.call_args[0][0]
         assert not {
-            "RUNTIME_DB_ROLE",
-            "RUNTIME_DB_PASSWORD",
-            "RUNTIME_DATABASE_URL",
+            "QS_RUNTIME_DB_ROLE",
+            "QS_RUNTIME_DB_PASSWORD",
+            "QS_RUNTIME_DB_URL",
         } & set(batch_vars)
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_unmigrated_legacy_runtime_variables(
+        self, mock_secret, mock_batch
+    ):
+        """An old-only runtime-role environment is refused, never rotated."""
+        mock_secret.return_value = "secret-key"
+
+        with pytest.raises(click.ClickException, match="retired runtime-role"):
+            _configure_env_vars_step(
+                "myapp",
+                None,
+                "Postgres",
+                {
+                    "RUNTIME_DATABASE_URL": "postgresql://old",
+                    "RUNTIME_DB_ROLE": "quickscale_runtime",
+                    "RUNTIME_DB_PASSWORD": "old-password",
+                },
+            )
+
+        mock_batch.assert_not_called()
 
 
 class TestFacadePatchTargets:

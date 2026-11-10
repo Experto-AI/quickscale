@@ -691,7 +691,7 @@ less shared.
 
 | Area | What the base covers | What's missing |
 |---|---|---|
-| UI kit | Own kit, Tailwind 4, kit React components in islands | Static kit partials and their variant sync test are built; the interactive widgets and kit React components follow, with the per-widget estimate in [ui-kit-spike.md](ui-kit-spike.md) |
+| UI kit | Own kit, Tailwind 4, kit React components in islands | Kit partials, widgets and their variant sync test are built; the kit React components follow, with the per-widget estimate in [ui-kit-spike.md](ui-kit-spike.md) |
 | Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off | Cache lifetimes; when to turn it on |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |

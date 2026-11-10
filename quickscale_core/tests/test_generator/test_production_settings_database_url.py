@@ -1,4 +1,4 @@
-"""Tests for DATABASE_URL validation and RUNTIME_DATABASE_URL override in production settings template.
+"""Tests for DATABASE_URL validation and QS_RUNTIME_DB_URL override in production settings template.
 
 SA206 moved the command-mode contract into the versioned
 ``quickscale_core.runtime.settings`` facade.  The production template keeps the
@@ -101,7 +101,7 @@ class TestProductionSettingsValidation:
         template_content = _production_template_source()
         facade_content = _facade_source()
 
-        assert "QUICKSCALE_NON_DB_COMMAND" in template_content
+        assert "QS_NON_DB_COMMAND" in template_content
         assert "collectstatic" in facade_content
 
     def test_template_provides_dummy_url_for_collectstatic(self) -> None:
@@ -113,30 +113,30 @@ class TestProductionSettingsValidation:
         assert "postgresql://" in facade_content
 
     def test_template_has_runtime_database_url_override(self) -> None:
-        """Test production settings template contains RUNTIME_DATABASE_URL override logic."""
+        """Test production settings template contains QS_RUNTIME_DB_URL override logic."""
         template_content = _production_template_source()
 
-        assert "RUNTIME_DATABASE_URL" in template_content
-        assert 'config("RUNTIME_DATABASE_URL", default=None)' in template_content
+        assert "QS_RUNTIME_DB_URL" in template_content
+        assert 'config("QS_RUNTIME_DB_URL", default=None)' in template_content
         assert "conn_health_checks=True" in template_content
 
     def test_fail_closed_when_runtime_url_unset_for_serving(self) -> None:
-        """The facade raises a clear error when RUNTIME_DATABASE_URL is unset for serving."""
+        """The facade raises a clear error when QS_RUNTIME_DB_URL is unset for serving."""
         template_content = _production_template_source()
         facade_content = _facade_source()
 
-        assert "RUNTIME_DATABASE_URL is required for runtime serving" in facade_content
+        assert "QS_RUNTIME_DB_URL is required for runtime serving" in facade_content
         assert "NOSUPERUSER" in facade_content or "NOBYPASSRLS" in facade_content
         # The privileged command path must be documented
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" in template_content
+        assert "QS_PRIVILEGED_COMMAND" in template_content
 
     def test_migration_exception_preserved(self) -> None:
         """The facade preserves the migration path with DATABASE_URL."""
         template_content = _production_template_source()
         facade_content = _facade_source()
 
-        # Migration path must use QUICKSCALE_PRIVILEGED_COMMAND
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" in template_content
+        # Migration path must use QS_PRIVILEGED_COMMAND
+        assert "QS_PRIVILEGED_COMMAND" in template_content
         assert "migrate" in template_content
         assert "DATABASE_URL" in template_content
         # DATABASE_URL error message should still be present

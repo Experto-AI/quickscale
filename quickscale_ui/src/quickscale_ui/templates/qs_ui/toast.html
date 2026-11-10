@@ -1,0 +1,10 @@
+<div{% if toast_id %} id="{{ toast_id }}"{% endif %} class="qs-toast" role="{{ role }}" data-state="open" data-qs-duration="{{ duration }}" x-data="qsToast"{{ attributes }}>
+  <div>
+    <div class="qs-toast-title">{{ title }}</div>
+    {% if description %}<div class="qs-toast-description">{{ description }}</div>{% endif %}
+    {{ content }}
+  </div>
+  <button class="qs-toast-close" type="button" aria-label="{{ close_label }}" @click="dismiss">
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+  </button>
+</div>

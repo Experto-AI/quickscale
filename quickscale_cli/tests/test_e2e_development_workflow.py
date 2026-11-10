@@ -782,11 +782,11 @@ class TestDevelopmentCommandsE2E:
         app_port, frontend_port = _e2e_host_ports(self._get_free_port)
         return {
             "PORT": app_port,
-            "QUICKSCALE_FRONTEND_HOST_PORT": frontend_port,
-            "QUICKSCALE_FRONTEND_ORIGIN": f"http://127.0.0.1:{frontend_port}",
+            "QS_FRONTEND_HOST_PORT": frontend_port,
+            "QS_FRONTEND_ORIGIN": f"http://127.0.0.1:{frontend_port}",
             "_QS_E2E_CONTAINER_PREFIX": self._container_prefix(),
             "_QS_E2E_RESOURCE_SCOPE": self._container_prefix(),
-            "QUICKSCALE_RESOURCE_PREFIX": self._container_prefix(),
+            "QS_RESOURCE_PREFIX": self._container_prefix(),
             "COMPOSE_PROJECT_NAME": self._container_prefix(),
             "_QS_E2E_PROJECT_SLUG": _stable_test_project_slug(),
         }
@@ -859,8 +859,7 @@ class TestDevelopmentCommandsE2E:
             )
 
             live_token_url = (
-                f"{docker_env['QUICKSCALE_FRONTEND_ORIGIN']}"
-                "/static/frontend/src/index.css"
+                f"{docker_env['QS_FRONTEND_ORIGIN']}/static/frontend/src/index.css"
             )
             assert live_token_url in root_html
             token_css = self._wait_for_http_text(live_token_url)
@@ -941,15 +940,13 @@ class TestDevelopmentCommandsE2E:
         resource_scope = self._container_prefix()
         env = {
             "PORT": port,
-            "QUICKSCALE_FRONTEND_HOST_PORT": frontend_port,
+            "QS_FRONTEND_HOST_PORT": frontend_port,
             "_QS_E2E_CONTAINER_PREFIX": resource_scope,
             "_QS_E2E_RESOURCE_SCOPE": resource_scope,
-            "QUICKSCALE_RESOURCE_PREFIX": resource_scope,
+            "QS_RESOURCE_PREFIX": resource_scope,
             "COMPOSE_PROJECT_NAME": resource_scope,
         }
-        env["QUICKSCALE_FRONTEND_ORIGIN"] = (
-            f"http://127.0.0.1:{env['QUICKSCALE_FRONTEND_HOST_PORT']}"
-        )
+        env["QS_FRONTEND_ORIGIN"] = f"http://127.0.0.1:{env['QS_FRONTEND_HOST_PORT']}"
 
         with runner.isolated_filesystem(temp_dir=tmp_path):
             # package(default) -> theme=1(showcase_react) -> modules(skip)
@@ -1134,7 +1131,7 @@ class TestDevelopmentCommandsE2E:
             blocked_port = self._get_free_port()
             while str(blocked_port) in {
                 docker_env["PORT"],
-                docker_env["QUICKSCALE_FRONTEND_HOST_PORT"],
+                docker_env["QS_FRONTEND_HOST_PORT"],
             }:
                 blocked_port = self._get_free_port()
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
@@ -1204,11 +1201,11 @@ class TestDevelopmentCommandsE2E:
         with runner.isolated_filesystem(temp_dir=tmp_path):
             base_env = {
                 "PORT": app_port,
-                "QUICKSCALE_FRONTEND_HOST_PORT": frontend_port,
-                "QUICKSCALE_FRONTEND_ORIGIN": f"http://127.0.0.1:{frontend_port}",
+                "QS_FRONTEND_HOST_PORT": frontend_port,
+                "QS_FRONTEND_ORIGIN": f"http://127.0.0.1:{frontend_port}",
                 "_QS_E2E_CONTAINER_PREFIX": scope,
                 "_QS_E2E_RESOURCE_SCOPE": scope,
-                "QUICKSCALE_RESOURCE_PREFIX": scope,
+                "QS_RESOURCE_PREFIX": scope,
                 "COMPOSE_PROJECT_NAME": scope,
             }
             result = runner.invoke(

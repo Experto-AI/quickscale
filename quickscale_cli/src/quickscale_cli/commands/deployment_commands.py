@@ -18,7 +18,7 @@ from quickscale_cli.commands.contract_vintage import (
     record_confirmed_adoption as record_confirmed_adoption,
 )
 from quickscale_core.generator.runtime_database import (
-    RUNTIME_DB_ROLE as RUNTIME_DB_ROLE,
+    QS_RUNTIME_DB_ROLE as QS_RUNTIME_DB_ROLE,
 )
 from quickscale_core.project_state import ProjectStateManager as ProjectStateManager
 from quickscale_core.schema.state_schema import StateError as StateError
@@ -160,6 +160,9 @@ def railway(
         if app_service_exists
         else None
     )
+    # Refuse an unmigrated service before creating or linking any remote
+    # resource, so the live runtime-role password is never rotated.
+    _deploy_service_config._refuse_unmigrated_runtime_role_variables(existing_vars)
 
     # Step 5: Check for PostgreSQL service
     click.echo("\n🗄️  Setting up PostgreSQL database...")
@@ -170,6 +173,7 @@ def railway(
         click.echo(f"\n📦 Creating application service: {app_service}...")
         _deploy_steps._create_app_service_step(app_service)
         existing_vars = _deploy_service_config._existing_service_variables(app_service)
+        _deploy_service_config._refuse_unmigrated_runtime_role_variables(existing_vars)
 
     # Step 7: Link DATABASE_URL from PostgreSQL to app service
     click.echo("\n🔗 Linking DATABASE_URL to app service...")

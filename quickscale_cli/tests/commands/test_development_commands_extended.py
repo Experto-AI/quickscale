@@ -98,7 +98,7 @@ class TestVerifierComposeProjectPropagation:
     @patch("quickscale_cli.commands.development_commands.subprocess.run")
     def test_valid_marker_is_inserted_before_compose_up(self, mock_run, monkeypatch):
         monkeypatch.setenv(
-            "QUICKSCALE_VERIFY_COMPOSE_PROJECT",
+            "QS_VERIFY_COMPOSE_PROJECT",
             "qs-sa117b-" + "a" * 32,
         )
         mock_run.return_value = Mock(returncode=0)
@@ -120,7 +120,7 @@ class TestVerifierComposeProjectPropagation:
     ):
         """The marker is preserved on the build/verbose Compose route."""
         marker = "qs-sa117b-" + "b" * 32
-        monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+        monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         mock_run.return_value = Mock(returncode=0)
 
         _run_docker_compose_up(["docker", "compose"], build=True, no_cache=False)
@@ -143,9 +143,9 @@ class TestVerifierComposeProjectPropagation:
         self, mock_run, monkeypatch, marker
     ):
         if marker is None:
-            monkeypatch.delenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", raising=False)
+            monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
         else:
-            monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+            monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         mock_run.return_value = Mock(returncode=0)
 
         _run_docker_compose_up(["docker", "compose"], build=False, no_cache=False)
@@ -155,7 +155,7 @@ class TestVerifierComposeProjectPropagation:
     @patch("quickscale_cli.commands.development_commands.subprocess.run")
     def test_absent_marker_preserves_verbose_compose_argv(self, mock_run, monkeypatch):
         """No marker must leave the build/verbose Compose argv unchanged."""
-        monkeypatch.delenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", raising=False)
+        monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
         mock_run.return_value = Mock(returncode=0)
 
         _run_docker_compose_up(["docker", "compose"], build=True, no_cache=False)
@@ -263,8 +263,8 @@ class TestRunDockerExecCommand:
             "container", ["python", "manage.py", "createsuperuser"], capture=True
         )
         docker_cmd = mock_run.call_args.args[0]
-        assert "RUNTIME_DATABASE_URL=" not in docker_cmd
-        assert not any("QUICKSCALE_PRIVILEGED_COMMAND" in arg for arg in docker_cmd)
+        assert "QS_RUNTIME_DB_URL=" not in docker_cmd
+        assert not any("QS_PRIVILEGED_COMMAND" in arg for arg in docker_cmd)
 
     @patch(
         "quickscale_cli.commands.development_commands.is_interactive",
@@ -287,9 +287,9 @@ class TestRunDockerExecCommand:
             "docker",
             "exec",
             "-e",
-            "RUNTIME_DATABASE_URL=",
+            "QS_RUNTIME_DB_URL=",
             "-e",
-            "QUICKSCALE_PRIVILEGED_COMMAND=migrate",
+            "QS_PRIVILEGED_COMMAND=migrate",
         ]
 
     def test_unsanctioned_privileged_command_is_rejected(self):
@@ -313,10 +313,10 @@ class TestSuperuserExistsInBackend:
 
     @patch("subprocess.run")
     def test_banner_plus_sentinel_0_returns_false(self, mock_run):
-        """Return False when Django banner precedes QUICKSCALE_SUPERUSER=0."""
+        """Return False when Django banner precedes QS_SUPERUSER=0."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout=self._DJANGO_BANNER + "QUICKSCALE_SUPERUSER=0\n",
+            stdout=self._DJANGO_BANNER + "QS_SUPERUSER=0\n",
             stderr="",
         )
 
@@ -324,10 +324,10 @@ class TestSuperuserExistsInBackend:
 
     @patch("subprocess.run")
     def test_banner_plus_sentinel_1_returns_true(self, mock_run):
-        """Return True when Django banner precedes QUICKSCALE_SUPERUSER=1."""
+        """Return True when Django banner precedes QS_SUPERUSER=1."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout=self._DJANGO_BANNER + "QUICKSCALE_SUPERUSER=1\n",
+            stdout=self._DJANGO_BANNER + "QS_SUPERUSER=1\n",
             stderr="",
         )
 
@@ -367,7 +367,7 @@ class TestSuperuserExistsInBackend:
         """Return None when sentinel line has an unexpected value."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout="QUICKSCALE_SUPERUSER=maybe\n",
+            stdout="QS_SUPERUSER=maybe\n",
             stderr="",
         )
 
@@ -381,7 +381,7 @@ class TestSuperuserExistsInBackend:
         "from django.contrib.auth import get_user_model; "
         "import sys; "
         "exists = get_user_model().objects.filter(is_superuser=True).exists(); "
-        "print(f'QUICKSCALE_SUPERUSER={int(exists)}'); "
+        "print(f'QS_SUPERUSER={int(exists)}'); "
         "sys.exit(0)"
     )
 
@@ -395,7 +395,7 @@ class TestSuperuserExistsInBackend:
         """
         mock_run.return_value = Mock(
             returncode=0,
-            stdout="QUICKSCALE_SUPERUSER=0\n",
+            stdout="QS_SUPERUSER=0\n",
             stderr="",
         )
         _superuser_exists_in_backend("myapp-backend-1")
@@ -416,7 +416,7 @@ class TestSuperuserExistsInBackend:
         """The inline script queries get_user_model().objects.filter(is_superuser=True).exists()."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout="QUICKSCALE_SUPERUSER=0\n",
+            stdout="QS_SUPERUSER=0\n",
             stderr="",
         )
         _superuser_exists_in_backend("myapp-backend-1")
@@ -426,10 +426,10 @@ class TestSuperuserExistsInBackend:
 
     @patch("subprocess.run")
     def test_probe_script_emits_sentinel_line(self, mock_run):
-        """The inline script prints QUICKSCALE_SUPERUSER={int(exists)}."""
+        """The inline script prints QS_SUPERUSER={int(exists)}."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout="QUICKSCALE_SUPERUSER=0\n",
+            stdout="QS_SUPERUSER=0\n",
             stderr="",
         )
         _superuser_exists_in_backend("myapp-backend-1")
@@ -444,7 +444,7 @@ class TestSuperuserExistsInBackend:
         """The inline script calls sys.exit(0) unconditionally."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout="QUICKSCALE_SUPERUSER=0\n",
+            stdout="QS_SUPERUSER=0\n",
             stderr="",
         )
         _superuser_exists_in_backend("myapp-backend-1")
@@ -457,7 +457,7 @@ class TestSuperuserExistsInBackend:
         """The probe command does not pass --no-imports to manage.py shell."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout="QUICKSCALE_SUPERUSER=0\n",
+            stdout="QS_SUPERUSER=0\n",
             stderr="",
         )
         _superuser_exists_in_backend("myapp-backend-1")
@@ -470,7 +470,7 @@ class TestSuperuserExistsInBackend:
         """subprocess.run is called with capture_output=True and text=True."""
         mock_run.return_value = Mock(
             returncode=0,
-            stdout="QUICKSCALE_SUPERUSER=0\n",
+            stdout="QS_SUPERUSER=0\n",
             stderr="",
         )
         _superuser_exists_in_backend("myapp-backend-1")
@@ -493,9 +493,9 @@ class TestSuperuserExistsInBackend:
         mock_run.return_value = Mock(
             returncode=0,
             stdout=(
-                "QUICKSCALE_SUPERUSER=0\n"
+                "QS_SUPERUSER=0\n"
                 "12 objects imported automatically (use -v 2 for details).\n"
-                "QUICKSCALE_SUPERUSER=1\n"
+                "QS_SUPERUSER=1\n"
             ),
             stderr="",
         )
@@ -962,7 +962,7 @@ class TestUpCommandExtended:
         """A verifier-owned Compose name overrides the environment otherwise."""
         marker = "qs-sa117b-" + "c" * 32
         compose_environment = {"COMPOSE_PROJECT_NAME": "compose-project"}
-        monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+        monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         with (
             patch(
                 "quickscale_cli.commands.development_commands.get_compose_project_name",

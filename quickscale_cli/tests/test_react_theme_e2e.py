@@ -125,7 +125,7 @@ def _scoped_react_docker_image(repo_root: Path, resource_scope: str) -> Iterator
         yield
     finally:
         cleanup_environment = os.environ.copy()
-        cleanup_environment.pop("QUICKSCALE_BACKEND_IMAGE_DIGEST", None)
+        cleanup_environment.pop("QS_BACKEND_IMAGE_DIGEST", None)
         cleanup_result = subprocess.run(
             [
                 str(repo_root / "scripts" / "test_e2e.sh"),

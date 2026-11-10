@@ -32,8 +32,8 @@ def _reject_selector_line_continuation(
     """Reject shell line continuations on non-Dockerfile selector lines."""
     if launcher_path.name != "Dockerfile" and active_line.rstrip().endswith("\\"):
         raise ValueError(
-            f"{launcher_path}:{line_number}: QUICKSCALE_PRIVILEGED_COMMAND/"
-            "QUICKSCALE_NON_DB_COMMAND selectors must use one static literal "
+            f"{launcher_path}:{line_number}: QS_PRIVILEGED_COMMAND/"
+            "QS_NON_DB_COMMAND selectors must use one static literal "
             "assignment without shell line continuation."
         )
 
@@ -70,16 +70,16 @@ def _scan_selector_assignments(
             if assignment_name in _RUNTIME_COMMAND_NAMES:
                 selector_assignments.append((index, assignment_name, assignment_value))
                 continue
-            if "QUICKSCALE_" in assignment_name and "COMMAND" in assignment_name:
+            if "QS_" in assignment_name and "COMMAND" in assignment_name:
                 raise ValueError(
                     f"{launcher_path}:{line_number}: runtime selector {assignment_name!r} "
-                    "must use exactly QUICKSCALE_PRIVILEGED_COMMAND or "
-                    "QUICKSCALE_NON_DB_COMMAND with a static literal command."
+                    "must use exactly QS_PRIVILEGED_COMMAND or "
+                    "QS_NON_DB_COMMAND with a static literal command."
                 )
-        elif "QUICKSCALE_" in token and "COMMAND" in token:
+        elif "QS_" in token and "COMMAND" in token:
             raise ValueError(
-                f"{launcher_path}:{line_number}: QUICKSCALE_PRIVILEGED_COMMAND/"
-                "QUICKSCALE_NON_DB_COMMAND selectors must use a static literal "
+                f"{launcher_path}:{line_number}: QS_PRIVILEGED_COMMAND/"
+                "QS_NON_DB_COMMAND selectors must use a static literal "
                 "NAME=value environment assignment."
             )
     return selector_assignments
@@ -210,25 +210,25 @@ def _validate_selector_flag_rules(
     prefix_assignments: dict[str, list[str]],
 ) -> None:
     """Reject privileged and bypass flag combinations the grammar forbids."""
-    if environment_name == "QUICKSCALE_PRIVILEGED_COMMAND":
-        if prefix_assignments.get("RUNTIME_DATABASE_URL") != [""]:
+    if environment_name == "QS_PRIVILEGED_COMMAND":
+        if prefix_assignments.get("QS_RUNTIME_DB_URL") != [""]:
             raise ValueError(
                 f"{launcher_path}:{line_number}: {environment_name}={command} must blank "
-                "RUNTIME_DATABASE_URL in the same static literal environment prefix "
+                "QS_RUNTIME_DB_URL in the same static literal environment prefix "
                 "before python manage.py."
             )
-        if "QUICKSCALE_ALLOW_BYPASSRLS" in prefix_assignments:
+        if "QS_ALLOW_BYPASSRLS" in prefix_assignments:
             raise ValueError(
-                f"{launcher_path}:{line_number}: QUICKSCALE_ALLOW_BYPASSRLS is not "
+                f"{launcher_path}:{line_number}: QS_ALLOW_BYPASSRLS is not "
                 "supported for privileged commands."
             )
-    bypass_values = prefix_assignments.get("QUICKSCALE_ALLOW_BYPASSRLS")
+    bypass_values = prefix_assignments.get("QS_ALLOW_BYPASSRLS")
     if bypass_values is not None and (
-        environment_name != "QUICKSCALE_NON_DB_COMMAND" or bypass_values != ["1"]
+        environment_name != "QS_NON_DB_COMMAND" or bypass_values != ["1"]
     ):
         raise ValueError(
-            f"{launcher_path}:{line_number}: QUICKSCALE_ALLOW_BYPASSRLS=1 is only "
-            "supported with QUICKSCALE_NON_DB_COMMAND."
+            f"{launcher_path}:{line_number}: QS_ALLOW_BYPASSRLS=1 is only "
+            "supported with QS_NON_DB_COMMAND."
         )
 
 
@@ -253,24 +253,24 @@ def _parse_runtime_command_line(
     )
 
     has_selector_marker = _has_runtime_selector_marker(active_line)
-    has_bypass_marker = "QUICKSCALE_ALLOW_BYPASSRLS" in active_line
+    has_bypass_marker = "QS_ALLOW_BYPASSRLS" in active_line
     if not selector_assignments:
         if has_selector_marker:
             raise ValueError(
-                f"{launcher_path}:{line_number}: QUICKSCALE_PRIVILEGED_COMMAND/"
-                "QUICKSCALE_NON_DB_COMMAND selectors must use a supported static literal "
+                f"{launcher_path}:{line_number}: QS_PRIVILEGED_COMMAND/"
+                "QS_NON_DB_COMMAND selectors must use a supported static literal "
                 "assignment with no dynamically constructed variable name."
             )
         if has_bypass_marker:
             raise ValueError(
-                f"{launcher_path}:{line_number}: QUICKSCALE_ALLOW_BYPASSRLS is only "
-                "supported as a one-shot prefix for QUICKSCALE_NON_DB_COMMAND."
+                f"{launcher_path}:{line_number}: QS_ALLOW_BYPASSRLS is only "
+                "supported as a one-shot prefix for QS_NON_DB_COMMAND."
             )
         return None
     if len(selector_assignments) != 1:
         raise ValueError(
-            f"{launcher_path}:{line_number}: QUICKSCALE_PRIVILEGED_COMMAND and "
-            "QUICKSCALE_NON_DB_COMMAND static literal selectors are mutually exclusive "
+            f"{launcher_path}:{line_number}: QS_PRIVILEGED_COMMAND and "
+            "QS_NON_DB_COMMAND static literal selectors are mutually exclusive "
             "and may appear only once."
         )
 
@@ -324,8 +324,8 @@ def _extract_launcher_runtime_commands(
             ) from exc
 
     commands: dict[str, set[str]] = {
-        "QUICKSCALE_PRIVILEGED_COMMAND": set(),
-        "QUICKSCALE_NON_DB_COMMAND": set(),
+        "QS_PRIVILEGED_COMMAND": set(),
+        "QS_NON_DB_COMMAND": set(),
     }
     if launcher_path.name in {"start.sh", "predeploy.sh"}:
         _validate_start_sh_grammar(launcher_path, launcher_text)
@@ -354,7 +354,7 @@ def _extract_launcher_runtime_commands(
             and re.match(r"^\s*ENV\b", active_line, re.IGNORECASE) is not None
         )
         has_selector_marker = _has_runtime_selector_marker(active_line)
-        has_bypass_marker = "QUICKSCALE_ALLOW_BYPASSRLS" in active_line
+        has_bypass_marker = "QS_ALLOW_BYPASSRLS" in active_line
         if docker_env_line and (has_selector_marker or has_bypass_marker):
             raise ValueError(
                 f"{launcher_path}:{line_number}: runtime command selectors are one-shot "

@@ -987,7 +987,7 @@ def test_journal_dirty_paths_allows_only_region_changes(
     makefile.write_text(
         "USER_LINE := keep-me\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := old\n"
+        "QS_MODULE_PHONY := old\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-me-too\n"
     )
@@ -1013,7 +1013,7 @@ def test_journal_dirty_paths_allows_only_region_changes(
     makefile.write_text(
         "USER_LINE := keep-me\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-me-too\n"
     )
@@ -1022,7 +1022,7 @@ def test_journal_dirty_paths_allows_only_region_changes(
     makefile.write_text(
         "USER_LINE := changed-by-operator\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-me-too\n"
     )
@@ -1042,7 +1042,7 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
     makefile.write_text(
         "USER_LINE := original\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := old\n"
+        "QS_MODULE_PHONY := old\n"
         "# End QuickScale module make targets\n"
     )
     for command in (
@@ -1067,7 +1067,7 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
     makefile.write_text(
         "USER_LINE := committed-operator-edit\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
     )
     for command in (
@@ -1080,5 +1080,5 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
     assert _roll_back_partial_module_update(tmp_path, baseline, [], "myapp")
     restored = makefile.read_text()
     assert "USER_LINE := committed-operator-edit" in restored
-    assert "QUICKSCALE_MODULE_PHONY := old" in restored
-    assert "QUICKSCALE_MODULE_PHONY := new" not in restored
+    assert "QS_MODULE_PHONY := old" in restored
+    assert "QS_MODULE_PHONY := new" not in restored

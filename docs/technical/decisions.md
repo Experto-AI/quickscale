@@ -468,11 +468,11 @@ and a PostgreSQL 18 integration gate.
   restricted `NOBYPASSRLS NOSUPERUSER` role, in both `ci.yml` and `publish.yml`,
   with the RLS boot guard active — that restricted role *is* the tenant-isolation
   coverage. Each tenant module's `tests/settings.py` defaults to that role; `QS_<MODULE>_DB_USER` overrides it.
-- ✅ `QUICKSCALE_ALLOW_BYPASSRLS=1` is set explicitly per-suite by a developer when
+- ✅ `QS_ALLOW_BYPASSRLS=1` is set explicitly per-suite by a developer when
   a BYPASSRLS-dependent test needs it
 - ✅ Known restricted-role failures are quarantined **individually against a
   ticket**; quarantined entries are excluded from the exit code and coverage mean
-- ❌ No blanket `QUICKSCALE_ALLOW_BYPASSRLS=1` export on the unit path
+- ❌ No blanket `QS_ALLOW_BYPASSRLS=1` export on the unit path
 - ❌ Non-quarantined module-suite regressions never pass the gate
 
 Gate scopes, make targets, and role grants:
@@ -511,15 +511,15 @@ set as inline command prefixes — never as persistent environment configuration
 
 **Design:**
 
-1. **``QUICKSCALE_PRIVILEGED_COMMAND``** — Privileged DB operations that
+1. **``QS_PRIVILEGED_COMMAND``** — Privileged DB operations that
    require the superuser ``DATABASE_URL`` (``migrate`` and
    ``createcachetable``).
    The launcher sets this as an inline prefix *and* blanks
-   ``RUNTIME_DATABASE_URL=""`` so the superuser role is used for schema
+   ``QS_RUNTIME_DB_URL=""`` so the superuser role is used for schema
    changes (the runtime role has ``NOSUPERUSER``/``NOBYPASSRLS`` and cannot
    run DDL).
 
-2. **``QUICKSCALE_NON_DB_COMMAND``** — DB-free bootstrap operations
+2. **``QS_NON_DB_COMMAND``** — DB-free bootstrap operations
    (``collectstatic``, ``compilemessages``) that do not need a live
    ``DATABASE_URL``. ``production.py`` supplies a dummy ``postgresql://``
    URL when ``DATABASE_URL`` is unset, keeping the process importable
@@ -528,25 +528,25 @@ set as inline command prefixes — never as persistent environment configuration
 **Rules:**
 
 - ✅ Both variables are one-shot inline prefixes only (e.g.,
-  ``QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate``).
+  ``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate``).
   They are never exported, never set in ``.env``, never written to
   ``docker-compose.yml`` ``environment:`` blocks, never documented as
   persistent configuration, and never checked into version control.
 - ✅ They are mutually exclusive — the ``production.py`` seam raises
   ``ValueError`` if both are set simultaneously.
-- ✅ ``QUICKSCALE_PRIVILEGED_COMMAND`` requires ``RUNTIME_DATABASE_URL=""``
+- ✅ ``QS_PRIVILEGED_COMMAND`` requires ``QS_RUNTIME_DB_URL=""``
   (explicitly blank); omitting it raises ``ValueError``.
-- ✅ ``QUICKSCALE_NON_DB_COMMAND`` does not require a real ``DATABASE_URL``;
+- ✅ ``QS_NON_DB_COMMAND`` does not require a real ``DATABASE_URL``;
   a dummy URL is substituted when ``DATABASE_URL`` is absent.
 - ✅ The default serving path (neither command var set) uses
-  ``RUNTIME_DATABASE_URL`` when present, or raises ``ValueError`` (fail-closed).
+  ``QS_RUNTIME_DB_URL`` when present, or raises ``ValueError`` (fail-closed).
 
 **Implementation surface:**
 
 | Variable | Values | Set by | Connection selected |
 |---|---|---|---|
-| ``QUICKSCALE_PRIVILEGED_COMMAND`` | ``migrate``, ``createcachetable`` | ``predeploy.sh`` / ``quickscale manage`` (inline prefix) | ``DATABASE_URL`` (superuser) |
-| ``QUICKSCALE_NON_DB_COMMAND`` | ``collectstatic``, ``compilemessages`` | ``Dockerfile`` build step (inline prefix) | Dummy ``postgresql://`` URL |
+| ``QS_PRIVILEGED_COMMAND`` | ``migrate``, ``createcachetable`` | ``predeploy.sh`` / ``quickscale manage`` (inline prefix) | ``DATABASE_URL`` (superuser) |
+| ``QS_NON_DB_COMMAND`` | ``collectstatic``, ``compilemessages`` | ``Dockerfile`` build step (inline prefix) | Dummy ``postgresql://`` URL |
 
 The sanctioned privileged set is exactly the two Django built-ins above. Each of
 the four enforcing stations keeps an independent fail-closed refusal, and a
@@ -708,14 +708,14 @@ disappears or a privacy-first/EU-only default becomes policy: Plausible, then Ma
 - ✅ Module access is differentiated by credits plus ORM-backed `Plan.features` gates
 
 **RLS enforcement rule (critical):**
-- RLS enforces only when the app connects as the restricted `NOSUPERUSER/NOBYPASSRLS` runtime role selected by `RUNTIME_DATABASE_URL`
-- Generated runtime serving now fails closed when `RUNTIME_DATABASE_URL` is unset; only the named privileged command paths intentionally use the superuser `DATABASE_URL`
-- **Always-on boot guard:** `orgs.QuickscaleOrgsConfig.ready()` asserts `rolbypassrls=false AND rolsuper=false` on every boot where `QUICKSCALE_PRIVILEGED_COMMAND` is unset or set to an unrecognised value — regardless of `QS_ORGS_MODE` or `DEBUG`. Raises `ImproperlyConfigured` if the connected role has BYPASSRLS and/or SUPERUSER unless one of the two explicit exemptions applies. Its `pg_roles` read is the one deliberate database access from `ready()`: no later hook is guaranteed before a gunicorn/WSGI process serves, so the eager guard stays and Django's generic app-initialization `RuntimeWarning` is suppressed around that single read:
-  1. `QUICKSCALE_PRIVILEGED_COMMAND` set to a sanctioned privileged DB command (`migrate` or `createcachetable`) — the deployment `predeploy.sh` and `quickscale manage` unset `RUNTIME_DATABASE_URL` so these operations run under the superuser role (correct and deliberate). The two-command contract is independently declared by the `orgs` module guard (`_PRIVILEGED_COMMANDS` in `checks.py`), the `quickscale_core.runtime.settings` facade, the CLI producer, and the generated `predeploy.sh` launcher; none is a single source of truth, and all four must remain fail-closed and aligned.
-  2. `QUICKSCALE_ALLOW_BYPASSRLS=1` — non-serving environment-variable escape hatch for intentional single-tenant/development use. Generated production settings refuse it while serving; it remains a development and test allowance only.
-- `predeploy.sh` deliberately unsets `RUNTIME_DATABASE_URL` for `migrate` and `createcachetable` and runs no serving process; supplied argv exits 2 without a privileged path. `start.sh` provisions the runtime role, runs no schema work, and `runserver`/`gunicorn` must still use the restricted runtime role
-- `quickscale manage` clears `RUNTIME_DATABASE_URL` only for those two sanctioned commands; every other management command (for example `createsuperuser`) runs under the restricted runtime role, which the boot guard requires
-- Runtime-role provisioning is not a third privileged Django command: when `RUNTIME_DB_PASSWORD` is set (as `quickscale deploy railway` does), `start.sh` creates or updates the `NOSUPERUSER/NOBYPASSRLS` role with a direct superuser `DATABASE_URL` connection *before* Django boots, so the guard and the two-command contract are untouched. It refuses a role that is the superuser login or an existing superuser
+- RLS enforces only when the app connects as the restricted `NOSUPERUSER/NOBYPASSRLS` runtime role selected by `QS_RUNTIME_DB_URL`
+- Generated runtime serving now fails closed when `QS_RUNTIME_DB_URL` is unset; only the named privileged command paths intentionally use the superuser `DATABASE_URL`
+- **Always-on boot guard:** `orgs.QuickscaleOrgsConfig.ready()` asserts `rolbypassrls=false AND rolsuper=false` on every boot where `QS_PRIVILEGED_COMMAND` is unset or set to an unrecognised value — regardless of `QS_ORGS_MODE` or `DEBUG`. Raises `ImproperlyConfigured` if the connected role has BYPASSRLS and/or SUPERUSER unless one of the two explicit exemptions applies. Its `pg_roles` read is the one deliberate database access from `ready()`: no later hook is guaranteed before a gunicorn/WSGI process serves, so the eager guard stays and Django's generic app-initialization `RuntimeWarning` is suppressed around that single read:
+  1. `QS_PRIVILEGED_COMMAND` set to a sanctioned privileged DB command (`migrate` or `createcachetable`) — the deployment `predeploy.sh` and `quickscale manage` unset `QS_RUNTIME_DB_URL` so these operations run under the superuser role (correct and deliberate). The two-command contract is independently declared by the `orgs` module guard (`_PRIVILEGED_COMMANDS` in `checks.py`), the `quickscale_core.runtime.settings` facade, the CLI producer, and the generated `predeploy.sh` launcher; none is a single source of truth, and all four must remain fail-closed and aligned.
+  2. `QS_ALLOW_BYPASSRLS=1` — non-serving environment-variable escape hatch for intentional single-tenant/development use. Generated production settings refuse it while serving; it remains a development and test allowance only.
+- `predeploy.sh` deliberately unsets `QS_RUNTIME_DB_URL` for `migrate` and `createcachetable` and runs no serving process; supplied argv exits 2 without a privileged path. `start.sh` provisions the runtime role, runs no schema work, and `runserver`/`gunicorn` must still use the restricted runtime role
+- `quickscale manage` clears `QS_RUNTIME_DB_URL` only for those two sanctioned commands; every other management command (for example `createsuperuser`) runs under the restricted runtime role, which the boot guard requires
+- Runtime-role provisioning is not a third privileged Django command: when `QS_RUNTIME_DB_PASSWORD` is set (as `quickscale deploy railway` does), `start.sh` creates or updates the `NOSUPERUSER/NOBYPASSRLS` role with a direct superuser `DATABASE_URL` connection *before* Django boots, so the guard and the two-command contract are untouched. It refuses a role that is the superuser login or an existing superuser
 
 **Isolation architecture rules (permanent):**
 

@@ -4,11 +4,13 @@ Every component is rendered through a tag, never by writing the component
 classes in a module template.  Tags validate variant and size names and fail
 loudly, so a typo is a template error instead of an unstyled control.
 
-The library covers the kit v1 static components: button, badge, card, alert,
+The library covers the kit v1 component set: button, badge, card, alert,
 input, select, textarea, checkbox, radio, pagination, header, footer and the
-flash-message region, plus the spike's dropdown.  The remaining interactive
-widgets (dialog, tabs, toast, table, empty state, loading indicator, avatar,
-breadcrumb) follow the same pattern in the next step.
+flash-message region; the interactive widgets (dialog, dropdown, tabs, toast);
+and the app set (table, empty state, loading indicator, avatar, breadcrumb).
+Widgets express state through Radix's attributes (``data-state``,
+``aria-selected``, …); their keyboard behavior lives in the kit's Alpine
+components.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ ALERT_VARIANTS: Final[tuple[str, ...]] = (
 )
 ALERT_ROLES: Final[tuple[str, ...]] = ("alert", "status", "none")
 DROPDOWN_ALIGNMENTS: Final[tuple[str, ...]] = ("start", "end")
+TOAST_ROLES: Final[tuple[str, ...]] = ("status", "alert")
+TABLE_SCOPES: Final[tuple[str, ...]] = ("col", "row")
 BUTTON_TYPES: Final[tuple[str, ...]] = ("button", "submit", "reset")
 INPUT_TYPES: Final[tuple[str, ...]] = (
     "text",
@@ -138,6 +142,47 @@ COMPONENT_CONTRACTS: Final[tuple[ComponentContract, ...]] = (
     ComponentContract("footer", "footer", parts=("inner",)),
     ComponentContract("main", "main"),
     ComponentContract("messages", "messages"),
+    ComponentContract(
+        "dialog",
+        "dialog",
+        parts=(
+            "trigger",
+            "header",
+            "title",
+            "description",
+            "body",
+            "footer",
+            "close",
+        ),
+    ),
+    ComponentContract("tabs", "tabs", parts=("list", "trigger", "content")),
+    ComponentContract(
+        "toast", "toast", parts=("region", "title", "description", "close")
+    ),
+    ComponentContract(
+        "table",
+        "table",
+        parts=(
+            "wrap",
+            "caption",
+            "header",
+            "body",
+            "footer",
+            "row",
+            "head",
+            "cell",
+        ),
+    ),
+    ComponentContract(
+        "empty", "empty", parts=("icon", "title", "description", "actions")
+    ),
+    ComponentContract("loading", "loading", parts=("spinner",)),
+    ComponentContract("avatar", "avatar", parts=("image", "fallback")),
+    ComponentContract(
+        "breadcrumb",
+        "breadcrumb",
+        parts=("list", "item", "link", "page", "separator"),
+    ),
 )
 
 _CONTRACTS_BY_COMPONENT: Final[dict[str, ComponentContract]] = {
@@ -147,6 +192,7 @@ _VARIANT_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 _ATTRIBUTE_NAME = re.compile(r"^(?:hx|x)-[A-Za-z0-9_.:-]+$")
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 _DROPDOWN_IDS = itertools.count(1)
+_DIALOG_IDS = itertools.count(1)
 
 
 def configured_extra_variants() -> dict[str, tuple[str, ...]]:
@@ -285,6 +331,21 @@ def _non_negative_int(value: Any, *, tag: str, parameter: str) -> str:
     if number < 0:
         raise TemplateSyntaxError(f"{tag}: {parameter} must not be negative")
     return str(number)
+
+
+def _positive_int(value: Any, *, tag: str, parameter: str) -> str:
+    """Render an optional positive integer attribute such as ``colspan``."""
+    rendered = _non_negative_int(value, tag=tag, parameter=parameter)
+    if rendered == "0":
+        raise TemplateSyntaxError(f"{tag}: {parameter} must be positive")
+    return rendered
+
+
+def _required_content(content: str, *, tag: str) -> str:
+    """Require block content that carries the component's meaning or name."""
+    if not str(content).strip():
+        raise TemplateSyntaxError(f"{tag}: content is required")
+    return content
 
 
 def _attribute_markup(attrs: str) -> SafeString:
@@ -900,6 +961,441 @@ def qs_dropdown_item(
         href=href,
         disabled=disabled_flag,
         attributes=attributes,
+    )
+
+
+@register.simple_block_tag
+def qs_dialog(
+    content: str,
+    trigger: str = "",
+    title: str = "",
+    description: str = "",
+    id: str = "",
+    trigger_variant: str = "outline",
+    trigger_size: str = "default",
+    close_label: str = "Close",
+    attrs: str = "",
+) -> SafeString:
+    """Render a modal native ``<dialog>`` and the button that opens it.
+
+    ``showModal`` supplies the modal focus trap; the ``qsDialog`` Alpine
+    component keeps the trigger's ``aria-expanded``/``data-state`` and the
+    dialog's ``data-state`` in step and restores focus to the trigger on close.
+    The title and description render inside the dialog, so
+    ``aria-labelledby`` and ``aria-describedby`` always point at real nodes.
+    """
+    trigger = _nonempty(trigger, tag="qs_dialog", parameter="trigger")
+    title = _nonempty(title, tag="qs_dialog", parameter="title")
+    close_label = _nonempty(close_label, tag="qs_dialog", parameter="close_label")
+    variant = _variant(trigger_variant, "button", tag="qs_dialog")
+    size = _choice(
+        trigger_size, BUTTON_SIZES, tag="qs_dialog", parameter="trigger_size"
+    )
+    dialog_id = _validated_id(id, tag="qs_dialog")
+    if not dialog_id:
+        dialog_id = f"qs-dialog-{next(_DIALOG_IDS)}"
+    trigger_classes = ["qs-btn", f"qs-btn-{variant}", "qs-dialog-trigger"]
+    if size != "default":
+        trigger_classes.append(f"qs-btn-{size}")
+    return _render(
+        "qs_ui/dialog.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+        dialog_id=dialog_id,
+        trigger=trigger,
+        trigger_classes=_classes(*trigger_classes),
+        title=title,
+        description=description,
+        close_label=close_label,
+    )
+
+
+@register.simple_block_tag
+def qs_dialog_body(content: str, attrs: str = "") -> SafeString:
+    """Render the dialog's content region."""
+    return _render_part("qs_ui/dialog_body.html", "qs-dialog-body", content, attrs)
+
+
+@register.simple_block_tag
+def qs_dialog_footer(content: str, attrs: str = "") -> SafeString:
+    """Render the dialog's action row."""
+    return _render_part("qs_ui/dialog_footer.html", "qs-dialog-footer", content, attrs)
+
+
+@register.simple_block_tag
+def qs_tabs(content: str, id: str = "", attrs: str = "") -> SafeString:
+    """Render a tab set; nested triggers and panels name it through ``for_id``.
+
+    One trigger and its matching panel pass ``selected=True``; the ``qsTabs``
+    Alpine component enforces the roving tabindex afterwards.
+    """
+    tabs_id = _nonempty(id, tag="qs_tabs", parameter="id")
+    tabs_id = _validated_id(tabs_id, tag="qs_tabs")
+    return _render(
+        "qs_ui/tabs.html",
+        content=content,
+        tabs_id=tabs_id,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_tabs_list(content: str, label: str = "Tabs", attrs: str = "") -> SafeString:
+    """Render a tab set's ``role="tablist"`` container."""
+    label = _nonempty(label, tag="qs_tabs_list", parameter="label")
+    return _render(
+        "qs_ui/tabs_list.html",
+        content=content,
+        label=label,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_tabs_trigger(
+    content: str,
+    for_id: str = "",
+    target: str = "",
+    selected: Any = False,
+    attrs: str = "",
+) -> SafeString:
+    """Render one tab button for the tab set named by ``for_id``."""
+    tabset_id = _validated_id(
+        _nonempty(for_id, tag="qs_tabs_trigger", parameter="for_id"),
+        tag="qs_tabs_trigger",
+    )
+    tab_target = _validated_id(
+        _nonempty(target, tag="qs_tabs_trigger", parameter="target"),
+        tag="qs_tabs_trigger",
+    )
+    return _render(
+        "qs_ui/tabs_trigger.html",
+        content=_required_content(content, tag="qs_tabs_trigger"),
+        tab_id=f"{tabset_id}-{tab_target}-tab",
+        panel_id=f"{tabset_id}-{tab_target}-panel",
+        target=tab_target,
+        selected=_truthy(selected),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_tabs_content(
+    content: str,
+    for_id: str = "",
+    target: str = "",
+    selected: Any = False,
+    attrs: str = "",
+) -> SafeString:
+    """Render one ``role="tabpanel"`` for the tab set named by ``for_id``."""
+    tabset_id = _validated_id(
+        _nonempty(for_id, tag="qs_tabs_content", parameter="for_id"),
+        tag="qs_tabs_content",
+    )
+    tab_target = _validated_id(
+        _nonempty(target, tag="qs_tabs_content", parameter="target"),
+        tag="qs_tabs_content",
+    )
+    return _render(
+        "qs_ui/tabs_content.html",
+        content=content,
+        tab_id=f"{tabset_id}-{tab_target}-tab",
+        panel_id=f"{tabset_id}-{tab_target}-panel",
+        selected=_truthy(selected),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_toast_region(
+    content: str,
+    label: str = "Notifications",
+    attrs: str = "",
+) -> SafeString:
+    """Render the fixed region that holds toast notifications."""
+    label = _nonempty(label, tag="qs_toast_region", parameter="label")
+    return _render(
+        "qs_ui/toast_region.html",
+        content=content,
+        label=label,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_toast(
+    content: str,
+    title: str = "",
+    description: str = "",
+    role: str = "status",
+    duration: Any = 5000,
+    close_label: str = "Dismiss",
+    id: str = "",
+    attrs: str = "",
+) -> SafeString:
+    """Render one toast with a live role, a dismiss button and a timeout.
+
+    ``duration`` is milliseconds before the toast dismisses itself; ``0`` keeps
+    it until the reader dismisses it.  The ``qsToast`` Alpine component pauses
+    the countdown while the toast has pointer or keyboard focus.
+    """
+    title = _nonempty(title, tag="qs_toast", parameter="title")
+    close_label = _nonempty(close_label, tag="qs_toast", parameter="close_label")
+    role_name = _choice(role, TOAST_ROLES, tag="qs_toast", parameter="role")
+    duration_value = _non_negative_int(duration, tag="qs_toast", parameter="duration")
+    return _render(
+        "qs_ui/toast.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+        toast_id=_validated_id(id, tag="qs_toast"),
+        title=title,
+        description=description,
+        role=role_name,
+        duration=duration_value,
+        close_label=close_label,
+    )
+
+
+@register.simple_block_tag
+def qs_table(content: str, caption: str = "", attrs: str = "") -> SafeString:
+    """Render a table inside the kit's horizontal-scroll wrapper."""
+    return _render(
+        "qs_ui/table.html",
+        content=content,
+        caption=caption,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_table_header(content: str, attrs: str = "") -> SafeString:
+    """Render a table head section."""
+    return _render(
+        "qs_ui/table_header.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_table_body(content: str, attrs: str = "") -> SafeString:
+    """Render a table body section."""
+    return _render(
+        "qs_ui/table_body.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_table_footer(content: str, attrs: str = "") -> SafeString:
+    """Render a table footer section."""
+    return _render(
+        "qs_ui/table_footer.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_table_row(
+    content: str,
+    selected: Any = False,
+    attrs: str = "",
+) -> SafeString:
+    """Render one table row; ``selected`` sets Radix's selected state."""
+    return _render(
+        "qs_ui/table_row.html",
+        content=content,
+        selected=_truthy(selected),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_table_head(
+    content: str,
+    scope: str = "col",
+    colspan: Any = "",
+    rowspan: Any = "",
+    attrs: str = "",
+) -> SafeString:
+    """Render one table header cell with its scope and optional spans."""
+    scope_name = _choice(scope, TABLE_SCOPES, tag="qs_table_head", parameter="scope")
+    return _render(
+        "qs_ui/table_head.html",
+        content=content,
+        scope=scope_name,
+        colspan=_positive_int(colspan, tag="qs_table_head", parameter="colspan"),
+        rowspan=_positive_int(rowspan, tag="qs_table_head", parameter="rowspan"),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_table_cell(
+    content: str,
+    colspan: Any = "",
+    rowspan: Any = "",
+    attrs: str = "",
+) -> SafeString:
+    """Render one table data cell with optional spans."""
+    return _render(
+        "qs_ui/table_cell.html",
+        content=content,
+        colspan=_positive_int(colspan, tag="qs_table_cell", parameter="colspan"),
+        rowspan=_positive_int(rowspan, tag="qs_table_cell", parameter="rowspan"),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_empty(content: str, attrs: str = "") -> SafeString:
+    """Render an empty-state container."""
+    return _render(
+        "qs_ui/empty.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_empty_icon(content: str, attrs: str = "") -> SafeString:
+    """Render the decorative icon circle in an empty state."""
+    return _render(
+        "qs_ui/empty_icon.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_empty_title(content: str, attrs: str = "") -> SafeString:
+    """Render an empty state's title."""
+    return _render(
+        "qs_ui/empty_title.html",
+        content=_required_content(content, tag="qs_empty_title"),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_empty_description(content: str, attrs: str = "") -> SafeString:
+    """Render an empty state's explanation."""
+    return _render(
+        "qs_ui/empty_description.html",
+        content=_required_content(content, tag="qs_empty_description"),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_empty_actions(content: str, attrs: str = "") -> SafeString:
+    """Render an empty state's action row."""
+    return _render(
+        "qs_ui/empty_actions.html",
+        content=content,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_tag
+def qs_loading(
+    label: str = "Loading",
+    htmx: Any = False,
+    attrs: str = "",
+) -> SafeString:
+    """Render a status spinner; ``htmx`` adds htmx's ``htmx-indicator`` hook."""
+    label = _nonempty(label, tag="qs_loading", parameter="label")
+    classes = ["qs-loading"]
+    if _truthy(htmx):
+        classes.append("htmx-indicator")
+    return _render(
+        "qs_ui/loading.html",
+        label=label,
+        classes=_classes(*classes),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_tag
+def qs_avatar(
+    src: str = "",
+    alt: str = "",
+    initials: str = "",
+    label: str = "",
+    attrs: str = "",
+) -> SafeString:
+    """Render an avatar image with an initials fallback.
+
+    ``qsAvatar`` swaps in the fallback when the image fails to load.  When
+    ``src`` is set, ``alt`` or ``label`` must name the image; the same name is
+    carried on the avatar element, so it survives the image failure.  ``label``
+    makes the whole avatar a single ``role="img"`` announcement.
+    """
+    initials = _nonempty(initials, tag="qs_avatar", parameter="initials")
+    label = str(label).strip()
+    alt = str(alt).strip()
+    if src and not alt and not label:
+        raise TemplateSyntaxError("qs_avatar: alt or label is required when src is set")
+    return _render(
+        "qs_ui/avatar.html",
+        src=src,
+        initials=initials,
+        aria_label=label or alt,
+        state="loaded" if src else "fallback",
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_breadcrumb(
+    content: str,
+    label: str = "Breadcrumb",
+    attrs: str = "",
+) -> SafeString:
+    """Render a breadcrumb navigation landmark around its list."""
+    label = _nonempty(label, tag="qs_breadcrumb", parameter="label")
+    return _render(
+        "qs_ui/breadcrumb.html",
+        content=content,
+        label=label,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_breadcrumb_link(
+    content: str,
+    href: str = "",
+    attrs: str = "",
+) -> SafeString:
+    """Render one breadcrumb link item."""
+    href = _nonempty(href, tag="qs_breadcrumb_link", parameter="href")
+    return _render(
+        "qs_ui/breadcrumb_link.html",
+        content=_required_content(content, tag="qs_breadcrumb_link"),
+        href=href,
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_breadcrumb_page(content: str, attrs: str = "") -> SafeString:
+    """Render the current page as the breadcrumb's ``aria-current`` item."""
+    return _render(
+        "qs_ui/breadcrumb_page.html",
+        content=_required_content(content, tag="qs_breadcrumb_page"),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_tag
+def qs_breadcrumb_separator(attrs: str = "") -> SafeString:
+    """Render the decorative separator between breadcrumb items."""
+    return _render(
+        "qs_ui/breadcrumb_separator.html",
+        attributes=_attribute_markup(attrs),
     )
 
 

@@ -561,18 +561,26 @@ VERIFICATION_COMMAND_TIMEOUT_SECONDS = 600
 RECIPIENT_SERVICES_CONTAINER_DATABASE_PORT = 5432
 RECIPIENT_SERVICES_COMPOSE_DB_UP_ARGV = ("up", "-d", "db")
 RECIPIENT_SERVICES_COMPOSE_DOWN_ARGV = ("down", "--remove-orphans", "--volumes")
-RECIPIENT_SERVICES_PREFIX_ENV = "QUICKSCALE_RESOURCE_PREFIX"
+RECIPIENT_SERVICES_PREFIX_ENV = "QS_RESOURCE_PREFIX"
 RECIPIENT_SERVICES_TIMEOUT_SECONDS = 1800
 RECIPIENT_SERVICES_READY_TIMEOUT_SECONDS = 1800
 RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS = 300
 
 
-_RUNTIME_COMMAND_NAMES = frozenset(
-    {"QUICKSCALE_PRIVILEGED_COMMAND", "QUICKSCALE_NON_DB_COMMAND"}
+_RUNTIME_COMMAND_NAMES = frozenset({"QS_PRIVILEGED_COMMAND", "QS_NON_DB_COMMAND"})
+
+#: Environment reads the migration accepts while rewriting a pre-facade donor.
+#: The legacy names are input-only; the rendered block always uses QS_ names.
+_RUNTIME_URL_READ_NAMES = ("RUNTIME_DATABASE_URL", "QS_RUNTIME_DB_URL", "DATABASE_URL")
+_COMMAND_SELECTOR_READ_NAMES = (
+    "QUICKSCALE_PRIVILEGED_COMMAND",
+    "QS_PRIVILEGED_COMMAND",
+    "QUICKSCALE_NON_DB_COMMAND",
+    "QS_NON_DB_COMMAND",
 )
 
 
-_RUNTIME_COMMAND_MARKER = re.compile(r"QUICKSCALE_.*_COMMAND")
+_RUNTIME_COMMAND_MARKER = re.compile(r"QS_.*_COMMAND")
 
 
 _DYNAMIC_RUNTIME_COMMAND_MARKER = re.compile(r"\$[^\s=]*_COMMAND")
@@ -601,20 +609,20 @@ _GUNICORN_SHELL_WORD = "gunicorn"
 
 
 _REQUIRED_RUNTIME_COMMANDS: dict[str, frozenset[str]] = {
-    "QUICKSCALE_PRIVILEGED_COMMAND": frozenset({"migrate", "createcachetable"}),
-    "QUICKSCALE_NON_DB_COMMAND": frozenset({"collectstatic"}),
+    "QS_PRIVILEGED_COMMAND": frozenset({"migrate", "createcachetable"}),
+    "QS_NON_DB_COMMAND": frozenset({"collectstatic"}),
 }
 
 
 _UNCONDITIONAL_RUNTIME_COMMANDS: dict[str, frozenset[str]] = {
-    "QUICKSCALE_PRIVILEGED_COMMAND": frozenset({"migrate"}),
-    "QUICKSCALE_NON_DB_COMMAND": frozenset({"collectstatic"}),
+    "QS_PRIVILEGED_COMMAND": frozenset({"migrate"}),
+    "QS_NON_DB_COMMAND": frozenset({"collectstatic"}),
 }
 
 
 _RUNTIME_COMMAND_LAUNCHERS = {
-    "QUICKSCALE_PRIVILEGED_COMMAND": "predeploy.sh",
-    "QUICKSCALE_NON_DB_COMMAND": "Dockerfile",
+    "QS_PRIVILEGED_COMMAND": "predeploy.sh",
+    "QS_NON_DB_COMMAND": "Dockerfile",
 }
 
 

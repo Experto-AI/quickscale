@@ -115,7 +115,7 @@ CASE_BUILDERS = {
     "boot_guard": lambda: _corpus(
         _with_files(
             _golden_module("orgs"),
-            checks='import os\n\nBYPASS = os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS")\n',
+            checks='import os\n\nBYPASS = os.environ.get("QS_ALLOW_BYPASSRLS")\n',
         )
     ),
     "required_specifier": lambda: _corpus(

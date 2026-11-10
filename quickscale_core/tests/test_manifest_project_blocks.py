@@ -64,9 +64,9 @@ project_blocks:
       recipe:
         - "poetry run python manage.py check"
   make_test_env:
-    QUICKSCALE_ALLOW_BYPASSRLS: "1"
+    QS_ALLOW_BYPASSRLS: "1"
   ci_test_env:
-    QUICKSCALE_ALLOW_BYPASSRLS: "1"
+    QS_ALLOW_BYPASSRLS: "1"
   compose_env:
     - api_key_env_var
   ci_steps: |
@@ -84,7 +84,7 @@ project_blocks:
     assert manifest.project_blocks.make_targets[0].recipe == (
         "poetry run python manage.py check",
     )
-    assert manifest.project_blocks.make_test_env == {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}
+    assert manifest.project_blocks.make_test_env == {"QS_ALLOW_BYPASSRLS": "1"}
     assert manifest.project_blocks.compose_env == ("api_key_env_var",)
     assert "make check-demo" in (manifest.project_blocks.ci_steps or "")
     assert "demo:" in (manifest.project_blocks.ci_jobs or "")
@@ -154,7 +154,7 @@ def test_make_test_env_value_must_be_one_shell_value() -> None:
             """
 project_blocks:
   make_test_env:
-    QUICKSCALE_ALLOW_BYPASSRLS: "1 && rm -rf /"
+    QS_ALLOW_BYPASSRLS: "1 && rm -rf /"
 """
         )
 
@@ -165,7 +165,7 @@ def test_ci_test_env_value_must_be_yaml_safe() -> None:
             """
 project_blocks:
   ci_test_env:
-    QUICKSCALE_ALLOW_BYPASSRLS: "1 && rm -rf /"
+    QS_ALLOW_BYPASSRLS: "1 && rm -rf /"
 """
         )
 
@@ -221,8 +221,8 @@ def test_shipped_manifests_declare_the_expected_blocks() -> None:
         "check-tenant-isolation",
         "test-tenant-isolation",
     }
-    assert orgs.project_blocks.make_test_env == {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}
-    assert orgs.project_blocks.ci_test_env == {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}
+    assert orgs.project_blocks.make_test_env == {"QS_ALLOW_BYPASSRLS": "1"}
+    assert orgs.project_blocks.ci_test_env == {"QS_ALLOW_BYPASSRLS": "1"}
     assert "tenant-isolation:" in (orgs.project_blocks.ci_jobs or "")
 
     notifications = load_manifest(

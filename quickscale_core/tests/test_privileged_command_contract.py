@@ -56,12 +56,10 @@ def test_launchers_name_exact_reduced_set() -> None:
         ROOT / "quickscale_core/src/quickscale_core/generator/templates/start.sh.j2"
     ).read_text()
 
-    observed = frozenset(
-        re.findall(r"QUICKSCALE_PRIVILEGED_COMMAND=([a-z_]+)", predeploy)
-    )
+    observed = frozenset(re.findall(r"QS_PRIVILEGED_COMMAND=([a-z_]+)", predeploy))
 
     assert observed == EXPECTED_PRIVILEGED_COMMANDS
-    assert "QUICKSCALE_PRIVILEGED_COMMAND" not in start_sh
+    assert "QS_PRIVILEGED_COMMAND" not in start_sh
 
 
 @pytest.mark.parametrize("launcher_name", ["start.sh", "predeploy.sh"])

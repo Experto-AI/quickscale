@@ -189,15 +189,15 @@ Railway requires DATABASE_URL to connect to PostgreSQL.
 **Solution**: Follow the steps above to link PostgreSQL service to your app service.
 
 **Note**: ``collectstatic`` during Docker build doesn't need ``DATABASE_URL``. The
-Dockerfile invokes it with ``QUICKSCALE_NON_DB_COMMAND=collectstatic`` (a one-shot
+Dockerfile invokes it with ``QS_NON_DB_COMMAND=collectstatic`` (a one-shot
 inline prefix — never persistent environment configuration), and the production
 settings seam supplies a dummy ``postgresql://`` connection when the real
 ``DATABASE_URL`` is absent. The ``DATABASE_URL``-required error only occurs when
 running migrations or serving requests.
 
 **Error: `ImproperlyConfigured: The connected PostgreSQL role has BYPASSRLS...`**:
-This error from the RLS boot guard means ``RUNTIME_DATABASE_URL`` is either unset
-or points to a superuser role. The production settings select ``RUNTIME_DATABASE_URL``
+This error from the RLS boot guard means ``QS_RUNTIME_DB_URL`` is either unset
+or points to a superuser role. The production settings select ``QS_RUNTIME_DB_URL``
 when serving requests; if it is missing or points to the superuser role, the boot
 guard in the orgs module raises ``ImproperlyConfigured``.
 
@@ -205,9 +205,9 @@ guard in the orgs module raises ``ImproperlyConfigured``.
 [Runtime Role Setup — Manual](railway.md#manual) for a hand-managed role. If the log shows the runtime role
 step failing, check that ``DATABASE_URL`` is linked to the superuser PostgreSQL service. The guard has two narrow
 exemptions:
-1. ``QUICKSCALE_PRIVILEGED_COMMAND`` set to a sanctioned DB command (``migrate``,
+1. ``QS_PRIVILEGED_COMMAND`` set to a sanctioned DB command (``migrate``,
    ``createcachetable``) — used by ``predeploy.sh`` for one-shot privileged operations.
-2. ``QUICKSCALE_ALLOW_BYPASSRLS=1`` — non-serving escape hatch for development/test only. It must
+2. ``QS_ALLOW_BYPASSRLS=1`` — non-serving escape hatch for development/test only. It must
    never be set persistently or used while serving production requests.
 
 **Other database issues**:

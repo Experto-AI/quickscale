@@ -339,7 +339,7 @@ def test_generated_shell_loads_the_react_token_source() -> None:
     assert "--radius:" in token_source
     assert '@import "../design/tokens.css"' in entry
     assert "frontend/assets/index.css" in shell
-    assert "settings.QUICKSCALE_FRONTEND_ORIGIN" in shell
+    assert "settings.QS_FRONTEND_ORIGIN" in shell
     assert "{% if settings.DEBUG %}" in shell
     assert "color: var(--foreground);" in shell
     assert "color-mix(in oklab, var(--destructive)" in shell
@@ -378,7 +378,7 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
     assert "tailwindcss()" in vite_config
     assert "{% if settings.DEBUG %}" in shell
     live_token_href = (
-        "{{ settings.QUICKSCALE_FRONTEND_ORIGIN|default:'http://localhost:5173' }}"
+        "{{ settings.QS_FRONTEND_ORIGIN|default:'http://localhost:5173' }}"
         "/static/frontend/src/index.css"
     )
     assert live_token_href in shell
@@ -386,21 +386,21 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
     assert "{% if settings.DEBUG %}" in react_host
     assert "def _quickscale_validate_frontend_host_port" in local_settings
     assert (
-        "QUICKSCALE_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port("
+        "QS_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port("
         in local_settings
     )
-    assert 'config("QUICKSCALE_FRONTEND_ORIGIN", default="")' in local_settings
+    assert 'config("QS_FRONTEND_ORIGIN", default="")' in local_settings
     assert "def _quickscale_validate_frontend_origin" in local_settings
     assert "must be a canonical HTTP(S) origin" in local_settings
-    assert 'f"http://localhost:{QUICKSCALE_FRONTEND_HOST_PORT}"' in local_settings
+    assert 'f"http://localhost:{QS_FRONTEND_HOST_PORT}"' in local_settings
     assert "{% static 'frontend/assets/index.css' %}" in shell
     assert "{% static 'frontend/assets/index.css' %}" in react_host
     assert "base: '/static/frontend/'" in vite_config
     assert "port: 5173" in vite_config
     assert "strictPort: true" in vite_config
-    assert "QUICKSCALE_FRONTEND_HOST_PORT" in vite_config
+    assert "QS_FRONTEND_HOST_PORT" in vite_config
     assert "http://localhost:${frontendHostPort}" in vite_config
-    assert "QUICKSCALE_FRONTEND_ORIGIN" in vite_config
+    assert "QS_FRONTEND_ORIGIN" in vite_config
     assert "allowedHosts: frontendAllowedHosts" in vite_config
     assert "name: 'quickscale-exact-host'" in vite_config
     assert "server.middlewares.use" in vite_config
@@ -418,19 +418,10 @@ def test_generated_debug_workflows_keep_vite_available(
 
     assert "corepack pnpm run build && corepack pnpm run dev --host 0.0.0.0" in compose
     assert "--config.fetch-retries=5" in compose
-    assert '"${QUICKSCALE_FRONTEND_HOST_PORT:-5173}:5173"' in compose
-    assert (
-        compose.count(
-            "QUICKSCALE_FRONTEND_HOST_PORT=${QUICKSCALE_FRONTEND_HOST_PORT:-5173}"
-        )
-        == 2
-    )
-    assert (
-        compose.count("QUICKSCALE_FRONTEND_ORIGIN=${QUICKSCALE_FRONTEND_ORIGIN:-}") == 2
-    )
-    assert (
-        "process.env.QUICKSCALE_FRONTEND_ORIGIN||('http://localhost:'+port)" in compose
-    )
+    assert '"${QS_FRONTEND_HOST_PORT:-5173}:5173"' in compose
+    assert compose.count("QS_FRONTEND_HOST_PORT=${QS_FRONTEND_HOST_PORT:-5173}") == 2
+    assert compose.count("QS_FRONTEND_ORIGIN=${QS_FRONTEND_ORIGIN:-}") == 2
+    assert "process.env.QS_FRONTEND_ORIGIN||('http://localhost:'+port)" in compose
     assert "headers:{Host:host}" in compose
     assert "path:'/static/frontend/src/index.css'" in compose
     assert "retries: 120" in compose
@@ -507,7 +498,7 @@ def test_generated_react_hosts_do_not_override_the_shell_token_stylesheet(
 ) -> None:
     templates = generated_project_path / "templates"
     live_token_href = (
-        "{{ settings.QUICKSCALE_FRONTEND_ORIGIN|default:'http://localhost:5173' }}"
+        "{{ settings.QS_FRONTEND_ORIGIN|default:'http://localhost:5173' }}"
         "/static/frontend/src/index.css"
     )
 

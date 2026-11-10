@@ -118,9 +118,7 @@ def test_known_vendor_defaults_are_bound_to_each_declaration() -> None:
 def test_reasoned_exception_defaults_remain_exact() -> None:
     corpus = checker.load_corpus(Path(__file__).resolve().parents[2])
     for module in corpus.modules:
-        for key, entry in checker.QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS.get(
-            module.name, {}
-        ).items():
+        for key, entry in checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.get(module.name, {}).items():
             assert entry["why"].strip()
             assert _violations(checker.rule_1_settings_names, module) == []
             changed = copy.deepcopy(module.manifest)

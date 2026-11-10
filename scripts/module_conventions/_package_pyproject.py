@@ -94,14 +94,14 @@ PYPROJECT_TEMPLATE_PYTEST: dict[str, object] = {
 #: edit and no suite can use a marker it never declared.
 PYPROJECT_TEMPLATE_MARKERS = (
     "bypass_rls: test requires BYPASSRLS database privilege (superuser / migration DDL). "
-    "Deselected unless QUICKSCALE_ALLOW_BYPASSRLS is exactly 1.",
+    "Deselected unless QS_ALLOW_BYPASSRLS is exactly 1.",
     "e2e: End-to-end integration tests that exercise the full user workflow",
     "isolation: cross-tenant isolation tests (roadmap Finding 14 / F11 rollout)",
 )
 
 #: The same block after the core env-var rename (SA372) reaches the pyprojects.
 PYPROJECT_RENAMED_MARKERS = tuple(
-    marker.replace("QUICKSCALE_ALLOW_BYPASSRLS", "QS_ALLOW_BYPASSRLS")
+    marker.replace("QS_ALLOW_BYPASSRLS", "QS_ALLOW_BYPASSRLS")
     for marker in PYPROJECT_TEMPLATE_MARKERS
 )
 

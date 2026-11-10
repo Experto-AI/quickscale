@@ -49,7 +49,7 @@ def _validate_unmarked_manage_command(
     if _has_dynamic_env_assignment_name(launcher_path, line_number, active_line):
         raise ValueError(
             f"{launcher_path}:{line_number}: unable to verify a static literal "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND selector "
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND selector "
             "because the manage.py environment prefix uses shell construction."
         )
 
@@ -59,7 +59,7 @@ def _validate_unmarked_manage_command(
         if command in selector_commands:
             raise ValueError(
                 f"{launcher_path}:{line_number}: python manage.py {command} must use "
-                "its required one-shot QUICKSCALE_*_COMMAND environment prefix."
+                "its required one-shot QS_*_COMMAND environment prefix."
             )
 
 
@@ -176,8 +176,8 @@ def _validate_start_sh_command_substitutions(
         if logical_line.startswith("$((", start):
             raise ValueError(
                 f"{launcher_path}:{line_number}: shell arithmetic expansion is outside "
-                "the static literal start.sh grammar for QUICKSCALE_PRIVILEGED_COMMAND/"
-                "QUICKSCALE_NON_DB_COMMAND validation."
+                "the static literal start.sh grammar for QS_PRIVILEGED_COMMAND/"
+                "QS_NON_DB_COMMAND validation."
             )
         depth = 1
         index = start + 2
@@ -199,7 +199,7 @@ def _validate_start_sh_command_substitutions(
             raise ValueError(
                 f"{launcher_path}:{line_number}: command substitution {command!r} is "
                 "outside the static literal start.sh grammar for "
-                "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation."
+                "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
             )
         cursor = index
 
@@ -233,7 +233,7 @@ def _start_sh_segments(
                 raise ValueError(
                     f"{launcher_path}:{line_number}: shell operator {token!r} is "
                     "outside the static literal start.sh grammar for "
-                    "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation."
+                    "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
                 )
             if segment:
                 segments.append(segment)
@@ -286,8 +286,8 @@ def _validate_start_sh_python_import(
         raise ValueError(
             f"{launcher_path}:{line_number}: embedded Python import "
             f"{', '.join(rejected)!r} is outside the generated static payload "
-            "grammar for QUICKSCALE_PRIVILEGED_COMMAND/"
-            "QUICKSCALE_NON_DB_COMMAND validation."
+            "grammar for QS_PRIVILEGED_COMMAND/"
+            "QS_NON_DB_COMMAND validation."
         )
 
 
@@ -304,7 +304,7 @@ def _validate_start_sh_python_payload(
     except SyntaxError as exc:
         raise ValueError(
             f"{launcher_path}:{line_number}: embedded Python must parse statically; "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation "
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation "
             f"cannot inspect the payload: {exc}"
         ) from exc
 
@@ -330,7 +330,7 @@ def _validate_start_sh_python_payload(
             raise ValueError(
                 f"{launcher_path}:{line_number}: embedded Python constructs a manage.py "
                 "operand outside a directly inspectable static literal "
-                "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND prefix."
+                "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND prefix."
             )
         if not isinstance(node, ast.Call):
             continue
@@ -347,8 +347,8 @@ def _validate_start_sh_python_payload(
             raise ValueError(
                 f"{launcher_path}:{line_number}: embedded Python call {call_name!r} "
                 "is outside the generated static payload grammar for "
-                "QUICKSCALE_PRIVILEGED_COMMAND/"
-                "QUICKSCALE_NON_DB_COMMAND validation."
+                "QS_PRIVILEGED_COMMAND/"
+                "QS_NON_DB_COMMAND validation."
             )
 
 
@@ -436,7 +436,7 @@ def _validate_start_sh_python_command(
     raise ValueError(
         f"{launcher_path}:{line_number}: Python script operand {rendered_operand!r} is "
         "outside the directly inspectable static literal start.sh grammar for "
-        "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation."
+        "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
     )
 
 
@@ -546,8 +546,8 @@ def _validate_start_sh_segment(
     if "$" in command or "`" in command or command_name not in _START_SH_COMMANDS:
         raise ValueError(
             f"{launcher_path}:{line_number}: command {command!r} is outside the static "
-            "literal start.sh grammar; QUICKSCALE_PRIVILEGED_COMMAND/"
-            "QUICKSCALE_NON_DB_COMMAND selectors and executable command positions "
+            "literal start.sh grammar; QS_PRIVILEGED_COMMAND/"
+            "QS_NON_DB_COMMAND selectors and executable command positions "
             "must be directly inspectable."
         )
     if command_name in {"python", "python3"}:

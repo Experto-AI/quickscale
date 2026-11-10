@@ -1,4 +1,4 @@
-"""Contract tests for the kit v1 static component tags."""
+"""Contract tests for the kit v1 component tags."""
 
 from __future__ import annotations
 
@@ -46,6 +46,35 @@ ALL_COMPONENTS = """
 {% qs_main %}Main{% endqs_main %}
 {% qs_footer %}Footer{% endqs_footer %}
 {% qs_messages %}
+{% qs_dialog id="kit-dialog" trigger="Open" title="Dialog" description="Details." %}
+  {% qs_dialog_body %}Body{% endqs_dialog_body %}
+  {% qs_dialog_footer %}Actions{% endqs_dialog_footer %}
+{% endqs_dialog %}
+{% qs_dropdown id="kit-dropdown" %}{% qs_dropdown_item %}Item{% endqs_dropdown_item %}{% endqs_dropdown %}
+{% qs_tabs id="kit-tabs" %}
+  {% qs_tabs_list label="Tabs" %}
+    {% qs_tabs_trigger for_id="kit-tabs" target="one" selected=True %}One{% endqs_tabs_trigger %}
+    {% qs_tabs_trigger for_id="kit-tabs" target="two" %}Two{% endqs_tabs_trigger %}
+  {% endqs_tabs_list %}
+  {% qs_tabs_content for_id="kit-tabs" target="one" selected=True %}One{% endqs_tabs_content %}
+  {% qs_tabs_content for_id="kit-tabs" target="two" %}Two{% endqs_tabs_content %}
+{% endqs_tabs %}
+{% qs_toast_region %}
+  {% qs_toast title="Saved" description="Done." duration=0 %}Action{% endqs_toast %}
+{% endqs_toast_region %}
+{% qs_table caption="Items" %}
+  {% qs_table_header %}{% qs_table_row %}{% qs_table_head %}Name{% endqs_table_head %}{% endqs_table_row %}{% endqs_table_header %}
+  {% qs_table_body %}{% qs_table_row selected=True %}{% qs_table_cell %}One{% endqs_table_cell %}{% endqs_table_row %}{% endqs_table_body %}
+  {% qs_table_footer %}{% qs_table_row %}{% qs_table_cell %}Total{% endqs_table_cell %}{% endqs_table_row %}{% endqs_table_footer %}
+{% endqs_table %}
+{% qs_empty %}{% qs_empty_icon %}Icon{% endqs_empty_icon %}{% qs_empty_title %}Empty{% endqs_empty_title %}{% qs_empty_description %}Nothing yet.{% endqs_empty_description %}{% qs_empty_actions %}Actions{% endqs_empty_actions %}{% endqs_empty %}
+{% qs_loading %}
+{% qs_avatar initials="AL" %}
+{% qs_breadcrumb %}
+  {% qs_breadcrumb_link href="/" %}Home{% endqs_breadcrumb_link %}
+  {% qs_breadcrumb_separator %}
+  {% qs_breadcrumb_page %}Page{% endqs_breadcrumb_page %}
+{% endqs_breadcrumb %}
 """
 
 
@@ -61,25 +90,33 @@ def test_every_partial_renders_only_kit_classes() -> None:
     assert "onclick=" not in html
 
 
-def test_component_contracts_cover_the_static_set() -> None:
+def test_component_contracts_cover_the_v1_set() -> None:
     components = {contract.component for contract in COMPONENT_CONTRACTS}
     assert {
         "alert",
+        "avatar",
         "badge",
+        "breadcrumb",
         "button",
         "card",
         "checkbox",
+        "dialog",
         "dropdown",
+        "empty",
         "footer",
         "header",
         "input",
         "label",
+        "loading",
         "main",
         "messages",
         "pagination",
         "radio",
         "select",
+        "table",
+        "tabs",
         "textarea",
+        "toast",
     } <= components
 
 

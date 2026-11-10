@@ -197,7 +197,7 @@ if ! command -v poetry &> /dev/null; then
 fi
 
 POETRY_VERSION="$(poetry --version)"
-echo "   ✅ Python $QUICKSCALE_IV_PYTHON_DISPLAY_VERSION ($("$QUICKSCALE_IV_PYTHON_BIN" --version 2>&1)) at $QUICKSCALE_IV_PYTHON_BIN"
+echo "   ✅ Python $_QS_IV_PYTHON_DISPLAY_VERSION ($("$_QS_IV_PYTHON_BIN" --version 2>&1)) at $_QS_IV_PYTHON_BIN"
 echo "   ✅ $POETRY_VERSION"
 echo ""
 
