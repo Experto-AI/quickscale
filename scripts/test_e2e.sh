@@ -21,15 +21,15 @@
 #   --help            Show this help message
 #
 # Environment:
-#   QS_E2E_PARALLEL=0          Run Core and CLI lanes serially (default: concurrent)
-#   QS_E2E_XDIST_WORKERS=N     pytest-xdist workers per lane (default: heuristic; 0/1 = serial)
-#   QS_E2E_NO_MEMORY_GUARD=1   Skip the low-memory preflight (preserve lane/worker settings)
-#   QS_E2E_MIN_AVAIL_MB=N      Fall back to serial below N MB available RAM (default: 4096)
-#   QS_E2E_COMFORT_AVAIL_MB=N  At/above N MB available RAM, ignore free swap entirely (default: 8192)
-#   QS_E2E_MIN_SWAP_MB=N       Fall back to serial below N MB free swap, checked only
-#                              when available RAM is under QS_E2E_COMFORT_AVAIL_MB (default: 3072)
-#   QS_E2E_HEARTBEAT_INTERVAL=N  Seconds between "still running" progress lines (default: 60)
-#   QS_E2E_FRONTEND_PORT=N       Reserve the browser-facing Vite port for the Core lane
+#   _QS_E2E_PARALLEL=0          Run Core and CLI lanes serially (default: concurrent)
+#   _QS_E2E_XDIST_WORKERS=N     pytest-xdist workers per lane (default: heuristic; 0/1 = serial)
+#   _QS_E2E_NO_MEMORY_GUARD=1   Skip the low-memory preflight (preserve lane/worker settings)
+#   _QS_E2E_MIN_AVAIL_MB=N      Fall back to serial below N MB available RAM (default: 4096)
+#   _QS_E2E_COMFORT_AVAIL_MB=N  At/above N MB available RAM, ignore free swap entirely (default: 8192)
+#   _QS_E2E_MIN_SWAP_MB=N       Fall back to serial below N MB free swap, checked only
+#                              when available RAM is under _QS_E2E_COMFORT_AVAIL_MB (default: 3072)
+#   _QS_E2E_HEARTBEAT_INTERVAL=N  Seconds between "still running" progress lines (default: 60)
+#   _QS_E2E_FRONTEND_PORT=N       Reserve the browser-facing Vite port for the Core lane
 #
 
 set -euo pipefail
@@ -83,15 +83,15 @@ while [[ $# -gt 0 ]]; do
             echo "  --help, -h        Show this help message"
             echo ""
             echo "Environment:"
-            echo "  QS_E2E_PARALLEL=0            Run Core and CLI lanes serially"
-            echo "  QS_E2E_XDIST_WORKERS=N       pytest-xdist workers per lane (default: heuristic; 0/1 = serial)"
-            echo "  QS_E2E_NO_MEMORY_GUARD=1     Skip the low-memory preflight"
-            echo "  QS_E2E_MIN_AVAIL_MB=N        Serial fallback below N MB available RAM (default 4096)"
-            echo "  QS_E2E_COMFORT_AVAIL_MB=N    Ignore free swap at/above N MB available RAM (default 8192)"
-            echo "  QS_E2E_MIN_SWAP_MB=N         Serial fallback below N MB free swap, only when"
+            echo "  _QS_E2E_PARALLEL=0            Run Core and CLI lanes serially"
+            echo "  _QS_E2E_XDIST_WORKERS=N       pytest-xdist workers per lane (default: heuristic; 0/1 = serial)"
+            echo "  _QS_E2E_NO_MEMORY_GUARD=1     Skip the low-memory preflight"
+            echo "  _QS_E2E_MIN_AVAIL_MB=N        Serial fallback below N MB available RAM (default 4096)"
+            echo "  _QS_E2E_COMFORT_AVAIL_MB=N    Ignore free swap at/above N MB available RAM (default 8192)"
+            echo "  _QS_E2E_MIN_SWAP_MB=N         Serial fallback below N MB free swap, only when"
             echo "                               available RAM is under the comfort threshold (default 3072)"
-            echo "  QS_E2E_HEARTBEAT_INTERVAL=N  Seconds between progress lines (default 60)"
-            echo "  QS_E2E_FRONTEND_PORT=N       Reserve the browser-facing Vite port for the Core lane"
+            echo "  _QS_E2E_HEARTBEAT_INTERVAL=N  Seconds between progress lines (default 60)"
+            echo "  _QS_E2E_FRONTEND_PORT=N       Reserve the browser-facing Vite port for the Core lane"
             exit 0
             ;;
         *)
@@ -150,24 +150,24 @@ validate_host_port() {
     fi
 }
 
-if [ -n "${QS_E2E_APP_PORT:-}" ]; then
-    validate_host_port QS_E2E_APP_PORT "$QS_E2E_APP_PORT"
+if [ -n "${_QS_E2E_APP_PORT:-}" ]; then
+    validate_host_port _QS_E2E_APP_PORT "$_QS_E2E_APP_PORT"
 fi
-if [ -n "${QS_E2E_FRONTEND_PORT:-}" ]; then
-    validate_host_port QS_E2E_FRONTEND_PORT "$QS_E2E_FRONTEND_PORT"
+if [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
+    validate_host_port _QS_E2E_FRONTEND_PORT "$_QS_E2E_FRONTEND_PORT"
 fi
 
-if [ "${QS_E2E_PARALLEL:-1}" = "0" ]; then
+if [ "${_QS_E2E_PARALLEL:-1}" = "0" ]; then
     E2E_PARALLEL=false
-    SERIAL_CAUSE="QS_E2E_PARALLEL=0"
+    SERIAL_CAUSE="_QS_E2E_PARALLEL=0"
 else
     E2E_PARALLEL=true
     SERIAL_CAUSE=""
 fi
 
-# Resolve QS_E2E_XDIST_WORKERS: non-negative integer, default via heuristic.
+# Resolve _QS_E2E_XDIST_WORKERS: non-negative integer, default via heuristic.
 # Values 0 or 1 skip pytest-xdist flags; values >=2 append -n N --dist loadscope.
-E2E_XDIST_WORKERS="${QS_E2E_XDIST_WORKERS:-}"
+E2E_XDIST_WORKERS="${_QS_E2E_XDIST_WORKERS:-}"
 if [ -z "$E2E_XDIST_WORKERS" ]; then
     # Default: min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)
     _NPROC_VAL=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
@@ -187,7 +187,7 @@ if [ -z "$E2E_XDIST_WORKERS" ]; then
 fi
 case "$E2E_XDIST_WORKERS" in
     *[!0-9]*)
-        echo -e "${RED}Error: QS_E2E_XDIST_WORKERS must be a non-negative integer (got: $E2E_XDIST_WORKERS)${NC}" >&2
+        echo -e "${RED}Error: _QS_E2E_XDIST_WORKERS must be a non-negative integer (got: $E2E_XDIST_WORKERS)${NC}" >&2
         exit 1
         ;;
 esac
@@ -220,7 +220,7 @@ _require_mb() {
 # swap thrash and get the run reaped by systemd-oomd (surfaces as a SIGTERM
 # mid-run, not a test failure).  When resting headroom is already low we fall
 # back to serial lanes, which roughly halves peak memory.  Thresholds are
-# overridable; QS_E2E_NO_MEMORY_GUARD=1 disables the guard entirely.
+# overridable; _QS_E2E_NO_MEMORY_GUARD=1 disables the guard entirely.
 #
 # Low SwapFree on its own is not a fallback reason.  A desktop with plenty of
 # RAM routinely accumulates gigabytes of swapped-out idle browser/editor pages
@@ -228,11 +228,11 @@ _require_mb() {
 # those pages never come back on their own.  Swap only matters as a secondary
 # cushion when RAM headroom is already mediocre, so the swap check is gated on
 # MemAvailable sitting below the comfort threshold.
-#   QS_E2E_MIN_AVAIL_MB     hard floor on MemAvailable before fallback (default 4096)
-#   QS_E2E_COMFORT_AVAIL_MB MemAvailable at/above which swap is ignored (default 8192)
-#   QS_E2E_MIN_SWAP_MB      minimum SwapFree, checked only below comfort (default 3072)
+#   _QS_E2E_MIN_AVAIL_MB     hard floor on MemAvailable before fallback (default 4096)
+#   _QS_E2E_COMFORT_AVAIL_MB MemAvailable at/above which swap is ignored (default 8192)
+#   _QS_E2E_MIN_SWAP_MB      minimum SwapFree, checked only below comfort (default 3072)
 memory_preflight_guard() {
-    [ "${QS_E2E_NO_MEMORY_GUARD:-0}" = "1" ] && return 0
+    [ "${_QS_E2E_NO_MEMORY_GUARD:-0}" = "1" ] && return 0
     [ "$E2E_PARALLEL" = true ] || return 0
     [ -r /proc/meminfo ] || return 0
 
@@ -241,12 +241,12 @@ memory_preflight_guard() {
     avail_mb=$(( $(_meminfo_kb MemAvailable) / 1024 ))
     swap_total_mb=$(( $(_meminfo_kb SwapTotal) / 1024 ))
     swap_free_mb=$(( $(_meminfo_kb SwapFree) / 1024 ))
-    min_avail_mb="${QS_E2E_MIN_AVAIL_MB:-4096}"
-    comfort_avail_mb="${QS_E2E_COMFORT_AVAIL_MB:-8192}"
-    min_swap_mb="${QS_E2E_MIN_SWAP_MB:-3072}"
-    _require_mb QS_E2E_MIN_AVAIL_MB "$min_avail_mb"
-    _require_mb QS_E2E_COMFORT_AVAIL_MB "$comfort_avail_mb"
-    _require_mb QS_E2E_MIN_SWAP_MB "$min_swap_mb"
+    min_avail_mb="${_QS_E2E_MIN_AVAIL_MB:-4096}"
+    comfort_avail_mb="${_QS_E2E_COMFORT_AVAIL_MB:-8192}"
+    min_swap_mb="${_QS_E2E_MIN_SWAP_MB:-3072}"
+    _require_mb _QS_E2E_MIN_AVAIL_MB "$min_avail_mb"
+    _require_mb _QS_E2E_COMFORT_AVAIL_MB "$comfort_avail_mb"
+    _require_mb _QS_E2E_MIN_SWAP_MB "$min_swap_mb"
 
     # Comfort must never sit below the hard floor, or the swap check would
     # apply to a window that cannot exist.
@@ -268,7 +268,7 @@ memory_preflight_guard() {
         SERIAL_CAUSE="low-memory guard: $reason"
         echo -e "${YELLOW}⚠ Low memory headroom ($reason).${NC}" >&2
         echo -e "${YELLOW}  Falling back to serial lanes; pytest will run serially in each lane to avoid an out-of-memory kill (systemd-oomd).${NC}" >&2
-        echo    "  Override with QS_E2E_NO_MEMORY_GUARD=1 to force concurrent lanes anyway." >&2
+        echo    "  Override with _QS_E2E_NO_MEMORY_GUARD=1 to force concurrent lanes anyway." >&2
         echo "" >&2
     fi
 }
@@ -287,11 +287,11 @@ memory_preflight_guard
 # means a wedged/stuck lane (see the heartbeat's quiet-time reporting), which
 # is an unrelated condition.  Conflating the two has already misdirected one
 # diagnosis.
-#   QS_E2E_INTEGRATION_REF  ref to measure out-of-dateness against (default: the
+#   _QS_E2E_INTEGRATION_REF  ref to measure out-of-dateness against (default: the
 #                           highest local vN release branch)
 print_provenance() {
     local head_sha dirty="" behind="" integration_ref
-    integration_ref="${QS_E2E_INTEGRATION_REF:-}"
+    integration_ref="${_QS_E2E_INTEGRATION_REF:-}"
     if [ -z "$integration_ref" ]; then
         integration_ref="$(git -C "$PROJECT_ROOT" for-each-ref --format='%(refname:short)' 'refs/heads/v[0-9]*' 2>/dev/null \
             | grep -E '^v[0-9]+$' | sort -V | tail -n 1 || true)"
@@ -510,7 +510,7 @@ _fmt_duration() {
 # reports elapsed time and per-lane state (a lane is "done" once it has written
 # its status_<lane> file) without touching the buffered lane output, keeping the
 # deterministic replay intact.  Interval is configurable via
-# QS_E2E_HEARTBEAT_INTERVAL (seconds; default 60).
+# _QS_E2E_HEARTBEAT_INTERVAL (seconds; default 60).
 #
 # A bare "running" tick cannot distinguish a lane making progress from one that
 # has wedged — both look identical, which is useless for deciding whether to let
@@ -528,7 +528,7 @@ _e2e_heartbeat() {
     local start now elapsed interval lane
     local -A last_size=() last_change=()
     start="$(date +%s)"
-    interval="${QS_E2E_HEARTBEAT_INTERVAL:-60}"
+    interval="${_QS_E2E_HEARTBEAT_INTERVAL:-60}"
     for lane in core cli; do
         last_size[$lane]=0
         last_change[$lane]="$start"
@@ -582,19 +582,19 @@ WORKER_TEMP_DIR="$(mktemp -d)"
 RUN_SCOPE="$(sanitize_scope "qs-e2e-${WORKER_TEMP_DIR##*/}")"
 RUN_SCOPE="${RUN_SCOPE:0:63}"
 validate_scope "$RUN_SCOPE"
-export QS_E2E_RUN_SCOPE="$RUN_SCOPE"
+export _QS_E2E_RUN_SCOPE="$RUN_SCOPE"
 
 # Allocate lane ports in the parent before concurrent workers are launched.
 # Asking the kernel for a free port independently inside each worker can return
 # the same just-released ephemeral port to both lanes, making otherwise
 # isolated Compose projects contend for one host socket.
-if [ -n "${QS_E2E_APP_PORT:-}" ]; then
-    CORE_APP_PORT="$QS_E2E_APP_PORT"
+if [ -n "${_QS_E2E_APP_PORT:-}" ]; then
+    CORE_APP_PORT="$_QS_E2E_APP_PORT"
 else
     CORE_APP_PORT="$(find_free_port)"
 fi
-if [ "$E2E_PARALLEL" = false ] && [ -n "${QS_E2E_APP_PORT:-}" ]; then
-    CLI_APP_PORT="$QS_E2E_APP_PORT"
+if [ "$E2E_PARALLEL" = false ] && [ -n "${_QS_E2E_APP_PORT:-}" ]; then
+    CLI_APP_PORT="$_QS_E2E_APP_PORT"
 else
     CLI_APP_PORT="$(find_free_port)"
     while [ "$CLI_APP_PORT" = "$CORE_APP_PORT" ]; do
@@ -604,8 +604,8 @@ fi
 validate_host_port CORE_APP_PORT "$CORE_APP_PORT"
 validate_host_port CLI_APP_PORT "$CLI_APP_PORT"
 
-if [ -n "${QS_E2E_FRONTEND_PORT:-}" ]; then
-    CORE_FRONTEND_PORT="$QS_E2E_FRONTEND_PORT"
+if [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
+    CORE_FRONTEND_PORT="$_QS_E2E_FRONTEND_PORT"
 else
     CORE_FRONTEND_PORT="$(find_free_port)"
     while [ "$CORE_FRONTEND_PORT" = "$CORE_APP_PORT" ] \
@@ -613,8 +613,8 @@ else
         CORE_FRONTEND_PORT="$(find_free_port)"
     done
 fi
-if [ "$E2E_PARALLEL" = false ] && [ -n "${QS_E2E_FRONTEND_PORT:-}" ]; then
-    CLI_FRONTEND_PORT="$QS_E2E_FRONTEND_PORT"
+if [ "$E2E_PARALLEL" = false ] && [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
+    CLI_FRONTEND_PORT="$_QS_E2E_FRONTEND_PORT"
 else
     CLI_FRONTEND_PORT="$(find_free_port)"
     while [ "$CLI_FRONTEND_PORT" = "$CORE_FRONTEND_PORT" ] \
@@ -627,7 +627,7 @@ validate_host_port CORE_FRONTEND_PORT "$CORE_FRONTEND_PORT"
 validate_host_port CLI_FRONTEND_PORT "$CLI_FRONTEND_PORT"
 if [ "$CORE_FRONTEND_PORT" = "$CORE_APP_PORT" ] \
     || [ "$CORE_FRONTEND_PORT" = "$CLI_APP_PORT" ]; then
-    echo -e "${RED}Error: QS_E2E_FRONTEND_PORT must differ from both app ports${NC}" >&2
+    echo -e "${RED}Error: _QS_E2E_FRONTEND_PORT must differ from both app ports${NC}" >&2
     exit 1
 fi
 
@@ -678,7 +678,7 @@ run_e2e_lane() {
     lane_resource_scope="$(sanitize_scope "${lane_prefix_base}-${lane_pid}")"
     lane_resource_scope="${lane_resource_scope:0:63}"
     lane_container_prefix="$lane_resource_scope"
-    lane_compose_base="$(sanitize_scope "${QS_E2E_COMPOSE_PROJECT_NAME:-$lane_prefix_base}")"
+    lane_compose_base="$(sanitize_scope "${_QS_E2E_COMPOSE_PROJECT_NAME:-$lane_prefix_base}")"
     lane_compose_base="${lane_compose_base:0:40}"
     lane_compose_project="$(sanitize_scope "${lane_compose_base}-pytest-${lane_pid}")"
     lane_compose_project="${lane_compose_project:0:63}"
@@ -696,20 +696,20 @@ run_e2e_lane() {
         lane_frontend_port="$CLI_FRONTEND_PORT"
     fi
 
-    export QS_E2E_LANE="$lane"
-    export QS_E2E_RUN_SCOPE="$RUN_SCOPE"
-    export QS_E2E_RESOURCE_SCOPE="$lane_resource_scope"
-    export QS_E2E_CONTAINER_PREFIX="$lane_container_prefix"
-    export QS_E2E_COMPOSE_PROJECT_NAME="$lane_compose_project"
-    export QS_E2E_LIFECYCLE="e2e"
+    export _QS_E2E_LANE="$lane"
+    export _QS_E2E_RUN_SCOPE="$RUN_SCOPE"
+    export _QS_E2E_RESOURCE_SCOPE="$lane_resource_scope"
+    export _QS_E2E_CONTAINER_PREFIX="$lane_container_prefix"
+    export _QS_E2E_COMPOSE_PROJECT_NAME="$lane_compose_project"
+    export _QS_E2E_LIFECYCLE="e2e"
     if [ "$CLEANUP" = true ]; then
-        export QS_E2E_NO_CLEANUP=0
+        export _QS_E2E_NO_CLEANUP=0
     else
-        export QS_E2E_NO_CLEANUP=1
+        export _QS_E2E_NO_CLEANUP=1
     fi
     export QUICKSCALE_RESOURCE_PREFIX="$lane_resource_scope"
-    export QS_E2E_APP_PORT="$lane_app_port"
-    export QS_E2E_FRONTEND_PORT="$lane_frontend_port"
+    export _QS_E2E_APP_PORT="$lane_app_port"
+    export _QS_E2E_FRONTEND_PORT="$lane_frontend_port"
     export COMPOSE_PROJECT_NAME="$lane_compose_project"
 
     lane_exact_scopes() {
@@ -757,11 +757,11 @@ run_e2e_lane() {
     trap 'cleanup_lane; exit 130' INT
     trap 'cleanup_lane; exit 129' HUP
 
-    echo -e "${BLUE}[$lane_label] Lane: $QS_E2E_LANE${NC}"
-    echo "[$lane_label] App host port: $QS_E2E_APP_PORT"
-    echo "[$lane_label] Frontend host port: $QS_E2E_FRONTEND_PORT"
-    echo "[$lane_label] Docker scope: $QS_E2E_RESOURCE_SCOPE"
-    echo "[$lane_label] Pytest Compose project: $QS_E2E_COMPOSE_PROJECT_NAME"
+    echo -e "${BLUE}[$lane_label] Lane: $_QS_E2E_LANE${NC}"
+    echo "[$lane_label] App host port: $_QS_E2E_APP_PORT"
+    echo "[$lane_label] Frontend host port: $_QS_E2E_FRONTEND_PORT"
+    echo "[$lane_label] Docker scope: $_QS_E2E_RESOURCE_SCOPE"
+    echo "[$lane_label] Pytest Compose project: $_QS_E2E_COMPOSE_PROJECT_NAME"
     echo ""
 
     echo -e "${BLUE}[$lane_label] Cleaning up any orphaned test containers...${NC}"
@@ -977,7 +977,7 @@ if [ "${LANES_FAILED:-false}" = true ]; then
            [ "$(systemctl is-active systemd-oomd 2>/dev/null)" = "active" ]; then
             echo    "  systemd-oomd is active on this host and is the likely reaper."
         fi
-        echo    "  Retry with QS_E2E_PARALLEL=0 (serial lanes) or free memory/swap first."
+        echo    "  Retry with _QS_E2E_PARALLEL=0 (serial lanes) or free memory/swap first."
         echo ""
     fi
 fi

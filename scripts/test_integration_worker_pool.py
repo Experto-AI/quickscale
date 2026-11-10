@@ -78,7 +78,7 @@ source "{_QS_JOBS_HELPER}"
 
 
 class TestQsValidateJobsParsing:
-    """QS_INTEGRATION_JOBS decimal validation rules."""
+    """_QS_INTEGRATION_JOBS decimal validation rules."""
 
     # -- Default / zero behaviour -------------------------------------------
 
@@ -294,13 +294,13 @@ class TestEnforceWorkerBound:
     """_qs_enforce_worker_bound limits concurrent workers."""
 
     def test_max_active_workers_respects_bound(self) -> None:
-        """At most QS_JOBS workers are active simultaneously."""
+        """At most _QS_JOBS workers are active simultaneously."""
         tmpdir = tempfile.mkdtemp()
         try:
             active_file = os.path.join(tmpdir, "active_counts")
             result = _source_and_call(
                 f"""
-QS_JOBS=2
+_QS_JOBS=2
 WORKER_TEMP_DIR="{tmpdir}/wt"
 mkdir -p "$WORKER_TEMP_DIR"
 declare -a WORKER_PIDS=()
@@ -316,7 +316,7 @@ for i in a b c d e; do
   WORKER_NAMES+=("$i")
   WORKER_PIDS+=($!)
 
-  _qs_enforce_worker_bound "$QS_JOBS" || true
+  _qs_enforce_worker_bound "$_QS_JOBS" || true
 done
 
 wait 2>/dev/null || true
@@ -350,13 +350,13 @@ print(max_active)
             _rmrf(tmpdir)
 
     def test_bound_unlimited_when_zero(self) -> None:
-        """With QS_JOBS=0, _qs_enforce_worker_bound is a no-op."""
+        """With _QS_JOBS=0, _qs_enforce_worker_bound is a no-op."""
         result = _source_and_call(
             """
-QS_JOBS=0
+_QS_JOBS=0
 declare -a WORKER_PIDS=(100 200)
 declare -a WORKER_NAMES=(a b)
-_qs_enforce_worker_bound "$QS_JOBS" || true
+_qs_enforce_worker_bound "$_QS_JOBS" || true
 echo "COUNT=${#WORKER_PIDS[@]}"
 echo "FIRST=${WORKER_PIDS[0]}"
 """
@@ -367,58 +367,58 @@ echo "FIRST=${WORKER_PIDS[0]}"
 
 
 class TestCapAtEligible:
-    """_qs_cap_at_eligible caps QS_JOBS at the eligible-worker count."""
+    """_qs_cap_at_eligible caps _QS_JOBS at the eligible-worker count."""
 
     def test_cap_at_eligible_count_logs_and_caps(self) -> None:
-        """QS_JOBS above eligible -> capped to eligible count with log."""
+        """_QS_JOBS above eligible -> capped to eligible count with log."""
         result = _source_and_call(
             """
-QS_JOBS=100
+_QS_JOBS=100
 _qs_cap_at_eligible 12
-echo "QS_JOBS=$QS_JOBS"
+echo "_QS_JOBS=$_QS_JOBS"
 """
         )
         assert result.returncode == 0
-        assert "QS_JOBS=12" in result.stdout
+        assert "_QS_JOBS=12" in result.stdout
         assert "capped" in result.stderr
 
     def test_below_eligible_unchanged(self) -> None:
-        """QS_JOBS below eligible -> unchanged, no log."""
+        """_QS_JOBS below eligible -> unchanged, no log."""
         result = _source_and_call(
             """
-QS_JOBS=5
+_QS_JOBS=5
 _qs_cap_at_eligible 12
-echo "QS_JOBS=$QS_JOBS"
+echo "_QS_JOBS=$_QS_JOBS"
 """
         )
         assert result.returncode == 0
-        assert "QS_JOBS=5" in result.stdout
+        assert "_QS_JOBS=5" in result.stdout
         assert result.stderr.strip() == ""
 
     def test_zero_not_capped(self) -> None:
-        """QS_JOBS=0 (unlimited) -> unchanged regardless of eligible."""
+        """_QS_JOBS=0 (unlimited) -> unchanged regardless of eligible."""
         result = _source_and_call(
             """
-QS_JOBS=0
+_QS_JOBS=0
 _qs_cap_at_eligible 12
-echo "QS_JOBS=$QS_JOBS"
+echo "_QS_JOBS=$_QS_JOBS"
 """
         )
         assert result.returncode == 0
-        assert "QS_JOBS=0" in result.stdout
+        assert "_QS_JOBS=0" in result.stdout
         assert result.stderr.strip() == ""
 
     def test_exact_eligible_unchanged(self) -> None:
-        """QS_JOBS equal to eligible -> unchanged."""
+        """_QS_JOBS equal to eligible -> unchanged."""
         result = _source_and_call(
             """
-QS_JOBS=12
+_QS_JOBS=12
 _qs_cap_at_eligible 12
-echo "QS_JOBS=$QS_JOBS"
+echo "_QS_JOBS=$_QS_JOBS"
 """
         )
         assert result.returncode == 0
-        assert "QS_JOBS=12" in result.stdout
+        assert "_QS_JOBS=12" in result.stdout
         assert result.stderr.strip() == ""
 
 
@@ -508,7 +508,7 @@ class TestWorkerPoolBehaviour:
 EXIT_CODE=0
 declare -a WORKER_PIDS=()
 declare -a WORKER_NAMES=()
-QS_JOBS=0
+_QS_JOBS=0
 WORKER_TEMP_DIR="$(mktemp -d)"
 
 # Launch two workers — one fails, one succeeds

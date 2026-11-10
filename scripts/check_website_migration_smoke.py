@@ -143,7 +143,7 @@ def main() -> int:
             spy_log = root / "verification-subprocesses.log"
             shim_dir = _install_verification_shims(root, spy_log)
             environment = dict(os.environ)
-            environment["QS_SMOKE_SPY_LOG"] = str(spy_log)
+            environment["_QS_SMOKE_SPY_LOG"] = str(spy_log)
             environment["PATH"] = os.pathsep.join((str(shim_dir), environment["PATH"]))
 
             print("  🔍 fresh-first compatibility, provenance, skew, and execution")

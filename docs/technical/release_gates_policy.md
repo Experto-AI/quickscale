@@ -143,7 +143,7 @@ membership, including the local-only quality thresholds gate and the hosted-only
 partial run announces itself as `PARTIAL CI — NOT a full pass` and does not count.
 
 **Where coverage is mandatory rather than discretionary.** The publish quality check requires
-`QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
+`_QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
 ([publish_procedure.md §1.2](publish_procedure.md#12-release-tier-validation)), and the tag push
 re-runs the full set hosted under the
 [publish-path full-coverage rule](#publish-path-gate-coverage). Merging the integration branch

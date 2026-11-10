@@ -279,25 +279,58 @@ def test_release_gate_does_not_repeat_ci_e2e_privileged_lane() -> None:
 def test_integration_focus_disables_the_module_coverage_gate() -> None:
     """The per-module mean-coverage check is as meaningless on a subset."""
     recipe = _recipe("test-integration", "K=test_example")
-    assert "QS_SKIP_COVERAGE_GATE=1" in recipe
+    assert "_QS_SKIP_COVERAGE_GATE=1" in recipe
     assert "-- -k 'test_example'" in recipe
 
 
 def test_integration_without_focus_keeps_its_coverage_gate() -> None:
     recipe = _recipe("test-integration")
-    assert "QS_SKIP_COVERAGE_GATE=1" not in recipe
+    assert "_QS_SKIP_COVERAGE_GATE=1" not in recipe
 
 
 def test_integration_module_scopes_the_run() -> None:
     """MODULE=<name> must actually reach the runner, not just the help text."""
     recipe = _recipe("test-integration", "MODULE=blog")
-    assert "QS_TEST_MODULE='blog'" in recipe
+    assert "_QS_TEST_MODULE='blog'" in recipe
 
 
 def test_integration_without_module_passes_empty_scope() -> None:
-    """No MODULE keeps today's all-module behaviour (empty QS_TEST_MODULE)."""
+    """No MODULE keeps today's all-module behaviour (empty _QS_TEST_MODULE)."""
     recipe = _recipe("test-integration")
-    assert "QS_TEST_MODULE=''" in recipe
+    assert "_QS_TEST_MODULE=''" in recipe
+
+
+def test_integration_jobs_make_variable_reaches_the_runner() -> None:
+    """JOBS is the public make knob; the runner receives it as an internal variable."""
+    recipe = _recipe("test-integration", "JOBS=8")
+    assert "_QS_INTEGRATION_JOBS='8'" in recipe
+
+
+def test_ci_parallel_make_variable_reaches_the_runner() -> None:
+    """CI_PARALLEL is the public make knob; the runner receives it as an internal variable."""
+    recipe = _recipe("ci", "CI_PARALLEL=0")
+    assert "_QS_CI_PARALLEL='0'" in recipe
+
+
+def test_concurrency_make_variables_transport_make_syntax_literally() -> None:
+    """Caller values are data: Make syntax must not execute while preparing the recipe."""
+    hostile = "$(shell printf hacked)"
+    assert hostile in _recipe("test-integration", f"JOBS={hostile}")
+    assert hostile in _recipe("ci", f"CI_PARALLEL={hostile}")
+
+
+def test_coverage_phase_transports_the_tooling_backups_connection() -> None:
+    """Standalone test-cov maps _QS_BACKUPS_DB_* onto the suite's product names."""
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    expected = {
+        "NAME": "test_quickscale_backups",
+        "USER": "postgres",
+        "HOST": "localhost",
+        "PORT": "5432",
+        "PASSWORD": "",
+    }
+    for suffix, default in expected.items():
+        assert f'QS_BACKUPS_DB_{suffix}="$${{_QS_BACKUPS_DB_{suffix}:-{default}}}"' in makefile
 
 
 def test_integration_rejects_an_unknown_module() -> None:
@@ -323,7 +356,7 @@ def test_integration_rejects_a_module_scope_with_no_eligible_suite() -> None:
     """
     environment = dict(os.environ)
     environment["GITHUB_ACTIONS"] = "true"
-    environment["QS_TEST_MODULE"] = "blog/"
+    environment["_QS_TEST_MODULE"] = "blog/"
     result = subprocess.run(
         ["bash", "scripts/test_integration.sh"],
         cwd=REPO_ROOT,

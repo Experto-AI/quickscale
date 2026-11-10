@@ -129,12 +129,12 @@ run_with_pythonpath() {
 
 cd "$REPO_ROOT"
 
-# SA-track3-ergonomics — QS_TEST_MODULE scopes the run to one module suite.
+# SA-track3-ergonomics — _QS_TEST_MODULE scopes the run to one module suite.
 # Validated the same way the `test`/`lint`/`typecheck` Make targets validate
 # MODULE: an unknown module fails fast instead of silently running nothing
 # (or, before this fix, silently running every module).
-if [ -n "${QS_TEST_MODULE:-}" ] && [ ! -d "quickscale_modules/${QS_TEST_MODULE}" ]; then
-  echo "Error: MODULE=${QS_TEST_MODULE} does not exist." >&2
+if [ -n "${_QS_TEST_MODULE:-}" ] && [ ! -d "quickscale_modules/${_QS_TEST_MODULE}" ]; then
+  echo "Error: MODULE=${_QS_TEST_MODULE} does not exist." >&2
   exit 1
 fi
 
@@ -167,11 +167,11 @@ show_help() {
   echo "  --help, -h        Show this help message"
   echo ""
   echo "Environment:"
-  echo "  QS_TEST_MODULE        Limit the run to quickscale_modules/<name>. Skips the"
+  echo "  _QS_TEST_MODULE        Limit the run to quickscale_modules/<name>. Skips the"
   echo "                        cross-module coverage-mean gate (a single module's"
   echo "                        coverage is not representative of the repo mean);"
   echo "                        the per-file 80% floor still applies."
-  echo "  QS_INTEGRATION_JOBS   Concurrency limit for module test workers."
+  echo "  _QS_INTEGRATION_JOBS   Concurrency limit for module test workers."
   echo "                        0 or unset = unlimited (all eligible modules run concurrently)."
   echo "                        1 = serial (one module at a time)."
   echo "                        Positive N = at most N workers at once."
@@ -250,7 +250,7 @@ extract_low_coverage_lines() {
   local coverage_report="$1"
 
   # Subset runs cover only part of each file — suppress the per-file gate too.
-  if [ "${QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
     return 0
   fi
 
@@ -299,16 +299,16 @@ build_module_pythonpath() {
 check_overall_mean_coverage() {
   # Subset runs (e.g. `make test-bypassrls`, which runs only `-m bypass_rls`
   # tests) legitimately cover a fraction of each module, so the mean-coverage
-  # gate does not apply. Opt out explicitly via QS_SKIP_COVERAGE_GATE=1.
-  if [ "${QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
-    echo "📊 Coverage gate skipped (QS_SKIP_COVERAGE_GATE=1 — subset run)."
+  # gate does not apply. Opt out explicitly via _QS_SKIP_COVERAGE_GATE=1.
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    echo "📊 Coverage gate skipped (_QS_SKIP_COVERAGE_GATE=1 — subset run)."
     return 0
   fi
-  # A single-module run (QS_TEST_MODULE) is one module's coverage, not a
+  # A single-module run (_QS_TEST_MODULE) is one module's coverage, not a
   # cross-module mean — the equal-weight package-mean gate does not apply.
   # The per-file 80% floor (extract_low_coverage_lines) still runs normally.
-  if [ -n "${QS_TEST_MODULE:-}" ]; then
-    echo "📊 Coverage-mean gate skipped (QS_TEST_MODULE=${QS_TEST_MODULE} — single-module run)."
+  if [ -n "${_QS_TEST_MODULE:-}" ]; then
+    echo "📊 Coverage-mean gate skipped (_QS_TEST_MODULE=${_QS_TEST_MODULE} — single-module run)."
     return 0
   fi
   if [ ! -s "$COVERAGE_RESULTS_FILE" ]; then
@@ -383,10 +383,10 @@ run_pytest_stage() {
     set -e
   fi
 
-  # Subset runs (QS_SKIP_COVERAGE_GATE=1, e.g. `make test-bypassrls -- -m bypass_rls`)
+  # Subset runs (_QS_SKIP_COVERAGE_GATE=1, e.g. `make test-bypassrls -- -m bypass_rls`)
   # legitimately match zero tests in modules that have none of the selected marker.
   # pytest exits 5 ("no tests collected") there; treat that as success, not failure.
-  if [ "${QS_SKIP_COVERAGE_GATE:-}" = "1" ] && [ "$stage_exit" -eq 5 ]; then
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ] && [ "$stage_exit" -eq 5 ]; then
     stage_exit=0
   fi
 
@@ -466,15 +466,15 @@ echo "📦 Testing quickscale_modules..."
 # stays active against the NOBYPASSRLS role.  Set the SA14.4 hatch explicitly
 # per-suite when BYPASSRLS-dependent tests need to run.
 if [ -d "quickscale_modules" ]; then
-  # Parse QS_INTEGRATION_JOBS concurrency setting (SA91).
+  # Parse _QS_INTEGRATION_JOBS concurrency setting (SA91).
   #   0 or unset = unlimited (all eligible modules run concurrently)
   #   positive N = bound to N concurrent workers
   #   1 = effectively serial, still through the same worker subshell path
   # Validation rejects non-decimal, leading-zero, and overflowing values.
   # Capping to eligible worker count happens after WORKER_ORDER is built.
-  QS_JOBS="$(qs_validate_jobs "${QS_INTEGRATION_JOBS:-}" 2>/dev/null)" || {
+  _QS_JOBS="$(qs_validate_jobs "${_QS_INTEGRATION_JOBS:-}" 2>/dev/null)" || {
     # Re-run without suppressing stderr for the user-facing error message
-    qs_validate_jobs "${QS_INTEGRATION_JOBS:-}" >/dev/null
+    qs_validate_jobs "${_QS_INTEGRATION_JOBS:-}" >/dev/null
     exit 1
   }
 
@@ -485,32 +485,32 @@ if [ -d "quickscale_modules" ]; then
   declare -a WORKER_ORDER=()
 
   # First pass: build WORKER_ORDER so we know the eligible worker count
-  # before launching any workers.  Positive QS_JOBS values that exceed the
+  # before launching any workers.  Positive _QS_JOBS values that exceed the
   # eligible count are capped so a request for 100 workers on 12 modules
   # does not leave leftover slots idle.
-  _qs_build_worker_order "$REPO_ROOT/quickscale_modules" "${QS_TEST_MODULE:-}"
+  _qs_build_worker_order "$REPO_ROOT/quickscale_modules" "${_QS_TEST_MODULE:-}"
 
-  # A QS_TEST_MODULE that names a directory (satisfying the earlier -d check)
+  # A _QS_TEST_MODULE that names a directory (satisfying the earlier -d check)
   # but no eligible suite -- e.g. a module with no tests/, or a value like
   # "blog/" or "." that passes -d but matches no worker's basename -- would
   # otherwise silently run zero tests and still report success.
-  if [ -n "${QS_TEST_MODULE:-}" ] && [ "${#WORKER_ORDER[@]}" -eq 0 ]; then
-    echo "Error: MODULE=${QS_TEST_MODULE} has no quickscale_modules/${QS_TEST_MODULE}/tests directory." >&2
+  if [ -n "${_QS_TEST_MODULE:-}" ] && [ "${#WORKER_ORDER[@]}" -eq 0 ]; then
+    echo "Error: MODULE=${_QS_TEST_MODULE} has no quickscale_modules/${_QS_TEST_MODULE}/tests directory." >&2
     exit 1
   fi
 
-  # Cap QS_JOBS at the eligible worker count for positive values.
+  # Cap _QS_JOBS at the eligible worker count for positive values.
   _qs_cap_at_eligible "${#WORKER_ORDER[@]}"
 
   for mod in quickscale_modules/*; do
     if [ -d "$mod" ]; then
       mod_name=$(basename "$mod")
-      if [ -n "${QS_TEST_MODULE:-}" ] && [ "$mod_name" != "$QS_TEST_MODULE" ]; then
+      if [ -n "${_QS_TEST_MODULE:-}" ] && [ "$mod_name" != "$_QS_TEST_MODULE" ]; then
         continue
       fi
       if [ -d "$mod/tests" ]; then
         # WORKER_ORDER already populated in first pass; second pass launches
-        # workers with the (possibly capped) QS_JOBS bound.
+        # workers with the (possibly capped) _QS_JOBS bound.
 
         quarantine_flag=""
         if is_quarantined "$mod_name"; then
@@ -523,7 +523,7 @@ if [ -d "quickscale_modules" ]; then
         worker_log="$WORKER_TEMP_DIR/log_${mod_name}"
 
         # Launch worker in a background subshell — same path for all
-        # concurrency levels (QS_INTEGRATION_JOBS=1 runs one at a time
+        # concurrency levels (_QS_INTEGRATION_JOBS=1 runs one at a time
         # through the wait/remove loop below; 0 runs all concurrently).
         (
           if [ -n "$quarantine_flag" ]; then
@@ -555,7 +555,7 @@ if [ -d "quickscale_modules" ]; then
 
         # Enforce concurrency bound: when at the limit, wait for the
         # oldest running worker to free a slot before launching more.
-        _qs_enforce_worker_bound "$QS_JOBS" || EXIT_CODE=1
+        _qs_enforce_worker_bound "$_QS_JOBS" || EXIT_CODE=1
       else
         echo "  → Skipping $mod_name (no tests/ directory)"
       fi

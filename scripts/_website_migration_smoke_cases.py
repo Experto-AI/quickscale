@@ -298,7 +298,7 @@ def _case_iterate(root: Path, environment: dict[str, str], spy_log: Path) -> Non
     fixture = _generate_project(root / "fixture-root", "iterate-donor")
     recipient = root / "iterate-recipient"
     iterate_environment = dict(environment)
-    iterate_environment["QS_SMOKE_APPLY_FIXTURE"] = str(fixture)
+    iterate_environment["_QS_SMOKE_APPLY_FIXTURE"] = str(fixture)
 
     donor_before = _snapshot_tree(donor)
     planned, _stdout = _run_migration(
@@ -462,7 +462,7 @@ def _case_pre_port_surfaces(root: Path, environment: dict[str, str], spy_log: Pa
     donor = _generate_project(root, "pre-port-donor")
     recipient = _generate_project(root, "pre-port-recipient")
     case_environment = dict(environment)
-    case_environment["QS_SMOKE_FAIL_PNPM_BUILD"] = "1"
+    case_environment["_QS_SMOKE_FAIL_PNPM_BUILD"] = "1"
 
     report, _stdout = _run_migration(
         donor=donor,

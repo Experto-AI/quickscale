@@ -79,12 +79,12 @@ content-hash = "quickscale-test-shim"
 def _build_docker_compose_project_name() -> str:
     """Build a Docker Compose project name from environment context.
 
-    Outside xdist, returns the base name from ``QS_E2E_COMPOSE_PROJECT_NAME``
+    Outside xdist, returns the base name from ``_QS_E2E_COMPOSE_PROJECT_NAME``
     or a Docker-valid fallback (``qscaletest``). Under xdist, appends the
     worker ID with a ``-`` separator so workers each get an isolated Compose
     project and avoid container name collisions.
     """
-    base = os.environ.get("QS_E2E_COMPOSE_PROJECT_NAME", "qscaletest")
+    base = os.environ.get("_QS_E2E_COMPOSE_PROJECT_NAME", "qscaletest")
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     if worker:
         return f"{base}-{worker}"
@@ -97,7 +97,7 @@ def docker_compose_project_name() -> str:
 
     Overrides pytest-docker's default project name so each xdist worker
     gets its own Compose namespace.  The base comes from the
-    ``QS_E2E_COMPOSE_PROJECT_NAME`` env var (fallback: ``qscaletest``);
+    ``_QS_E2E_COMPOSE_PROJECT_NAME`` env var (fallback: ``qscaletest``);
     under xdist the ``PYTEST_XDIST_WORKER`` (e.g. ``gw0``) is appended.
     """
     return _build_docker_compose_project_name()

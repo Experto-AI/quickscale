@@ -90,7 +90,7 @@ MAKEFILE_ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Do not export caller-controlled Make syntax into subprocesses.  In
 # particular, GNU Make may expand command-line variable values while preparing
 # the environment even when the recipe uses ``value`` to preserve the text.
-unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_RUN
+unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_RUN JOBS CI_PARALLEL
 # Keep command-line data in one shell argument.  ``value`` prevents recursive
 # Make expansion of hostile input such as ``$(shell ...)`` before the shell
 # quoting is applied.
@@ -178,6 +178,14 @@ CI_STAGE_ARGS := $(strip \
 	$(if $(CI_FROM),--from $(call shell_quote,$(CI_FROM)),) \
 	$(if $(CI_ONLY),--only $(call shell_quote,$(CI_ONLY)),))
 
+# Make-level concurrency knobs (naming N10).  The public interface is the
+# unprefixed make variable; the runner scripts receive it as an internal
+# ``_QS_*`` variable so the product ``QS_`` namespace stays free.
+#   make test-integration JOBS=8
+#   make ci CI_PARALLEL=0
+JOBS_TRANSPORT := $(call transport_value,JOBS)
+CI_PARALLEL_TRANSPORT := $(call transport_value,CI_PARALLEL)
+
 # A narrowed run measures almost no code, so the 90% coverage gate would fail
 # even when every selected test passes.  That failure is meaningless and it is
 # what pushes contributors back to full-suite runs, so focused mode drops the
@@ -207,9 +215,9 @@ CLI_TEST_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=t
 # Clearing the caches first makes the post-run file exactly this run's failures.
 # This is a plain rm (no interpreter startup on the fast path), and it is skipped
 # when the caller asked for --lf/--ff, since those need the cache preserved.
-QS_LASTFAILED_CACHES := quickscale_core/.pytest_cache/v/cache/lastfailed quickscale_cli/.pytest_cache/v/cache/lastfailed
-QS_WANTS_CACHE := $(strip $(findstring --lf,$(FOCUS_ARGS))$(findstring --last-failed,$(FOCUS_ARGS))$(findstring --ff,$(FOCUS_ARGS))$(findstring --failed-first,$(FOCUS_ARGS))$(findstring --stepwise,$(FOCUS_ARGS)))
-RESET_FAILURE_CACHES = $(if $(QS_WANTS_CACHE),:,rm -f $(QS_LASTFAILED_CACHES) quickscale_modules/*/.pytest_cache/v/cache/lastfailed 2>/dev/null || true)
+_QS_LASTFAILED_CACHES := quickscale_core/.pytest_cache/v/cache/lastfailed quickscale_cli/.pytest_cache/v/cache/lastfailed
+_QS_WANTS_CACHE := $(strip $(findstring --lf,$(FOCUS_ARGS))$(findstring --last-failed,$(FOCUS_ARGS))$(findstring --ff,$(FOCUS_ARGS))$(findstring --failed-first,$(FOCUS_ARGS))$(findstring --stepwise,$(FOCUS_ARGS)))
+RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) quickscale_modules/*/.pytest_cache/v/cache/lastfailed 2>/dev/null || true)
 
 # `make retry` needs to know what just failed, so the test targets snapshot the
 # pytest failure caches on a non-zero exit.  ``--since`` bounds the snapshot to
@@ -313,6 +321,8 @@ help:
 	@echo "  MODULE=blog               - Limit the modules scope to one module (e.g. make MODULE=blog test -- --modules)"
 	@echo "  QUIET=1                   - Capture output only; commands and gates stay identical"
 	@echo "  PYTEST_XDIST_WORKERS=0|N  - Serial run (0) or pinned worker count (default: auto)"
+	@echo "  JOBS=N                    - Cap concurrent module workers for test-integration (default: unlimited)"
+	@echo "  CI_PARALLEL=0             - Run make ci static stages serially instead of concurrent fan-out"
 	@echo ""
 	@echo "Docs:"
 	@echo "  make docs                 - Mirror docs/contrib guides into .cursor/rules"
@@ -559,7 +569,7 @@ test-unit:
 # LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER role).  Sets QUICKSCALE_ALLOW_BYPASSRLS=0
 # by default so the SA58 boot guard stays active against the restricted role.
 # Override explicitly per-suite (SA14.4 hatch) for tests that need BYPASSRLS.
-# A focused run also sets QS_SKIP_COVERAGE_GATE=1: the per-module mean-coverage
+# A focused run also sets _QS_SKIP_COVERAGE_GATE=1: the per-module mean-coverage
 # check is as meaningless on a narrowed selection as the unit lane's gate is.
 # MODULE=<name> scopes the run to quickscale_modules/<name> (validated the same
 # way the `test` target validates MODULE at line ~434) and composes with K=.
@@ -576,9 +586,9 @@ test-integration:
 	$(RESET_FAILURE_CACHES); \
 	$(call RECORD_FAILURES_ON_FAIL,integration); \
 	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
-		QS_TEST_MODULE=$(call shell_quote,$(MODULE)) $(if $(PYTEST_FOCUSED),QS_SKIP_COVERAGE_GATE=1 ,)scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
+		_QS_TEST_MODULE=$(call shell_quote,$(MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
 	else \
-		QS_TEST_MODULE=$(call shell_quote,$(MODULE)) $(if $(PYTEST_FOCUSED),QS_SKIP_COVERAGE_GATE=1 ,)scripts/provision_ci_postgres.sh run --profile restricted -- scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
+		_QS_TEST_MODULE=$(call shell_quote,$(MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)scripts/provision_ci_postgres.sh run --profile restricted -- scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
 	fi
 
 # Run ONLY the BYPASSRLS-privileged tests (the `-m bypass_rls` migration/DDL
@@ -594,10 +604,10 @@ test-integration:
 # Intended for a nightly/manual CI job, not the fast pre-commit gate.
 test-bypassrls:
 	@if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
-		QUICKSCALE_ALLOW_BYPASSRLS=1 QS_SKIP_COVERAGE_GATE=1 \
+		QUICKSCALE_ALLOW_BYPASSRLS=1 _QS_SKIP_COVERAGE_GATE=1 \
 			scripts/test_integration.sh -- -m bypass_rls; \
 	else \
-		QS_SKIP_COVERAGE_GATE=1 \
+		_QS_SKIP_COVERAGE_GATE=1 \
 			scripts/provision_ci_postgres.sh run --profile bypassrls -- \
 			scripts/test_integration.sh -- -m bypass_rls; \
 	fi
@@ -682,11 +692,11 @@ test-cov:
 		fi; \
 	done; \
 	if [ "$$dr_tools_missing" = false ] && $(PYTHON) -c "import psycopg2; conn = psycopg2.connect(\
-		host='$${QS_BACKUPS_DB_HOST:-localhost}',\
-		port='$${QS_BACKUPS_DB_PORT:-5432}',\
+		host='$${_QS_BACKUPS_DB_HOST:-localhost}',\
+		port='$${_QS_BACKUPS_DB_PORT:-5432}',\
 		dbname='postgres',\
-		user='$${QS_BACKUPS_DB_USER:-postgres}',\
-		password='$${QS_BACKUPS_DB_PASSWORD:-}'\
+		user='$${_QS_BACKUPS_DB_USER:-postgres}',\
+		password='$${_QS_BACKUPS_DB_PASSWORD:-}'\
 	); conn.close()" >/dev/null 2>&1; then \
 		pg_available=true; \
 	fi; \
@@ -703,6 +713,11 @@ test-cov:
 			fi; \
 		 done; \
 		set +e; \
+		QS_BACKUPS_DB_NAME="$${_QS_BACKUPS_DB_NAME:-test_quickscale_backups}" \
+		QS_BACKUPS_DB_USER="$${_QS_BACKUPS_DB_USER:-postgres}" \
+		QS_BACKUPS_DB_HOST="$${_QS_BACKUPS_DB_HOST:-localhost}" \
+		QS_BACKUPS_DB_PORT="$${_QS_BACKUPS_DB_PORT:-5432}" \
+		QS_BACKUPS_DB_PASSWORD="$${_QS_BACKUPS_DB_PASSWORD:-}" \
 		PYTHONPATH="$$module_pythonpath" COVERAGE_FILE="$$phase2_file" $(PYTHON) -m pytest "$$mod/tests/" \
 			-q --tb=short -o "addopts=" -m "not e2e" -p pytest_django --ds=tests.settings \
 			$(PYTEST_XDIST_ARGS) \
@@ -723,7 +738,7 @@ test-cov:
 	else \
 		if [ -n "$(REQUIRE_BACKUPS_COVERAGE)" ]; then \
 			echo "❌ REQUIRE_BACKUPS_COVERAGE is set but PostgreSQL or DR toolchain is not available."; \
-			echo "   Ensure PostgreSQL 18 is running on localhost:5432 and the QS_BACKUPS_DB_*"; \
+			echo "   Ensure PostgreSQL 18 is running on localhost:5432 and the _QS_BACKUPS_DB_*"; \
 			echo "   environment variables point to a valid LOGIN CREATEDB NOINHERIT NOBYPASSRLS role."; \
 			record_failure 1; \
 			required_backups_missing=true; \
@@ -1439,11 +1454,11 @@ release-gate:
 
 # Run primary local development checks with an owned PostgreSQL lifecycle.
 ci: test-ci-local-parallel
-	@scripts/provision_ci_postgres.sh run --profile restricted -- scripts/check_ci_locally.sh $(CI_STAGE_ARGS)
+	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/provision_ci_postgres.sh run --profile restricted -- scripts/check_ci_locally.sh $(CI_STAGE_ARGS)
 
 # Run full CI including E2E tests with the same owned PostgreSQL lifecycle.
 ci-e2e:
-	@scripts/provision_ci_postgres.sh run --profile restricted -- scripts/check_ci_locally.sh --e2e $(CI_STAGE_ARGS)
+	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/provision_ci_postgres.sh run --profile restricted -- scripts/check_ci_locally.sh --e2e $(CI_STAGE_ARGS)
 ifeq ($(strip $(CI_STAGE_ARGS)),)
 	@$(MAKE) test-bypassrls
 endif

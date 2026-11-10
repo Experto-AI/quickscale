@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# QS_INTEGRATION_JOBS validation helper (SA91).
+# _QS_INTEGRATION_JOBS validation helper (SA91).
 #
 # Source this script to use qs_validate_jobs() and _kill_descendants().
 # These are shared between test_integration.sh and the harness test suite.
 
 # ---------------------------------------------------------------------------
-# qs_validate_jobs  — parse, validate, and cap QS_INTEGRATION_JOBS
+# qs_validate_jobs  — parse, validate, and cap _QS_INTEGRATION_JOBS
 #
 # Usage: qs_validate_jobs <raw_value> [max_workers]
 #   raw_value   the env var value (empty string is treated as 0 / unlimited)
@@ -35,14 +35,14 @@ qs_validate_jobs() {
 
     # Reject non-digit characters (no sign, no leading whitespace, no decimals)
     if [[ ! "$value" =~ ^[0-9]+$ ]]; then
-        echo "Error: QS_INTEGRATION_JOBS must be a non-negative integer, got: '${raw_value}'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS must be a non-negative integer, got: '${raw_value}'" >&2
         return 1
     fi
 
     # Reject leading zeros (e.g. "01", "007") — the bare digit "0" is already
     # handled above, so any match here means a multi-digit value starting with 0.
     if [[ "$value" =~ ^0.+$ ]]; then
-        echo "Error: QS_INTEGRATION_JOBS must not have leading zeros, got: '${raw_value}'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS must not have leading zeros, got: '${raw_value}'" >&2
         return 1
     fi
 
@@ -56,7 +56,7 @@ qs_validate_jobs() {
     # digit strings are rejected deterministically rather than depending
     # on signed-integer overflow behavior in bash.
     if [ "${#value}" -gt 19 ] || { [ "${#value}" -eq 19 ] && [ "$value" \> "9223372036854775807" ]; }; then
-        echo "Error: QS_INTEGRATION_JOBS value overflows signed 64-bit integer, got: '${value}'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS value overflows signed 64-bit integer, got: '${value}'" >&2
         return 1
     fi
 
@@ -64,7 +64,7 @@ qs_validate_jobs() {
     # At this point we know 0 <= value <= 9223372036854775807, which is
     # guaranteed safe for signed-64-bit arithmetic.
     if [[ "$value" -lt 0 ]] 2>/dev/null; then
-        echo "Error: QS_INTEGRATION_JOBS value must not be negative, got: '$value'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS value must not be negative, got: '$value'" >&2
         return 1
     fi
 
@@ -126,16 +126,16 @@ _qs_enforce_worker_bound() {
     return "$ret"
 }
 
-# _qs_cap_at_eligible  — cap QS_JOBS at the eligible-worker count
+# _qs_cap_at_eligible  — cap _QS_JOBS at the eligible-worker count
 #
 # Usage: _qs_cap_at_eligible <eligible_count>
 #   eligible_count  number of eligible workers
-# Modifies global QS_JOBS when a cap is needed; logs the cap to stderr.
+# Modifies global _QS_JOBS when a cap is needed; logs the cap to stderr.
 _qs_cap_at_eligible() {
     local eligible_count="$1"
-    if [ "$QS_JOBS" -gt 0 ] && [ "$QS_JOBS" -gt "$eligible_count" ] 2>/dev/null; then
-        echo "  → QS_INTEGRATION_JOBS=$QS_JOBS capped to eligible module count ($eligible_count)" >&2
-        QS_JOBS=$eligible_count
+    if [ "$_QS_JOBS" -gt 0 ] && [ "$_QS_JOBS" -gt "$eligible_count" ] 2>/dev/null; then
+        echo "  → _QS_INTEGRATION_JOBS=$_QS_JOBS capped to eligible module count ($eligible_count)" >&2
+        _QS_JOBS=$eligible_count
     fi
 }
 
