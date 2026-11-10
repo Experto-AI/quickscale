@@ -182,10 +182,10 @@ from tests.settings import *  # noqa: F401, F403
 
 DEBUG = False
 os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["QS_DRILL_BACKUP_DIRECTORY"]
+QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
 DATABASES = {
     "default": dj_database_url.parse(
-        os.environ["QS_DRILL_DATABASE_URL"],
+        os.environ["_QS_DRILL_DB_URL"],
         conn_max_age=0,
         conn_health_checks=False,
     ),
@@ -203,8 +203,8 @@ def _drill_environment(
     """Build a child-process environment for the production-settings drill."""
     environment = os.environ.copy()
     environment["DJANGO_SETTINGS_MODULE"] = settings_module
-    environment["QS_DRILL_DATABASE_URL"] = database_url
-    environment["QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
+    environment["_QS_DRILL_DB_URL"] = database_url
+    environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
     environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
     environment.pop("RUNTIME_DATABASE_URL", None)
