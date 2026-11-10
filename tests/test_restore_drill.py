@@ -180,9 +180,9 @@ INSTALLED_APPS = [*INSTALLED_APPS, "projectapp"]
 os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
 
 _database_url = resolve_runtime_database_url(
-    runtime_database_url=os.environ.get("RUNTIME_DATABASE_URL"),
+    runtime_database_url=os.environ.get("QS_RUNTIME_DB_URL"),
     database_url=os.environ.get("DATABASE_URL"),
-    privileged_command=os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", ""),
+    privileged_command=os.environ.get("QS_PRIVILEGED_COMMAND", ""),
 )
 DATABASES = {
     "default": dj_database_url.parse(
@@ -398,9 +398,9 @@ def _forward_restore_environment(
     environment["_QS_CHECK_ROLE_FILE"] = str(check_role_file)
     environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
     environment["DATABASE_URL"] = database_url
-    environment["RUNTIME_DATABASE_URL"] = runtime_url
+    environment["QS_RUNTIME_DB_URL"] = runtime_url
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
-    environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
+    environment.pop("QS_PRIVILEGED_COMMAND", None)
     python_paths = [
         str(settings_directory),
         str(base_dir),
@@ -418,8 +418,8 @@ def _forward_restore_environment(
 
 def _privileged_environment(environment: dict[str, str]) -> dict[str, str]:
     privileged = dict(environment)
-    privileged["QUICKSCALE_PRIVILEGED_COMMAND"] = "migrate"
-    privileged["RUNTIME_DATABASE_URL"] = ""
+    privileged["QS_PRIVILEGED_COMMAND"] = "migrate"
+    privileged["QS_RUNTIME_DB_URL"] = ""
     return privileged
 
 
@@ -532,8 +532,8 @@ def _drill_environment(
     environment["_QS_DRILL_MEDIA_ROOT"] = str(media_root)
     environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
-    environment.pop("RUNTIME_DATABASE_URL", None)
-    environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
+    environment.pop("QS_RUNTIME_DB_URL", None)
+    environment.pop("QS_PRIVILEGED_COMMAND", None)
     environment.pop("DATABASE_URL", None)
     python_paths = [
         str(settings_directory),
