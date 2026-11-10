@@ -68,7 +68,8 @@
       "sa334-5": "Regenerated 2026-11-02 \u2014 generated production settings stop inventing noreply@/server@/admin@<project>.com error-mail addresses (SA334 slice 5): the email block remembers the sender a module projects onto DEFAULT_FROM_EMAIL and SERVER_EMAIL before installing Django's localhost fallbacks, DEFAULT_FROM_EMAIL and SERVER_EMAIL otherwise keep those localhost defaults, and ADMINS follows the configured sender or an explicit ADMIN_EMAIL and stays empty when neither exists. No module name or module setting appears in the template. 2 fixture hashes updated per variant: testproject/settings/production.py and pyproject.toml (the latter was stale from the 0.90.0 version bump on the base branch, which the parity check reports independently). All unrelated paths, hashes, and modes remain authoritative.",
       "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
       "sa367": "Regenerated 2026-11-10 \u2014 added the managed frontend/src/quickscaleUi.css kit component-class stylesheet with its version stamp, imported it from frontend/src/index.css after the quickscaleSources list, and isolated the generated shell from the kit class names by renaming its own qs-main, qs-messages, qs-alert/qs-alert-* (including the dynamic message.tags suffix), and qs-footer classes to qs-shell-* and the social fallback card to qs-social-card (SA367). 5 fixture hashes updated per variant: frontend/src/index.css, the new frontend/src/quickscaleUi.css, templates/base.html, and the two templates/social pages. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa373a": "Regenerated 2026-11-10 \u2014 billing, social, and notifications settings and environment variables renamed to QS_<MODULE>_* (SA373 slice a). react_default re-hashed .github/quickscale-ci-env, docker-compose.yml, quickscale-operations.md, templates/base.html, templates/social/embeds.html, templates/social/link_tree.html, and frontend/src/test/PublicSocialPages.test.tsx; react_empty and react_selected re-hashed the same templates and test because their module blocks are empty or unchanged. All unrelated paths, hashes, and modes remain authoritative."
+      "sa373a": "Regenerated 2026-11-10 \u2014 billing, social, and notifications settings and environment variables renamed to QS_<MODULE>_* (SA373 slice a). react_default re-hashed .github/quickscale-ci-env, docker-compose.yml, quickscale-operations.md, templates/base.html, templates/social/embeds.html, templates/social/link_tree.html, and frontend/src/test/PublicSocialPages.test.tsx; react_empty and react_selected re-hashed the same templates and test because their module blocks are empty or unchanged. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa375a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the native checkbox and radio control states used by the kit partials, the pagination disabled state, and the alert description contrast fix on the secondary and accent surfaces (SA375 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -448,7 +449,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
+      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1026,7 +1027,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
+      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1604,7 +1605,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
+      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",

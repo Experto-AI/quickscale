@@ -18,6 +18,7 @@
     "@tailwindcss/cli": "4.3.5",
     "axe-core": "4.14.0",
     "esbuild": "0.25.12",
-    "tailwindcss": "4.3.5"
+    "tailwindcss": "4.3.5",
+    "tailwindcss-animate": "1.0.7"
   }
 }

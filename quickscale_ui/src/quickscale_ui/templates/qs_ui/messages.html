@@ -1,0 +1,1 @@
+{% load qs_ui %}<div id="qs-messages" class="qs-messages" role="status" aria-live="polite">{% for message in messages %}{% qs_alert variant=message.variant role="none" %}{{ message.text }}{% endqs_alert %}{% endfor %}</div>

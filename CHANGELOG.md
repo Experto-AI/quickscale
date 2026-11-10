@@ -36,6 +36,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
     the design tokens through Radix state attributes; the theme entry imports it, and the shell
     keeps its own classes until the base-template migration uses the kit.
+  - **Kit partials render the static components.** The `qs_ui` template tags render buttons,
+    badges, cards, alerts, form fields, pagination, header, footer and the flash-message region
+    on the kit classes, and `QS_UI_EXTRA_VARIANTS` adds project-declared variants that a sync
+    test checks against the stylesheets.
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.

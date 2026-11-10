@@ -1,0 +1,48 @@
+{% load qs_ui %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuickScale UI kit components</title>
+</head>
+<body>
+  {% qs_header %}
+    {% qs_header_brand href="/" %}QuickScale{% endqs_header_brand %}
+    {% qs_header_nav label="Main" %}
+      {% qs_header_link href="/blog" current=True %}Blog{% endqs_header_link %}
+      {% qs_header_link href="/about" %}About{% endqs_header_link %}
+    {% endqs_header_nav %}
+    {% qs_header_actions %}{% qs_button size="sm" %}Sign in{% endqs_button %}{% endqs_header_actions %}
+  {% endqs_header %}
+  {% qs_main id="main" %}
+    {% qs_messages %}
+    {% qs_alert variant="info" %}
+      {% qs_alert_title %}Heads up{% endqs_alert_title %}
+      {% qs_alert_description %}This is a static informational alert.{% endqs_alert_description %}
+    {% endqs_alert %}
+    <form>
+      {% qs_label for_id="id_name" %}Name{% endqs_label %}
+      {% qs_input id="id_name" name="name" autocomplete="name" %}
+      {% qs_label for_id="id_bio" %}Bio{% endqs_label %}
+      {% qs_textarea id="id_bio" name="bio" rows=4 %}Hello{% endqs_textarea %}
+      {% qs_label for_id="id_plan" %}Plan{% endqs_label %}
+      {% qs_select id="id_plan" name="plan" %}
+        <option value="free">Free</option>
+        <option value="pro">Pro</option>
+      {% endqs_select %}
+      {% qs_checkbox name="terms" id="id_terms" %}I agree{% endqs_checkbox %}
+      {% qs_radio_group legend="Frequency" %}
+        {% qs_radio name="frequency" id="id_daily" value="daily" checked=True %}Daily{% endqs_radio %}
+        {% qs_radio name="frequency" id="id_weekly" value="weekly" %}Weekly{% endqs_radio %}
+      {% endqs_radio_group %}
+    </form>
+    {% qs_pagination %}
+      {% qs_pagination_link href="?page=1" %}1{% endqs_pagination_link %}
+      {% qs_pagination_link current=True %}2{% endqs_pagination_link %}
+      {% qs_pagination_ellipsis %}
+      {% qs_pagination_link href="?page=9" %}9{% endqs_pagination_link %}
+    {% endqs_pagination %}
+  {% endqs_main %}
+  {% qs_footer %}QuickScale{% endqs_footer %}
+</body>
+</html>
