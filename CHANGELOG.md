@@ -170,6 +170,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     behind its validation and display fields, and its bulk deal transitions live in
     `quickscale_modules_crm.services`, so serializers keep only input validation and output
     shaping.
+  - **Forms writes and exports run through module services.** The public submission flow (spam
+    screening, field-value snapshots, notification and analytics), the admin submission update and
+    read boundary, and the CSV export rules live in `quickscale_modules_forms.services`, so the
+    API views keep only request validation and response rendering.
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.
