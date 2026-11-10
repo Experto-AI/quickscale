@@ -47,14 +47,14 @@ class TestModelHelpers:
 
     def test_build_public_media_url_returns_empty_for_blank_reference(self, settings):
         """Blank media references should resolve to an empty URL."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = ""
         settings.MEDIA_URL = "/media/"
 
         assert _build_public_media_url("") == ""
 
     def test_build_public_media_url_uses_configured_public_base_url(self, settings):
         """Configured CDN/public base URL should take precedence."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         settings.MEDIA_URL = "/media/"
 
         assert (
@@ -64,7 +64,7 @@ class TestModelHelpers:
 
     def test_build_public_media_url_normalizes_relative_media_url(self, settings):
         """Relative MEDIA_URL values should be normalized into a public path."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = ""
         settings.MEDIA_URL = "uploads"
 
         assert _build_public_media_url("blog/images/example.png") == (
@@ -212,7 +212,7 @@ class TestStorageSeam:
         self, settings
     ):
         """Without storage, the model helper uses MEDIA_URL and no storage setting."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         settings.MEDIA_URL = "/media/"
 
         with patch.object(_storage, "storage_services", return_value=None):
@@ -311,7 +311,7 @@ class TestAuthorProfile:
     def test_get_avatar_url_uses_public_base_url(self, user, tmp_path, settings):
         """Author avatars should resolve through the storage public URL helper."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
 
         image = Image.new("RGB", (200, 200), color="teal")
         image_path = tmp_path / "avatar.png"
@@ -542,7 +542,7 @@ class TestPost:
     ):
         """Test get_thumbnail_url returns correct URL when image exists"""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
 
         img_dir = tmp_path / "blog" / "images"
         img_dir.mkdir(parents=True)
@@ -627,7 +627,7 @@ class TestPost:
     ):
         """Featured image public URL should be helper-backed when configured."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
 
         image = Image.new("RGB", (800, 450), color="purple")
         image_path = tmp_path / "featured-helper.png"
@@ -699,7 +699,7 @@ class TestPost:
     ):
         """Thumbnail generation should work via storage I/O without relying on `.path`."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
 
         image_bytes = BytesIO()
         Image.new("RGB", (1200, 800), color="orange").save(
@@ -864,7 +864,7 @@ class TestPost:
     ):
         """Public featured/thumbnail URLs should not call storage `.url` when helper-backed."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
 
         image = Image.new("RGB", (1200, 800), color="navy")
         image_path = tmp_path / "helper-only.jpg"
