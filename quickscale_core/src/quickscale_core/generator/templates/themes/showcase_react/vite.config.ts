@@ -61,7 +61,7 @@ function quickscaleFrontendHostPort(configuredPort: string | undefined): number 
     hostPort < 1 ||
     hostPort > 65535
   ) {
-    throw new Error('QUICKSCALE_FRONTEND_HOST_PORT must be between 1 and 65535')
+    throw new Error('QS_FRONTEND_HOST_PORT must be between 1 and 65535')
   }
   return hostPort
 }
@@ -76,7 +76,7 @@ function quickscaleFrontendOrigin(
   try {
     origin = new URL(originText)
   } catch {
-    throw new Error('QUICKSCALE_FRONTEND_ORIGIN must be an HTTP(S) origin')
+    throw new Error('QS_FRONTEND_ORIGIN must be an HTTP(S) origin')
   }
 
   if (
@@ -90,7 +90,7 @@ function quickscaleFrontendOrigin(
     !quickscaleCanonicalHostname(origin.hostname) ||
     ![origin.origin, `${origin.origin}/`].includes(originText)
   ) {
-    throw new Error('QUICKSCALE_FRONTEND_ORIGIN must be an HTTP(S) origin')
+    throw new Error('QS_FRONTEND_ORIGIN must be an HTTP(S) origin')
   }
 
   return origin
@@ -140,9 +140,9 @@ export default defineConfig(({ mode }) => {
     ...loadEnv(mode, path.resolve(__dirname, '..'), ''),
     ...process.env,
   }
-  const frontendHostPort = quickscaleFrontendHostPort(environment.QUICKSCALE_FRONTEND_HOST_PORT)
+  const frontendHostPort = quickscaleFrontendHostPort(environment.QS_FRONTEND_HOST_PORT)
   const frontendOrigin = quickscaleFrontendOrigin(
-    environment.QUICKSCALE_FRONTEND_ORIGIN,
+    environment.QS_FRONTEND_ORIGIN,
     frontendHostPort,
   )
   const frontendAllowedHosts = [frontendOrigin.hostname]

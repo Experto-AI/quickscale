@@ -151,7 +151,7 @@ def _write_managed_regions(project_path: Path) -> None:
     (project_path / "Makefile").write_text(
         ".DEFAULT_GOAL := help\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := stale-target\n"
+        "QS_MODULE_PHONY := stale-target\n"
         "# End QuickScale module make targets\n"
     )
     ci_path = project_path / ".github" / "workflows" / "ci.yml"

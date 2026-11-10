@@ -143,30 +143,30 @@ project_blocks:
     - name: check-tenant-isolation
       help: "Run tenant isolation conformance check"
       recipe:
-        - "RUNTIME_DATABASE_URL='' QUICKSCALE_PRIVILEGED_COMMAND=migrate poetry run python manage.py migrate"
-        - "QUICKSCALE_ALLOW_BYPASSRLS=1 poetry run python manage.py quickscale_orgs_check_tenant_isolation --postgres-only --json"
+        - "QS_RUNTIME_DB_URL='' QS_PRIVILEGED_COMMAND=migrate poetry run python manage.py migrate"
+        - "QS_ALLOW_BYPASSRLS=1 poetry run python manage.py quickscale_orgs_check_tenant_isolation --postgres-only --json"
     - name: test-tenant-isolation
       help: "Run the two-organization isolation test (needs a CREATEDB runtime role)"
       recipe:
-        - "QUICKSCALE_REQUIRE_TENANT_ISOLATION=1 poetry run pytest tests/test_tenant_isolation.py -m tenant_isolation -o addopts="
+        - "QS_REQUIRE_TENANT_ISOLATION=1 poetry run pytest tests/test_tenant_isolation.py -m tenant_isolation -o addopts="
   make_test_env:
-    QUICKSCALE_ALLOW_BYPASSRLS: "1"
+    QS_ALLOW_BYPASSRLS: "1"
   ci_test_env:
-    QUICKSCALE_ALLOW_BYPASSRLS: "1"
+    QS_ALLOW_BYPASSRLS: "1"
   ci_steps: |
     - name: Run migrations
       run: poetry run python manage.py migrate --noinput
       env:
         DATABASE_URL: postgres://postgres@localhost/postgres
         DJANGO_SETTINGS_MODULE: "{package_name}.settings.local"
-        QUICKSCALE_ALLOW_BYPASSRLS: "1"
+        QS_ALLOW_BYPASSRLS: "1"
 
     - name: Run tenant isolation conformance check
       run: poetry run python manage.py quickscale_orgs_check_tenant_isolation --postgres-only --json
       env:
         DATABASE_URL: postgres://postgres@localhost/postgres
         DJANGO_SETTINGS_MODULE: "{package_name}.settings.local"
-        QUICKSCALE_ALLOW_BYPASSRLS: "1"
+        QS_ALLOW_BYPASSRLS: "1"
   ci_jobs: |
     tenant-isolation:
       # Two-organization isolation runs against a NOSUPERUSER/NOBYPASSRLS role.
@@ -245,8 +245,8 @@ project_blocks:
       - name: Run migrations once
         run: poetry run python manage.py migrate --noinput
         env:
-          RUNTIME_DATABASE_URL: ""
-          QUICKSCALE_PRIVILEGED_COMMAND: migrate
+          QS_RUNTIME_DB_URL: ""
+          QS_PRIVILEGED_COMMAND: migrate
 
       - name: Create restricted runtime role
         run: |
@@ -266,7 +266,7 @@ project_blocks:
       - name: Run two-organization isolation test
         run: make test-tenant-isolation
         env:
-          RUNTIME_DATABASE_URL: postgres://quickscale_test_runtime@localhost:5432/postgres
+          QS_RUNTIME_DB_URL: postgres://quickscale_test_runtime@localhost:5432/postgres
 
 contract_vintage:
   id: sa221-orgs-check-id

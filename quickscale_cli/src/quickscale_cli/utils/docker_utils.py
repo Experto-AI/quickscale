@@ -62,9 +62,9 @@ class BackendImageIdentity:
         return self.reference
 
 
-IMAGE_REFERENCE_ENV_VAR = "QUICKSCALE_BACKEND_IMAGE"
-IMAGE_DIGEST_ENV_VAR = "QUICKSCALE_BACKEND_IMAGE_DIGEST"
-RESOURCE_PREFIX_ENV_VAR = "QUICKSCALE_RESOURCE_PREFIX"
+IMAGE_REFERENCE_ENV_VAR = "QS_BACKEND_IMAGE"
+IMAGE_DIGEST_ENV_VAR = "QS_BACKEND_IMAGE_DIGEST"
+RESOURCE_PREFIX_ENV_VAR = "QS_RESOURCE_PREFIX"
 COMPOSE_PROJECT_ENV_VAR = "COMPOSE_PROJECT_NAME"
 _IMAGE_CONTRACT_VERSION = b"quickscale-backend-image-v1"
 _MISSING_LOCK_MARKER = b"<missing-poetry-lock>"
@@ -165,7 +165,7 @@ def validate_resource_prefix(prefix: str) -> str:
         or _RESOURCE_PREFIX_PATTERN.fullmatch(prefix) is None
     ):
         raise ValueError(
-            "QUICKSCALE_RESOURCE_PREFIX must start with a lowercase ASCII letter or "
+            "QS_RESOURCE_PREFIX must start with a lowercase ASCII letter or "
             "digit and contain only lowercase letters, digits, '_' or '-'"
         )
     return prefix

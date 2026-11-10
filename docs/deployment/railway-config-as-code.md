@@ -124,7 +124,7 @@ railway domain --service myapp    # Generate public domain
 printf '%s' '<value>' | railway variable set SECRET_KEY --stdin --service myapp --skip-deploys
 printf '%s' '<value>' | railway variable set DEBUG --stdin --service myapp --skip-deploys
 # ... SECRET_KEY, DEBUG, DJANGO_SETTINGS_MODULE, ALLOWED_HOSTS,
-#     RUNTIME_DB_ROLE, RUNTIME_DB_PASSWORD, RUNTIME_DATABASE_URL
+#     QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD, QS_RUNTIME_DB_URL
 ```
 
 **Phase 4: Deploy with Config - Automated**
@@ -137,7 +137,7 @@ railway up --service myapp        # Uses railway.json automatically
 
 **Phase 5: Runtime Role - Automated**
 ```bash
-# Set in the Phase 3 batch: RUNTIME_DB_ROLE, RUNTIME_DB_PASSWORD, RUNTIME_DATABASE_URL.
+# Set in the Phase 3 batch: QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD, QS_RUNTIME_DB_URL.
 # predeploy.sh applies the schema first; start.sh creates the role at boot.
 ```
 
@@ -172,7 +172,7 @@ railway up --service myapp        # Uses railway.json automatically
 ```json
 {
   "deploy": {
-    "startCommand": "QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL=\"\" python manage.py migrate --noinput && ./start.sh"
+    "startCommand": "QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=\"\" python manage.py migrate --noinput && ./start.sh"
   }
 }
 ```

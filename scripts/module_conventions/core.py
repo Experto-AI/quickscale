@@ -248,7 +248,7 @@ VENDOR_CREDENTIAL_DEFAULTS: dict[str, dict[str, str]] = {
 # reasoned.  These entries are a separate table from
 # :data:`SETTING_NAME_EXCEPTIONS`: they constrain an option's *default value*,
 # not its setting name.
-QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
+QS_ENV_VAR_DEFAULT_EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "backups": {
         "remote_access_key_id_env_var": {
             "default": "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",

@@ -211,13 +211,13 @@ done
 # an inherited validation marker is revalidated against the live lease instead
 # of being trusted as a standalone credential.
 if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
-  lease_profile="${QUICKSCALE_POSTGRES_PROFILE:-restricted}"
+  lease_profile="${_QS_POSTGRES_PROFILE:-restricted}"
   [[ "$lease_profile" == restricted || "$lease_profile" == bypassrls ]] || {
     echo "ERROR: unsupported integration PostgreSQL profile: $lease_profile" >&2
     exit 1
   }
-  if [[ -z "${QUICKSCALE_POSTGRES_LEASE_TOKEN:-}" || "${QUICKSCALE_POSTGRES_LEASE_VALIDATED:-}" != "$QUICKSCALE_POSTGRES_LEASE_TOKEN" ]]; then
-    if [[ "${QUICKSCALE_ALLOW_BYPASSRLS:-0}" == 1 ]]; then
+  if [[ -z "${_QS_POSTGRES_LEASE_TOKEN:-}" || "${_QS_POSTGRES_LEASE_VALIDATED:-}" != "$_QS_POSTGRES_LEASE_TOKEN" ]]; then
+    if [[ "${QS_ALLOW_BYPASSRLS:-0}" == 1 ]]; then
       echo "ERROR: direct BYPASSRLS execution is not allowed; use make test-bypassrls" >&2
       exit 1
     fi
@@ -462,7 +462,7 @@ echo "📦 Testing quickscale_modules..."
 # PYTHONPATH keeps the current module root first and adds sibling module src dirs
 # so cross-module imports like notifications -> forms resolve during bootstrap.
 #
-# NOTE: No blanket QUICKSCALE_ALLOW_BYPASSRLS=1 here — the SA58 boot guard
+# NOTE: No blanket QS_ALLOW_BYPASSRLS=1 here — the SA58 boot guard
 # stays active against the NOBYPASSRLS role.  Set the SA14.4 hatch explicitly
 # per-suite when BYPASSRLS-dependent tests need to run.
 if [ -d "quickscale_modules" ]; then

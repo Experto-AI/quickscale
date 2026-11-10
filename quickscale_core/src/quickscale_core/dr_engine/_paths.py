@@ -45,7 +45,7 @@ def build_backup_filename(
 
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     timestamp_text = timestamp.strftime("%Y%m%dT%H%M%SZ")
-    environment = os.getenv("QUICKSCALE_ENVIRONMENT", "local").strip() or "local"
+    environment = os.getenv("QS_ENVIRONMENT", "local").strip() or "local"
     project_slug = _get_project_slug()
     resolved_suffix = suffix or "json"
     unique_token = secrets.token_hex(4)

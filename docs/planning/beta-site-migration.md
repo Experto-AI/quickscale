@@ -24,7 +24,7 @@ Rules for the current maintainer tool:
 - reports which project's `settings/production.py`, `start.sh`, `predeploy.sh`, and `Dockerfile` form the effective runtime, rejects unresolved command settings or launcher/package skew before mutation, and keeps fresh-first `.quickscale/state.yml` identity metadata aligned with the reconciled scaffold
 - a run that completes its verification stack writes `MIGRATION_PROMPT.md` into the recipient — the prompt's format version, what was migrated, every remaining manual action with its paths and governing rule, the hard constraints, and the done criteria — for a coding assistant to complete the remainder; dry runs and runs blocked before or during execution write no prompt
 - the completed prompt names every unresolved gap the run recorded, in the remaining-work form the prompt-driven port reads: the recorded pre-port surfaces and the donor's module divergences — stale copies the current module content supersedes, and real local edits to upstream or re-express — each with its paths and governing rule; the [gap ledger](#gap-ledger) row vocabulary stays maintainer-side
-- the tool starts the recipient's database service from a clean state with a reserved loopback publication before the database-backed verification command and stops it, with its throwaway volumes, after the verification stack even when a command fails; the migration runs in the recipient's own Poetry environment as the sanctioned privileged command because the generated production image compiles the pre-port frontend sources in its build, and the database service is the project's own Compose definition; host-run `poetry run pytest` reads the recipient `.env`, needs the operator's PostgreSQL 18 service, and runs with the generated `make test-backend` allowance (`QUICKSCALE_ALLOW_BYPASSRLS=1`)
+- the tool starts the recipient's database service from a clean state with a reserved loopback publication before the database-backed verification command and stops it, with its throwaway volumes, after the verification stack even when a command fails; the migration runs in the recipient's own Poetry environment as the sanctioned privileged command because the generated production image compiles the pre-port frontend sources in its build, and the database service is the project's own Compose definition; host-run `poetry run pytest` reads the recipient `.env`, needs the operator's PostgreSQL 18 service, and runs with the generated `make test-backend` allowance (`QS_ALLOW_BYPASSRLS=1`)
 - the verification environment inherits the project's own declarations — the non-live credential placeholders (the managed `.github/quickscale-ci-env` file the current workflow loads, or an older project's CI test job) and the `.env.example` restricted runtime-role URL — with the operator's environment winning; a copied donor Django file keeps its own symbols and receives every generated top-level symbol it lacks plus the imports those symbols need; donor package-root modules the recipient lacks are copied in and never overwrite a module the recipient owns
 - the verification contract records pre-port manual-port surfaces instead of blocking: a non-zero exit from `pnpm build`, `poetry run pytest`, or `pnpm test` is recorded as a failed result plus a remaining manual action carrying the command and its captured output, and the stack continues; `poetry lock`, `poetry install`, `pnpm install`, `makemigrations`, and `poetry run python manage.py migrate` stay blocking, and a timeout or launch failure blocks regardless; `pnpm install` purges a stale `node_modules` tree non-interactively because the verification stack has no TTY, and a completed run writes the handoff prompt naming each recorded surface
 - `DONOR` and `RECIPIENT` are the only required operator inputs and must be provided explicitly on every run
@@ -104,15 +104,15 @@ installed CLI, so an unreleased target version resolves its lockstep `quickscale
 through the wheelhouse `make install` staged:
 
 ```bash
-export QUICKSCALE_LOCAL_WHEELHOUSE="$(readlink -f ~/.local/share/quickscale/current)/quickscale_wheels"
+export QS_LOCAL_WHEELHOUSE="$(readlink -f ~/.local/share/quickscale/current)/quickscale_wheels"
 ```
 
 The tool starts the recipient's Compose database service for the database-backed verification
 command and runs the stack in the recipient's own Poetry environment. Host-run `poetry run pytest`
 still reads the recipient `.env`, needs a PostgreSQL 18 service on `localhost:5432`, and runs with
-the generated `make test-backend` allowance (`QUICKSCALE_ALLOW_BYPASSRLS=1`). Its test-database
+the generated `make test-backend` allowance (`QS_ALLOW_BYPASSRLS=1`). Its test-database
 creation needs a role allowed to create databases; when `.env.example` declares the restricted
-runtime role, export `RUNTIME_DATABASE_URL=` so the command falls back to the superuser
+runtime role, export `QS_RUNTIME_DB_URL=` so the command falls back to the superuser
 `DATABASE_URL`.
 
 Check the iteration by the run report, the remaining items in `$RECIPIENT/MIGRATION_PROMPT.md`,
@@ -183,15 +183,15 @@ the facade declares the command allowlists once. A donor file that already calls
 as-is; a recognized pre-facade file has only its inline database/command-selection block rewritten
 onto the facade by the migration, with every other donor setting carried unchanged. The preflight is
 a canonical-shape whitelist: the four inputs must be read through their canonical forms
-(`config("RUNTIME_DATABASE_URL", default=None)`, `config("DATABASE_URL", default=None)`,
-`os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")`,
-`os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")`), passed to the facade call by name, and
+(`config("QS_RUNTIME_DB_URL", default=None)`, `config("DATABASE_URL", default=None)`,
+`os.environ.get("QS_PRIVILEGED_COMMAND", "")`,
+`os.environ.get("QS_NON_DB_COMMAND", "")`), passed to the facade call by name, and
 `DATABASES["default"]` must parse the call's result — with no later statement superseding it. An
 inline copy the rewrite does not recognize is refused before any mutation.
-Every use of `QUICKSCALE_PRIVILEGED_COMMAND` or `QUICKSCALE_NON_DB_COMMAND` in the effective
+Every use of `QS_PRIVILEGED_COMMAND` or `QS_NON_DB_COMMAND` in the effective
 launchers must use a supported static assignment form. Computed, continued, concatenated, unknown, or otherwise
 unresolved values, persistent Docker `ENV` assignments, mismatched `manage.py` arguments, and
-privileged commands that do not blank `RUNTIME_DATABASE_URL` block the workflow before any project
+privileged commands that do not blank `QS_RUNTIME_DB_URL` block the workflow before any project
 file changes. Unguarded `manage.py` invocations of commands covered by those allowlists also block;
 the generated required command set must remain complete, and the effective Dockerfile must retain
 exactly one canonical `CMD ["./start.sh"]` runtime entrypoint.

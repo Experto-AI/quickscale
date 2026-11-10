@@ -186,8 +186,8 @@ def _installed_environment(
     env["PATH"] = os.pathsep.join((str(venv_dir / "bin"), env.get("PATH", "")))
     env["VIRTUAL_ENV"] = str(venv_dir)
     env["PYTHONNOUSERSITE"] = "1"
-    env["QUICKSCALE_SKIP_DEPENDENCY_CHECKS"] = "1"
-    env["QUICKSCALE_LOCAL_WHEELHOUSE"] = str(wheelhouse)
+    env["QS_SKIP_DEPENDENCY_CHECKS"] = "1"
+    env["QS_LOCAL_WHEELHOUSE"] = str(wheelhouse)
     env["GIT_AUTHOR_NAME"] = "QuickScale E2E"
     env["GIT_AUTHOR_EMAIL"] = "quickscale-e2e@example.invalid"
     env["GIT_COMMITTER_NAME"] = "QuickScale E2E"
@@ -202,7 +202,7 @@ def _installed_environment(
         resource_prefix = f"{resource_prefix}-{normalized_worker}"[:63]
     env["COMPOSE_PROJECT_NAME"] = resource_prefix
     env["_QS_E2E_CONTAINER_PREFIX"] = resource_prefix
-    env["QUICKSCALE_RESOURCE_PREFIX"] = resource_prefix
+    env["QS_RESOURCE_PREFIX"] = resource_prefix
     env["_QS_E2E_PROJECT_SLUG"] = project_slug
     env["_QS_E2E_NO_CLEANUP"] = os.environ.get("_QS_E2E_NO_CLEANUP", "0")
     # Test-only vendor credentials: the all-module lifecycle enables billing
@@ -538,7 +538,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
 
         ps = _run_bounded([quickscale, "ps"], cwd=project_dir, env=env, timeout=120)
         _require_success(ps, "installed external-cwd ps")
-        resource_prefix = str(env["QUICKSCALE_RESOURCE_PREFIX"])
+        resource_prefix = str(env["QS_RESOURCE_PREFIX"])
         assert f"{resource_prefix}_backend" in ps.stdout
 
         migrate = _run_bounded(
@@ -577,7 +577,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
             and isinstance(env, dict)
             and isinstance(work_dir, Path)
         ):
-            resource_scope = str(env["QUICKSCALE_RESOURCE_PREFIX"])
+            resource_scope = str(env["QS_RESOURCE_PREFIX"])
             _exact_docker_cleanup(resource_scope, work_dir, env)
         if teardown_error is not None:
             raise teardown_error
@@ -605,10 +605,8 @@ def test_sa142_worker_resources_do_not_change_project_inputs(
     environment = _installed_environment(
         Path("/venv"), Path("/wheels"), _scoped_name(), 8123
     )
-    assert environment["QUICKSCALE_RESOURCE_PREFIX"] == "run-scope-gw0"
-    assert f"{environment['QUICKSCALE_RESOURCE_PREFIX']}_backend" == (
-        "run-scope-gw0_backend"
-    )
+    assert environment["QS_RESOURCE_PREFIX"] == "run-scope-gw0"
+    assert f"{environment['QS_RESOURCE_PREFIX']}_backend" == ("run-scope-gw0_backend")
 
 
 class _SetupFailure(RuntimeError):

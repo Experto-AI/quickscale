@@ -13,7 +13,7 @@ Key rules:
 - The generated project is user-owned code.
 - `showcase_react` is the sole starter theme; no server-rendered HTML theme is offered.
 - Fresh generations include a root `Makefile` with generic `setup`, `lint`, `format`, `test`, `check`, and `ci` entrypoints; frontend-only targets guard on `frontend/package.json`.
-- Fresh generations with `orgs` include a `tenant-isolation` CI lane that migrates once, creates a `NOSUPERUSER NOBYPASSRLS` test role, and runs the two-organization `tests/test_tenant_isolation.py` suite; production settings refuse `QUICKSCALE_ALLOW_BYPASSRLS=1` while serving.
+- Fresh generations with `orgs` include a `tenant-isolation` CI lane that migrates once, creates a `NOSUPERUSER NOBYPASSRLS` test role, and runs the two-organization `tests/test_tenant_isolation.py` suite; production settings refuse `QS_ALLOW_BYPASSRLS=1` while serving.
 - Fresh generations also ship `scripts/lint.sh` as the shared helper surface behind `make lint` and `make check`.
 - Fresh `showcase_react` generations auto-scaffold Django-owned public `/social` and `/social/embeds` pages.
 - Generated starter output surfaces billing as a module flag only (`modules.billing`); the generated SPA does not currently include billing dashboard cards, sidebar navigation entries, org-dashboard billing cards/links, module paths for billing, or full-document links into billing Django pages (restoring those entry points is separate implementation work, not a blocked item). Teams placeholder routes, navigation, cards, and flags remain excluded.
@@ -227,13 +227,13 @@ artifact carries:
 - `railway.json` — `deploy.preDeployCommand` runs `./predeploy.sh`; `deploy.healthcheckPath` is
   `/ready/`; `startCommand` is `./start.sh`.
 - `predeploy.sh` — the privileged pre-deploy bootstrap: `migrate` then `createcachetable` under
-  `QUICKSCALE_PRIVILEGED_COMMAND` with `RUNTIME_DATABASE_URL=""`. Schema work never runs at
+  `QS_PRIVILEGED_COMMAND` with `QS_RUNTIME_DB_URL=""`. Schema work never runs at
   container boot; a failed pre-deploy step aborts the deployment before it replaces the running one.
 - `start.sh` — provisions the restricted runtime role and execs Gunicorn; it runs no schema work.
 - `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
   migration is pending; Railway gates the deployment on it.
 - Production serving refuses `django.core.files.storage.FileSystemStorage` uploads unless
-  `QUICKSCALE_ALLOW_LOCAL_MEDIA=1` marks a development or test deployment; bootstrap command modes
+  `QS_ALLOW_LOCAL_MEDIA=1` marks a development or test deployment; bootstrap command modes
   are exempt. `docker-compose.yml` remains local development only.
 
 ## Crosswalk: Requirement to Artifact

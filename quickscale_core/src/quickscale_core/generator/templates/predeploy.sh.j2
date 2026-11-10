@@ -50,21 +50,21 @@ echo ""
 
 echo "📋 Step 2/3: Database migrations"
 echo "Running migrations..."
-# Set QUICKSCALE_PRIVILEGED_COMMAND and clear RUNTIME_DATABASE_URL so
+# Set QS_PRIVILEGED_COMMAND and clear QS_RUNTIME_DB_URL so
 # migrations use the superuser DATABASE_URL (the runtime role has
 # NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
-QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate --noinput
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate --noinput
 echo "✅ Migrations completed successfully"
 echo ""
 
 echo "📋 Step 3/3: Cache table setup"
 # Only needed for DatabaseCache — RedisCache is managed automatically.
-# Set QUICKSCALE_PRIVILEGED_COMMAND and clear RUNTIME_DATABASE_URL so
+# Set QS_PRIVILEGED_COMMAND and clear QS_RUNTIME_DB_URL so
 # createcachetable uses the superuser DATABASE_URL (the runtime role has
 # NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
 if [[ -z "${REDIS_URL:-}" ]]; then
     echo "REDIS_URL not set — creating database cache table via superuser DATABASE_URL..."
-    QUICKSCALE_PRIVILEGED_COMMAND=createcachetable RUNTIME_DATABASE_URL="" python manage.py createcachetable
+    QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" python manage.py createcachetable
     echo "✅ Cache table ready"
 else
     echo "REDIS_URL set — skipping database cache table (using Redis)"

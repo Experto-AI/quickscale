@@ -209,7 +209,7 @@ def test_secrets_control() -> None:
     orgs = _golden_module("orgs")
     boot_guard = _with_files(
         orgs,
-        checks=('import os\n\nBYPASS = os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS")\n'),
+        checks=('import os\n\nBYPASS = os.environ.get("QS_ALLOW_BYPASSRLS")\n'),
     )
     assert _violations(checker.rule_35_secrets, boot_guard) == []
     other_variable = _with_files(orgs, checks='import os\n\nKEY = os.environ.get("DEMO_KEY")\n')

@@ -223,14 +223,14 @@ def _reject_persistent_command(
             f"{launcher_path}:{line_number}: {command_name} is an unsupported "
             "persistent shell behavior; runtime launchers must use directly "
             "inspectable static commands and static literal "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND selectors."
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND selectors."
         )
     if _is_child_shell_command(command_name, arguments):
         raise ValueError(
             f"{launcher_path}:{line_number}: opaque child-shell execution through "
             f"{command_name} -c is unsupported; runtime launchers must expose "
             "commands directly with static literal "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND selectors "
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND selectors "
             "for compatibility validation."
         )
     if shell_function_candidate is not None:
@@ -243,7 +243,7 @@ def _reject_persistent_command(
         raise ValueError(
             f"{launcher_path}:{line_number}: dynamic shell command indirection is "
             "unsupported because it can hide persistent environment mutation; "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND selectors "
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND selectors "
             "and runtime launcher commands must use static literals."
         )
     if command in {"declare", "local", "typeset"} and _is_exported_declaration(
@@ -252,21 +252,21 @@ def _reject_persistent_command(
         raise ValueError(
             f"{launcher_path}:{line_number}: exported shell declarations are an "
             "unsupported persistent environment mutation; "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND selectors "
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND selectors "
             "must use static literal one-shot prefixes."
         )
     if _is_allexport_command(command, arguments):
         raise ValueError(
             f"{launcher_path}:{line_number}: shell allexport is an unsupported "
-            "persistent environment mutation; QUICKSCALE_PRIVILEGED_COMMAND/"
-            "QUICKSCALE_NON_DB_COMMAND selectors must use static literal one-shot "
+            "persistent environment mutation; QS_PRIVILEGED_COMMAND/"
+            "QS_NON_DB_COMMAND selectors must use static literal one-shot "
             "prefixes."
         )
     if command in {".", "eval", "source"}:
         raise ValueError(
             f"{launcher_path}:{line_number}: {command} is an unsupported indirect "
-            "environment mutation path; QUICKSCALE_PRIVILEGED_COMMAND/"
-            "QUICKSCALE_NON_DB_COMMAND selectors must use static literal one-shot "
+            "environment mutation path; QS_PRIVILEGED_COMMAND/"
+            "QS_NON_DB_COMMAND selectors must use static literal one-shot "
             "prefixes."
         )
     return command == "export"
@@ -287,7 +287,7 @@ def _validate_export_names(
         raise ValueError(
             f"{launcher_path}:{line_number}: persistent export names must be "
             "static literals; a dynamically constructed export name can hide "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND."
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND."
         )
 
 

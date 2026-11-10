@@ -104,7 +104,7 @@ def _generate_project(root: Path) -> Path:
 def _provisioned_description() -> dict[str, object]:
     """Return the provision helper's projection of the active profile."""
     helper = Path(__file__).resolve().parent / "provision_ci_postgres.sh"
-    profile = os.environ.get("QUICKSCALE_POSTGRES_PROFILE", "").strip() or "restricted"
+    profile = os.environ.get("_QS_POSTGRES_PROFILE", "").strip() or "restricted"
     result = _run_command(
         [str(helper), "describe", "--profile", profile, "--format", "json"],
         cwd=helper.parent.parent,
@@ -130,7 +130,7 @@ def _database_url(description: Mapping[str, object] | None = None) -> str:
     """Build the station's database URL from the provisioned profile's smoke cell."""
     if description is None:
         _require(
-            bool(os.environ.get("QUICKSCALE_POSTGRES_LEASE_VALIDATED", "").strip()),
+            bool(os.environ.get("_QS_POSTGRES_LEASE_VALIDATED", "").strip()),
             "the PostgreSQL lifecycle is not provisioned; run this station through "
             "its make recipe (locally scripts/provision_ci_postgres.sh run --profile "
             "restricted, hosted scripts/provision_ci_postgres.sh hosted-setup "
@@ -378,12 +378,12 @@ def _verify_healthcheck(project: Path, database_url: str) -> None:
             # without a loopback ALLOWED_HOSTS entry.
             "ALLOWED_HOSTS": "probe.example.com",
             # Serve under the provisioned restricted role: production settings
-            # refuse QUICKSCALE_ALLOW_BYPASSRLS while serving.
-            "RUNTIME_DATABASE_URL": database_url,
+            # refuse QS_ALLOW_BYPASSRLS while serving.
+            "QS_RUNTIME_DB_URL": database_url,
             "DATABASE_URL": database_url,
             # The probe boots a test deployment without object storage; it
             # explicitly accepts container-local media.
-            "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+            "QS_ALLOW_LOCAL_MEDIA": "1",
             "PYTHONPATH": str(project),
         }
     )

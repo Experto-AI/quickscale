@@ -23,13 +23,13 @@ __all__ = [
 #: The marker description registered by :func:`pytest_configure`.
 BYPASS_RLS_MARKER = (
     "bypass_rls: test requires BYPASSRLS database privilege "
-    "(superuser / migration DDL). Deselected unless QUICKSCALE_ALLOW_BYPASSRLS "
+    "(superuser / migration DDL). Deselected unless QS_ALLOW_BYPASSRLS "
     "is exactly '1'."
 )
 
 #: The environment variable that opts BYPASSRLS-dependent tests in; exactly
 #: ``"1"`` runs them, anything else (including unset) deselects them.
-ALLOW_BYPASS_RLS_ENV_VAR = "QUICKSCALE_ALLOW_BYPASSRLS"
+ALLOW_BYPASS_RLS_ENV_VAR = "QS_ALLOW_BYPASSRLS"
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -40,7 +40,7 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
-    """Deselect bypass_rls tests unless QUICKSCALE_ALLOW_BYPASSRLS is exactly "1".
+    """Deselect bypass_rls tests unless QS_ALLOW_BYPASSRLS is exactly "1".
 
     Under NOBYPASSRLS (the default), migration tests and other
     BYPASSRLS-dependent tests are deselected so the suite passes

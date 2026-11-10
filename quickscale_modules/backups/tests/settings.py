@@ -10,10 +10,10 @@ from quickscale_core.testing.settings import (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -102,7 +102,7 @@ QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR = (
 )
 QUICKSCALE_BACKUPS_AUTOMATION_ENABLED = False
 QUICKSCALE_BACKUPS_SCHEDULE = "0 2 * * *"
-QUICKSCALE_APP_VERSION = "test-app"
+QS_APP_VERSION = "test-app"
 QS_STORAGE_BACKEND = "local"
 
 _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"

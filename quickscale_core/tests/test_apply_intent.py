@@ -231,11 +231,11 @@ class TestApplyIntentNonsecret:
     """The payload is allowlisted and never reads the environment."""
 
     def test_environment_values_are_not_included(self, monkeypatch: Any) -> None:
-        monkeypatch.setenv("QUICKSCALE_TEST_ONLY_SECRET", "sk_live_do_not_persist")
+        monkeypatch.setenv("QS_TEST_ONLY_SECRET", "sk_live_do_not_persist")
         intent = build_apply_intent(_config(modules=_analytics_modules()))
 
         assert "sk_live_do_not_persist" not in intent.canonical_json
-        assert "QUICKSCALE_TEST_ONLY_SECRET" not in intent.canonical_json
+        assert "QS_TEST_ONLY_SECRET" not in intent.canonical_json
 
     def test_environment_variable_names_are_included(self) -> None:
         intent = build_apply_intent(_config(modules=_analytics_modules()))

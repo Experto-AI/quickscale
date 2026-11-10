@@ -40,7 +40,7 @@ if __package__ in (None, ""):
 from scripts.module_conventions.core import (
     CREDENTIAL_REFERENCE_NAMES,
     MODULE_LAYERS,
-    QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS,
+    QS_ENV_VAR_DEFAULT_EXCEPTIONS,
     AuthorityError,
     Corpus,
     Module,
@@ -141,7 +141,7 @@ __all__ = [
     "MODULE_LAYERS",
     "Module",
     "OPEN_RULES",
-    "QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS",
+    "QS_ENV_VAR_DEFAULT_EXCEPTIONS",
     "RULES",
     "THEME_SEAM_TEMPLATE",
     "THEME_SEAM_TEMPLATES",

@@ -343,27 +343,27 @@ def _run_post_restore_migration(
 
     The child is bound to the same restore target.  When the backup
     connection resolved a privileged URL, the launcher command mode
-    (``QUICKSCALE_PRIVILEGED_COMMAND=migrate`` and an explicitly blank
-    ``RUNTIME_DATABASE_URL``) selects it.  A project that configures its
+    (``QS_PRIVILEGED_COMMAND=migrate`` and an explicitly blank
+    ``QS_RUNTIME_DB_URL``) selects it.  A project that configures its
     already-privileged default connection directly inherits the same settings
     and connection configuration in the child instead.  Django's long-lived
     serving connection is never elevated or switched.
     """
     environment = os.environ.copy()
-    environment.pop("QUICKSCALE_NON_DB_COMMAND", None)
+    environment.pop("QS_NON_DB_COMMAND", None)
     database_url = str(connection.url or "").strip()
     if database_url:
         environment.update(
             {
-                "QUICKSCALE_PRIVILEGED_COMMAND": "migrate",
-                "RUNTIME_DATABASE_URL": "",
+                "QS_PRIVILEGED_COMMAND": "migrate",
+                "QS_RUNTIME_DB_URL": "",
                 "DATABASE_URL": database_url,
             }
         )
     else:
         # The project's own settings already define this privileged default
         # target; inherit them unchanged rather than inventing a URL.
-        environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
+        environment.pop("QS_PRIVILEGED_COMMAND", None)
 
     try:
         completed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled

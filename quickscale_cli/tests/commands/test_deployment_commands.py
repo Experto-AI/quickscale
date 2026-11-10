@@ -1,6 +1,6 @@
 """Tests for deployment commands."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -539,6 +539,85 @@ class TestRailwayCommand:
         assert result.exit_code == 0
         batch_vars = mock_batch_set.call_args[0][0]
         assert batch_vars["DJANGO_SETTINGS_MODULE"] == "renamed_pkg.settings.production"
+
+    def test_railway_refuses_legacy_runtime_role_before_remote_mutation(self):
+        """An unmigrated service is refused before any remote variable write."""
+        runner = CliRunner()
+        legacy = {
+            "RUNTIME_DATABASE_URL": "postgresql://old",
+            "RUNTIME_DB_ROLE": "quickscale_runtime",
+            "RUNTIME_DB_PASSWORD": "old-password",
+        }
+        with ExitStack() as stack:
+            stack.enter_context(mock_preflight_checks())
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_service_config._existing_service_variables",
+                    return_value=legacy,
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._module_update_journal._update_journal_path",
+                    return_value=Path("/tmp/quickscale-test/update.json"),
+                )
+            )
+            state_manager = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._project_state_manager.ProjectStateManager"
+                )
+            )
+            state_manager.return_value.load_state.return_value = None
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._contract_vintage.enforce_shipped_contract_vintage"
+                )
+            )
+            for step in (
+                "_check_uncommitted_changes_step",
+                "_verify_railway_files_step",
+                "_verify_dependencies_step",
+                "_check_poetry_lock_step",
+                "_ensure_railway_cli_step",
+                "_ensure_railway_auth_step",
+                "_init_railway_project_step",
+            ):
+                stack.enter_context(
+                    patch(
+                        f"quickscale_cli.commands._deploy_steps.{step}",
+                        return_value=None,
+                    )
+                )
+            app_exists = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._app_service_exists_step",
+                    return_value=True,
+                )
+            )
+            setup_postgres = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._setup_postgres_step",
+                    return_value="Postgres",
+                )
+            )
+            link_database = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._link_database_step",
+                    return_value=True,
+                )
+            )
+            batch_write = stack.enter_context(
+                patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+            )
+
+            result = runner.invoke(railway)
+
+        assert result.exit_code != 0
+        assert "retired runtime-role" in result.output
+        assert app_exists.called
+        setup_postgres.assert_not_called()
+        link_database.assert_not_called()
+        batch_write.assert_not_called()
 
     def test_railway_deployment_failure(self):
         """Test railway command when deployment fails."""

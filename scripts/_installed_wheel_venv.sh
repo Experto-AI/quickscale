@@ -61,10 +61,10 @@
 # _QS_SMOKE_REGRESSION_CORE (SA109): when set, quickscale_core is staged from
 # that disposable copy instead of REPO_ROOT/quickscale_core.
 
-if [[ -n "${QUICKSCALE_INSTALLED_WHEEL_VENV_LOADED:-}" ]]; then
+if [[ -n "${_QS_INSTALLED_WHEEL_VENV_LOADED:-}" ]]; then
     return 0
 fi
-QUICKSCALE_INSTALLED_WHEEL_VENV_LOADED=1
+_QS_INSTALLED_WHEEL_VENV_LOADED=1
 
 _QS_IV_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./_python_requirement.sh
@@ -269,7 +269,7 @@ quickscale_installed_wheel_select_python() {
 }
 
 # Select a Python interpreter that satisfies the full requires-python spec and
-# record it in QUICKSCALE_IV_PYTHON_BIN / QUICKSCALE_IV_PYTHON_DISPLAY_VERSION.
+# record it in _QS_IV_PYTHON_BIN / _QS_IV_PYTHON_DISPLAY_VERSION.
 # Iterates past invalid candidates so a 3.15 on PATH does not block finding a
 # valid 3.14.  Exits 1 with a diagnostic on stderr when none matches.
 quickscale_ensure_installed_wheel_python() {
@@ -299,12 +299,12 @@ quickscale_ensure_installed_wheel_python() {
         exit 1
     }
 
-    QUICKSCALE_IV_PYTHON_BIN="$python_bin"
-    QUICKSCALE_IV_PYTHON_DISPLAY_VERSION="$(quickscale_python_major_minor "$python_bin")"
+    _QS_IV_PYTHON_BIN="$python_bin"
+    _QS_IV_PYTHON_DISPLAY_VERSION="$(quickscale_python_major_minor "$python_bin")"
 }
 
 quickscale_ensure_installed_wheel_python_venv_available() {
-    if "$QUICKSCALE_IV_PYTHON_BIN" - <<'PY' >/dev/null 2>&1
+    if "$_QS_IV_PYTHON_BIN" - <<'PY' >/dev/null 2>&1
 import ensurepip
 import venv
 PY
@@ -313,7 +313,7 @@ PY
     fi
 
     echo "" >&2
-    echo "❌ Compatible Python ${QUICKSCALE_IV_PYTHON_DISPLAY_VERSION:-} was found at $QUICKSCALE_IV_PYTHON_BIN, but its venv/ensurepip modules are unavailable." >&2
+    echo "❌ Compatible Python ${_QS_IV_PYTHON_DISPLAY_VERSION:-} was found at $_QS_IV_PYTHON_BIN, but its venv/ensurepip modules are unavailable." >&2
     echo "" >&2
     exit 1
 }
@@ -390,7 +390,7 @@ _qs_iv_ensure_poetry_uses_compatible_python() {
         POETRY_VIRTUALENVS_CREATE=true \
         POETRY_VIRTUALENVS_IN_PROJECT=false \
         POETRY_VIRTUALENVS_PATH="$_QS_IV_BUILD_VENVS_DIR" \
-        poetry env use "$QUICKSCALE_IV_PYTHON_BIN" >/dev/null 2>&1
+        poetry env use "$_QS_IV_PYTHON_BIN" >/dev/null 2>&1
     )
 }
 
@@ -706,7 +706,7 @@ quickscale_provision_installed_venv() {
     # fail closed when its manifests are missing).
     if [[ -f "$repo_root/scripts/sync_module_manifests.py" && -d "$repo_root/quickscale_modules" ]]; then
         "$_QS_IV_HELPER_DIR/build_core_wheel.sh" --materialize-only \
-            --root "$repo_root" --python "$QUICKSCALE_IV_PYTHON_BIN" >&2
+            --root "$repo_root" --python "$_QS_IV_PYTHON_BIN" >&2
     fi
 
     # ---- Stage all packages ----
@@ -727,7 +727,7 @@ quickscale_provision_installed_venv() {
 
     # ---- Create the throwaway venv inside the output class ----
     venv_dir="$_QS_IV_OUTPUT_DIR/venv"
-    "$QUICKSCALE_IV_PYTHON_BIN" -m venv "$venv_dir" >&2
+    "$_QS_IV_PYTHON_BIN" -m venv "$venv_dir" >&2
 
     # ---- Install the wheels into the venv ----
     # Order matches the build order: core → cli → umbrella.

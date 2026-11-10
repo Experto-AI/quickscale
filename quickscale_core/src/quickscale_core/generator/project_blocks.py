@@ -377,13 +377,13 @@ def _render_make(module_names: list[str]) -> str:
         return ""
     lines = ["# Rendered from each installed module's project_blocks declaration."]
     lines.append(
-        "QUICKSCALE_MODULE_PHONY := " + " ".join(target_names)
+        "QS_MODULE_PHONY := " + " ".join(target_names)
         if target_names
-        else "QUICKSCALE_MODULE_PHONY :="
+        else "QS_MODULE_PHONY :="
     )
     if test_env:
         lines.append(
-            "QUICKSCALE_TEST_ENV := "
+            "QS_TEST_ENV := "
             + " ".join(f"{name}={value}" for name, value in sorted(test_env.items()))
         )
     if sections:

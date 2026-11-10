@@ -29,7 +29,7 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_DOCKER_TAG,
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
-    QUICKSCALE_CORE_PIN,
+    QS_CORE_PIN,
 )
 
 _TEMPLATE_DIR = (
@@ -55,7 +55,7 @@ def _render(template_name: str, **overrides: object) -> str:
         "django_ci_version": DJANGO_CI_MATRIX_VERSION,
         "postgres_version": POSTGRES_VERSION,
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
-        "quickscale_core_pin": QUICKSCALE_CORE_PIN,
+        "quickscale_core_pin": QS_CORE_PIN,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
     }
@@ -79,7 +79,7 @@ def test_start_sh_leaves_schema_work_to_the_pre_deploy_script() -> None:
 
     assert "python manage.py migrate" not in output
     assert "python manage.py createcachetable" not in output
-    assert "QUICKSCALE_PRIVILEGED_COMMAND" not in output
+    assert "QS_PRIVILEGED_COMMAND" not in output
     assert "predeploy.sh" in output
 
 
@@ -94,16 +94,16 @@ def test_predeploy_runs_migrate_then_cache_table_as_privileged_commands() -> Non
     migrate_line = next(
         line for line in output.splitlines() if "python manage.py migrate" in line
     )
-    assert "QUICKSCALE_PRIVILEGED_COMMAND=migrate" in migrate_line
-    assert 'RUNTIME_DATABASE_URL=""' in migrate_line
+    assert "QS_PRIVILEGED_COMMAND=migrate" in migrate_line
+    assert 'QS_RUNTIME_DB_URL=""' in migrate_line
 
     cache_line = next(
         line
         for line in output.splitlines()
         if "python manage.py createcachetable" in line
     )
-    assert "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable" in cache_line
-    assert 'RUNTIME_DATABASE_URL=""' in cache_line
+    assert "QS_PRIVILEGED_COMMAND=createcachetable" in cache_line
+    assert 'QS_RUNTIME_DB_URL=""' in cache_line
 
     assert "REDIS_URL:-" in output
     assert "skipping database cache table" in output.lower()
@@ -124,9 +124,7 @@ def test_production_settings_exempt_both_probes() -> None:
 
     assert 'SECURE_REDIRECT_EXEMPT = [r"^healthcheck/$", r"^ready/$"]' in production
     assert "require_production_media_backend(" in production
-    assert 'config("QUICKSCALE_ALLOW_LOCAL_MEDIA", default=False, cast=bool)' in (
-        production
-    )
+    assert 'config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)' in (production)
 
 
 def _execute_email_block(
@@ -257,10 +255,10 @@ def _boot_environment(project_name: str, **overrides: str) -> dict[str, str]:
         "PWD",
         "OLDPWD",
         "DJANGO_SETTINGS_MODULE",
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_NON_DB_COMMAND",
-        "QUICKSCALE_ALLOW_BYPASSRLS",
-        "QUICKSCALE_ALLOW_LOCAL_MEDIA",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_NON_DB_COMMAND",
+        "QS_ALLOW_BYPASSRLS",
+        "QS_ALLOW_LOCAL_MEDIA",
         "REDIS_URL",
     ):
         environment.pop(variable, None)
@@ -268,7 +266,7 @@ def _boot_environment(project_name: str, **overrides: str) -> dict[str, str]:
         {
             "ALLOWED_HOSTS": "localhost,127.0.0.1",
             "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
-            "RUNTIME_DATABASE_URL": "postgresql://runtime:pass@localhost:5432/app",
+            "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
             "SECRET_KEY": "deploy-contract-secret-0123456789abcdefghijklmnopqrstuvwxyz",
             "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
             **overrides,
@@ -303,7 +301,7 @@ def test_generated_deployment_refuses_local_media_without_the_flag(
 
     allowed = _boot(
         project_path,
-        _boot_environment(project_name, QUICKSCALE_ALLOW_LOCAL_MEDIA="1"),
+        _boot_environment(project_name, QS_ALLOW_LOCAL_MEDIA="1"),
     )
     assert allowed.returncode == 0, allowed.stdout + allowed.stderr
 
@@ -318,15 +316,15 @@ def test_generated_deployment_bootstrap_modes_are_exempt_from_the_media_guard(
         project_path,
         _boot_environment(
             project_name,
-            QUICKSCALE_PRIVILEGED_COMMAND="migrate",
-            RUNTIME_DATABASE_URL="",
+            QS_PRIVILEGED_COMMAND="migrate",
+            QS_RUNTIME_DB_URL="",
         ),
     )
     assert predeploy.returncode == 0, predeploy.stdout + predeploy.stderr
 
     build = _boot(
         project_path,
-        _boot_environment(project_name, QUICKSCALE_NON_DB_COMMAND="collectstatic"),
+        _boot_environment(project_name, QS_NON_DB_COMMAND="collectstatic"),
     )
     assert build.returncode == 0, build.stdout + build.stderr
 

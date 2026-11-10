@@ -30,7 +30,7 @@ def test_make_recipe_runs_hosted_and_keeps_lifecycle_isolation() -> None:
     recipe = "\n".join(gate["make_recipe"])
     assert '[ "$${GITHUB_ACTIONS:-}" = "true" ]' in recipe
     assert "$(PYTHON) scripts/check_generated_project_automation.py" in recipe
-    assert '[ -n "$${QUICKSCALE_POSTGRES_LEASE:-}" ]' in recipe
+    assert '[ -n "$${_QS_POSTGRES_LEASE:-}" ]' in recipe
     assert "_QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in recipe
     gates_mk = (scripts_dir / "gates.mk").read_text(encoding="utf-8")
     assert "_QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in gates_mk
@@ -115,7 +115,7 @@ def test_database_url_requires_the_provisioned_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without the provisioning lease the station names its make recipe."""
-    monkeypatch.delenv("QUICKSCALE_POSTGRES_LEASE_VALIDATED", raising=False)
+    monkeypatch.delenv("_QS_POSTGRES_LEASE_VALIDATED", raising=False)
     with pytest.raises(station.AutomationError, match="make recipe"):
         station._database_url()
 

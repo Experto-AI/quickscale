@@ -362,7 +362,7 @@ def test_a_multi_target_check_passes_only_when_every_target_verifies(
     """A lane check proves each file, not one representative file (SA336c1)."""
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "conftest.py").write_text(
-        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"\n',
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
         encoding="utf-8",
     )
     (tmp_path / "Makefile").write_text(
@@ -374,8 +374,7 @@ def test_a_multi_target_check_passes_only_when_every_target_verifies(
             ContentCheckTarget(
                 path="tests/conftest.py",
                 contains=(
-                    "TENANT_ISOLATION_REQUIRED_ENV_VAR = "
-                    '"QUICKSCALE_REQUIRE_TENANT_ISOLATION"'
+                    'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"'
                 ),
             ),
             ContentCheckTarget(path="Makefile", contains="test-tenant-isolation:"),
@@ -676,6 +675,121 @@ def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> Non
     )
 
     assert satisfied_package_step_ids(steps, tmp_path) == ("sa336-package",)
+
+
+def _write_sa372a_targets(
+    root: Path,
+    *,
+    local_config: str = "QS_RUNTIME_DB_URL",
+    production_config: str = "QS_RUNTIME_DB_URL",
+    make_test_env: str = "QS_TEST_ENV",
+    vite_port: str = "QS_FRONTEND_HOST_PORT",
+    base_template_origin: str = "QS_FRONTEND_ORIGIN",
+    index_template_origin: str = "QS_FRONTEND_ORIGIN",
+    frontend_port: str = "5173",
+    frontend_origin: str = "http://localhost:5173",
+) -> None:
+    """Write every target of the sa372a adoption step with chosen names."""
+    (root / "example" / "settings").mkdir(parents=True, exist_ok=True)
+    (root / "tests").mkdir(exist_ok=True)
+    (root / "templates").mkdir(exist_ok=True)
+    (root / "frontend").mkdir(exist_ok=True)
+    (root / ".env.example").write_text(
+        "QS_RUNTIME_DB_URL=postgresql://runtime\n"
+        f"QS_FRONTEND_HOST_PORT={frontend_port}\n",
+        encoding="utf-8",
+    )
+    (root / "start.sh").write_text(
+        "critical_vars=(DATABASE_URL QS_RUNTIME_DB_URL)\n", encoding="utf-8"
+    )
+    (root / "predeploy.sh").write_text(
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate\n',
+        encoding="utf-8",
+    )
+    (root / "Dockerfile").write_text(
+        "QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic\n",
+        encoding="utf-8",
+    )
+    (root / "docker-compose.yml").write_text(
+        "QS_RUNTIME_DB_URL=postgresql://runtime:password@db/app\n"
+        f"QS_FRONTEND_HOST_PORT={frontend_port}\n",
+        encoding="utf-8",
+    )
+    (root / "example" / "settings" / "base.py").write_text(
+        'QS_RUNTIME_DB_ROLE = config("QS_RUNTIME_DB_ROLE", default="quickscale_runtime")\n',
+        encoding="utf-8",
+    )
+    (root / "example" / "settings" / "production.py").write_text(
+        f'config("{production_config}", default=None)\n', encoding="utf-8"
+    )
+    (root / "example" / "settings" / "local.py").write_text(
+        f'config("{local_config}", default=None)\n', encoding="utf-8"
+    )
+    (root / "tests" / "conftest.py").write_text(
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
+        encoding="utf-8",
+    )
+    (root / "Makefile").write_text(
+        ".PHONY: test test-backend $(QS_MODULE_PHONY)\n"
+        "test-backend:\n"
+        f"\t$({make_test_env}) poetry run pytest\n",
+        encoding="utf-8",
+    )
+    template_line = (
+        "<link href='{{ settings.__ORIGIN__|default:\"__DEFAULT__\" }}' />\n"
+    ).replace("__DEFAULT__", frontend_origin)
+    (root / "templates" / "base.html").write_text(
+        template_line.replace("__ORIGIN__", base_template_origin), encoding="utf-8"
+    )
+    (root / "templates" / "index.html").write_text(
+        template_line.replace("__ORIGIN__", index_template_origin), encoding="utf-8"
+    )
+    (root / "frontend" / "vite.config.ts").write_text(
+        f"const port = environment.{vite_port}\n", encoding="utf-8"
+    )
+
+
+def test_sa372a_adoption_requires_the_renamed_consumers(tmp_path: Path) -> None:
+    """A project that keeps old local, Makefile or frontend reads cannot record."""
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa372a-env-var-rename"
+    )
+
+    _write_sa372a_targets(tmp_path)
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    _write_sa372a_targets(
+        tmp_path, frontend_port="6200", frontend_origin="http://localhost:6200"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    _write_sa372a_targets(
+        tmp_path,
+        local_config="RUNTIME_DATABASE_URL",
+        make_test_env="QUICKSCALE_TEST_ENV",
+        vite_port="QUICKSCALE_FRONTEND_HOST_PORT",
+        base_template_origin="QUICKSCALE_FRONTEND_ORIGIN",
+    )
+    failed = {
+        result.path
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    }
+    assert failed == {
+        "example/settings/local.py",
+        "Makefile",
+        "templates/base.html",
+        "frontend/vite.config.ts",
+    }
 
 
 def test_sa367_adoption_requires_both_social_templates(tmp_path: Path) -> None:

@@ -197,7 +197,7 @@ def test_orgs_no_longer_owns_the_runtime_role_contract() -> None:
 
     vintage = manifest.contract_vintage
     steps = " ".join(vintage.manual_adoption_steps) if vintage is not None else ""
-    assert "RUNTIME_DB_ROLE" not in steps
+    assert "QS_RUNTIME_DB_ROLE" not in steps
     assert "quickscale_runtime" not in steps
     assert "start.sh" not in steps
     assert "db/init.sql" not in steps
@@ -232,7 +232,7 @@ def test_styled_modules_no_longer_copy_the_design_contract(module_name: str) -> 
     steps = " ".join(manifest.contract_vintage.manual_adoption_steps)
     assert "templates/base.html" not in steps
     assert "frontend/vite.config.ts" not in steps
-    assert "QUICKSCALE_FRONTEND_HOST_PORT" not in steps
+    assert "QS_FRONTEND_HOST_PORT" not in steps
 
 
 def test_project_declaration_declares_each_template_contract_step() -> None:
@@ -261,13 +261,13 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
     assert "Dockerfile" in runtime_role
     assert "OPERATIONS.md" in runtime_role
     assert "existing local database" in runtime_role
-    assert "password in the adopted local RUNTIME_DATABASE_URL" in runtime_role
+    assert "password in the adopted local QS_RUNTIME_DB_URL" in runtime_role
     assert "reset the disposable Compose database volume" in runtime_role
 
     sa192 = " ".join(steps["sa192-shared-design"].manual_adoption_steps)
     assert "templates/base.html" in sa192
     assert "frontend/vite.config.ts" in sa192
-    assert "QUICKSCALE_FRONTEND_HOST_PORT" in sa192
+    assert "QS_FRONTEND_HOST_PORT" in sa192
     assert "pnpm build" in sa192
 
     sa200 = " ".join(steps["sa200-proxy-trust"].manual_adoption_steps)
@@ -303,7 +303,7 @@ def test_railway_guide_lists_the_complete_089_adoption_path() -> None:
     ):
         assert f"`{generated_path}`" in normalized_adoption
     assert "existing local database" in normalized_adoption
-    assert "password in the adopted local `RUNTIME_DATABASE_URL`" in normalized_adoption
+    assert "password in the adopted local `QS_RUNTIME_DB_URL`" in normalized_adoption
     assert "reset the disposable Compose database" in normalized_adoption
 
 
@@ -971,7 +971,7 @@ def test_confirmation_records_no_sa318_without_the_tenant_lane(
     assert state.project.adopted_contract_steps == []
 
     (project / "tests" / "conftest.py").write_text(
-        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"\n',
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
         encoding="utf-8",
     )
 
@@ -3087,7 +3087,7 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
     tests_dir = project / "tests"
     tests_dir.mkdir()
     (tests_dir / "conftest.py").write_text(
-        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"\n',
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
         encoding="utf-8",
     )
     (tests_dir / "test_tenant_isolation.py").write_text(
@@ -3096,7 +3096,7 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
     settings_dir = project / "example" / "settings"
     settings_dir.mkdir(parents=True)
     (settings_dir / "production.py").write_text(
-        'allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1"\n',
+        'allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1"\n',
         encoding="utf-8",
     )
 

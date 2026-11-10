@@ -56,7 +56,7 @@ __all__ = [
     "JsonFormatter",
     "KNOWN_NON_DB_COMMANDS",
     "KNOWN_PRIVILEGED_COMMANDS",
-    "NON_DB_FALLBACK_DATABASE_URL",
+    "NON_DB_FALLBACK_DB_URL",
     "SHIPPED_INSECURE_DEFAULT",
     "compose_rest_framework",
     "correlation_id_var",
@@ -406,7 +406,7 @@ def require_production_media_backend(
         raise ImproperlyConfigured(
             "Production serving refuses django.core.files.storage.FileSystemStorage: "
             "container-local media is lost on every redeploy. Configure the storage "
-            "module (S3) in quickscale.yml, or set QUICKSCALE_ALLOW_LOCAL_MEDIA=1 "
+            "module (S3) in quickscale.yml, or set QS_ALLOW_LOCAL_MEDIA=1 "
             "only for a development or test deployment that accepts the loss."
         )
 
@@ -438,7 +438,7 @@ def require_redis_cache_client(redis_url: str | None) -> None:
 
 KNOWN_PRIVILEGED_COMMANDS = frozenset({"migrate", "createcachetable"})
 KNOWN_NON_DB_COMMANDS = frozenset({"collectstatic", "compilemessages"})
-NON_DB_FALLBACK_DATABASE_URL = "postgresql://dummy:dummy@localhost:5432/dummy"
+NON_DB_FALLBACK_DB_URL = "postgresql://dummy:dummy@localhost:5432/dummy"
 
 
 def resolve_runtime_database_url(
@@ -452,18 +452,18 @@ def resolve_runtime_database_url(
     """Select the database URL for the active launcher command mode.
 
     Fails closed with the same messages the generated production settings have
-    always raised.  ``QUICKSCALE_PRIVILEGED_COMMAND`` and
-    ``QUICKSCALE_NON_DB_COMMAND`` are mutually exclusive; a privileged command
-    requires an explicitly blank ``RUNTIME_DATABASE_URL`` and a superuser
+    always raised.  ``QS_PRIVILEGED_COMMAND`` and
+    ``QS_NON_DB_COMMAND`` are mutually exclusive; a privileged command
+    requires an explicitly blank ``QS_RUNTIME_DB_URL`` and a superuser
     ``DATABASE_URL``; a non-DB bootstrap command may run without a database;
-    runtime serving requires ``RUNTIME_DATABASE_URL`` and refuses
-    ``QUICKSCALE_ALLOW_BYPASSRLS=1``.  The bypass flag stays a non-serving
+    runtime serving requires ``QS_RUNTIME_DB_URL`` and refuses
+    ``QS_ALLOW_BYPASSRLS=1``.  The bypass flag stays a non-serving
     development and test allowance; it never bridges a serving process to the
     privileged role.
     """
     if privileged_command and non_db_command:
         raise ValueError(
-            "Both QUICKSCALE_PRIVILEGED_COMMAND and QUICKSCALE_NON_DB_COMMAND "
+            "Both QS_PRIVILEGED_COMMAND and QS_NON_DB_COMMAND "
             "are set. These modes are mutually exclusive. "
             "Set only one command-mode variable at a time."
         )
@@ -472,14 +472,14 @@ def resolve_runtime_database_url(
         # Privileged DB command: validate and require superuser DATABASE_URL
         if privileged_command not in KNOWN_PRIVILEGED_COMMANDS:
             raise ValueError(
-                f"Unknown QUICKSCALE_PRIVILEGED_COMMAND value {privileged_command!r}. "
+                f"Unknown QS_PRIVILEGED_COMMAND value {privileged_command!r}. "
                 f"Supported values: {', '.join(sorted(KNOWN_PRIVILEGED_COMMANDS))}."
             )
         if runtime_database_url is None or runtime_database_url != "":
             raise ValueError(
-                "RUNTIME_DATABASE_URL must be explicitly blank when "
-                "QUICKSCALE_PRIVILEGED_COMMAND is set. "
-                'Set RUNTIME_DATABASE_URL="" alongside the privileged command.'
+                "QS_RUNTIME_DB_URL must be explicitly blank when "
+                "QS_PRIVILEGED_COMMAND is set. "
+                'Set QS_RUNTIME_DB_URL="" alongside the privileged command.'
             )
         if not database_url:
             raise ValueError(
@@ -492,17 +492,17 @@ def resolve_runtime_database_url(
         # Non-DB bootstrap command: validate, provide dummy URL if needed
         if non_db_command not in KNOWN_NON_DB_COMMANDS:
             raise ValueError(
-                f"Unknown QUICKSCALE_NON_DB_COMMAND value {non_db_command!r}. "
+                f"Unknown QS_NON_DB_COMMAND value {non_db_command!r}. "
                 f"Supported values: {', '.join(sorted(KNOWN_NON_DB_COMMANDS))}."
             )
-        return database_url or NON_DB_FALLBACK_DATABASE_URL
+        return database_url or NON_DB_FALLBACK_DB_URL
 
     if allow_bypass_rls:
         # Serving never bridges to the privileged role: the flag is a
         # non-serving development and test allowance only.
         raise ValueError(
-            "QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving. "
-            "Production serving requires RUNTIME_DATABASE_URL with the "
+            "QS_ALLOW_BYPASSRLS=1 is not allowed while serving. "
+            "Production serving requires QS_RUNTIME_DB_URL with the "
             "restricted NOSUPERUSER/NOBYPASSRLS runtime role connection string. "
             "Keep the bypass escape hatch for non-serving development and test "
             "commands only."
@@ -511,14 +511,14 @@ def resolve_runtime_database_url(
     if runtime_database_url:
         return runtime_database_url
 
-    # Runtime serving: fail closed — RUNTIME_DATABASE_URL is required
+    # Runtime serving: fail closed — QS_RUNTIME_DB_URL is required
     raise ValueError(
-        "RUNTIME_DATABASE_URL is required for runtime serving. "
+        "QS_RUNTIME_DB_URL is required for runtime serving. "
         "The restricted NOSUPERUSER/NOBYPASSRLS database role connection "
         "string must be provided when serving requests. "
-        "Set RUNTIME_DATABASE_URL in your environment to the runtime role's "
+        "Set QS_RUNTIME_DB_URL in your environment to the runtime role's "
         "PostgreSQL connection string. "
         "For privileged commands, the pre-deploy bootstrap (predeploy.sh) "
-        "sets QUICKSCALE_PRIVILEGED_COMMAND and clears "
-        "RUNTIME_DATABASE_URL so the superuser DATABASE_URL is used instead."
+        "sets QS_PRIVILEGED_COMMAND and clears "
+        "QS_RUNTIME_DB_URL so the superuser DATABASE_URL is used instead."
     )

@@ -116,11 +116,11 @@ FROM python:{{ python_docker_tag }}
 # Stable QuickScale image ownership metadata. The digest is supplied by the
 # CLI for generated-project builds and has a deterministic direct-Compose
 # fallback; neither value contains run, path, or secret data.
-ARG QUICKSCALE_BACKEND_IMAGE_DIGEST=direct-compose
-ARG QUICKSCALE_IMAGE_CONTRACT=sa142
+ARG QS_BACKEND_IMAGE_DIGEST=direct-compose
+ARG QS_IMAGE_CONTRACT=sa142
 LABEL com.quickscale.owner="quickscale" \
-      com.quickscale.image-contract="${QUICKSCALE_IMAGE_CONTRACT}" \
-      com.quickscale.image-digest="${QUICKSCALE_BACKEND_IMAGE_DIGEST}"
+      com.quickscale.image-contract="${QS_IMAGE_CONTRACT}" \
+      com.quickscale.image-digest="${QS_BACKEND_IMAGE_DIGEST}"
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -193,15 +193,15 @@ USER django
 # Collect static files (safe to run at build time, doesn't need DATABASE_URL).
 # Use an ephemeral build-time SECRET_KEY so runtime startup still requires
 # a real non-default secret from the deployment environment.
-# QUICKSCALE_NON_DB_COMMAND signals to production.py that no DB is needed.
+# QS_NON_DB_COMMAND signals to production.py that no DB is needed.
 # The one-shot BYPASSRLS opt-out prevents the orgs startup guard from probing
 # that deliberately absent database; neither variable persists at runtime.
-# The one-shot QUICKSCALE_SKIP_MODULE_CHECKS=all exempts this build step from
+# The one-shot QS_SKIP_MODULE_CHECKS=all exempts this build step from
 # the modules' eager startup checks (an image build carries no runtime
 # credentials, and a configured credential name cannot be known statically);
 # the checks stay registered and every serving process still runs them.
 RUN echo "📦 Collecting static files..." && \
-    QUICKSCALE_NON_DB_COMMAND=collectstatic QUICKSCALE_ALLOW_BYPASSRLS=1 QUICKSCALE_SKIP_MODULE_CHECKS=all SECRET_KEY="$(python -c 'from secrets import token_urlsafe; print(token_urlsafe(50))')" python manage.py collectstatic --noinput && \
+    QS_NON_DB_COMMAND=collectstatic QS_ALLOW_BYPASSRLS=1 QS_SKIP_MODULE_CHECKS=all SECRET_KEY="$(python -c 'from secrets import token_urlsafe; print(token_urlsafe(50))')" python manage.py collectstatic --noinput && \
     echo "✅ Static files collected: $(ls -lh /app/staticfiles | wc -l) files"
 
 # Expose port

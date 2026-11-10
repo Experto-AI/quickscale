@@ -95,14 +95,14 @@ steps:
     class: manual
     content_check:
       path: "templates/base.html"
-      contains: "QUICKSCALE_FRONTEND_ORIGIN"
+      contains: "QS_FRONTEND_ORIGIN"
     minimum: "0.89.0"
     title: "Adopt the shared design across generated templates"
     adoption_steps:
       - "Compare and manually adopt the current templates/base.html, templates/index.html, and generated templates/social/*.html files so every DEBUG host loads the Vite-served /static/frontend/src/index.css, production loads frontend/assets/index.css, and the shell restores the persisted theme."
-      - "Compare and manually adopt the current frontend/vite.config.ts static proxy and exact HTTP/WebSocket Host enforcement so Vite serves /static/frontend/ directly and accepts only the effective browser Host: configured QUICKSCALE_FRONTEND_ORIGIN, or localhost:QUICKSCALE_FRONTEND_HOST_PORT when blank."
-      - "Compare and manually adopt the current <package>/settings/local.py QUICKSCALE_FRONTEND_HOST_PORT and validated QUICKSCALE_FRONTEND_ORIGIN settings so DEBUG React and module pages use the same browser-visible Vite stylesheet URL and malformed origins fail explicitly."
-      - "Compare and manually adopt the current docker-compose.yml frontend workflow so it builds assets before starting Vite, publishes ${QUICKSCALE_FRONTEND_HOST_PORT:-5173}:5173, passes the port and optional full origin to Vite and Django, probes Vite with the effective Host, and waits for the Vite-served stylesheet."
+      - "Compare and manually adopt the current frontend/vite.config.ts static proxy and exact HTTP/WebSocket Host enforcement so Vite serves /static/frontend/ directly and accepts only the effective browser Host: configured QS_FRONTEND_ORIGIN, or localhost:QS_FRONTEND_HOST_PORT when blank."
+      - "Compare and manually adopt the current <package>/settings/local.py QS_FRONTEND_HOST_PORT and validated QS_FRONTEND_ORIGIN settings so DEBUG React and module pages use the same browser-visible Vite stylesheet URL and malformed origins fail explicitly."
+      - "Compare and manually adopt the current docker-compose.yml frontend workflow so it builds assets before starting Vite, publishes ${QS_FRONTEND_HOST_PORT:-5173}:5173, passes the port and optional full origin to Vite and Django, probes Vite with the effective Host, and waits for the Vite-served stylesheet."
       - "Run pnpm dev alongside Django for DEBUG module pages; run pnpm build so static/frontend/assets/index.css exists before serving non-DEBUG module pages."
 
   - id: sa200-proxy-trust
@@ -143,8 +143,8 @@ steps:
     minimum: "0.89.0"
     title: "Adopt the canonical runtime-role provisioning contract"
     adoption_steps:
-      - "Compare and manually adopt the current settings/production.py runtime-role contract and settings/base.py RUNTIME_DB_ROLE default."
-      - "Compare and manually adopt the canonical quickscale_runtime role name and grants, including GRANT CONNECT, in db/init.sql and start.sh, plus the matching runtime-role URL in .env.example and docker-compose.yml; for an existing local database, run the role/grant SQL from OPERATIONS.md with <password> set to the password in the adopted local RUNTIME_DATABASE_URL, or reset the disposable Compose database volume before starting services; keep the migrate/createcachetable privileged-command set and unsupported-argv refusal unchanged."
+      - "Compare and manually adopt the current settings/production.py runtime-role contract and settings/base.py QS_RUNTIME_DB_ROLE default."
+      - "Compare and manually adopt the canonical quickscale_runtime role name and grants, including GRANT CONNECT, in db/init.sql and start.sh, plus the matching runtime-role URL in .env.example and docker-compose.yml; for an existing local database, run the role/grant SQL from OPERATIONS.md with <password> set to the password in the adopted local QS_RUNTIME_DB_URL, or reset the disposable Compose database volume before starting services; keep the migrate/createcachetable privileged-command set and unsupported-argv refusal unchanged."
       - "Compare and manually adopt the current Dockerfile startup contract and OPERATIONS.md runtime-role guidance."
 
   - id: compose-frontend-install-retries
@@ -191,26 +191,26 @@ steps:
     minimum: "0.89.0"
     title: "Superseded Dockerfile placeholder-credential step — adopt the skip-based contract instead"
     adoption_steps:
-      - "Superseded: this step's placeholder-credential Dockerfile contract was replaced before adoption by the one-shot QUICKSCALE_SKIP_MODULE_CHECKS=all declared in the sa225-vendor-secret-route-generic step. Adopt that final contract; do not add placeholder credentials to the Dockerfile."
+      - "Superseded: this step's placeholder-credential Dockerfile contract was replaced before adoption by the one-shot QS_SKIP_MODULE_CHECKS=all declared in the sa225-vendor-secret-route-generic step. Adopt that final contract; do not add placeholder credentials to the Dockerfile."
   - id: sa225-vendor-secret-route-generic
     class: manual
     content_check:
       path: "Dockerfile"
-      contains: "QUICKSCALE_SKIP_MODULE_CHECKS=all"
+      contains: "QS_SKIP_MODULE_CHECKS=all"
     minimum: "0.89.0"
     title: "Adopt the generic vendor-credential route and the build-time check skip"
     adoption_steps:
       - "Compare and manually adopt the current docker-compose.yml backend service: an env_file entry loads the project's .env into the container so a credential under any configured *_env_var name reaches it, while the explicit environment entries keep the default names available from a shell export and take precedence over env_file."
-      - "Compare and manually adopt the current Dockerfile collectstatic step: it passes the one-shot QUICKSCALE_SKIP_MODULE_CHECKS=all instead of placeholder credentials, because an image build carries no runtime credentials and a configured credential name cannot be known statically; registration and every serving process keep the checks, and the launcher never sets the skip."
+      - "Compare and manually adopt the current Dockerfile collectstatic step: it passes the one-shot QS_SKIP_MODULE_CHECKS=all instead of placeholder credentials, because an image build carries no runtime credentials and a configured credential name cannot be known statically; registration and every serving process keep the checks, and the launcher never sets the skip."
   - id: sa225-vendor-secret-skip-guard
     class: manual
     content_check:
       path: "docker-compose.yml"
-      contains: "QUICKSCALE_SKIP_MODULE_CHECKS="
+      contains: "QS_SKIP_MODULE_CHECKS="
     minimum: "0.89.0"
     title: "Adopt the container-side build-skip guard"
     adoption_steps:
-      - "Compare and manually adopt the current docker-compose.yml backend environment: it clears QUICKSCALE_SKIP_MODULE_CHECKS explicitly so a build-skip value left in the project's .env (which env_file loads) can never reach a serving process, because environment entries take precedence over env_file."
+      - "Compare and manually adopt the current docker-compose.yml backend environment: it clears QS_SKIP_MODULE_CHECKS explicitly so a build-skip value left in the project's .env (which env_file loads) can never reach a serving process, because environment entries take precedence over env_file."
   - id: sa225-generated-ci-test-credentials
     class: informational
     minimum: "0.89.0"
@@ -623,7 +623,7 @@ steps:
     title: "Adopt the generated test harness's project-only collection and test-role allowance"
     adoption_steps:
       - "Compare and manually adopt the current pyproject.toml [tool.pytest.ini_options]: add `testpaths = [\"tests\"]` so a plain `pytest` collects the project's own suite instead of the embedded modules' test packages, whose `tests.conftest` import collides with the project's `tests` package."
-      - "Compare and manually adopt the current Makefile and .github/workflows/ci.yml test and migration steps, plus the README's direct pytest examples: `test-backend` and the CI test step set `QUICKSCALE_ALLOW_BYPASSRLS=1` while orgs is installed, the CI migration step sets it too, and the tenant-isolation target's prerequisite migration runs as `RUNTIME_DATABASE_URL='' QUICKSCALE_PRIVILEGED_COMMAND=migrate`. A project with orgs otherwise fails startup with quickscale_orgs.E004 before pytest or the conformance check runs."
+      - "Compare and manually adopt the current Makefile and .github/workflows/ci.yml test and migration steps, plus the README's direct pytest examples: `test-backend` and the CI test step set `QS_ALLOW_BYPASSRLS=1` while orgs is installed, the CI migration step sets it too, and the tenant-isolation target's prerequisite migration runs as `QS_RUNTIME_DB_URL='' QS_PRIVILEGED_COMMAND=migrate`. A project with orgs otherwise fails startup with quickscale_orgs.E004 before pytest or the conformance check runs."
 
   - id: sa300b-generated-home-e2e
     class: informational
@@ -698,7 +698,7 @@ steps:
       requires_modules: [orgs]
       targets:
         - path: "tests/conftest.py"
-          contains: 'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"'
+          contains: 'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"'
         - path: "tests/test_tenant_isolation.py"
           contains: "pytestmark = pytest.mark.tenant_isolation"
         - path: "Makefile"
@@ -706,13 +706,13 @@ steps:
         - path: ".github/workflows/ci.yml"
           contains: "tenant-isolation:"
         - path: "{package}/settings/production.py"
-          contains: 'allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1"'
+          contains: 'allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1"'
     minimum: "0.89.0"
     title: "Adopt the generated tenant-isolation lane and the serving bypass refusal"
     adoption_steps:
-      - "Compare and manually adopt the current tests/conftest.py and tests/test_tenant_isolation.py: the conftest registers the tenant_isolation marker and deselects that suite unless QUICKSCALE_REQUIRE_TENANT_ISOLATION=1 is set; the lane sets that flag alongside RUNTIME_DATABASE_URL, so the suite is selected and fails instead of skipping when the role is absent, while the ordinary test run stays deselected. The test template creates two organizations, asserts one sample project-owned view serves only its own organization, and asserts the connected role is NOSUPERUSER/NOBYPASSRLS. Adapt the sample view to the project's own tenant views."
-      - "Compare and manually adopt the current Makefile test-tenant-isolation target and .github/workflows/ci.yml tenant-isolation job: the job migrates once with the privileged command, creates a LOGIN CREATEDB NOSUPERUSER NOBYPASSRLS role, and runs make test-tenant-isolation with RUNTIME_DATABASE_URL pointing at that role; no step sets QUICKSCALE_ALLOW_BYPASSRLS."
-      - "Compare and manually adopt the current settings/production.py serving contract: QUICKSCALE_ALLOW_BYPASSRLS=1 is refused while serving, so a deployment must set RUNTIME_DATABASE_URL to the restricted runtime role; the flag remains available only to non-serving development and test commands."
+      - "Compare and manually adopt the current tests/conftest.py and tests/test_tenant_isolation.py: the conftest registers the tenant_isolation marker and deselects that suite unless QS_REQUIRE_TENANT_ISOLATION=1 is set; the lane sets that flag alongside QS_RUNTIME_DB_URL, so the suite is selected and fails instead of skipping when the role is absent, while the ordinary test run stays deselected. The test template creates two organizations, asserts one sample project-owned view serves only its own organization, and asserts the connected role is NOSUPERUSER/NOBYPASSRLS. Adapt the sample view to the project's own tenant views."
+      - "Compare and manually adopt the current Makefile test-tenant-isolation target and .github/workflows/ci.yml tenant-isolation job: the job migrates once with the privileged command, creates a LOGIN CREATEDB NOSUPERUSER NOBYPASSRLS role, and runs make test-tenant-isolation with QS_RUNTIME_DB_URL pointing at that role; no step sets QS_ALLOW_BYPASSRLS."
+      - "Compare and manually adopt the current settings/production.py serving contract: QS_ALLOW_BYPASSRLS=1 is refused while serving, so a deployment must set QS_RUNTIME_DB_URL to the restricted runtime role; the flag remains available only to non-serving development and test commands."
 
   - id: sa320-managed-module-hooks
     class: manual
@@ -746,7 +746,7 @@ steps:
     title: "Adopt the module-owned generated-project regions"
     adoption_steps:
       - "Compare and manually adopt the current templates/admin/index.html and templates/admin/app_index.html: they load the quickscale_admin library and call {% module_admin_shortcut ... %} instead of branching on a module app label, so the backups shortcut now renders from modules/backups/src/quickscale_modules_backups/templates/admin/quickscale_backups/quickscale_shortcut.html. Add \"quickscale_admin\": \"quickscale_core.runtime.admin_tags\" to settings/base.py's TEMPLATES OPTIONS libraries, because the user-owned templates load it."
-      - "Add all five marker pairs to the user-owned root files: '# QuickScale module make targets (managed)' / '# End QuickScale module make targets' in Makefile; '# QuickScale module CI environment (managed)' / end inside the test job's env, '# QuickScale module CI steps (managed)' / end inside its steps, and '# QuickScale module CI jobs (managed)' / end inside jobs in .github/workflows/ci.yml; and '# QuickScale module environment (managed)' / end inside the backend service's environment in docker-compose.yml. Replace the orgs-only Makefile/CI branches and the inline module credential list with those regions. In Makefile, add $(QUICKSCALE_MODULE_PHONY) to the .PHONY line and change the test-backend recipe to '$(QUICKSCALE_TEST_ENV) poetry run pytest'; the CI test step stays 'poetry run pytest --cov=<package> --cov-report=xml --cov-report=term-missing' and gains the environment region."
+      - "Add all five marker pairs to the user-owned root files: '# QuickScale module make targets (managed)' / '# End QuickScale module make targets' in Makefile; '# QuickScale module CI environment (managed)' / end inside the test job's env, '# QuickScale module CI steps (managed)' / end inside its steps, and '# QuickScale module CI jobs (managed)' / end inside jobs in .github/workflows/ci.yml; and '# QuickScale module environment (managed)' / end inside the backend service's environment in docker-compose.yml. Replace the orgs-only Makefile/CI branches and the inline module credential list with those regions. In Makefile, add $(QS_MODULE_PHONY) to the .PHONY line and change the test-backend recipe to '$(QS_TEST_ENV) poetry run pytest'; the CI test step stays 'poetry run pytest --cov=<package> --cov-report=xml --cov-report=term-missing' and gains the environment region."
       - "From a clean tree, run quickscale update when any module is embedded, so the embedded manifests carry the project_blocks declarations before the regions render, then commit the region changes; a project with no embedded modules runs quickscale apply. A project without every marker pair keeps its current bytes until it adopts that region, and a half-present pair fails explicitly."
       - "Remove the notifications ANYMAIL block from settings/base.py: the notifications adapter now writes ANYMAIL into the managed settings/modules.py when live Resend delivery is configured. A project that supplied extra ANYMAIL keys merges its own dictionary after globals().update(MODULE_SETTINGS) instead of before it, because the managed settings now win."
 
@@ -760,7 +760,7 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current railway.json: add deploy.preDeployCommand [\"./predeploy.sh\"], point deploy.healthcheckPath at \"/ready/\", and keep startCommand \"./start.sh\". Railway is the supported production path; a self-hosted production Compose profile is not shipped."
       - "Create predeploy.sh from the current template and make it executable in the image (Dockerfile: chmod +x /app/start.sh /app/predeploy.sh). Remove the migrate and createcachetable steps from start.sh and leave the runtime-role provisioning step in place: Railway runs predeploy.sh before the new deployment starts, and a failed pre-deploy step aborts the deployment."
-      - "Compare and manually adopt the current <package>/urls.py and settings/production.py: /healthcheck/ stays a DB-free liveness endpoint, /ready/ answers 200 only while the database is reachable and no migrations are pending, and both are exempt from SECURE_SSL_REDIRECT. Production serving refuses django.core.files.storage.FileSystemStorage unless QUICKSCALE_ALLOW_LOCAL_MEDIA=1 marks a development or test deployment; configure the storage module with S3-compatible object storage instead."
+      - "Compare and manually adopt the current <package>/urls.py and settings/production.py: /healthcheck/ stays a DB-free liveness endpoint, /ready/ answers 200 only while the database is reachable and no migrations are pending, and both are exempt from SECURE_SSL_REDIRECT. Production serving refuses django.core.files.storage.FileSystemStorage unless QS_ALLOW_LOCAL_MEDIA=1 marks a development or test deployment; configure the storage module with S3-compatible object storage instead."
       - "Compare and manually adopt the current OPERATIONS.md and README.md production sections: migrations run in predeploy.sh, never at container boot; the readiness endpoint is the Railway deployment gate; and the local Docker Compose stack is not a production deployment."
 
   - id: release-2026-10-29-action-pins
@@ -945,6 +945,44 @@ steps:
       - "Add `@import \"./quickscaleUi.css\";` to frontend/src/index.css after the quickscaleSources.css import and commit that edit; quickscale update refuses an uncommitted tree. Then run quickscale apply (or quickscale update when the project embeds modules) so frontend/src/quickscaleUi.css is written, hash-recorded, and this step is recorded."
       - "Rebuild the frontend with pnpm build. The managed stylesheet carries the kit's @layer components classes stamped with the QuickScale version that rendered it; it is a managed file, so a local edit is reported as drift and do not hand-edit it. No template uses the kit classes yet: the shell keeps its qs-shell-* classes until the base-template migration in design-system step 4."
 
+  - id: sa372a-env-var-rename
+    class: manual
+    content_check:
+      targets:
+        - path: ".env.example"
+          contains: "QS_RUNTIME_DB_URL="
+        - path: "start.sh"
+          contains: "QS_RUNTIME_DB_URL"
+        - path: "predeploy.sh"
+          contains: "QS_PRIVILEGED_COMMAND=migrate"
+        - path: "Dockerfile"
+          contains: "QS_NON_DB_COMMAND=collectstatic"
+        - path: "docker-compose.yml"
+          contains: "QS_RUNTIME_DB_URL=postgresql://"
+        - path: "{package}/settings/base.py"
+          contains: "QS_RUNTIME_DB_ROLE = config("
+        - path: "{package}/settings/production.py"
+          contains: "config(\"QS_RUNTIME_DB_URL\""
+        - path: "{package}/settings/local.py"
+          contains: "config(\"QS_RUNTIME_DB_URL\""
+        - path: "tests/conftest.py"
+          contains: "QS_REQUIRE_TENANT_ISOLATION"
+        - path: "Makefile"
+          contains: "$(QS_MODULE_PHONY)"
+        - path: "Makefile"
+          contains: "$(QS_TEST_ENV) poetry run pytest"
+        - path: "templates/base.html"
+          contains: "settings.QS_FRONTEND_ORIGIN"
+        - path: "templates/index.html"
+          contains: "settings.QS_FRONTEND_ORIGIN"
+        - path: "frontend/vite.config.ts"
+          contains: "QS_FRONTEND_HOST_PORT"
+    minimum: "0.90.0"
+    title: "Adopt the QS_ core, CLI and deploy environment-variable names"
+    adoption_steps:
+      - "Rename every core, CLI and deploy variable in the project's user-owned files: RUNTIME_DATABASE_URL becomes QS_RUNTIME_DB_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, QUICKSCALE_PRIVILEGED_COMMAND becomes QS_PRIVILEGED_COMMAND, QUICKSCALE_NON_DB_COMMAND becomes QS_NON_DB_COMMAND, QUICKSCALE_ALLOW_BYPASSRLS becomes QS_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA becomes QS_ALLOW_LOCAL_MEDIA, QUICKSCALE_SKIP_MODULE_CHECKS becomes QS_SKIP_MODULE_CHECKS, QUICKSCALE_REQUIRE_TENANT_ISOLATION becomes QS_REQUIRE_TENANT_ISOLATION, QUICKSCALE_FRONTEND_HOST_PORT and QUICKSCALE_FRONTEND_ORIGIN become QS_FRONTEND_HOST_PORT and QS_FRONTEND_ORIGIN, and QUICKSCALE_RESOURCE_PREFIX, QUICKSCALE_BACKEND_IMAGE, QUICKSCALE_BACKEND_IMAGE_DIGEST and QUICKSCALE_IMAGE_CONTRACT become QS_RESOURCE_PREFIX, QS_BACKEND_IMAGE, QS_BACKEND_IMAGE_DIGEST and QS_IMAGE_CONTRACT. Update .env, .env.example, start.sh, predeploy.sh, Dockerfile, docker-compose.yml, settings/base.py, settings/local.py, settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py, the Makefile, .github/workflows/ci.yml, templates/base.html, templates/index.html and frontend/vite.config.ts. There is no fallback read: a deployment that keeps an old name fails closed, and the CLI deploy refuses a service that still carries only the old runtime-role variables instead of rotating the live role password."
+      - "Before deploying the renamed image, re-set the Railway variables on every deployed environment: for bap-web and experto-ai-web, copy the existing RUNTIME_DATABASE_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD values to QS_RUNTIME_DB_URL, QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, then delete the old names; do the same for any QUICKSCALE_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA, QUICKSCALE_DEBUG or QUICKSCALE_ENVIRONMENT a service sets. The values do not change. Module settings (QUICKSCALE_<MODULE>_*) and backup names (QUICKSCALE_BACKUPS_*) are re-set by their own later slices and stay as they are in this step."
+      - "Run `quickscale apply` (or `quickscale update` when modules are embedded) to regenerate managed regions and record this step once every target above carries the new name; rebuild the frontend with `pnpm build` if the project uses the React theme."
   - id: sa373-module-qs-settings
     class: manual
     content_check:
@@ -997,3 +1035,22 @@ steps:
     title: "Adopt the combined kit and QS_ theme state"
     adoption_steps:
       - "Adopt both parent steps, `sa367-kit-component-classes` and `sa373-module-qs-settings`: the theme shell now carries the kit's `qs-shell-*` classes together with the `settings.QS_SOCIAL_*` reads, and the public social pages carry `qs-social-card` together with the new setting names. A project that applies only one of the two changes fails this combined check."
+
+  - id: sa372a-sa373-merged-env-names
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "settings.QS_FRONTEND_ORIGIN"
+        - path: "templates/base.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+        - path: "{package}/settings/production.py"
+          contains: "config(\"QS_RUNTIME_DB_URL\""
+        - path: "{package}/settings/base.py"
+          contains: "QS_RUNTIME_DB_ROLE = config("
+        - path: "tests/conftest.py"
+          contains: "QS_REQUIRE_TENANT_ISOLATION"
+    minimum: "0.90.0"
+    title: "Adopt the combined QS_ core and module environment-variable names"
+    adoption_steps:
+      - "Adopt both the `sa372a-env-var-rename` and `sa373-module-qs-settings` steps: the generated theme reads `QS_FRONTEND_*` and `QS_SOCIAL_*`, and the settings read `QS_RUNTIME_DB_*` and `QS_REQUIRE_TENANT_ISOLATION`. A project that carries only one of the two renames fails the other step's content checks; this combined step records the state where both are present."

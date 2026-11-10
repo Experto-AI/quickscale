@@ -28,8 +28,8 @@ orgs_models = pytest.importorskip("quickscale_modules_orgs.models")
 
 User = get_user_model()
 
-RUNTIME_DATABASE_URL_ENV_VAR = "RUNTIME_DATABASE_URL"
-TENANT_ISOLATION_REQUIRED_ENV_VAR = "QUICKSCALE_REQUIRE_TENANT_ISOLATION"
+QS_RUNTIME_DB_URL_ENV_VAR = "QS_RUNTIME_DB_URL"
+TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"
 
 
 def project_owned_member_directory(request, org_slug):
@@ -58,8 +58,8 @@ def project_owned_member_directory(request, org_slug):
 
 def _configured_runtime_database_url():
     """Return the configured runtime-role URL from the environment or .env."""
-    return os.environ.get(RUNTIME_DATABASE_URL_ENV_VAR) or decouple_config(
-        RUNTIME_DATABASE_URL_ENV_VAR, default=""
+    return os.environ.get(QS_RUNTIME_DB_URL_ENV_VAR) or decouple_config(
+        QS_RUNTIME_DB_URL_ENV_VAR, default=""
     )
 
 
@@ -69,10 +69,10 @@ def restricted_runtime_role(db):
     if not _configured_runtime_database_url():
         if os.environ.get(TENANT_ISOLATION_REQUIRED_ENV_VAR) == "1":
             pytest.fail(
-                "RUNTIME_DATABASE_URL is required for the tenant-isolation lane. "
+                "QS_RUNTIME_DB_URL is required for the tenant-isolation lane. "
                 "The lane must fail, not skip, when the restricted runtime role is absent."
             )
-        pytest.skip("RUNTIME_DATABASE_URL is not configured")
+        pytest.skip("QS_RUNTIME_DB_URL is not configured")
 
     from django.db import connection
 

@@ -78,7 +78,7 @@ class TestFacadePatchTargets:
             patch.object(
                 _conf,
                 "settings",
-                SimpleNamespace(QUICKSCALE_APP_VERSION="9.9"),
+                SimpleNamespace(QS_APP_VERSION="9.9"),
             ),
             patch.object(_metadata, "django") as django_module,
         ):

@@ -55,8 +55,8 @@ def _build_verification_subprocess_context(
             build_isolated_poetry_env(), report.recipient.path
         )
         environment["DATABASE_URL"] = _recipient_database_url(report.recipient.path)
-        environment["RUNTIME_DATABASE_URL"] = ""
-        environment["QUICKSCALE_PRIVILEGED_COMMAND"] = "migrate"
+        environment["QS_RUNTIME_DB_URL"] = ""
+        environment["QS_PRIVILEGED_COMMAND"] = "migrate"
         subprocess_kwargs["env"] = environment
     elif (
         len(spec.argv) >= 2
@@ -70,7 +70,7 @@ def _build_verification_subprocess_context(
             # The generated project's `make test-backend` grants this allowance
             # for the suite's privileged test connection; the tool's host-run
             # suite matches that entrypoint.
-            environment["QUICKSCALE_ALLOW_BYPASSRLS"] = "1"
+            environment["QS_ALLOW_BYPASSRLS"] = "1"
         subprocess_kwargs["env"] = environment
     return working_dir, subprocess_kwargs
 

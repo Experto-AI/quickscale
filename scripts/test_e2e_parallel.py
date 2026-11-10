@@ -569,7 +569,7 @@ def test_two_scope_cleanup_isolates_tagged_images(tmp_path: Path) -> None:
         "--cleanup-scope",
         "scope-b",
         FAKE_E2E_IMAGE_STATE=str(state),
-        QUICKSCALE_BACKEND_IMAGE_DIGEST="foreign-digest",
+        QS_BACKEND_IMAGE_DIGEST="foreign-digest",
     )
 
     assert result_b.returncode == 0, result_b.stdout + result_b.stderr

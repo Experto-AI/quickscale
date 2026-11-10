@@ -450,14 +450,14 @@ class TestHostedPostgresProfileParity:
             for step in nightly["jobs"]["bypassrls"]["steps"]
             if step["name"] == "Run BYPASSRLS-privileged tests (make test-bypassrls)"
         )
-        assert privileged_step["env"] == {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}
+        assert privileged_step["env"] == {"QS_ALLOW_BYPASSRLS": "1"}
 
         backups_step = next(
             step
             for step in ci_jobs["backups-validation"]["steps"]
             if step["name"] == "Run backups module validation tests"
         )
-        assert "QUICKSCALE_ALLOW_BYPASSRLS" not in backups_step.get("env", {})
+        assert "QS_ALLOW_BYPASSRLS" not in backups_step.get("env", {})
 
         authorization_sites: list[tuple[str, str, str]] = []
         workflow_dir = REPO_ROOT / ".github" / "workflows"
@@ -466,11 +466,11 @@ class TestHostedPostgresProfileParity:
             workflow = sync_ci_gate_jobs_module._parse_workflow(
                 workflow_path.read_text(encoding="utf-8"), str(workflow_path)
             )
-            assert workflow.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") != "1"
+            assert workflow.get("env", {}).get("QS_ALLOW_BYPASSRLS") != "1"
             for job_id, job in workflow.get("jobs", {}).items():
-                assert job.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") != "1"
+                assert job.get("env", {}).get("QS_ALLOW_BYPASSRLS") != "1"
                 for step in job.get("steps", []):
-                    if step.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") == "1":
+                    if step.get("env", {}).get("QS_ALLOW_BYPASSRLS") == "1":
                         authorization_sites.append(
                             (
                                 workflow_path.relative_to(REPO_ROOT).as_posix(),

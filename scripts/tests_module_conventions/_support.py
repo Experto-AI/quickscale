@@ -268,7 +268,7 @@ def _golden_module(name: str = "demo") -> Module:
                 "--cov-report=term-missing --cov-fail-under=90'\n"
                 "markers = [\n"
                 "    'bypass_rls: test requires BYPASSRLS database privilege (superuser / "
-                "migration DDL). Deselected unless QUICKSCALE_ALLOW_BYPASSRLS is exactly 1.',\n"
+                "migration DDL). Deselected unless QS_ALLOW_BYPASSRLS is exactly 1.',\n"
                 "    'e2e: End-to-end integration tests that exercise the full user workflow',\n"
                 "    'isolation: cross-tenant isolation tests "
                 "(roadmap Finding 14 / F11 rollout)',\n"

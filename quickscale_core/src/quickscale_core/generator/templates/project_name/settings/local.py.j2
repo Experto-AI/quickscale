@@ -28,16 +28,16 @@ DEBUG = True
 # Vite continues to listen on its container-internal port.
 def _quickscale_validate_frontend_host_port(configured_port: str) -> int:
     if re.fullmatch(r"[1-9][0-9]{0,4}", configured_port) is None:
-        raise ValueError("QUICKSCALE_FRONTEND_HOST_PORT must be between 1 and 65535")
+        raise ValueError("QS_FRONTEND_HOST_PORT must be between 1 and 65535")
     host_port = int(configured_port)
     if host_port > 65535:
-        raise ValueError("QUICKSCALE_FRONTEND_HOST_PORT must be between 1 and 65535")
+        raise ValueError("QS_FRONTEND_HOST_PORT must be between 1 and 65535")
     return host_port
 
 
-QUICKSCALE_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port(
+QS_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port(
     config(
-        "QUICKSCALE_FRONTEND_HOST_PORT",
+        "QS_FRONTEND_HOST_PORT",
         default="5173",
     )
 )
@@ -80,7 +80,7 @@ def _quickscale_validate_frontend_origin(configured_origin: str) -> str:
         origin = urlsplit(configured_origin)
         origin_port = origin.port
     except ValueError as error:
-        raise ValueError("QUICKSCALE_FRONTEND_ORIGIN must be a canonical HTTP(S) origin") from error
+        raise ValueError("QS_FRONTEND_ORIGIN must be a canonical HTTP(S) origin") from error
 
     hostname = origin.hostname
     if (
@@ -93,25 +93,25 @@ def _quickscale_validate_frontend_origin(configured_origin: str) -> str:
         or origin.fragment
         or origin_port == 0
     ):
-        raise ValueError("QUICKSCALE_FRONTEND_ORIGIN must be a canonical HTTP(S) origin")
+        raise ValueError("QS_FRONTEND_ORIGIN must be a canonical HTTP(S) origin")
 
     normalized_hostname = _quickscale_canonical_frontend_hostname(hostname)
     if normalized_hostname is None:
-        raise ValueError("QUICKSCALE_FRONTEND_ORIGIN must be a canonical HTTP(S) origin")
+        raise ValueError("QS_FRONTEND_ORIGIN must be a canonical HTTP(S) origin")
     default_port = 80 if origin.scheme == "http" else 443
     normalized_port = "" if origin_port in {None, default_port} else f":{origin_port}"
     canonical_origin = f"{origin.scheme}://{normalized_hostname}{normalized_port}"
     if configured_origin not in {canonical_origin, f"{canonical_origin}/"}:
-        raise ValueError("QUICKSCALE_FRONTEND_ORIGIN must be a canonical HTTP(S) origin")
+        raise ValueError("QS_FRONTEND_ORIGIN must be a canonical HTTP(S) origin")
 
     return canonical_origin
 
 
-_quickscale_frontend_origin = config("QUICKSCALE_FRONTEND_ORIGIN", default="").strip()
-QUICKSCALE_FRONTEND_ORIGIN = (
+_quickscale_frontend_origin = config("QS_FRONTEND_ORIGIN", default="").strip()
+QS_FRONTEND_ORIGIN = (
     _quickscale_validate_frontend_origin(_quickscale_frontend_origin)
     if _quickscale_frontend_origin
-    else f"http://localhost:{QUICKSCALE_FRONTEND_HOST_PORT}"
+    else f"http://localhost:{QS_FRONTEND_HOST_PORT}"
 )
 
 # Allow all hosts in development (including Docker containers running on 0.0.0.0)
@@ -120,13 +120,13 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "*"]
 # Database - PostgreSQL required for local development
 #
 # Docker Compose sets both DATABASE_URL (superuser) and
-# RUNTIME_DATABASE_URL (restricted NOSUPERUSER role).  For normal
+# QS_RUNTIME_DB_URL (restricted NOSUPERUSER role).  For normal
 # serving the restricted role is preferred, but during migrations
 # the superuser URL must be used so that DDL (CREATE TABLE etc.)
 # is allowed on the public schema.
 #
 # When neither is set the app raises a clear error.
-_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)
+_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)
 _database_url = config("DATABASE_URL", default=None)
 
 if _runtime_db_url:
@@ -135,7 +135,7 @@ elif _database_url:
     _db_url = _database_url
 else:
     raise ValueError(
-        "DATABASE_URL (or RUNTIME_DATABASE_URL) is required in local settings. "
+        "DATABASE_URL (or QS_RUNTIME_DB_URL) is required in local settings. "
         "Set DATABASE_URL in your .env file before running manage.py commands."
     )
 

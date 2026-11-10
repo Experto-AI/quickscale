@@ -99,7 +99,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--git-executable",
         help=(
             "Absolute Git executable for publication, or omit to resolve git "
-            "from PATH (QUICKSCALE_GIT_EXECUTABLE is also supported)."
+            "from PATH (QS_GIT_EXECUTABLE is also supported)."
         ),
     )
     return parser

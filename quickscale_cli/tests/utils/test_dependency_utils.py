@@ -21,7 +21,7 @@ from quickscale_cli.utils.dependency_utils import (
 @pytest.fixture(autouse=True)
 def enable_dependency_checks(monkeypatch):
     """Enable dependency checks for these tests by clearing the skip flag."""
-    monkeypatch.delenv("QUICKSCALE_SKIP_DEPENDENCY_CHECKS", raising=False)
+    monkeypatch.delenv("QS_SKIP_DEPENDENCY_CHECKS", raising=False)
 
 
 class TestCheckPythonVersion:

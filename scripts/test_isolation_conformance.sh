@@ -36,7 +36,7 @@ _PSQL() {
 # service container. Local calls revalidate inherited markers against the live
 # isolation lease rather than trusting marker equality.
 if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
-  if [[ -z "${QUICKSCALE_POSTGRES_LEASE_TOKEN:-}" || "${QUICKSCALE_POSTGRES_LEASE_VALIDATED:-}" != "$QUICKSCALE_POSTGRES_LEASE_TOKEN" ]]; then
+  if [[ -z "${_QS_POSTGRES_LEASE_TOKEN:-}" || "${_QS_POSTGRES_LEASE_VALIDATED:-}" != "$_QS_POSTGRES_LEASE_TOKEN" ]]; then
     exec "$REPO_ROOT/scripts/provision_ci_postgres.sh" run \
       --profile isolation -- "$REPO_ROOT/scripts/test_isolation_conformance.sh" "$@"
   fi

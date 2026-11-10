@@ -519,7 +519,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         monkeypatch.setattr(
             conventions.sys, "argv", ["manage.py", "collectstatic", "--noinput"]
         )
@@ -540,7 +540,7 @@ class TestRegisterModuleChecks:
             return [Error("boom", id="quickscale_test_module.E001")]
 
         monkeypatch.setenv(
-            "QUICKSCALE_SKIP_MODULE_CHECKS",
+            "QS_SKIP_MODULE_CHECKS",
             "quickscale_other_module, quickscale_test_module",
         )
         monkeypatch.setattr(
@@ -562,7 +562,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "quickscale_other_module")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "quickscale_other_module")
         monkeypatch.setattr(
             conventions.sys, "argv", ["manage.py", "collectstatic", "--noinput"]
         )
@@ -581,7 +581,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         monkeypatch.setattr(
             conventions.sys, "argv", ["gunicorn", "myproject.wsgi:application"]
         )
@@ -600,7 +600,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         for argv in (
             ["gunicorn", "--name", "collectstatic", "myproject.wsgi:application"],
             ["/usr/local/bin/gunicorn", "collectstatic"],
@@ -620,7 +620,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         monkeypatch.setattr(conventions.sys, "argv", ["django-admin", "collectstatic"])
 
         conventions.register_module_checks(app_config, [failing_check])

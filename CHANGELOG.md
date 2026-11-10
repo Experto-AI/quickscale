@@ -58,6 +58,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     variables, `make test-integration JOBS=N` and `make ci CI_PARALLEL=0` replace the
     tooling `QS_*` knobs, and no tooling reads `QS_`; the shipped generator keeps its
     product read of `QS_SKIP_POETRY_LOCK`.
+  - **Core, CLI and deploy variables use the `QS_` namespace.** Generated projects and the
+    CLI deploy read and write `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE`,
+    `QS_RUNTIME_DB_PASSWORD`, `QS_PRIVILEGED_COMMAND`, `QS_NON_DB_COMMAND`,
+    `QS_ALLOW_BYPASSRLS` and the other core flags, and the retired `QUICKSCALE_*` and
+    `RUNTIME_*` names are never read; operators re-set each variable in every deployed
+    environment from the per-environment list in the Railway guide.
   - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update` and `remove` accept
     `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and
     upgrade automation run without keystrokes.

@@ -26,7 +26,7 @@ echo ""
 
 echo "📋 Step 1/6: Environment check"
 echo "Checking critical environment variables..."
-critical_vars=(DATABASE_URL SECRET_KEY DEBUG DJANGO_SETTINGS_MODULE ALLOWED_HOSTS PORT RUNTIME_DATABASE_URL)
+critical_vars=(DATABASE_URL SECRET_KEY DEBUG DJANGO_SETTINGS_MODULE ALLOWED_HOSTS PORT QS_RUNTIME_DB_URL)
 missing_critical_var=0
 
 for var_name in "${critical_vars[@]}"; do
@@ -54,21 +54,21 @@ python -c "from django.conf import settings; print(f'ALLOWED_HOSTS: {settings.AL
 echo ""
 
 echo "📋 Step 3/6: Runtime database role"
-# When RUNTIME_DB_PASSWORD is set (quickscale deploy railway sets it), create or
-# update the restricted NOSUPERUSER/NOBYPASSRLS role that RUNTIME_DATABASE_URL
+# When QS_RUNTIME_DB_PASSWORD is set (quickscale deploy railway sets it), create or
+# update the restricted NOSUPERUSER/NOBYPASSRLS role that QS_RUNTIME_DB_URL
 # logs in as, using the superuser DATABASE_URL. Idempotent: every boot re-syncs
 # the password and grants. Credentials are read from the environment inside
-# Python, never passed on a command line. Without RUNTIME_DB_PASSWORD the role
+# Python, never passed on a command line. Without QS_RUNTIME_DB_PASSWORD the role
 # is operator-managed and this step is skipped.
-if [[ -n "${RUNTIME_DB_PASSWORD:-}" ]]; then
+if [[ -n "${QS_RUNTIME_DB_PASSWORD:-}" ]]; then
   python - <<'PY'
 import os
 
 import psycopg2
 from psycopg2 import sql
 
-role = os.environ.get("RUNTIME_DB_ROLE") or "{{ runtime_db_role }}"
-password = os.environ["RUNTIME_DB_PASSWORD"]
+role = os.environ.get("QS_RUNTIME_DB_ROLE") or "{{ runtime_db_role }}"
+password = os.environ["QS_RUNTIME_DB_PASSWORD"]
 ident = sql.Identifier(role)
 attributes = sql.SQL("{{ runtime_db_role_attributes | join(' ') }} PASSWORD {}").format(
     sql.Literal(password)
@@ -80,12 +80,12 @@ with connection.cursor() as cursor:
     cursor.execute("SELECT current_user")
     if cursor.fetchone()[0] == role:
         raise SystemExit(
-            f"RUNTIME_DB_ROLE {role!r} is the DATABASE_URL login; the runtime role must be a separate role"
+            f"QS_RUNTIME_DB_ROLE {role!r} is the DATABASE_URL login; the runtime role must be a separate role"
         )
     cursor.execute("SELECT rolsuper FROM pg_roles WHERE rolname = %s", (role,))
     existing = cursor.fetchone()
     if existing is not None and existing[0]:
-        raise SystemExit(f"RUNTIME_DB_ROLE {role!r} is a superuser; refusing to repurpose it")
+        raise SystemExit(f"QS_RUNTIME_DB_ROLE {role!r} is a superuser; refusing to repurpose it")
     verb = "ALTER" if existing is not None else "CREATE"
     cursor.execute(sql.SQL(verb + " ROLE {} WITH {}").format(ident, attributes))
     cursor.execute("SELECT current_database()")
@@ -100,7 +100,7 @@ connection.close()
 print(f"✅ Runtime role {role!r} {'updated' if verb == 'ALTER' else 'created'} (NOSUPERUSER/NOBYPASSRLS)")
 PY
 else
-  echo "ℹ️  RUNTIME_DB_PASSWORD not set — runtime role is operator-managed, skipping."
+  echo "ℹ️  QS_RUNTIME_DB_PASSWORD not set — runtime role is operator-managed, skipping."
 fi
 echo ""
 

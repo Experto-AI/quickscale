@@ -6,7 +6,7 @@ import subprocess
 from typing import NamedTuple
 
 
-SKIP_ENV_VAR = "QUICKSCALE_SKIP_DEPENDENCY_CHECKS"
+SKIP_ENV_VAR = "QS_SKIP_DEPENDENCY_CHECKS"
 
 
 def _should_skip_dependency_checks() -> bool:
@@ -67,7 +67,7 @@ def check_poetry_installed() -> DependencyStatus:
             name="Poetry",
             required=True,
             purpose="Dependency management for generated projects",
-            version_env="QUICKSCALE_MOCK_POETRY_VERSION",
+            version_env="QS_MOCK_POETRY_VERSION",
         )
     try:
         result = subprocess.run(
@@ -110,7 +110,7 @@ def check_git_installed() -> DependencyStatus:
             name="Git",
             required=False,
             purpose="Version control and module management (quickscale plan --add / update / push)",
-            version_env="QUICKSCALE_MOCK_GIT_VERSION",
+            version_env="QS_MOCK_GIT_VERSION",
         )
     git_path = shutil.which("git")
 
@@ -158,7 +158,7 @@ def check_docker_installed() -> DependencyStatus:
             name="Docker",
             required=False,
             purpose="Containerized development (quickscale up/down)",
-            version_env="QUICKSCALE_MOCK_DOCKER_VERSION",
+            version_env="QS_MOCK_DOCKER_VERSION",
         )
     docker_path = shutil.which("docker")
 
@@ -231,7 +231,7 @@ def check_postgresql_installed() -> DependencyStatus:
             name="PostgreSQL",
             required=False,
             purpose="Database server (required for production, Docker provides for dev)",
-            version_env="QUICKSCALE_MOCK_POSTGRES_VERSION",
+            version_env="QS_MOCK_POSTGRES_VERSION",
         )
     psql_path = shutil.which("psql")
 
