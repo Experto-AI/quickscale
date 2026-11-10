@@ -142,9 +142,19 @@ and `get_tenant_models()`. The module also installs the always-on RLS boot guard
   `operator_read_scope_providers` provider a management command enters through
   `command_operator_read_scope` when it must read every tenant's rows; a switched-off module
   refuses the scope.
-- `services.py` re-exports `OrgsError` and `CurrentOrgError`, the module's error surface
-  (Module Conventions rules 4 and 23); the org lifecycle operations stay in the module's own
-  views and forms.
+- `services.py` is the module's public service surface (Module Conventions rules 4 and 23): it
+  owns the organization, membership, invitation, and settings rules and writes behind the HTML
+  pages and the JSON API, including the invitation acceptance transaction and its post-commit
+  email. The views and forms validate input and render or serialize its results.
+
+### Services
+
+`services.py` publishes the operations behind the pages and API: `create_organization`,
+`user_organizations`, `organization_members`, `pending_invitations`, `change_member_role`,
+`remove_member`, `create_invitation`, `revoke_invitation`, `accept_invitation`, and
+`update_organization_settings`, plus the permission helpers `acting_membership`,
+`is_owner_like`, and `can_manage_member`. A service that cannot do what it was asked raises the
+module's `OrgsError` surface.
 
 ## URLs
 

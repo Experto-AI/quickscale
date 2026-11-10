@@ -17,6 +17,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from quickscale_modules_orgs import forms as org_forms
+from quickscale_modules_orgs import services as org_services
 from quickscale_modules_orgs import views as org_views
 from quickscale_modules_orgs._constants import (
     PENDING_ORG_INVITATION_TOKEN_SESSION_KEY,
@@ -203,14 +204,14 @@ def test_saas_org_create_retries_after_insert_collision(
 def test_generated_slug_candidates_reject_invalid_values(
     monkeypatch, slugified_value
 ) -> None:
-    monkeypatch.setattr(org_forms, "slugify", lambda value: slugified_value)
+    monkeypatch.setattr(org_services, "slugify", lambda value: slugified_value)
 
-    with pytest.raises(ValidationError):
-        next(org_forms._generated_slug_candidates("Acme"))
+    with pytest.raises(org_services.OrgsValidationError):
+        next(org_services.generated_slug_candidates("Acme"))
 
 
 def test_generated_slug_candidates_increment_suffixes() -> None:
-    candidates = org_forms._generated_slug_candidates("Acme Labs")
+    candidates = org_services.generated_slug_candidates("Acme Labs")
 
     assert next(candidates) == "acme-labs"
     assert next(candidates) == "acme-labs-2"
@@ -223,7 +224,7 @@ def test_generated_slug_candidates_fail_when_suffix_wont_fit(monkeypatch) -> Non
         "get_field",
         lambda name: SimpleNamespace(max_length=1),
     )
-    candidates = org_forms._generated_slug_candidates("A")
+    candidates = org_services.generated_slug_candidates("A")
 
     assert next(candidates) == "a"
     with pytest.raises(RuntimeError, match="max_length"):
@@ -239,8 +240,8 @@ def test_org_create_form_clean_name_rejects_blank_values() -> None:
 
 
 def test_normalize_unique_slug_rejects_non_slugifiable_values() -> None:
-    with pytest.raises(ValidationError, match="Enter a slug"):
-        org_forms._normalize_unique_slug("!!!")
+    with pytest.raises(org_services.OrgsValidationError):
+        org_services.normalize_unique_slug("!!!")
 
 
 @pytest.mark.django_db

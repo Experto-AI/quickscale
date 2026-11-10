@@ -174,10 +174,9 @@ What the release must migrate, because these are persisted or deployed:
 **Open conflict with the migration freeze.** `decisions.md` § Clean-Break Migration History
 freezes module migration files from `0.89.0` (hashes in `scripts/migration_hashes.json`; an
 applied file is never rewritten). A label rename changes the `app_label` that every migration's
-`dependencies` names, so it cannot ship as a new numbered migration alone. Options to decide
-before the release: re-freeze at the migration release (new `0001_initial` per module under
-`qs_` labels, existing sites moved by a one-off operator script or backup and restore), or a
-documented one-time exception to the freeze identity.
+`dependencies` names, so it cannot ship as a new numbered migration alone. Decided 2026-11-10:
+re-freeze at the migration release (new `0001_initial` per module under `qs_` labels, existing
+sites moved by a tested one-off operator script or backup and restore); no edits to frozen files.
 
 This crosses the roadmap rule that no slice migrates durable records. Accepted 2026-11-07: only
 two small downstream sites exist, and both are migrated in the release (no compatibility path).
@@ -448,10 +447,11 @@ files (`quickscale.yml`, `quickscale-operations.md`) keep their names.
 - **D1. Two prefixes or one?** Superseded: the product uses `QS_`; repo tooling uses `_QS_` or
   no env var. `QS_SKIP_POETRY_LOCK` is read by the shipped generator, so it is a product name
   and keeps `QS_`.
-- **D2. G3 and G4.** Still open, now as: does `QS_BACKUP_DATABASE_URL` (renamed in the
-  release) still read as a typo of `QS_BACKUPS_*`, and do `RUNTIME_DATABASE_URL`,
-  `RUNTIME_DB_ROLE`, `RUNTIME_DB_PASSWORD` join the `QS_` family in the same release or stay
-  listed exceptions. Decide when the release is planned.
+- **D2. G3 and G4.** Decided 2026-11-10: every QuickScale-defined variable uses `QS_`; database
+  names use `_DB_` (URLs `*_DB_URL`); module variables are `QS_<MODULE>_*`; only `DATABASE_URL`
+  is exempt. `QS_BACKUP_DATABASE_URL` and `QUICKSCALE_BACKUP_DATABASE_URL` merge into
+  `QS_BACKUPS_DB_URL`; `RUNTIME_*` become `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE`,
+  `QS_RUNTIME_DB_PASSWORD`. No fallback reads.
 - **D3. CSS rule.** Superseded by "Frontend namespace".
 - **D4. Enforcement.** Superseded by the tooling guard (no `_QS_` read in shipped `src/`, no
   `QS_` read in repo tooling) plus the existing conventions check updated to the `qs_` stems.
