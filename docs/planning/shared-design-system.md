@@ -821,13 +821,14 @@ Decisions not described elsewhere:
      of the page change.
   2. *Messages.* Django messages are swapped out-of-band into the single `#qs-messages` region in
      `base.html`, rendered with the kit alert partial. Middleware attaches them to every htmx
-     response with pending messages, except a response carrying `HX-Redirect` (the messages wait
-     for the next page); views never write the out-of-band markup. No `HX-Trigger` + JS toast
-     mechanism.
+     response with pending messages, except a response carrying `HX-Redirect` or a bodyless
+     response (`204`, `205`, `304`), where the messages wait for the next page; views never write
+     the out-of-band markup. No `HX-Trigger` + JS toast mechanism.
   3. *Not logged in / 403.* Django answers an anonymous or expired session with a 302 to
      `LOGIN_URL` (not a 401), and htmx would follow it and swap the login page into the target.
      Kit middleware turns that redirect on an htmx request into `HX-Redirect` to login with
-     `?next=` from the `HX-Current-URL` header (the page URL, never the fragment URL). 403: the
+     `?next=` from the `HX-Current-URL` header (the page URL, never the fragment URL); a request
+     without that header is refused. 403: the
      response sends `HX-Reswap: none` and carries an out-of-band "You don't have permission"
      message for `#qs-messages`, so nothing swaps into the target. A logged-in user is never
      redirected to login.
