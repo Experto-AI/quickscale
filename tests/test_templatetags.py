@@ -24,8 +24,8 @@ def _request_with_session(rf: RequestFactory):
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
 )
 @pytest.mark.django_db()
 def test_analytics_public_config_tag_returns_runtime_config(
@@ -47,8 +47,8 @@ def test_analytics_public_config_tag_returns_runtime_config(
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
 )
 @pytest.mark.django_db()
 def test_analytics_public_config_json_tag_serializes_runtime_config(
@@ -98,8 +98,8 @@ def test_analytics_public_config_json_tag_escapes_html_sensitive_chars(
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
 )
 def test_analytics_public_config_tag_accepts_missing_request_context() -> None:
     """Template tags should degrade cleanly when no request object is present."""

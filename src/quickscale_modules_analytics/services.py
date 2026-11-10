@@ -278,12 +278,12 @@ def capture_event(
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_ANALYTICS_ENABLED``.
+    """Return whether the module is enabled by ``QS_ANALYTICS_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_ANALYTICS_ENABLED)
+    return bool(settings.QS_ANALYTICS_ENABLED)
 
 
 __all__ = [

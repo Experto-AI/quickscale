@@ -185,14 +185,14 @@ def test_analytics_enabled_for_request_rejects_debug_requests_when_excluded() ->
     )
 
 
-@override_settings(DEBUG=True, QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=True)
+@override_settings(DEBUG=True, QS_ANALYTICS_EXCLUDE_DEBUG=True)
 def test_configure_analytics_client_disables_in_debug_mode() -> None:
     """Analytics should stay disabled in DEBUG mode when exclude_debug is true."""
     assert services.configure_analytics_client() is False
     assert services.is_analytics_active() is False
 
 
-@override_settings(DEBUG=False, QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False)
+@override_settings(DEBUG=False, QS_ANALYTICS_EXCLUDE_DEBUG=False)
 def test_configure_analytics_client_disables_when_api_key_missing() -> None:
     """Missing PostHog API keys should disable runtime capture without warnings."""
     with warnings.catch_warnings(record=True) as caught_warnings:
@@ -204,7 +204,7 @@ def test_configure_analytics_client_disables_when_api_key_missing() -> None:
     assert services.is_analytics_active() is False
 
 
-@override_settings(DEBUG=False, QUICKSCALE_ANALYTICS_ENABLED=False)
+@override_settings(DEBUG=False, QS_ANALYTICS_ENABLED=False)
 def test_configure_analytics_client_disables_when_runtime_is_off() -> None:
     """Disabled analytics settings should keep the client in an explicit off state."""
     assert services.configure_analytics_client() is False
@@ -214,10 +214,10 @@ def test_configure_analytics_client_disables_when_runtime_is_off() -> None:
 def test_configure_analytics_client_missing_enabled_setting_raises_attribute_error() -> (
     None
 ):
-    """Missing QUICKSCALE_ANALYTICS_ENABLED should raise AttributeError."""
+    """Missing QS_ANALYTICS_ENABLED should raise AttributeError."""
     runtime_settings = SimpleNamespace(
         DEBUG=False,
-        QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
+        QS_ANALYTICS_EXCLUDE_DEBUG=False,
     )
 
     with (
@@ -225,15 +225,15 @@ def test_configure_analytics_client_missing_enabled_setting_raises_attribute_err
             "quickscale_modules_analytics._settings.settings",
             runtime_settings,
         ),
-        pytest.raises(AttributeError, match="QUICKSCALE_ANALYTICS_ENABLED"),
+        pytest.raises(AttributeError, match="QS_ANALYTICS_ENABLED"),
     ):
         services.get_analytics_runtime_settings()
 
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_PROVIDER="plausible",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_PROVIDER="plausible",
 )
 def test_configure_analytics_client_rejects_unsupported_providers(caplog) -> None:
     """Only the approved PostHog provider should initialize."""
@@ -247,9 +247,9 @@ def test_configure_analytics_client_rejects_unsupported_providers(caplog) -> Non
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
 )
 def test_configure_analytics_client_initializes_posthog_client() -> None:
     """Analytics should initialize a PostHog client from the applied settings."""
@@ -272,8 +272,8 @@ def test_configure_analytics_client_initializes_posthog_client() -> None:
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
 )
 def test_configure_analytics_client_reuses_cached_settings() -> None:
     """Repeated setup calls should short-circuit when the runtime snapshot is unchanged."""
@@ -291,9 +291,9 @@ def test_configure_analytics_client_reuses_cached_settings() -> None:
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
 )
 def test_configure_analytics_client_supports_module_style_posthog_fallback() -> None:
     """Older module-style PostHog SDK shapes should still be configured safely."""
@@ -312,8 +312,8 @@ def test_configure_analytics_client_supports_module_style_posthog_fallback() -> 
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
 )
 def test_configure_analytics_client_handles_factory_initialization_errors(
     caplog,
@@ -339,8 +339,8 @@ def test_configure_analytics_client_handles_factory_initialization_errors(
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
 )
 def test_capture_event_uses_active_client() -> None:
     """capture_event should forward events to the configured PostHog client."""
@@ -411,7 +411,7 @@ def test_services_public_signatures_are_keyword_only_after_one_subject() -> None
 
 
 @pytest.mark.django_db()
-@override_settings(DEBUG=False, QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT=False)
+@override_settings(DEBUG=False, QS_ANALYTICS_ANONYMOUS_BY_DEFAULT=False)
 def test_get_distinct_id_uses_user_pk_when_opted_in(rf: RequestFactory) -> None:
     """Authenticated users should be used as the distinct ID when allowed."""
     user_model = get_user_model()
@@ -471,7 +471,7 @@ def test_get_distinct_id_defaults_to_a_random_session_scoped_id(
     assert request.session[services._ANONYMOUS_SESSION_KEY] in distinct_id
 
 
-@override_settings(QUICKSCALE_ANALYTICS_EXCLUDE_STAFF=True)
+@override_settings(QS_ANALYTICS_EXCLUDE_STAFF=True)
 def test_get_distinct_id_returns_blank_for_excluded_staff(
     rf: RequestFactory,
 ) -> None:
@@ -560,9 +560,9 @@ def test_no_distinct_id_contains_the_session_key(rf: RequestFactory) -> None:
 @pytest.mark.django_db()
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_STAFF=True,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_STAFF=True,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
 )
 def test_template_context_disables_tracking_for_staff(rf: RequestFactory) -> None:
     """Staff exclusion should suppress template-exposed analytics values."""
@@ -585,9 +585,9 @@ def test_template_context_disables_tracking_for_staff(rf: RequestFactory) -> Non
 
 @override_settings(
     DEBUG=False,
-    QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG=False,
-    QUICKSCALE_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
 )
 def test_template_context_reads_applied_secret_settings() -> None:
     """Template context should read the applied secret settings without persisting them."""
@@ -602,9 +602,9 @@ def test_template_context_survives_disabled_wiring_without_projected_secrets(
     settings,
 ) -> None:
     """A disabled runtime omits the projected secrets; the context must not resolve them."""
-    settings.QUICKSCALE_ANALYTICS_ENABLED = False
-    del settings.QUICKSCALE_ANALYTICS_POSTHOG_API_KEY
-    del settings.QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE
+    settings.QS_ANALYTICS_ENABLED = False
+    del settings.QS_ANALYTICS_POSTHOG_API_KEY
+    del settings.QS_ANALYTICS_POSTHOG_HOST_OVERRIDE
 
     context = services.get_template_analytics_context()
 
@@ -701,8 +701,8 @@ def test_capture_event_logs_generic_client_errors(caplog) -> None:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_ANALYTICS_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_ANALYTICS_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_ANALYTICS_ENABLED`` both ways."""
+    with override_settings(QS_ANALYTICS_ENABLED=True):
         assert services.is_enabled() is True
-    with override_settings(QUICKSCALE_ANALYTICS_ENABLED=False):
+    with override_settings(QS_ANALYTICS_ENABLED=False):
         assert services.is_enabled() is False
