@@ -149,13 +149,13 @@ import dj_database_url
 from tests.settings import *  # noqa: F401, F403
 
 DEBUG = False
-BASE_DIR = os.environ["QS_DRILL_BASE_DIR"]
-MEDIA_ROOT = os.environ["QS_DRILL_MEDIA_ROOT"]
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["QS_DRILL_BACKUP_DIRECTORY"]
+BASE_DIR = os.environ["_QS_DRILL_BASE_DIR"]
+MEDIA_ROOT = os.environ["_QS_DRILL_MEDIA_ROOT"]
+QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
 INSTALLED_APPS = [*INSTALLED_APPS, "projectapp", "squashapp"]
 DATABASES = {
     "default": dj_database_url.parse(
-        os.environ["QS_DRILL_DATABASE_URL"],
+        os.environ["_QS_DRILL_DB_URL"],
         conn_max_age=0,
         conn_health_checks=False,
     ),
@@ -174,8 +174,8 @@ from quickscale_core.runtime.settings import resolve_runtime_database_url
 from tests.settings import *  # noqa: F401, F403
 
 DEBUG = False
-BASE_DIR = os.environ["QS_DRILL_BASE_DIR"]
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["QS_DRILL_BACKUP_DIRECTORY"]
+BASE_DIR = os.environ["_QS_DRILL_BASE_DIR"]
+QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
 INSTALLED_APPS = [*INSTALLED_APPS, "projectapp"]
 os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
 
@@ -225,7 +225,7 @@ from django.db import connection
 
 @register()
 def _record_check_role(app_configs, **kwargs):
-    role_file = os.environ.get("QS_CHECK_ROLE_FILE", "")
+    role_file = os.environ.get("_QS_CHECK_ROLE_FILE", "")
     if not role_file:
         return []
     with connection.cursor() as cursor:
@@ -393,9 +393,9 @@ def _forward_restore_environment(
 ) -> dict[str, str]:
     environment = os.environ.copy()
     environment["DJANGO_SETTINGS_MODULE"] = "forward_restore_settings"
-    environment["QS_DRILL_BASE_DIR"] = str(base_dir)
-    environment["QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
-    environment["QS_CHECK_ROLE_FILE"] = str(check_role_file)
+    environment["_QS_DRILL_BASE_DIR"] = str(base_dir)
+    environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
+    environment["_QS_CHECK_ROLE_FILE"] = str(check_role_file)
     environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
     environment["DATABASE_URL"] = database_url
     environment["RUNTIME_DATABASE_URL"] = runtime_url
@@ -526,10 +526,10 @@ def _drill_environment(
 ) -> dict[str, str]:
     environment = os.environ.copy()
     environment["DJANGO_SETTINGS_MODULE"] = "production_drill_settings"
-    environment["QS_DRILL_DATABASE_URL"] = database_url
-    environment["QS_DRILL_BASE_DIR"] = str(base_dir)
-    environment["QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
-    environment["QS_DRILL_MEDIA_ROOT"] = str(media_root)
+    environment["_QS_DRILL_DB_URL"] = database_url
+    environment["_QS_DRILL_BASE_DIR"] = str(base_dir)
+    environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
+    environment["_QS_DRILL_MEDIA_ROOT"] = str(media_root)
     environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
     environment.pop("RUNTIME_DATABASE_URL", None)

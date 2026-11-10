@@ -46,7 +46,7 @@ import sys
 def main() -> int:
     args = sys.argv[1:]
 
-    recorder = os.environ.get("QS_POETRY_RECORD", "")
+    recorder = os.environ.get("_QS_POETRY_RECORD", "")
     if recorder:
         with open(recorder, "a", encoding="utf-8") as handle:
             handle.write(" ".join(args) + "\\n")
@@ -60,24 +60,24 @@ def main() -> int:
             return 0
 
         if tool == "vulture":
-            fixture = os.environ.get("QS_VULTURE_FIXTURE", "")
+            fixture = os.environ.get("_QS_VULTURE_FIXTURE", "")
             if fixture:
                 print(fixture)
-            return int(os.environ.get("QS_VULTURE_EXIT", "0"))
+            return int(os.environ.get("_QS_VULTURE_EXIT", "0"))
 
         if tool == "radon":
             if tool_args and tool_args[0] == "cc":
-                print(os.environ.get("QS_RADON_CC_FIXTURE", "{}"))
+                print(os.environ.get("_QS_RADON_CC_FIXTURE", "{}"))
             else:
                 print("{}")
-            return int(os.environ.get("QS_RADON_EXIT", "0"))
+            return int(os.environ.get("_QS_RADON_EXIT", "0"))
 
         if tool == "pylint":
             if any(arg == "--min-similarity-lines=19" for arg in tool_args):
-                print(os.environ.get("QS_PYLINT_FAIL_FIXTURE", "[]"))
+                print(os.environ.get("_QS_PYLINT_FAIL_FIXTURE", "[]"))
             else:
-                print(os.environ.get("QS_PYLINT_WARN_FIXTURE", "[]"))
-            return int(os.environ.get("QS_PYLINT_EXIT", "8"))
+                print(os.environ.get("_QS_PYLINT_WARN_FIXTURE", "[]"))
+            return int(os.environ.get("_QS_PYLINT_EXIT", "8"))
 
     return 0
 
@@ -224,15 +224,15 @@ class TestQualityGateThresholds:
         env["PATH"] = f"{stub_bin}:{find_bin}:{env.get('PATH', '')}"
         env["QUALITY_OUTPUT_DIR"] = str(quality_output_dir)
         if record_args is not None:
-            env["QS_POETRY_RECORD"] = str(record_args)
-        env["QS_VULTURE_FIXTURE"] = vulture
-        env["QS_VULTURE_EXIT"] = str(vulture_exit)
-        env["QS_RADON_CC_FIXTURE"] = json.dumps(radon_cc or {})
-        env["QS_PYLINT_WARN_FIXTURE"] = (
+            env["_QS_POETRY_RECORD"] = str(record_args)
+        env["_QS_VULTURE_FIXTURE"] = vulture
+        env["_QS_VULTURE_EXIT"] = str(vulture_exit)
+        env["_QS_RADON_CC_FIXTURE"] = json.dumps(radon_cc or {})
+        env["_QS_PYLINT_WARN_FIXTURE"] = (
             pylint_warn_raw if pylint_warn_raw is not None else json.dumps(pylint_warn or [])
         )
-        env["QS_PYLINT_FAIL_FIXTURE"] = json.dumps(pylint_fail or [])
-        env["QS_PYLINT_EXIT"] = str(pylint_exit)
+        env["_QS_PYLINT_FAIL_FIXTURE"] = json.dumps(pylint_fail or [])
+        env["_QS_PYLINT_EXIT"] = str(pylint_exit)
         return subprocess.run(
             [str(_SHELL_PATH)],
             capture_output=True,

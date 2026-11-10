@@ -771,10 +771,10 @@ class TestReactThemeDockerIntegration:
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "docker_build_test"
         project_path = tmp_path / project_name
-        resource_scope = os.environ.get("QS_E2E_RESOURCE_SCOPE", "")
+        resource_scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "")
         if not _is_docker_safe_scope(resource_scope):
             pytest.fail(
-                "QS_E2E_RESOURCE_SCOPE must be a frozen Docker-safe scope "
+                "_QS_E2E_RESOURCE_SCOPE must be a frozen Docker-safe scope "
                 "for the React image build"
             )
         image_ref = f"quickscale-react-e2e:{resource_scope}"

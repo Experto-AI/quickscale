@@ -25,7 +25,7 @@ if args[:3] == ["run", "playwright", "install"]:
     raise SystemExit(0)
 
 assert args[:2] == ["run", "pytest"], args
-lane = os.environ["QS_E2E_LANE"]
+lane = os.environ["_QS_E2E_LANE"]
 event_log = Path(os.environ["FAKE_E2E_EVENT_LOG"])
 
 
@@ -48,8 +48,8 @@ with event_log.open("a", encoding="utf-8") as stream:
     stream.write(f"CALL|{lane}|{' '.join(args[2:])}\n")
     stream.write(
         "ENV|"
-        f"{lane}|{os.environ['QS_E2E_RESOURCE_SCOPE']}|"
-        f"{os.environ['QS_E2E_COMPOSE_PROJECT_NAME']}|"
+        f"{lane}|{os.environ['_QS_E2E_RESOURCE_SCOPE']}|"
+        f"{os.environ['_QS_E2E_COMPOSE_PROJECT_NAME']}|"
         f"{os.environ['COMPOSE_PROJECT_NAME']}\n"
     )
     stream.write(f"START|{lane}|{os.getpid()}\n")
@@ -82,7 +82,7 @@ import sys
 args = sys.argv[1:]
 if os.environ.get("FAKE_E2E_DOCKER_LOG"):
     with open(os.environ["FAKE_E2E_DOCKER_LOG"], "a", encoding="utf-8") as stream:
-        stream.write(f"DOCKER|{' '.join(args)}|{os.environ.get('QS_E2E_LANE', '')}\n")
+        stream.write(f"DOCKER|{' '.join(args)}|{os.environ.get('_QS_E2E_LANE', '')}\n")
 
 
 def image_records():
@@ -167,8 +167,8 @@ def _fake_environment(tmp_path: Path, *, failure: str = "") -> dict[str, str]:
     # outer acceptance campaign silently force its serial lane/worker settings
     # into tests that are meant to exercise the runner defaults.  Individual
     # tests can still opt into either setting through _run() overrides.
-    environment.pop("QS_E2E_PARALLEL", None)
-    environment.pop("QS_E2E_XDIST_WORKERS", None)
+    environment.pop("_QS_E2E_PARALLEL", None)
+    environment.pop("_QS_E2E_XDIST_WORKERS", None)
     environment["PATH"] = f"{bin_dir}:{environment['PATH']}"
     environment["FAKE_E2E_EVENT_LOG"] = str(tmp_path / "events.log")
     environment["FAKE_E2E_DOCKER_LOG"] = str(tmp_path / "docker.log")
@@ -177,7 +177,7 @@ def _fake_environment(tmp_path: Path, *, failure: str = "") -> dict[str, str]:
     # The low-memory preflight would flip concurrent lanes to serial on a
     # memory-tight host, breaking the concurrency assertions below.  Disable it
     # so lane scheduling is deterministic regardless of the runner's free RAM.
-    environment["QS_E2E_NO_MEMORY_GUARD"] = "1"
+    environment["_QS_E2E_NO_MEMORY_GUARD"] = "1"
     return environment
 
 
@@ -185,13 +185,13 @@ def test_fake_environment_ignores_outer_lane_and_worker_controls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An outer serial campaign cannot contaminate runner-default tests."""
-    monkeypatch.setenv("QS_E2E_PARALLEL", "0")
-    monkeypatch.setenv("QS_E2E_XDIST_WORKERS", "1")
+    monkeypatch.setenv("_QS_E2E_PARALLEL", "0")
+    monkeypatch.setenv("_QS_E2E_XDIST_WORKERS", "1")
 
     environment = _fake_environment(tmp_path)
 
-    assert "QS_E2E_PARALLEL" not in environment
-    assert "QS_E2E_XDIST_WORKERS" not in environment
+    assert "_QS_E2E_PARALLEL" not in environment
+    assert "_QS_E2E_XDIST_WORKERS" not in environment
 
 
 def _run(
@@ -291,7 +291,7 @@ def test_serial_opt_out_forwards_flags_and_preserves_cleanup_mode(tmp_path: Path
         "--full",
         "-k",
         "smoke",
-        QS_E2E_PARALLEL="0",
+        _QS_E2E_PARALLEL="0",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -311,7 +311,7 @@ def test_diagnostic_output_names_every_exact_xdist_scope(tmp_path: Path) -> None
     result = _run(
         tmp_path,
         "--no-cleanup",
-        QS_E2E_XDIST_WORKERS="3",
+        _QS_E2E_XDIST_WORKERS="3",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -340,7 +340,7 @@ def test_diagnostic_output_names_every_exact_xdist_scope(tmp_path: Path) -> None
 
 def test_normal_cleanup_enumerates_every_exact_xdist_scope(tmp_path: Path) -> None:
     """Lane cleanup must reclaim parent and worker-labelled resources."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="3")
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="3")
 
     assert result.returncode == 0, result.stdout + result.stderr
     docker_events = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
@@ -354,7 +354,7 @@ def test_normal_cleanup_enumerates_every_exact_xdist_scope(tmp_path: Path) -> No
 
 def test_parallel_explicit_port_is_reserved_for_core_lane(tmp_path: Path) -> None:
     """A caller port belongs to Core while CLI receives a distinct parent allocation."""
-    result = _run(tmp_path, QS_E2E_APP_PORT="43123")
+    result = _run(tmp_path, _QS_E2E_APP_PORT="43123")
 
     assert result.returncode == 0, result.stdout + result.stderr
     ports = _lane_ports(result)
@@ -368,9 +368,9 @@ def test_parallel_explicit_frontend_port_is_reserved_without_collision(
     """Core keeps caller ports while all concurrent lane endpoints stay unique."""
     result = _run(
         tmp_path,
-        QS_E2E_APP_PORT="43123",
-        QS_E2E_FRONTEND_PORT="45173",
-        QS_E2E_XDIST_WORKERS="3",
+        _QS_E2E_APP_PORT="43123",
+        _QS_E2E_FRONTEND_PORT="45173",
+        _QS_E2E_XDIST_WORKERS="3",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -381,7 +381,7 @@ def test_parallel_explicit_frontend_port_is_reserved_without_collision(
     assert len({*app_ports.values(), *frontend_ports.values()}) == 4
 
 
-@pytest.mark.parametrize("variable", ["QS_E2E_APP_PORT", "QS_E2E_FRONTEND_PORT"])
+@pytest.mark.parametrize("variable", ["_QS_E2E_APP_PORT", "_QS_E2E_FRONTEND_PORT"])
 def test_oversized_explicit_host_port_fails_without_shell_overflow(
     tmp_path: Path, variable: str
 ) -> None:
@@ -402,18 +402,18 @@ def test_zero_padded_equivalent_host_ports_fail_before_collision_checks(
     """Equivalent decimal spellings cannot bypass raw-string collision checks."""
     result = _run(
         tmp_path,
-        QS_E2E_APP_PORT="043123",
-        QS_E2E_FRONTEND_PORT="43123",
+        _QS_E2E_APP_PORT="043123",
+        _QS_E2E_FRONTEND_PORT="43123",
     )
 
     assert result.returncode != 0
-    assert "QS_E2E_APP_PORT must be between 1 and 65535" in result.stderr
+    assert "_QS_E2E_APP_PORT must be between 1 and 65535" in result.stderr
     assert "App host port:" not in result.stdout
 
 
 def test_serial_explicit_port_is_reused_by_sequential_lanes(tmp_path: Path) -> None:
     """Serial lanes may intentionally share the caller-selected host port."""
-    result = _run(tmp_path, QS_E2E_PARALLEL="0", QS_E2E_APP_PORT="43123")
+    result = _run(tmp_path, _QS_E2E_PARALLEL="0", _QS_E2E_APP_PORT="43123")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert _lane_ports(result) == {"core": "43123", "cli": "43123"}
@@ -425,9 +425,9 @@ def test_memory_guard_falls_back_to_serial_when_headroom_is_low(tmp_path: Path) 
     # available-RAM floor so the preflight always trips on any host.
     result = _run(
         tmp_path,
-        QS_E2E_NO_MEMORY_GUARD="0",
-        QS_E2E_MIN_AVAIL_MB="999999999",
-        QS_E2E_XDIST_WORKERS="4",
+        _QS_E2E_NO_MEMORY_GUARD="0",
+        _QS_E2E_MIN_AVAIL_MB="999999999",
+        _QS_E2E_XDIST_WORKERS="4",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -445,9 +445,9 @@ def test_memory_guard_can_be_disabled(tmp_path: Path) -> None:
     """The opt-out keeps lanes concurrent and preserves explicit xdist workers."""
     result = _run(
         tmp_path,
-        QS_E2E_NO_MEMORY_GUARD="1",
-        QS_E2E_MIN_AVAIL_MB="999999999",
-        QS_E2E_XDIST_WORKERS="4",
+        _QS_E2E_NO_MEMORY_GUARD="1",
+        _QS_E2E_MIN_AVAIL_MB="999999999",
+        _QS_E2E_XDIST_WORKERS="4",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -638,11 +638,11 @@ def test_cleanup_refuses_image_label_mismatch(tmp_path: Path) -> None:
     assert state.read_text(encoding="utf-8").splitlines() == [original]
 
 
-# ── QS_E2E_XDIST_WORKERS (Phase 2) ──────────────────────────────────────
+# ── _QS_E2E_XDIST_WORKERS (Phase 2) ──────────────────────────────────────
 
 
 def test_xdist_default_resolves(tmp_path: Path) -> None:
-    """The default QS_E2E_XDIST_WORKERS heuristic resolves and banners correctly."""
+    """The default _QS_E2E_XDIST_WORKERS heuristic resolves and banners correctly."""
     result = _run(tmp_path)
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -664,8 +664,8 @@ def test_xdist_default_resolves(tmp_path: Path) -> None:
 
 
 def test_xdist_serial_when_zero(tmp_path: Path) -> None:
-    """QS_E2E_XDIST_WORKERS=0 runs without -n/--dist on every lane."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="0")
+    """_QS_E2E_XDIST_WORKERS=0 runs without -n/--dist on every lane."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="0")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Xdist: serial" in result.stdout
@@ -676,8 +676,8 @@ def test_xdist_serial_when_zero(tmp_path: Path) -> None:
 
 
 def test_xdist_serial_when_one(tmp_path: Path) -> None:
-    """QS_E2E_XDIST_WORKERS=1 also runs without -n/--dist on every lane."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="1")
+    """_QS_E2E_XDIST_WORKERS=1 also runs without -n/--dist on every lane."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="1")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Xdist: serial" in result.stdout
@@ -688,8 +688,8 @@ def test_xdist_serial_when_one(tmp_path: Path) -> None:
 
 
 def test_xdist_explicit_workers(tmp_path: Path) -> None:
-    """QS_E2E_XDIST_WORKERS=4 adds -n 4 --dist loadscope to each lane."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="4")
+    """_QS_E2E_XDIST_WORKERS=4 adds -n 4 --dist loadscope to each lane."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="4")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Xdist: 4 per lane" in result.stdout
@@ -702,16 +702,16 @@ def test_xdist_explicit_workers(tmp_path: Path) -> None:
 
 
 def test_xdist_malformed_non_numeric(tmp_path: Path) -> None:
-    """A non-numeric QS_E2E_XDIST_WORKERS fails early."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="abc")
+    """A non-numeric _QS_E2E_XDIST_WORKERS fails early."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="abc")
 
     assert result.returncode != 0
     assert "must be a non-negative integer" in result.stderr
 
 
 def test_xdist_malformed_negative(tmp_path: Path) -> None:
-    """A negative QS_E2E_XDIST_WORKERS fails early."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="-1")
+    """A negative _QS_E2E_XDIST_WORKERS fails early."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="-1")
 
     assert result.returncode != 0
     assert "must be a non-negative integer" in result.stderr

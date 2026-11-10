@@ -41,7 +41,7 @@ Both a local and a hosted context are registered.  The hosted job's
 recipe keeps the lifecycle isolation intact in both enclosing cases: under an
 outer lifecycle whose lease is still exported it reuses that validated lease,
 and inside the static fan-out -- where ``check_ci_locally.sh`` hides the lease
-but leaves its scope exported -- it clears ``QS_PROVISION_SCOPE`` so the helper
+but leaves its scope exported -- it clears ``_QS_PROVISION_SCOPE`` so the helper
 provisions its own scoped container instead of joining, and then cleaning up,
 the enclosing lifecycle's resources.
 

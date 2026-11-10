@@ -284,7 +284,7 @@ make lint
 make typecheck
 
 # Bounded integration concurrency — limit to N concurrent module workers:
-QS_INTEGRATION_JOBS=2 make test-integration
+make test-integration JOBS=2
 ```
 
 **Re-verifying one CI stage** — while fixing what a full `make ci` surfaced:

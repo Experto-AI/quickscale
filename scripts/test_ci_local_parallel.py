@@ -216,7 +216,7 @@ def _fake_environment(
         "QUICKSCALE_POSTGRES_LEASE_VALIDATED",
         "PGHOST",
         "PGPORT",
-        "QS_CI_PARALLEL",
+        "_QS_CI_PARALLEL",
         # A hosted runner's markers would switch the fixture onto the hosted path.
         "GITHUB_ACTIONS",
         "RUNNER_TEMP",
@@ -277,12 +277,12 @@ def _run_ci(
     environment["FAKE_CI_FAILURES"] = failures
     environment["FAKE_CI_DELAY"] = "0.2"
     if parallel is not None:
-        environment["QS_CI_PARALLEL"] = parallel
+        environment["_QS_CI_PARALLEL"] = parallel
     else:
         # The harness's default mode is parallel.  Set it explicitly so an
-        # outer `QS_CI_PARALLEL=0 make ci` cannot silently turn these worker
+        # outer `make ci CI_PARALLEL=0` cannot silently turn these worker
         # lifecycle tests into the serial path before the reap-boundary hook.
-        environment["QS_CI_PARALLEL"] = "1"
+        environment["_QS_CI_PARALLEL"] = "1"
     if registry is not None:
         environment["GATE_REGISTRY"] = str(registry)
     return subprocess.run(
@@ -481,7 +481,7 @@ def test_parallel_isolated_failure_is_attributed_to_its_gate(
 
 
 def test_serial_opt_out_has_no_overlap_and_stops_before_db_stages(tmp_path: Path) -> None:
-    """QS_CI_PARALLEL=0 retains serial short-circuit behaviour."""
+    """_QS_CI_PARALLEL=0 retains serial short-circuit behaviour."""
     result = _run_ci(tmp_path, parallel="0", failures="check-module-app-declaration")
     assert result.returncode != 0
     assert "[2/11] Running linters" in result.stdout
@@ -698,7 +698,7 @@ def test_signals_terminate_static_workers(
 ) -> None:
     """Static TERM/INT/HUP cleanup reaps every tracked worker tree."""
     _, environment = _fake_environment(tmp_path)
-    environment.pop("QS_CI_PARALLEL", None)
+    environment.pop("_QS_CI_PARALLEL", None)
     environment["FAKE_CI_DELAY"] = "10"
     process = subprocess.Popen(
         _signal_ready_script_command(),
@@ -823,7 +823,7 @@ def test_signals_in_serial_foreground_mode_do_not_use_worker_trap(
 ) -> None:
     """Serial foreground commands use native process-group signal handling."""
     _, environment = _fake_environment(tmp_path)
-    environment["QS_CI_PARALLEL"] = "0"
+    environment["_QS_CI_PARALLEL"] = "0"
     environment["FAKE_CI_DELAY_LINT"] = "10"
     process = subprocess.Popen(
         _signal_ready_script_command(),
@@ -862,7 +862,7 @@ def test_signals_after_static_fanout_use_foreground_semantics(
 ) -> None:
     """Post-static commands cannot target stale, already-reaped worker PIDs."""
     _, environment = _fake_environment(tmp_path)
-    environment.pop("QS_CI_PARALLEL", None)
+    environment.pop("_QS_CI_PARALLEL", None)
     environment["FAKE_CI_DELAY"] = "0.05"
     environment["FAKE_CI_DELAY_TEST_COV"] = "10"
     process = subprocess.Popen(

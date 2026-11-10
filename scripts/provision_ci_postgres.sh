@@ -96,7 +96,7 @@ load_inventory() {
 }
 
 profile_scope() {
-  local requested="${QS_PROVISION_SCOPE:-local_${BASHPID}}"
+  local requested="${_QS_PROVISION_SCOPE:-local_${BASHPID}}"
   [[ "$requested" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || die "unsafe provision scope"
   SCOPE="$requested"
 }
@@ -115,7 +115,7 @@ build_profile() {
   ROLE_NAME=""
   ROLE_FLAGS=()
   ALLOW_BYPASS="0"
-  local hosted_names="${QS_PROVISION_HOSTED:-0}"
+  local hosted_names="${_QS_PROVISION_HOSTED:-0}"
   local prefix="test_quickscale"
   if [[ "$hosted_names" != 1 && "$hosted_names" != true ]]; then
     profile_scope
@@ -251,6 +251,13 @@ export_environment() {
         PORT) value="$PGPORT_VALUE" ;;
       esac
       export "${env_prefix}_${key}=$value"
+      # Tooling view of the backups connection (naming N10): the Makefile's
+      # coverage phase reads _QS_* so repo tooling never consumes a product
+      # QS_* name.  The product mapping above stays authoritative for the
+      # backups test settings.
+      if [[ "$module" == backups ]]; then
+        export "_QS_BACKUPS_DB_${key}=$value"
+      fi
     done
   done
   if [[ "$PROFILE" != client-only && "$PROFILE" != backups ]]; then
@@ -458,7 +465,7 @@ append_github_env() {
   # A hosted consumer needs the same explicit markers the local ``run`` path
   # exports for its child: the profile whose hosted names were provisioned, the
   # verified lease token, and the hosted-name switch ``describe`` must reuse.
-  printf 'QS_PROVISION_HOSTED=1\nQUICKSCALE_POSTGRES_PROFILE=%s\nQUICKSCALE_POSTGRES_LEASE_VALIDATED=%s\n' \
+  printf '_QS_PROVISION_HOSTED=1\nQUICKSCALE_POSTGRES_PROFILE=%s\nQUICKSCALE_POSTGRES_LEASE_VALIDATED=%s\n' \
     "$PROFILE" "$LEASE_TOKEN" >> "$env_file"
   printf 'QUICKSCALE_POSTGRES_LEASE=%s\nQUICKSCALE_POSTGRES_LEASE_TOKEN=%s\n' "$LEASE_FILE" "$LEASE_TOKEN" >> "$env_file"
 }
@@ -546,7 +553,7 @@ run_local() {
   command -v setsid >/dev/null 2>&1 || die "setsid is required for isolated child process groups"
   export QUICKSCALE_POSTGRES_LEASE_VALIDATED="$LEASE_TOKEN"
   export QUICKSCALE_POSTGRES_PROFILE="$PROFILE"
-  export QS_PROVISION_SCOPE="$SCOPE"
+  export _QS_PROVISION_SCOPE="$SCOPE"
   # A Make recipe can inherit SIGINT as ignored.  ``setsid`` deliberately
   # preserves that disposition, which would make an otherwise independent
   # child immune to the signal group used by this lifecycle.  Reset the three
@@ -729,7 +736,7 @@ main() {
   [[ "$operation" == describe || -z "$format" ]] || die 'only describe accepts --format'
   if [[ "$operation" == hosted-setup ]]; then
     [[ "${GITHUB_ACTIONS:-}" == true ]] || die 'hosted-setup is GitHub-only'
-    QS_PROVISION_HOSTED=1; export QS_PROVISION_HOSTED
+    _QS_PROVISION_HOSTED=1; export _QS_PROVISION_HOSTED
   fi
   build_profile "$profile"
   case "$operation" in

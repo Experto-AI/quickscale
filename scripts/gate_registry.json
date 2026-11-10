@@ -2,7 +2,7 @@
     "schema_version": 1,
     "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, bidirectional partition of e2e.yml's pull-request path allowlist; it never controls whether a gate runs. Any future skip based on trigger_inputs promotes the field for rename or redesign. Source of truth for gate-parity diagnostics.",
     "contexts": {
-        "local-serial": "scripts/check_ci_locally.sh serial mode (QS_CI_PARALLEL=0)",
+        "local-serial": "scripts/check_ci_locally.sh serial mode (make ci CI_PARALLEL=0)",
         "local-parallel": "scripts/check_ci_locally.sh parallel mode (default)",
         "hosted": ".github/workflows/ci.yml hosted CI",
         "publish": ".github/workflows/publish.yml release workflow",
@@ -607,7 +607,7 @@
                 "failure_label": "Generated-Project Automation Gate"
             },
             "make_recipe": [
-                "@if [ \"$${GITHUB_ACTIONS:-}\" = \"true\" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n \"$${QUICKSCALE_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
+                "@if [ \"$${GITHUB_ACTIONS:-}\" = \"true\" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n \"$${QUICKSCALE_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else _QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
             ],
             "depends_on": [],
             "trigger_inputs": []

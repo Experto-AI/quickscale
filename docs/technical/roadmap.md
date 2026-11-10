@@ -89,8 +89,7 @@ scope, sizing, write ownership and acceptance.
 |---|---|---|---|---|
 | SA372 | Core, CLI, deploy and backups env-var rename | 3 | — | Required |
 | SA373 | Module settings env-var rename | 2 | — | Required |
-| SA374 | Repo tooling env vars to make variables or `_QS_*` (naming N10) | 3 | — | Required |
-| SA370 | Verify and document the combined release | 1 | SA372, SA373, SA374 | Required |
+| SA370 | Verify and document the combined release | 1 | SA372, SA373 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -101,8 +100,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          O                   P
 Track 1: ✓SA365 ─► ✓SA367 ─► SA370 (release close)
 Track 2:          SA373 (a) ─► (b) ─► (c) ──────┐
-Track 3: ✓SA371 ─► SA374 ─► SA372 (a) ─► (b) ────┴─► SA372 (c)
-Next ready work: SA373 (Track 2) and SA374 (Track 3), in parallel
+Track 3: ✓SA371 ─► ✓SA374 ─► SA372 (a) ─► (b) ────┴─► SA372 (c)
+Next ready work: SA373 (Track 2) and SA372 (Track 3), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -118,7 +117,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|
 | 1 | ✓ SA365 → ✓ SA367 → SA370 | SA370 ← all tickets | — | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
 | 2 | SA373 (a) → (b) → (c) | SA373 ← SA371 | SA372 (c) | Module packages, READMEs, `module.yml` env declarations |
-| 3 | ✓ SA371 → SA374 → SA372 (a) → (b) → (c) | SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after the theme |
+| 3 | ✓ SA371 → ✓ SA374 → SA372 (a) → (b) → (c) | SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after the theme |
 
 **Track states.**
 
@@ -126,7 +125,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|---|---|
 | 1 | SA370 | no: waits on SA372–SA374 | yes | release gate green | after review, serialized queue | SA372, SA373, SA374 |
 | 2 | SA373 (a) | yes: SA371 met | yes | module suites, conventions check | after review, serialized queue | — |
-| 3 | SA374 | yes: SA371 met | yes | `make check-gate-suites`, `make check QUIET=1` | after review, serialized queue | — |
+| 3 | SA372 (a) | no: waits on SA367 | yes | generated deploy posture and fresh generate+boot | after review, serialized queue | SA367 |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -146,13 +145,13 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA371 ✓ | naming N1: stem-agnostic guards | 2-full | 3 | — | O |
 | SA372 (a) | ENV: core/CLI/deploy names, `RUNTIME_*` | 2-full | 3 | — | P |
 | SA372 (b) | ENV: backups/DR names, `QS_BACKUPS_DB_URL` merge | 2-full | 3 | SA372 (a) | P |
-| SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373, SA374 | P |
-| SA374 | naming N10: tooling env vars | 2-fast | 3 | — | O |
+| SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373 | P |
+| SA374 ✓ | naming N10: tooling env vars | 2-fast | 3 | — | O |
 | SA373 (a–c) | ENV: module `QS_<MODULE>_*` settings | 2-full | 2 | — | O–P |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA372–SA374 | P |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA372, SA373 | P |
 
 SA367 consumed SA365's Tailwind 4 build and tokens. SA371's guards accept either stem (delivered), so both renames
-build on it. SA372 (a) edits generator env templates, so it follows SA367. SA374 frees the `QS_` namespace that tooling shares today. SA372 (c) turns enforcement on
+build on it. SA372 (a) edits generator env templates, so it follows SA367. SA374 (delivered) freed the `QS_` namespace that tooling shared. SA372 (c) turns enforcement on
 only after every rename has landed. SA370 consumes all. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -200,7 +199,7 @@ a finding closes after its last slice, not its first.
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA372, SA373, SA374. why → release closeout
+  **Dependencies:** SA372, SA373. why → release closeout
 
 ### Track 2 — Module service and model behavior
 
@@ -224,14 +223,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA371 — Make the convention guards stem-agnostic.**
 
-- [ ] **SA374 — Move repo tooling env vars off `QS_`. Tier 2-fast; Track 3.**
-  **Scope:** naming N10: make/linter knobs (`QS_JOBS`, `QS_CI_PARALLEL`, `QS_PYLINT_*`…) become make
-  variables or `pyproject.toml` settings; other tooling names become `_QS_*` (`QS_E2E_*` → `_QS_E2E_*`,
-  `QS_DRILL_DATABASE_URL` → `_QS_DRILL_DB_URL`, `QS_BACKUPS_DB_HOST` → `_QS_BACKUPS_DB_HOST`); drop the
-  ticket number from `QS_SA142_TIMING_ACCEPTANCE`. `QS_SKIP_POETRY_LOCK` stays (product read).
-  **Files:** `Makefile`, `scripts/`, `.github/workflows/`, test conftests, `gate_registry.json`, docs.
-  **Acceptance:** `make check-gate-suites` and `make check QUIET=1` pass; `git grep` finds no `QS_` read
-  in repo tooling except `QS_SKIP_POETRY_LOCK`. **Dependencies:** none; SA371 met. why → naming N10
+- [x] **SA374 — Move repo tooling env vars off `QS_`.**
 
 - [ ] **SA372 — Rename core, CLI, deploy and backups env vars. Tier 2-full; Track 3.**
   **Scope:** ENV rules 1–4, no fallback reads. (a) `RUNTIME_DATABASE_URL` → `QS_RUNTIME_DB_URL`,
@@ -249,7 +241,7 @@ a finding closes after its last slice, not its first.
   deploy posture and fresh generate+boot pass. (b) backups integration and a restore drill pass.
   (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only
   `DATABASE_URL` and history docs; `make check QUIET=1` passes; vintage gate assessed with adoption steps.
-  **Dependencies:** (c) after SA373 and SA374.
+  **Dependencies:** (c) after SA373.
   **Sizing:** mechanical rename split by owner; the Railway update is an operator gate at release.
   why → naming ENV
 

@@ -55,7 +55,7 @@ _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS = True
 
 def _retain_e2e_resources() -> bool:
     """Return whether diagnostics intentionally retain Docker resources."""
-    return os.environ.get("QS_E2E_NO_CLEANUP", "0") == "1"
+    return os.environ.get("_QS_E2E_NO_CLEANUP", "0") == "1"
 
 
 def _stage_module_split_refs(
@@ -113,14 +113,14 @@ def _stage_module_split_refs(
 
 def _stable_test_project_slug() -> str:
     """Return stable generated-project input independent of run resources."""
-    return os.environ.get("QS_E2E_PROJECT_SLUG", "e2e_cli_test")
+    return os.environ.get("_QS_E2E_PROJECT_SLUG", "e2e_cli_test")
 
 
 def _worker_resource_scope() -> str:
     """Derive a worker-specific resource scope without changing project inputs."""
     base = os.environ.get(
-        "QS_E2E_RESOURCE_SCOPE",
-        os.environ.get("QS_E2E_CONTAINER_PREFIX", "e2e_cli_test"),
+        "_QS_E2E_RESOURCE_SCOPE",
+        os.environ.get("_QS_E2E_CONTAINER_PREFIX", "e2e_cli_test"),
     )
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     if worker and not base.endswith(f"-{worker}"):
@@ -130,11 +130,11 @@ def _worker_resource_scope() -> str:
 
 def _e2e_host_ports(find_free_port: Callable[[], int]) -> tuple[str, str]:
     """Return distinct parent-reserved app/frontend ports for one E2E lane."""
-    app_port = os.environ.get("QS_E2E_APP_PORT") or str(find_free_port())
-    configured_frontend_port = os.environ.get("QS_E2E_FRONTEND_PORT")
+    app_port = os.environ.get("_QS_E2E_APP_PORT") or str(find_free_port())
+    configured_frontend_port = os.environ.get("_QS_E2E_FRONTEND_PORT")
     frontend_port = configured_frontend_port or str(find_free_port())
     if configured_frontend_port and frontend_port == app_port:
-        raise ValueError("QS_E2E_FRONTEND_PORT must differ from QS_E2E_APP_PORT")
+        raise ValueError("_QS_E2E_FRONTEND_PORT must differ from _QS_E2E_APP_PORT")
     while frontend_port == app_port:
         frontend_port = str(find_free_port())
     return app_port, frontend_port
@@ -543,7 +543,7 @@ def test_retention_mode_still_precleans_prior_test_resources(
     """Diagnostic retention must not feed one successful test's state to the next."""
     cleanup = Mock()
     wait = Mock()
-    monkeypatch.setenv("QS_E2E_NO_CLEANUP", "1")
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "1")
     monkeypatch.setattr(__name__ + "._cleanup_labelled_resources", cleanup)
     monkeypatch.setattr(__name__ + ".wait_for_port_release", wait)
 
@@ -557,8 +557,8 @@ def test_retention_mode_still_precleans_prior_test_resources(
 def test_e2e_host_ports_preserve_parent_reservations_under_xdist(monkeypatch):
     """Workers must not discard the collision-free ports assigned by the runner."""
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
-    monkeypatch.setenv("QS_E2E_APP_PORT", "41001")
-    monkeypatch.setenv("QS_E2E_FRONTEND_PORT", "41002")
+    monkeypatch.setenv("_QS_E2E_APP_PORT", "41001")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT", "41002")
 
     def unexpected_allocation() -> int:
         raise AssertionError("parent-reserved ports must not be replaced")
@@ -568,8 +568,8 @@ def test_e2e_host_ports_preserve_parent_reservations_under_xdist(monkeypatch):
 
 def test_e2e_host_ports_retry_a_duplicate_fallback(monkeypatch):
     """Direct pytest runs allocate distinct app and frontend ports."""
-    monkeypatch.delenv("QS_E2E_APP_PORT", raising=False)
-    monkeypatch.delenv("QS_E2E_FRONTEND_PORT", raising=False)
+    monkeypatch.delenv("_QS_E2E_APP_PORT", raising=False)
+    monkeypatch.delenv("_QS_E2E_FRONTEND_PORT", raising=False)
     ports = iter((43123, 43123, 45173))
 
     assert _e2e_host_ports(lambda: next(ports)) == ("43123", "45173")
@@ -726,7 +726,7 @@ class TestDevelopmentCommandsE2E:
         try:
             _prepare_e2e_resource_scope(
                 container_prefix,
-                int(os.environ.get("QS_E2E_APP_PORT", "8000")),
+                int(os.environ.get("_QS_E2E_APP_PORT", "8000")),
             )
         except Exception as error:
             raise RuntimeError(f"labelled pre-test cleanup failed: {error}") from error
@@ -784,24 +784,24 @@ class TestDevelopmentCommandsE2E:
             "PORT": app_port,
             "QUICKSCALE_FRONTEND_HOST_PORT": frontend_port,
             "QUICKSCALE_FRONTEND_ORIGIN": f"http://127.0.0.1:{frontend_port}",
-            "QS_E2E_CONTAINER_PREFIX": self._container_prefix(),
-            "QS_E2E_RESOURCE_SCOPE": self._container_prefix(),
+            "_QS_E2E_CONTAINER_PREFIX": self._container_prefix(),
+            "_QS_E2E_RESOURCE_SCOPE": self._container_prefix(),
             "QUICKSCALE_RESOURCE_PREFIX": self._container_prefix(),
             "COMPOSE_PROJECT_NAME": self._container_prefix(),
-            "QS_E2E_PROJECT_SLUG": _stable_test_project_slug(),
+            "_QS_E2E_PROJECT_SLUG": _stable_test_project_slug(),
         }
 
     def test_sa142_stable_project_inputs_and_retention_mode(self, monkeypatch):
         """Synthetic SA142 proof separates project inputs from retained resources."""
-        monkeypatch.setenv("QS_E2E_PROJECT_SLUG", "stable-e2e-project")
-        monkeypatch.setenv("QS_E2E_RESOURCE_SCOPE", "run-scope")
-        monkeypatch.setenv("QS_E2E_NO_CLEANUP", "1")
+        monkeypatch.setenv("_QS_E2E_PROJECT_SLUG", "stable-e2e-project")
+        monkeypatch.setenv("_QS_E2E_RESOURCE_SCOPE", "run-scope")
+        monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "1")
         assert _stable_test_project_slug() == "stable-e2e-project"
         worker = os.environ.get("PYTEST_XDIST_WORKER")
         expected_scope = f"run-scope-{worker}" if worker else "run-scope"
         assert self._container_prefix() == expected_scope
         assert _retain_e2e_resources()
-        monkeypatch.setenv("QS_E2E_NO_CLEANUP", "0")
+        monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "0")
         assert not _retain_e2e_resources()
 
     def test_full_development_workflow(
@@ -942,8 +942,8 @@ class TestDevelopmentCommandsE2E:
         env = {
             "PORT": port,
             "QUICKSCALE_FRONTEND_HOST_PORT": frontend_port,
-            "QS_E2E_CONTAINER_PREFIX": resource_scope,
-            "QS_E2E_RESOURCE_SCOPE": resource_scope,
+            "_QS_E2E_CONTAINER_PREFIX": resource_scope,
+            "_QS_E2E_RESOURCE_SCOPE": resource_scope,
             "QUICKSCALE_RESOURCE_PREFIX": resource_scope,
             "COMPOSE_PROJECT_NAME": resource_scope,
         }
@@ -1206,8 +1206,8 @@ class TestDevelopmentCommandsE2E:
                 "PORT": app_port,
                 "QUICKSCALE_FRONTEND_HOST_PORT": frontend_port,
                 "QUICKSCALE_FRONTEND_ORIGIN": f"http://127.0.0.1:{frontend_port}",
-                "QS_E2E_CONTAINER_PREFIX": scope,
-                "QS_E2E_RESOURCE_SCOPE": scope,
+                "_QS_E2E_CONTAINER_PREFIX": scope,
+                "_QS_E2E_RESOURCE_SCOPE": scope,
                 "QUICKSCALE_RESOURCE_PREFIX": scope,
                 "COMPOSE_PROJECT_NAME": scope,
             }

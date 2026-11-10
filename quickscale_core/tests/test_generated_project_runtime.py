@@ -1037,7 +1037,7 @@ def _write_postgres_test_settings(
     Requires a running PostgreSQL instance reachable via *postgres_url*.
     The connection details are embedded directly into the generated
     settings file so that subprocesses do not depend on ambient
-    QS_SMOKE_DB_* environment variables.
+    _QS_SMOKE_DB_* environment variables.
 
     When *cache_database* is True, uses DatabaseCache instead of
     LocMemCache so that ``createcachetable`` can be exercised (SA63).
@@ -1139,7 +1139,7 @@ def _create_test_database(postgres_url: str) -> None:
     """Create the test database if it does not exist.
 
     The database name and connection parameters are extracted from
-    *postgres_url* rather than relying on ambient QS_SMOKE_DB_* env vars.
+    *postgres_url* rather than relying on ambient _QS_SMOKE_DB_* env vars.
     """
     import psycopg2  # type: ignore[import-untyped]
 
@@ -1270,7 +1270,7 @@ def _restricted_postgres_database(
     """Create and deterministically clean up a restricted, owned database."""
     import psycopg2
 
-    scope = os.environ.get("QS_E2E_CONTAINER_PREFIX", "qs-sa151-180655")
+    scope = os.environ.get("_QS_E2E_CONTAINER_PREFIX", "qs-sa151-180655")
     suffix = secrets.token_hex(8)
     database = f"{scope.replace('-', '_')}_db_{suffix}"
     role = f"{scope.replace('-', '_')}_role_{suffix}"

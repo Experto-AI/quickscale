@@ -31,7 +31,7 @@ show_help() {
     echo "after editing code an earlier stage covers can show a false green."
     echo ""
     echo "Environment:"
-    echo "  QS_CI_PARALLEL=0  Run static stages serially (default: concurrent fan-out)"
+    echo "  _QS_CI_PARALLEL=0  Run static stages serially (default: concurrent fan-out)"
     echo ""
     echo "This script runs the primary local development checks:"
     echo "  1. Install dependencies"
@@ -83,11 +83,11 @@ require_known_stage() {
 # Parsed from a copy of the argument list rather than by shifting "$@", so
 # parsing never consumes positional parameters that the declaration prefix or
 # a caller may still need.
-declare -a QS_CLI_ARGS=("$@")
+declare -a _QS_CLI_ARGS=("$@")
 qs_arg_index=0
-while [ "$qs_arg_index" -lt "${#QS_CLI_ARGS[@]}" ]; do
-    qs_arg="${QS_CLI_ARGS[$qs_arg_index]}"
-    qs_arg_next="${QS_CLI_ARGS[$((qs_arg_index + 1))]:-}"
+while [ "$qs_arg_index" -lt "${#_QS_CLI_ARGS[@]}" ]; do
+    qs_arg="${_QS_CLI_ARGS[$qs_arg_index]}"
+    qs_arg_next="${_QS_CLI_ARGS[$((qs_arg_index + 1))]:-}"
     case $qs_arg in
         --e2e)
             RUN_E2E=true
@@ -615,7 +615,7 @@ run_serial_conformance_gate() {
 
 run_static_gates_serial() {
     # This is intentionally the pre-TP1 order and failure behaviour. It is
-    # the debugging escape hatch selected by QS_CI_PARALLEL=0.
+    # the debugging escape hatch selected by _QS_CI_PARALLEL=0.
     local FAILED=false
 
     echo "[2/${TOTAL_STAGES}] Running linters (ruff)..."
@@ -891,7 +891,7 @@ unset QUICKSCALE_POSTGRES_LEASE QUICKSCALE_POSTGRES_LEASE_TOKEN \
     QUICKSCALE_POSTGRES_LEASE_VALIDATED PGHOST PGPORT
 
 if stage_enabled static; then
-    if [ "${QS_CI_PARALLEL:-1}" = "0" ]; then
+    if [ "${_QS_CI_PARALLEL:-1}" = "0" ]; then
         run_static_gates_serial
     else
         run_static_gates_parallel || exit 1

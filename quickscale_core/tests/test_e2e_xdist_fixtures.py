@@ -35,13 +35,13 @@ class TestDockerComposeProjectName:
     def test_no_xdist_returns_base(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Without PYTEST_XDIST_WORKER the helper returns the base unchanged."""
         monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-        monkeypatch.setenv("QS_E2E_COMPOSE_PROJECT_NAME", "my-lane")
+        monkeypatch.setenv("_QS_E2E_COMPOSE_PROJECT_NAME", "my-lane")
         assert _build_docker_compose_project_name() == "my-lane"
 
     def test_fallback_when_env_not_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """When neither env var is set, the default ``qscaletest`` is used."""
         monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-        monkeypatch.delenv("QS_E2E_COMPOSE_PROJECT_NAME", raising=False)
+        monkeypatch.delenv("_QS_E2E_COMPOSE_PROJECT_NAME", raising=False)
         name = _build_docker_compose_project_name()
         assert name == "qscaletest"
         assert _DOCKER_NAME_RE.match(name)
@@ -53,12 +53,12 @@ class TestDockerComposeProjectName:
     def test_xdist_worker_appends_suffix(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """With PYTEST_XDIST_WORKER=gw0 the result appends ``-gw0``."""
         monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-        monkeypatch.setenv("QS_E2E_COMPOSE_PROJECT_NAME", "my-lane")
+        monkeypatch.setenv("_QS_E2E_COMPOSE_PROJECT_NAME", "my-lane")
         assert _build_docker_compose_project_name() == "my-lane-gw0"
 
     def test_xdist_worker_no_base_prefix(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """With only PYTEST_XDIST_WORKER set, fallback base gets the suffix."""
-        monkeypatch.delenv("QS_E2E_COMPOSE_PROJECT_NAME", raising=False)
+        monkeypatch.delenv("_QS_E2E_COMPOSE_PROJECT_NAME", raising=False)
         monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
         assert _build_docker_compose_project_name() == "qscaletest-gw0"
 
@@ -66,7 +66,7 @@ class TestDockerComposeProjectName:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """gw0 and gw1 yield different, correctly-suffixed names."""
-        monkeypatch.setenv("QS_E2E_COMPOSE_PROJECT_NAME", "ci-lane")
+        monkeypatch.setenv("_QS_E2E_COMPOSE_PROJECT_NAME", "ci-lane")
         monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
         name0 = _build_docker_compose_project_name()
         monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
@@ -102,9 +102,9 @@ class TestDockerComposeProjectName:
     ) -> None:
         """Every produced name matches ``^[a-z0-9][a-z0-9_-]*$``."""
         if compose_env is not None:
-            monkeypatch.setenv("QS_E2E_COMPOSE_PROJECT_NAME", compose_env)
+            monkeypatch.setenv("_QS_E2E_COMPOSE_PROJECT_NAME", compose_env)
         else:
-            monkeypatch.delenv("QS_E2E_COMPOSE_PROJECT_NAME", raising=False)
+            monkeypatch.delenv("_QS_E2E_COMPOSE_PROJECT_NAME", raising=False)
         if worker_env is not None:
             monkeypatch.setenv("PYTEST_XDIST_WORKER", worker_env)
         else:
@@ -121,8 +121,8 @@ class TestDockerComposeProjectName:
     # ------------------------------------------------------------------
 
     def test_preserves_lane_prefix(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The QS_E2E_COMPOSE_PROJECT_NAME prefix is preserved verbatim."""
-        monkeypatch.setenv("QS_E2E_COMPOSE_PROJECT_NAME", "ci-pr-42")
+        """The _QS_E2E_COMPOSE_PROJECT_NAME prefix is preserved verbatim."""
+        monkeypatch.setenv("_QS_E2E_COMPOSE_PROJECT_NAME", "ci-pr-42")
         monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
         assert _build_docker_compose_project_name() == "ci-pr-42"
 
