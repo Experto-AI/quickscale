@@ -10,7 +10,7 @@
 ## Goal and finish line
 
 1. The templates-first design system ([plan](../planning/shared-design-system.md)) is scheduled
-   up to its next decision gate: step 4 after SA367; naming slices after SA369.
+   up to its next decision gate: step 4 after SA367; naming slices await scheduling from SA369.
 2. SA339 production activation stays a watch until the first real upload or erasure.
 3. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
@@ -85,8 +85,7 @@ scope, sizing, write ownership and acceptance.
 | SA364 | Move crm, forms and orgs logic into services | 2 | — | Required |
 | SA365 | Tailwind 4, `oklch()` tokens and generated template scanning | 1 | — | Required |
 | SA367 | Kit component classes on the tokens | 1 | SA365 | Required |
-| SA369 | Decompose the `qs` naming migration into contained slices | 3 | — | Required |
-| SA370 | Verify and document the combined release | 1 | SA364, SA365, SA367, SA369 | Required |
+| SA370 | Verify and document the combined release | 1 | SA364, SA365, SA367 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -97,8 +96,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          N                O                   P
 Track 1: ✓SA363 ─► SA365 ─► SA367 ─► SA370 (release close)
 Track 2: SA364 (a) ✓ ─► SA364 (b) ─► SA364 (c)
-Track 3:                  SA369
-Next ready work: SA365 (Track 1), SA364 (b) (Track 2) and SA369 (Track 3), in parallel
+Track 3: ✓SA369 (plan; naming slices unscheduled)
+Next ready work: SA365 (Track 1) and SA364 (b) (Track 2), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -114,7 +113,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|
 | 1 | ✓ SA363 → SA365 → SA367 → SA370 | SA370 ← all tickets | — | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
 | 2 | ✓ SA364 (a) → (b) → (c) | — | — | crm, forms, orgs module services, views and serializers |
-| 3 | SA369 | — | SA370 | Writes only its slice plan |
+| 3 | ✓ SA369 → naming slices (unscheduled) | — | — | Writes only its slice plan |
 
 **Track states.**
 
@@ -122,7 +121,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|---|---|
 | 1 | SA365 | yes: SA363 met | yes | Tailwind 4 build, `@source` scanning and converted tokens verified | after review, serialized queue | — |
 | 2 | SA364 (b) | yes: SA364 (a) complete | yes | module and API tests unchanged | after review, serialized queue | — |
-| 3 | SA369 | yes: SA363 met | yes | reviewed slice plan | — | — |
+| 3 | — (SA369 plan delivered; slices unscheduled) | no: queue empty | — | — | — | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -143,18 +142,18 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA364 (c) | binding rule gap: orgs views hold logic | 2-full | 2 | SA364 (b) | P |
 | SA365 | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | — | O |
 | SA367 | design system step 3: component classes | 2-full | 1 | SA365 | P |
-| SA369 | design system step 0: naming migration decomposition | 2-full | 3 | — | O |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA364, SA365, SA367, SA369 | P |
+| SA369 ✓ | design system step 0: naming migration decomposition | 2-full | 3 | — | O |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA364, SA365, SA367 | P |
 
 SA364 (services) is independent of the kit chain. SA363 (closed) set the widget pattern SA365 and SA367
-build on; decision batches D1 (P1–P5, P16–P21) and D2 (P6–P10, htmx rulebook) are recorded in the plan doc. SA369 can
-start now that the spike met its exit bar. These are the complete task dependencies.
+build on; decision batches D1 (P1–P5, P16–P21) and D2 (P6–P10, htmx rulebook) are recorded in the plan doc.
+SA369 (closed) leaves the reviewed naming slices unscheduled; these are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: the generated theme, `quickscale_ui`, design-system docs and decision records.
 - Track 2 owns: crm, forms and orgs services, views and serializers.
-- Track 3 owns: the naming-migration slice plan.
+- Track 3 owns: the naming-migration slice plan and its scheduling handoff.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
@@ -216,7 +215,7 @@ a finding closes after its last slice, not its first.
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA364, SA365, SA367, SA369. why → release closeout
+  **Dependencies:** SA364, SA365, SA367. why → release closeout
 
 ### Track 2 — Module service and model behavior
 
@@ -238,19 +237,7 @@ a finding closes after its last slice, not its first.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
-- [ ] **SA369 — Decompose the `qs` naming migration. Tier 2-full (discovery only).**
-  **Scope:** step 0 of the plan doc, per [naming-conventions.md](../planning/naming-conventions.md)
-  "Release work". Inventory every rename (module packages and labels, tables, migration history,
-  content types, permissions, RLS, settings and env vars, tooling, theme value `showcase_react` →
-  `standard`) and split them into contained Tier 2 slices, each with its rollback path and checks.
-  Table renames migrate durable records on two downstream sites: any slice that cannot prove a
-  reversible path is flagged for further decomposition, never executed under this queue. No code
-  change.
-  **Files:** a slice plan added to this roadmap (out-of-scope table until reviewed).
-  **Acceptance:** reviewed slice list with files, dependencies and tiers; the data-migration slices
-  name their rollback and downstream verification.
-  **Dependencies:** none; SA363 met, so the kit decision stands. P5 is decided.
-  why → design system step 0 (M1)
+- [x] **SA369 — Decompose the `qs` naming migration.**
 
 
 ## Out of scope for this release
@@ -268,11 +255,37 @@ in generated projects.
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
-| Templates-first design system | Scheduled as SA363–SA369; the rest waits on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14), each scheduled when its milestone nears. Step 4 needs SA367 (batch D2 is decided); naming slices need the reviewed SA369 plan. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | SA367, SA369; batches D3–D5 |
+| Templates-first design system | Scheduled as SA363–SA369; the rest waits on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14), each scheduled when its milestone nears. Step 4 needs SA367 (batch D2 is decided); the reviewed naming slices are in the table below and await scheduling. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | SA367; batches D3–D5 |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), theme switching on existing projects, story ID. | design-system release; headless decision batch |
 | bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 
-No slice migrates or deletes durable records. An irreversible transition stays outside the Tier 2 labels.
+**Naming migration slices (reviewed; unscheduled).** **Decision gates:** **MIG** — re-freeze at
+the migration release or a documented one-time freeze exception before any migration file changes;
+**ENV** — decide `QS_BACKUP_DATABASE_URL` and whether `RUNTIME_*` join `QS_*`. Unchanged: product packages,
+the `quickscale` CLI, `quickscale.yml`, distribution names, the `quickscale_modules/` workspace, `QS_SKIP_POETRY_LOCK`, `__QS_ENV__`; SPA retirement and `frontend_resources` stay with steps 11–14.
+Each module slice also renames its `QUICKSCALE_<MODULE>_*` settings to `QS_<MODULE>_*`; N9 covers the core, CLI and generated names.
+
+| Slice | Scope and files | Depends on | Tier | Rollback and checks |
+|---|---|---|---|---|
+| N1 | Stem-agnostic guard harness and docs: `scripts/module_conventions/` detectors, `_sa117_lock_parse.py`, `module_conventions.md` rules 1/25/33, `repository_layout.md` matrix. | — | 2-full | Revert; `make check-module-conventions`, `make check-gate-suites`. |
+| N2 | `orgs` + `auth` packages: `pyproject.toml`, `src/qs_orgs/` + `src/qs_auth/`, 8 importing modules (58 files), 6 frozen migration imports, manifest copies, `runtime/seam.py`, `manifest/entry_point.py`, `module_wiring.py`, `migration_hashes.py`. | N1, MIG | 2-full | Revert; `check-module-core-imports`, `check-core-compat`, orgs/auth integration. |
+| N3 | `orgs` + `auth` labels: tables, constraints, `django_migrations`, content types, permissions, tenancy refs, `AUTH_USER_MODEL`, user table, template/static/tag/command surfaces, namespaces, manifests, label-derived keys, 6 frozen `dependencies`; RLS policy names stay. | N2, MIG, SA364 (c) | 2-full | Pre-release backup restore (no live downgrade); migration topology, RLS conformance, orgs/auth integration; downstream table counts and catalog parity. |
+| N4 | `analytics` + `storage`: package, label, tag library, command, `app_name`, templates, settings, keys; no migrations or RLS. | N3 | 2-full | Revert; both module integration suites, conventions; downstream table counts. |
+| N5 | `notifications` + `backups`: package, label, tables, constraints, `django_migrations`, content types, permissions, commands, templates, manifests, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, conventions; downstream table counts and catalog parity. |
+| N6 | `blog` + `listings`: package, label, constraints, 4 migrations, RLS targets, `django_migrations`, content types, permissions, templates/static, namespaces, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, `pg_policies` 22/44 parity, downstream parity. |
+| N7 | `crm` + `forms`: package, label, constraints, 3 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3, SA364 (b) | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance, downstream parity. |
+| N8 | `billing` + `social`: package, label, constraints, 3 migrations, RLS targets, `django_migrations`, content types, permissions, provider keys, templates, settings. | N3 | 2-full | Pre-release backup restore; module integration, RLS conformance, downstream parity. |
+| N9 | Core/CLI/generated `QUICKSCALE_*` → `QS_*`: `runtime/settings.py`, `dr_engine`, generator settings/env/launchers, generation/startup refusal of a leftover `QUICKSCALE_*`, deploy posture. | N3–N8 | 2-full | Revert and regenerate; generated posture/automation, fresh generate+boot, accept/reject controls, new contract step. |
+| N10 | Repo tooling: `QS_*` to make variables or `_QS_*`; remove the ticket number from `QS_SA142_TIMING_ACCEPTANCE`; add the env-split guard with accept/reject controls. | N3–N9 | 2-fast | Revert; `gate_registry.json`, `make check-gate-suites`, `make check QUIET=1`. |
+| N11 | Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin; serialize with SA365. | N1 | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
+| N12 | Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make ci-e2e`. |
+| N13 | Backup archives: restore maps or refuses pre-rename table names; resolve ENV for `QS_BACKUP_DATABASE_URL` with a fail-hard read. | N3–N9, ENV | 2-full | Refusal keeps the old restore path; backups integration, restore drill, downstream archive probe. |
+| N14 | `RUNTIME_*`: execute ENV's decision in the CLI deploy producer, `start.sh`/`predeploy.sh`, settings facade and deploy docs. | N9, ENV | 2-full | Redeploy the previous revision; generated deploy posture, fresh deploy dry run. |
+| N15 | Downstream bap-web/experto-ai-web: env rename, leftover-variable refusal, schema/table migration, backup and restore, republish/reseal, operator-gated. | N2–N14 | 2-full | Redeploy the previous revision and restore the pre-release backup; served pages, login, tenant isolation, row counts, `make release-check-module-seals`, `make release-gate`. |
+
+No slice migrates or deletes durable records, except the reviewed naming slices' table renames on the two
+accepted downstream sites ([naming-conventions.md](../planning/naming-conventions.md), accepted 2026-11-07);
+every data-migration slice names a backup-based rollback and downstream parity check.
 
 <a id="deferred-constraints-and-references"></a>
 
