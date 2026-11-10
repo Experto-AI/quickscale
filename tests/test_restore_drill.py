@@ -701,7 +701,7 @@ def test_drill_restores_database_media_and_project_schema(
             "--target-runtime-json",
             json.dumps(
                 {
-                    "QUICKSCALE_STORAGE_BACKEND": "local",
+                    "QS_STORAGE_BACKEND": "local",
                     "MEDIA_ROOT": str(media_root),
                 }
             ),

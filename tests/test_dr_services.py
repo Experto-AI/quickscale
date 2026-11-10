@@ -182,7 +182,7 @@ def test_sync_backup_snapshot_media_rejects_railway_target_via_explicit_settings
     source_media_root = tmp_path / "source-media"
     source_media_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(settings, "MEDIA_ROOT", str(source_media_root))
-    monkeypatch.setenv("QUICKSCALE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("QS_STORAGE_BACKEND", "local")
 
     superuser = django_user_model.objects.create_superuser(
         username="backup-media-adapter",
@@ -206,7 +206,7 @@ def test_sync_backup_snapshot_media_rejects_railway_target_via_explicit_settings
             dry_run=True,
             target_runtime_settings={
                 "ROUTE_KIND": "railway",
-                "QUICKSCALE_STORAGE_BACKEND": "local",
+                "QS_STORAGE_BACKEND": "local",
                 "MEDIA_ROOT": str(target_media_root),
             },
         )
@@ -230,7 +230,7 @@ def test_sync_backup_snapshot_media_supports_local_to_local_dry_run_and_execute(
     source_file.write_bytes(b"image-bytes")
 
     monkeypatch.setattr(settings, "MEDIA_ROOT", str(source_media_root))
-    monkeypatch.setenv("QUICKSCALE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("QS_STORAGE_BACKEND", "local")
 
     superuser = django_user_model.objects.create_superuser(
         username="backup-media",
@@ -242,7 +242,7 @@ def test_sync_backup_snapshot_media_supports_local_to_local_dry_run_and_execute(
 
     target_media_root = tmp_path / "target-media"
     target_settings = {
-        "QUICKSCALE_STORAGE_BACKEND": "local",
+        "QS_STORAGE_BACKEND": "local",
         "MEDIA_ROOT": str(target_media_root),
     }
 
@@ -281,7 +281,7 @@ def test_sync_backup_snapshot_media_rejects_railway_target_local_backend(
     source_file.write_bytes(b"image-bytes")
 
     monkeypatch.setattr(settings, "MEDIA_ROOT", str(source_media_root))
-    monkeypatch.setenv("QUICKSCALE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("QS_STORAGE_BACKEND", "local")
 
     superuser = django_user_model.objects.create_superuser(
         username=f"backup-media-railway-{int(dry_run)}",
@@ -295,7 +295,7 @@ def test_sync_backup_snapshot_media_rejects_railway_target_local_backend(
     target_media_root.mkdir(parents=True, exist_ok=True)
     target_settings = {
         "ROUTE_KIND": "railway",
-        "QUICKSCALE_STORAGE_BACKEND": "local",
+        "QS_STORAGE_BACKEND": "local",
         "MEDIA_ROOT": str(target_media_root),
     }
 
@@ -328,7 +328,7 @@ def test_sync_backup_snapshot_media_source_prefers_the_captured_set(
     source_file.parent.mkdir(parents=True)
     source_file.write_bytes(b"image-bytes")
     monkeypatch.setattr(settings, "MEDIA_ROOT", str(source_media_root))
-    monkeypatch.setenv("QUICKSCALE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("QS_STORAGE_BACKEND", "local")
     superuser = django_user_model.objects.create_superuser(
         username="backup-media-source",
         email="media-source@example.com",
@@ -346,7 +346,7 @@ def test_sync_backup_snapshot_media_source_prefers_the_captured_set(
         snapshot.snapshot_id,
         dry_run=False,
         target_runtime_settings={
-            "QUICKSCALE_STORAGE_BACKEND": "local",
+            "QS_STORAGE_BACKEND": "local",
             "MEDIA_ROOT": str(target_media_root),
         },
     )
@@ -371,7 +371,7 @@ def test_sync_backup_snapshot_media_refuses_a_damaged_captured_set(
     source_file.parent.mkdir(parents=True)
     source_file.write_bytes(b"image-bytes")
     monkeypatch.setattr(settings, "MEDIA_ROOT", str(source_media_root))
-    monkeypatch.setenv("QUICKSCALE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("QS_STORAGE_BACKEND", "local")
     superuser = django_user_model.objects.create_superuser(
         username="backup-media-damaged",
         email="media-damaged@example.com",
@@ -387,7 +387,7 @@ def test_sync_backup_snapshot_media_refuses_a_damaged_captured_set(
             snapshot.snapshot_id,
             dry_run=True,
             target_runtime_settings={
-                "QUICKSCALE_STORAGE_BACKEND": "local",
+                "QS_STORAGE_BACKEND": "local",
                 "MEDIA_ROOT": str(tmp_path / "target-media"),
             },
         )
@@ -408,7 +408,7 @@ def test_sync_backup_snapshot_media_falls_back_to_live_media_for_a_legacy_snapsh
     source_file.parent.mkdir(parents=True)
     source_file.write_bytes(b"image-bytes")
     monkeypatch.setattr(settings, "MEDIA_ROOT", str(source_media_root))
-    monkeypatch.setenv("QUICKSCALE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("QS_STORAGE_BACKEND", "local")
     superuser = django_user_model.objects.create_superuser(
         username="backup-media-legacy",
         email="media-legacy@example.com",
@@ -431,7 +431,7 @@ def test_sync_backup_snapshot_media_falls_back_to_live_media_for_a_legacy_snapsh
         snapshot.snapshot_id,
         dry_run=False,
         target_runtime_settings={
-            "QUICKSCALE_STORAGE_BACKEND": "local",
+            "QS_STORAGE_BACKEND": "local",
             "MEDIA_ROOT": str(target_media_root),
         },
     )
