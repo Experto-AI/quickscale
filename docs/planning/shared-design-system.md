@@ -692,7 +692,7 @@ less shared.
 | Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off | Cache lifetimes; when to turn it on |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |
-| API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Known gaps (orgs views) closed in step 9; ninja decided with `headless` |
+| API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Thin-adapter rule enforced in step 9; ninja decided with `headless` |
 | SPA retirement | Step 11 lists the pieces; the seam is replaced by `base.html` blocks, overriding, and the project-owned nav (section 7) | Effort not estimated; exact slot list not fixed |
 | App-like screens | Screen island (ladder step 4) | Not tried yet; may turn out too large for an island |
 | Islands | Convention, lifecycle, one-owner rule | Island bundle budget not set; island content is not indexable (by design) |
@@ -933,8 +933,8 @@ htmx rulebook in round 12 (decision log).
   collision detection (public entry).
 - All module pages, public and logged-in, are template views. Public ones return real 404s;
   logged-in ones are `noindex`.
-- All module logic lives in services (binding rule in `module_architecture.md`; known gaps: orgs
-  views). Template views call them directly; the optional API is a
+- All module logic lives in services (binding rule in `module_architecture.md`). Template views
+  call them directly; the optional API is a
   thin adapter over the same services (section 4, API layer).
 - Rich widgets ship as custom-element islands, declared in the manifest's `islands:` field (tag
   name + entry file); the generator writes their Vite entries and `@source` paths.

@@ -29,18 +29,18 @@ tracked files only. No runtime behavior, data, membership, or live database was 
 
 | Path | Entry surface | Code | Creates org | Adds membership | Existing-membership guard | Session effect | Tests |
 |---|---|---|---|---|---|---|---|
-| HTML create | `POST /orgs/new/` | `OrgCreateView.form_valid` → `OrgCreateForm.save` (`views.py:326-341`, `forms.py:102-129`) | Yes, `is_personal=False` | Yes, acting user as `OWNER` | None | Writes `ACTIVE_ORG_SESSION_KEY` (`views.py:337`) | `test_views.py:37-196`; `test_billing_pricing_handoff.py:70-171` |
-| JSON create | `POST /orgs/api/` | `OrgApiListCreateView.post` → the same `OrgCreateForm.save` (`views.py:438-465`) | Yes | Yes, `OWNER` | None | Writes `ACTIVE_ORG_SESSION_KEY` (`views.py:454`) | `test_views.py:2006-2092`; `test_billing_pricing_handoff.py:97-196` |
-| Invitation accept | `GET /orgs/invitations/<token>/accept/` | `OrgInvitationAcceptView.accept_authenticated_invitation` (`_view_invitation.py:123-165`) | No | Yes, invited role, `get_or_create` | Same-org repeat is a no-op; no check of membership in another org | None in the view; redirects to the org detail path | `test_views.py:855-1169` |
+| HTML create | `POST /orgs/new/` | `OrgCreateView.form_valid` → `OrgCreateForm.save` → `services.create_organization` | Yes, `is_personal=False` | Yes, acting user as `OWNER` | None | Writes `ACTIVE_ORG_SESSION_KEY` | `test_views.py:37-196`; `test_billing_pricing_handoff.py:70-171` |
+| JSON create | `POST /orgs/api/` | `OrgApiListCreateView.post` → the same `OrgCreateForm.save` → `services.create_organization` | Yes | Yes, `OWNER` | None | Writes `ACTIVE_ORG_SESSION_KEY` | `test_views.py:2006-2092`; `test_billing_pricing_handoff.py:97-196` |
+| Invitation accept | `GET /orgs/invitations/<token>/accept/` | `OrgInvitationAcceptView.dispatch` → `services.accept_invitation` | No | Yes, invited role, `get_or_create` | Same-org repeat is a no-op; no check of membership in another org | None in the view; redirects to the org detail path | `test_views.py:855-1169` |
 | Solo personal org | any authenticated solo request; post-login redirect | `create_personal_for` (`managers.py:240-247`, creation `:197-238`; `middleware.py:168-170`) | Yes, `is_personal=True` | Yes, `OWNER` | Only an existing **personal** membership; a non-personal member is not detected | None; middleware sets `request.org` | `test_models.py:42-63`; `test_middleware.py:38-78` |
 | Solo post-signup redirect | allauth signup | `post_signup_redirect` (`_redirects.py:99-102`) | Yes, via the same manager | Yes | None; a brand-new account normally has no membership | None | `test_redirects.py:33-52` |
 | SaaS login/signup redirects | allauth login/signup | `_redirects.py:70-82`, `:104-109` | No | No | Routes to a pending invitation or `/orgs/new/`; never creates | None | `test_redirects.py:56-101`, `:123-211` |
 
 `OrgCreateForm.save` is the only shared ordinary creation boundary. Both creation transports call
-it, and it creates the organization, the `OWNER` membership, and dispatches
-`organization_created` inside one `transaction.atomic()` (`forms.py:107-129`). It retries a
-slug collision by suffixing the slug (`forms.py:49-59`, `:107-118`), not by refusing creation. No
-per-user lock exists, so two concurrent first creations can each commit.
+it, and it delegates to `services.create_organization`, which creates the organization, the
+`OWNER` membership, and dispatches `organization_created` inside one `transaction.atomic()` under
+a locked user row. It retries a slug collision by suffixing the slug, not by refusing creation, so
+two concurrent first creations serialize and the second is refused.
 
 ### Operator and sanctioned paths
 

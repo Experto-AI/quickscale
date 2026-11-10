@@ -426,8 +426,7 @@ code before it works is not shippable.
   or serialize the result, so the pages and the API cannot drift apart.
 - ❌ `objects.create`, `.save()`, `.delete()`, `.update()` on a queryset, or
   `transaction.atomic()` in a module's views, API views, serializers, or forms; a serializer or
-  form `create()`/`update()`/`save()` that does more than call a service. Known gaps:
-  `orgs` views and `_api_views.py`.
+  form `create()`/`update()`/`save()` that does more than call a service.
 - ❌ Do not hand-edit `AVAILABLE_MODULES` — CLI module discovery is
   discovery-derived (`get_discovered_module_names()`); a module only needs to be
   discoverable

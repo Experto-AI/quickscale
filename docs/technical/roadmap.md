@@ -82,10 +82,9 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA364 | Move crm, forms and orgs logic into services | 2 | — | Required |
 | SA365 | Tailwind 4, `oklch()` tokens and generated template scanning | 1 | — | Required |
 | SA367 | Kit component classes on the tokens | 1 | SA365 | Required |
-| SA370 | Verify and document the combined release | 1 | SA364, SA365, SA367 | Required |
+| SA370 | Verify and document the combined release | 1 | SA365, SA367 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -95,9 +94,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          N                O                   P
 Track 1: ✓SA363 ─► SA365 ─► SA367 ─► SA370 (release close)
-Track 2: SA364 (a) ✓ ─► SA364 (b) ✓ ─► SA364 (c)
+Track 2: SA364 (a) ✓ ─► SA364 (b) ✓ ─► SA364 (c) ✓
 Track 3: ✓SA369 (plan; naming slices unscheduled)
-Next ready work: SA365 (Track 1) and SA364 (c) (Track 2), in parallel
+Next ready work: SA365 (Track 1)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -112,7 +111,7 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | ✓ SA363 → SA365 → SA367 → SA370 | SA370 ← all tickets | — | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
-| 2 | ✓ SA364 (a) → (b) → (c) | — | — | crm, forms, orgs module services, views and serializers |
+| 2 | ✓ SA364 | — | — | crm, forms, orgs module services, views and serializers |
 | 3 | ✓ SA369 → naming slices (unscheduled) | — | — | Writes only its slice plan |
 
 **Track states.**
@@ -120,7 +119,7 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA365 | yes: SA363 met | yes | Tailwind 4 build, `@source` scanning and converted tokens verified | after review, serialized queue | — |
-| 2 | SA364 (c) | yes: SA364 (b) complete | yes | module and API tests unchanged | after review, serialized queue | — |
+| 2 | — (queue empty) | no: queue empty | — | — | — | — |
 | 3 | — (SA369 plan delivered; slices unscheduled) | no: queue empty | — | — | — | — |
 
 Column meanings:
@@ -137,13 +136,13 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA363 ✓ | design system M0: kit widget spike | 2-full | 1 | — | N |
-| SA364 (a) | binding rule gap: crm serializers hold logic | 2-full | 2 | — | N |
-| SA364 (b) | binding rule gap: forms views hold logic | 2-full | 2 | SA364 (a) | O |
-| SA364 (c) | binding rule gap: orgs views hold logic | 2-full | 2 | SA364 (b) | P |
+| SA364 (a) ✓ | binding rule gap: crm serializers hold logic | 2-full | 2 | — | N |
+| SA364 (b) ✓ | binding rule gap: forms views hold logic | 2-full | 2 | SA364 (a) | O |
+| SA364 (c) ✓ | binding rule gap: orgs views hold logic | 2-full | 2 | SA364 (b) | P |
 | SA365 | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | — | O |
 | SA367 | design system step 3: component classes | 2-full | 1 | SA365 | P |
 | SA369 ✓ | design system step 0: naming migration decomposition | 2-full | 3 | — | O |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA364, SA365, SA367 | P |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA365, SA367 | P |
 
 SA364 (services) is independent of the kit chain. SA363 (closed) set the widget pattern SA365 and SA367
 build on; decision batches D1 (P1–P5, P16–P21) and D2 (P6–P10, htmx rulebook) are recorded in the plan doc.
@@ -215,25 +214,11 @@ a finding closes after its last slice, not its first.
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA364, SA365, SA367. why → release closeout
+  **Dependencies:** SA365, SA367. why → release closeout
 
 ### Track 2 — Module service and model behavior
 
-
-- [ ] **SA364 — Move crm, forms and orgs logic into services. Tier 2-full per slice.**
-  **Scope:** step 9 of the plan doc, the known gaps of the binding rule in
-  [module_architecture.md](module_architecture.md#module-implementation-checklist): API views and
-  serializers only validate input, call a service and render the result. Behavior-preserving; no
-  API, URL or schema change.
-  - [x] (a) crm: business rules out of serializers into `services.py`.
-  - [x] (b) forms: business rules out of views into `services.py`.
-  - [ ] (c) orgs: business rules out of views into `services.py`.
-  **Files:** each module's `services.py`, the views or serializers it empties, and their tests; named
-  per slice in planning.
-  **Acceptance:** existing module and API tests pass unchanged; new service tests cover the moved
-  rules; the module conventions check reports no logic in the slice's views or serializers.
-  **Dependencies:** none; slices run in order on Track 2.
-  why → binding rule gap (plan doc § 8)
+- [x] **SA364 — Move crm, forms and orgs logic into services.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
