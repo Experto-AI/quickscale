@@ -923,8 +923,8 @@ htmx rulebook in round 12 (decision log).
   partials as a project-level app (belongs in bap-web planning).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
-  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09) and SA369 (step 0 decomposition); later steps
-  get IDs as batches D3–D5 close.
+  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09) and SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, 2026-11-10);
+  steps 11–14 get IDs as batches D3–D5 close.
 
 ## 8. Module contract changes
 
