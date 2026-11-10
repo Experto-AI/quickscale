@@ -90,9 +90,9 @@ scope, sizing, write ownership and acceptance.
 | SA372 | Core, CLI, deploy and backups env-var rename | 3 | — | Required |
 | SA373 | Module settings env-var rename | 2 | — | Required |
 | SA370 | Verify and document the combined release | 1 | SA372, SA373 | Required |
-| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | SA370 | Optional |
+| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | — | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
-| SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
+| SA378 | M2: htmx rulebook on `django-htmx` | 1 | — | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
 | SA380 | M2: SEO head, sitemaps, real 404s | 3 | SA376 | Optional |
 | SA381 | M2: blog on kit partials | 2 | SA379, SA380 | Optional |
@@ -108,10 +108,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
-Track 1: SA375 ✓ (a) ─► ✓ (b) ─► SA370 ◄┐ ─► SA376 ─► SA377 ─► SA378 ─► SA379 ─► … ─► SA385
+Track 1: SA376 (a) ─► SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: SA373 ✓ (a) ─► ✓ (b) ─► (c) ┤      R: SA381 ─► SA383 ───────────────────────┘
-Track 3: SA372 (a) ─► (b) ─► (c) ──┘     Q: SA380 (after SA376) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA373 (c) (Track 2) and SA372 (a) (Track 3), in parallel; SA370 waits on both
+Track 3: SA372 (a) ─► (b) ─► (c) ──┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
+Next ready work: SA376 (a) (Track 1), SA373 (c) (Track 2) and SA372 (Track 3), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -124,7 +124,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA370 → SA376 → SA377 → SA378 → SA379 → SA385 | SA370 ← v0.90 tickets; SA385 ← SA383, SA384 | SA380–SA384 | Owns roadmap/CHANGELOG/audits at closeouts; M2: `quickscale_ui`, theme `base.html.j2`, settings templates |
+| 1 | SA376 (a) → SA378 (a) → SA370 → SA376 (b) → SA377 → SA378 (b) → SA379 → SA385 | SA370 ← v0.90 tickets; SA385 ← SA383, SA384 | SA380–SA384 | Owns roadmap/CHANGELOG/audits at closeouts; M2: `quickscale_ui`, theme `base.html.j2`, settings templates |
 | 2 | SA373 ✓ (a) → ✓ (b) → (c) → SA381 → SA383 | SA381 ← SA379, SA380 | SA372 (c), SA370, SA385 | Module packages, READMEs, `module.yml`; SA373 (a) also edits theme templates (`base.html.j2`, social) |
 | 3 | SA372 (a) → (b) → (c) → SA380 → SA382 → SA384 | SA372 (c) ← SA373; SA380 ← SA376; SA382 ← SA379 | SA370, SA381, SA385 | Generator env templates, CI, conventions scripts; merge after SA373 on shared generator templates. SA380 edits blog/listings sitemaps before SA381/SA382 |
 
@@ -132,7 +132,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA370 | no: waits for SA372 and SA373 | yes | release gate and audit reconciliation | after review, serialized queue | SA372, SA373 |
+| 1 | SA376 (a) | yes: no dependencies | yes | `quickscale_ui` suite | after review, serialized queue; yields to SA370 once SA372 and SA373 merge | — |
 | 2 | SA373 (c) | yes: SA373 (b) met | yes | module suites, conventions check | after review, serialized queue | — |
 | 3 | SA372 (a) | yes | yes | generated deploy posture and fresh generate+boot | after review, serialized queue | — |
 
@@ -154,9 +154,11 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373 | P |
 | SA373 (a–c) | ENV: module `QS_<MODULE>_*` settings | 2-full | 2 | — | P |
 | SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA372, SA373 | P |
-| SA376 | step 4: `base.html`, form renderer, icons | 2-full | 1 | SA370 | Q |
+| SA376 (a) | step 4: form field templates, `qs_icon` (library only) | 2-fast | 1 | — | P |
+| SA376 (b) | step 4: `base.html`, `FORM_RENDERER` wiring, adoption | 2-full | 1 | SA370 | Q |
 | SA377 | step 4: strict CSP (§ 4) | 2-full | 1 | SA376 | Q |
-| SA378 | step 4: htmx rulebook (§ 7) | 2-full | 1 | SA377 | Q |
+| SA378 (a) | step 4: htmx helpers and middleware (library only) | 2-full | 1 | SA376 (a) | P |
+| SA378 (b) | step 4: htmx wiring in generated projects | 2-full | 1 | SA377 | Q |
 | SA379 | step 4: P10 detection | 2-full | 1 | SA378 | Q |
 | SA380 (a–c) | step 5: SEO head and public entry | 2-full | 3 | SA376 | Q |
 | SA381 | step 6: blog | 2-fast | 2 | SA379, SA380 | R |
@@ -167,8 +169,9 @@ These are scheduling states, not claims that checks passed. Recompute them after
 
 SA372 (a) and (b) and SA373 own disjoint names. SA372 (c) turns enforcement on only after every
 rename has landed. SA370 consumes all v0.90 work. SA375 wrote only `quickscale_ui/`, which no
-rename touches, so it ran during v0.90; the rest of M2 starts from the closed release. SA376
-consumes SA375's partials. SA377 and SA378 both edit `base.html` and settings, so they serialize;
+rename touches, so it ran during v0.90; SA376 (a) and SA378 (a) do the same, and the rest of M2 starts from the
+closed release. SA376 consumes SA375's partials. SA378 (a) follows SA376 (a) only to keep one
+delivery on Track 1. SA377 and SA378 (b) both edit `base.html` and settings, so they serialize;
 SA379 checks what SA377 and SA378 emit. SA380 needs the new `base.html` for `qs_head`. Module steps
 need the partials, htmx rules and the JS-off URL list (SA379) and `qs_head` (SA380). SA381 → SA383
 and SA382 → SA384 serialize per track only for capacity. SA385 consumes M2. These are the complete task dependencies.
@@ -231,13 +234,17 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [x] **SA375 — Build the kit partials.**
 
 - [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
-  **Scope:** `base.html` with named blocks and project-owned nav, no module slots, header/main/alert
-  partials instead of the inline `<style>`; `FORM_RENDERER` field templates on the partials (allauth
-  included); `{% qs_icon %}` with Lucide SVGs vendored from `lucide-static`. SPA pages unchanged.
-  **Files:** `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, generated settings template, `quickscale_ui/src/quickscale_ui/templates/django/forms/`,
-  `quickscale_ui/src/quickscale_ui/icons/`, generator tests, `project_contract.yml`.
-  **Acceptance:** fresh generate+boot; `{{ form }}` renders styled; an existing project gets a
-  manual adoption step that keeps its edits. **Dependencies:** SA370.
+  **Scope:** (a) library only, no generated file: `FORM_RENDERER` field templates on the partials
+  (allauth included) and `{% qs_icon %}` with Lucide SVGs vendored from `lucide-static`.
+  (b) `base.html` with named blocks and project-owned nav, no module slots, header/main/alert
+  partials instead of the inline `<style>`; the generated settings set `FORM_RENDERER`. SPA pages
+  unchanged.
+  **Files:** (a) `quickscale_ui/src/quickscale_ui/templates/django/forms/`, `quickscale_ui/src/quickscale_ui/icons/`,
+  `quickscale_ui/src/quickscale_ui/templatetags/`, `quickscale_ui/tests/`. (b) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, generated settings
+  template, generator tests, `project_contract.yml`.
+  **Acceptance:** (a) a test form and an allauth form render styled through the renderer; an unknown
+  icon name raises. (b) fresh generate+boot; `{{ form }}` renders styled; an existing project gets a
+  manual adoption step that keeps its edits. **Dependencies:** (a) none; (b) SA370.
   **Sizing:** user-owned file transition, isolated from CSP and htmx. why → design system step 4
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
@@ -251,13 +258,16 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Sizing:** behavior change across every page, so alone. why → design system step 4
 
 - [ ] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
-  **Scope:** § 7 rules on `django-htmx`: response helpers, messages and login-redirect middleware,
-  the `#qs-messages` out-of-band region, fragment-URL redirect, `responseHandling` config, one test
-  helper. **Files:** `quickscale_ui/src/quickscale_ui/htmx.py`, `quickscale_ui/src/quickscale_ui/middleware.py`, `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
-  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, tests.
+  **Scope:** § 7 rules on `django-htmx`. (a) library only: response helpers, messages and
+  login-redirect middleware, fragment-URL redirect, `responseHandling` config in the kit script, one
+  test helper, tested under `quickscale_ui/tests/settings.py`. (b) generated projects add the
+  middleware and `django-htmx`, and `base.html` gets the `#qs-messages` out-of-band region.
+  **Files:** (a) `quickscale_ui/src/quickscale_ui/htmx.py`, `quickscale_ui/src/quickscale_ui/middleware.py`, `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
+  `quickscale_ui/pyproject.toml`, tests. (b) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, generated settings template, generator tests.
   **Acceptance:** one test per rule, each with a rejecting control (a 403 out-of-band message shows,
-  an expired session redirects the full page, a fragment URL opened directly returns the page).
-  **Dependencies:** SA377. **Sizing:** settled rule text, one owner. why → design system step 4
+  an expired session redirects the full page, a fragment URL opened directly returns the page): in
+  (a) against the kit test settings, in (b) on a fresh generated project.
+  **Dependencies:** (a) after SA376 (a) on Track 1; (b) SA377. **Sizing:** settled rule text, one owner. why → design system step 4
 
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; Track 1.**
   **Scope:** global htmx error handler, JS-error and CSP-violation reporting (`report-to`), island
