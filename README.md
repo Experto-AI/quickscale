@@ -145,7 +145,7 @@ quickscale apply
 A manual installation adds `rest_framework`, `django_filters`, `quickscale_modules_analytics`
 and `quickscale_modules_notifications` (forms requires both), and `quickscale_modules_forms` to
 `INSTALLED_APPS`, defines their declared settings (including `QUICKSCALE_FORMS_*`,
-`QUICKSCALE_ANALYTICS_*`, and `QUICKSCALE_NOTIFICATIONS_*`), mounts the module's
+`QUICKSCALE_ANALYTICS_*`, and `QS_NOTIFICATIONS_*`), mounts the module's
 URLs, composes `REST_FRAMEWORK` through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler and core's
 default throttle classes) with the `quickscale_forms_submit` rate from
