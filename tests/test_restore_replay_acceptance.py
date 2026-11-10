@@ -356,7 +356,7 @@ def test_guarded_recovery_refuses_a_pre_purge_capture_and_a_later_capture_passes
             second_snapshot.snapshot_id,
             dry_run=True,
             target_runtime_settings={
-                "QUICKSCALE_STORAGE_BACKEND": "local",
+                "QS_STORAGE_BACKEND": "local",
                 "MEDIA_ROOT": str(media_root),
             },
         )
