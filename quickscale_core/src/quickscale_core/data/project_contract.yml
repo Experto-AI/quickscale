@@ -926,6 +926,25 @@ steps:
       - "Convert every token consumer from `hsl(var(--token))` to `var(--token)` and every alpha use (`hsl(var(--token) / 0.12)`) to `color-mix(in oklab, var(--token) 12%, transparent)`: the theme shell in `templates/base.html` and each module stylesheet. Run `quickscale update` (or `quickscale apply` when modules are not embedded) so the embedded modules carry the converted stylesheets."
       - "Reduce `frontend/src/index.css` to `@import \"../design/tokens.css\";` followed by `@import \"./quickscaleSources.css\";`. The managed source list is regenerated from the embedded module set by `quickscale apply`/`update`, so Tailwind emits a utility written only in a project or embedded-module template; a project that keeps its earlier `index.css` keeps the previous hand-written module styles but does not scan template utilities."
 
+  - id: sa367-kit-component-classes
+    class: manual
+    content_check:
+      targets:
+        - path: "frontend/src/index.css"
+          contains: "quickscaleUi.css"
+        - path: "templates/base.html"
+          contains: "qs-shell-"
+        - path: "templates/social/link_tree.html"
+          contains: "qs-social-card"
+        - path: "templates/social/embeds.html"
+          contains: "qs-social-card"
+    minimum: "0.90.0"
+    title: "Adopt the managed QuickScale UI kit component classes"
+    adoption_steps:
+      - "Isolate the user-owned shell before importing the kit: compare and adopt the current templates/base.html and templates/social/{link_tree,embeds}.html classes, renaming qs-main to qs-shell-main, qs-messages to qs-shell-messages, qs-alert/qs-alert-* to qs-shell-alert/qs-shell-alert-* (including the dynamic message.tags suffix), qs-footer to qs-shell-footer, and the social fallback qs-card to qs-social-card, and update the matching inline selectors. Commit those edits."
+      - "Add `@import \"./quickscaleUi.css\";` to frontend/src/index.css after the quickscaleSources.css import and commit that edit; quickscale update refuses an uncommitted tree. Then run quickscale apply (or quickscale update when the project embeds modules) so frontend/src/quickscaleUi.css is written, hash-recorded, and this step is recorded."
+      - "Rebuild the frontend with pnpm build. The managed stylesheet carries the kit's @layer components classes stamped with the QuickScale version that rendered it; it is a managed file, so a local edit is reported as drift and do not hand-edit it. No template uses the kit classes yet: the shell keeps its qs-shell-* classes until the base-template migration in design-system step 4."
+
   - id: sa373-module-qs-settings
     class: manual
     content_check:
@@ -946,3 +965,28 @@ steps:
       - "Compare and manually adopt the current templates/base.html and, when the project carries the fresh-generation public social pages, templates/social/link_tree.html and templates/social/embeds.html: every module setting read is now `settings.QS_SOCIAL_*` (`QS_SOCIAL_ENABLED`, `QS_SOCIAL_LINK_TREE_ENABLED`, `QS_SOCIAL_EMBEDS_ENABLED`, and the projected path settings), so a project that keeps the old attribute names renders no Social navigation and no public social page. Rebuild the frontend after the edit."
       - "Rename the deployment environment variables in Railway, Compose, and any local `.env`: `QUICKSCALE_BILLING_*` to `QS_BILLING_*` and `QUICKSCALE_NOTIFICATIONS_*` to `QS_NOTIFICATIONS_*`. The `webhook_secret_env_var` default is now `QS_BILLING_WEBHOOK_SECRET`/`QS_NOTIFICATIONS_WEBHOOK_SECRET`, so a deployment left on the old key names boots an enabled module with empty secrets; re-set each credential under the new name."
       - "Remove every `QUICKSCALE_BILLING_*`, `QUICKSCALE_SOCIAL_*`, and `QUICKSCALE_NOTIFICATIONS_*` setting from the project's settings; the manifest no longer reads it and the generic settings check refuses it as retired. Re-run `quickscale apply` or `quickscale update` to record this step."
+
+  - id: sa373a-merged-theme-settings
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "qs-shell-"
+        - path: "templates/base.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+        - path: "templates/social/link_tree.html"
+          contains: "qs-social-card"
+          optional: true
+        - path: "templates/social/link_tree.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+        - path: "templates/social/embeds.html"
+          contains: "qs-social-card"
+          optional: true
+        - path: "templates/social/embeds.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+    minimum: "0.90.0"
+    title: "Adopt the combined kit and QS_ theme state"
+    adoption_steps:
+      - "Adopt both parent steps, `sa367-kit-component-classes` and `sa373-module-qs-settings`: the theme shell now carries the kit's `qs-shell-*` classes together with the `settings.QS_SOCIAL_*` reads, and the public social pages carry `qs-social-card` together with the new setting names. A project that applies only one of the two changes fails this combined check."

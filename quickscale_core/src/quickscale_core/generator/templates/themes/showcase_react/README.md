@@ -118,9 +118,10 @@ frontend/
 │   ├── stores/          # Zustand stores
 │   ├── test/            # Test utilities and setup
 │   ├── App.tsx          # Main app component
-│   ├── index.css        # Imports the design layer and the generated source list
+│   ├── index.css        # Imports the design layer and the generated stylesheets
 │   ├── main.tsx         # Entry point
-│   └── quickscaleSources.css  # Managed Tailwind @source list
+│   ├── quickscaleSources.css  # Managed Tailwind @source list
+│   └── quickscaleUi.css       # Managed QuickScale UI kit component classes
 ├── index.html           # HTML template
 ├── package.json
 ├── tsconfig.json
@@ -128,8 +129,10 @@ frontend/
 ```
 
 `src/quickscaleSources.css` is generated from the embedded module set: it tells Tailwind 4 to
-scan `templates/`, every `modules/<name>/` folder, and `src/islands/`. `quickscale apply` and
-`quickscale update` regenerate it; do not edit it by hand.
+scan `templates/`, every `modules/<name>/` folder, and `src/islands/`. `src/quickscaleUi.css`
+carries the managed QuickScale UI kit component classes, stamped with the QuickScale version
+that rendered it. `quickscale apply` and `quickscale update` regenerate both; do not edit them
+by hand.
 
 The generated Django project also includes `templates/social/link_tree.html` and
 `templates/social/embeds.html`, which keep those public routes under Django ownership while

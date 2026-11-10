@@ -58,7 +58,7 @@
 # (see _qs_iv_cleanup / _qs_iv_restore_caller_traps / _qs_iv_trap_exit /
 # _qs_iv_trap_signal).
 #
-# QS_SMOKE_REGRESSION_CORE (SA109): when set, quickscale_core is staged from
+# _QS_SMOKE_REGRESSION_CORE (SA109): when set, quickscale_core is staged from
 # that disposable copy instead of REPO_ROOT/quickscale_core.
 
 if [[ -n "${QUICKSCALE_INSTALLED_WHEEL_VENV_LOADED:-}" ]]; then
@@ -342,8 +342,8 @@ _qs_iv_stage_package() {
     # Allow a disposable modified core source for SA109 regression testing.
     # Normal production use omits this env var entirely.
     local src_dir
-    if [[ "$pkg_name" == "quickscale_core" && -n "${QS_SMOKE_REGRESSION_CORE:-}" ]]; then
-        src_dir="$QS_SMOKE_REGRESSION_CORE"
+    if [[ "$pkg_name" == "quickscale_core" && -n "${_QS_SMOKE_REGRESSION_CORE:-}" ]]; then
+        src_dir="$_QS_SMOKE_REGRESSION_CORE"
     else
         src_dir="$repo_root/$pkg_name"
     fi
@@ -432,7 +432,7 @@ _qs_iv_build_with_poetry() {
 # Build the staged quickscale_core package through the one shared core-build
 # step (SA285 (b)), which owns the only core `poetry build`.  It runs with
 # --build-only: the repository tree was materialized before staging, so the
-# staged copy is built exactly as staged (a QS_SMOKE_REGRESSION_CORE input
+# staged copy is built exactly as staged (a _QS_SMOKE_REGRESSION_CORE input
 # keeps its deliberately removed manifests, and the probes still fail closed).
 _qs_iv_build_staged_core() {
     local staged_dir="$_QS_IV_STAGE_DIR/quickscale_core"
@@ -699,7 +699,7 @@ quickscale_provision_installed_venv() {
     # SA285 (b): data/manifests is a build artifact materialized from the
     # module manifests through the one shared core-build step.  Materialize
     # the repository tree before staging so every staged wheel carries it; a
-    # QS_SMOKE_REGRESSION_CORE input keeps its deliberately removed manifests,
+    # _QS_SMOKE_REGRESSION_CORE input keeps its deliberately removed manifests,
     # so the SA109 negative probe still fails closed.  Harness fixtures build
     # from a layout without the module workspace; there the materializer is
     # not present and the staged copy is used as-is (and the probes below

@@ -23,6 +23,11 @@ a missing marker pair or a modified region body as drift.
 - **Patched React theme dependencies.** A fresh `showcase_react` project resolves zod 4.6.7,
   undici 8.12.x, and minimatch 11.0.x, with no known vulnerabilities in the full or production
   audit.
+- **The UI kit ships component classes.** A fresh `showcase_react` project emits the
+  version-stamped managed `frontend/src/quickscaleUi.css`, carrying the QuickScale UI kit's
+  `@layer components` classes for the v1 component set on the design tokens, with widget state
+  expressed only through Radix's attributes; the theme entry imports it, and the shell keeps its
+  own classes until the base-template migration uses the kit.
 - **Untouched optional form fields submit.** A generated React form accepts a blank optional email,
   URL, minimum-length or regex field instead of blocking the submission, while required blanks and
   invalid non-empty values still fail.
@@ -143,6 +148,15 @@ a missing marker pair or a modified region body as drift.
    neither exists.
 5. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
    `update`, and `remove`; unattended removal continues to use `--force`.
+6. Adopt the managed UI kit classes. First isolate the user-owned shell: compare and adopt the
+   current `templates/base.html` and `templates/social/{link_tree,embeds}.html` classes,
+   renaming `qs-main`, `qs-messages`, `qs-alert`/`qs-alert-*` (including the dynamic
+   `message.tags` suffix), `qs-footer` and the social fallback `qs-card` to their `qs-shell-*` /
+   `qs-social-card` names, and update the matching inline selectors. Add
+   `@import "./quickscaleUi.css";` to `frontend/src/index.css` after the `quickscaleSources.css`
+   import, commit the edits, then run `quickscale apply` (or `quickscale update` when the project
+   embeds modules) so `frontend/src/quickscaleUi.css` is written and the
+   `sa367-kit-component-classes` step is recorded; rebuild with `pnpm build`.
 6. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
    optional field submits its empty string while required blanks and invalid non-empty values still
    fail, then rebuild the frontend with `pnpm build`.

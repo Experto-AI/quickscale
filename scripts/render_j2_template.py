@@ -77,6 +77,10 @@ def get_lint_context() -> dict:
     # rendered content, never dummies: the emitted files must lint and
     # type-check exactly as a generated project receives them.  Imported here
     # so ``--list-modules`` stays dependency-free.
+    # The managed Tailwind source list and UI kit stylesheet are rendered
+    # content too: both are .j2 templates the lint pipeline must render.
+    from quickscale_core.generator.kit_styles import render_kit_styles
+    from quickscale_core.generator.tailwind_sources import render_tailwind_sources
     from quickscale_core.runtime.seam import (
         render_seam_declaration,
         render_seam_hooks,
@@ -93,6 +97,8 @@ def get_lint_context() -> dict:
         "seam_declaration": render_seam_declaration(),
         "seam_key_manifest": render_seam_key_manifest(),
         "seam_hooks": render_seam_hooks(),
+        "tailwind_sources": render_tailwind_sources(modules),
+        "kit_styles": render_kit_styles(),
     }
 
 

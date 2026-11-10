@@ -676,3 +676,41 @@ def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> Non
     )
 
     assert satisfied_package_step_ids(steps, tmp_path) == ("sa336-package",)
+
+
+def test_sa367_adoption_requires_both_social_templates(tmp_path: Path) -> None:
+    """A project that adopts only one social template cannot record the step."""
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa367-kit-component-classes"
+    )
+
+    (tmp_path / "frontend" / "src").mkdir(parents=True)
+    (tmp_path / "frontend" / "src" / "index.css").write_text(
+        '@import "./quickscaleUi.css";\n', encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social").mkdir(parents=True)
+    (tmp_path / "templates" / "base.html").write_text(
+        '<main class="qs-shell-main"></main>\n', encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social" / "link_tree.html").write_text(
+        '<section class="qs-social-card"></section>\n', encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social" / "embeds.html").write_text(
+        '<section class="qs-card"></section>\n', encoding="utf-8"
+    )
+
+    partial = check_contract_content(step, tmp_path, package="example")
+    assert {result.path for result in partial if result.outcome == CHECK_FAILED} == {
+        "templates/social/embeds.html"
+    }
+
+    (tmp_path / "templates" / "social" / "embeds.html").write_text(
+        '<section class="qs-social-card"></section>\n', encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )

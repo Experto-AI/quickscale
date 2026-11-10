@@ -95,9 +95,9 @@ work; interactive widgets by keyboard, focus and failure-path tests.
 
 ## Known limits and follow-ups
 
-- The kit stylesheet is built by the scratch Tailwind 4 setup in this spike. Step 2/3 must
-  emit it as a managed theme file in `frontend/` with the kit version stamp; this spike
-  deliberately does not touch the generator or generated output.
+- The kit stylesheet is built by the scratch Tailwind 4 setup in this spike. It is now
+  emitted as the managed, version-stamped `frontend/src/quickscaleUi.css` (SA367); this spike
+  itself does not touch the generator or generated output.
 - The dropdown chevron is inline SVG in the partial. `{% qs_icon %}` and the vendored
   Lucide set belong to step 4; the chevron is the one leaf icon this spike needed.
 - `@alpinejs/focus` is loaded by the scratch bundle, but the dropdown uses direct focus

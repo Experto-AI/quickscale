@@ -40,9 +40,10 @@ library `qs_ui` and tags `qs_<component>`, per
 - ✅ Design tokens in `design/tokens.css` hold `oklch()` values under shadcn's token names,
   matching shadcn on Tailwind 4 (decided 2026-11-07). Emails resolve them to hex in Python at
   `quickscale apply` or at runtime with caching, never in the Node stage (round 11).
-- ✅ `quickscale_ui` ships the kit partials and template tags. The kit stylesheet is a managed
-  theme file in the project's `frontend/`, rendered by `quickscale apply`/`update` under the
-  managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)).
+- ✅ `quickscale_ui` ships the kit partials and template tags. The kit stylesheet is the managed
+  theme file `frontend/src/quickscaleUi.css`, rendered by `quickscale apply`/`update` under the
+  managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)) and
+  imported by the theme entry; no template uses its classes until the base-template migration.
 - ✅ Layout partials (header, footer, main) style themselves with their own component classes
   (`.qs-header`, …), like every other kit partial.
 - ❌ HSL-triplet or hex values in `design/tokens.css`; a hand edit to the managed kit stylesheet.

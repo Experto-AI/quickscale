@@ -271,10 +271,10 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
     spy_log.write_text("")
     script = (
         "#!/bin/sh\n"
-        'printf "%s\\n" "$0 $*" >> "$QS_SMOKE_SPY_LOG"\n'
+        'printf "%s\\n" "$0 $*" >> "$_QS_SMOKE_SPY_LOG"\n'
         'printf "notifications_secret=%s\\n" '
-        '"${QS_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$QS_SMOKE_SPY_LOG"\n'
-        'printf "runtime_url=%s\\n" "${RUNTIME_DATABASE_URL:-}" >> "$QS_SMOKE_SPY_LOG"\n'
+        '"${QS_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
+        'printf "runtime_url=%s\\n" "${RUNTIME_DATABASE_URL:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
         'if [ "${0##*/}" = "docker" ]; then\n'
         "  # The recipient service lifecycle polls the database state and reads the\n"
         "  # container's credentials and published port; report them so the\n"
@@ -292,13 +292,13 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
         "  exit 0\n"
         "fi\n"
         'if [ "${0##*/}" = "quickscale" ] && [ "${1:-}" = "apply" ]; then\n'
-        '  if [ -n "${QS_SMOKE_APPLY_FIXTURE:-}" ]; then\n'
-        '    cp -R "$QS_SMOKE_APPLY_FIXTURE"/. "$PWD"/\n'
+        '  if [ -n "${_QS_SMOKE_APPLY_FIXTURE:-}" ]; then\n'
+        '    cp -R "$_QS_SMOKE_APPLY_FIXTURE"/. "$PWD"/\n'
         "  fi\n"
         "  exit 0\n"
         "fi\n"
         'if [ "${0##*/}" = "pnpm" ] && [ "${1:-}" = "build" ] '
-        '&& [ "${QS_SMOKE_FAIL_PNPM_BUILD:-}" = "1" ]; then\n'
+        '&& [ "${_QS_SMOKE_FAIL_PNPM_BUILD:-}" = "1" ]; then\n'
         '  printf "TS2305: pre-port surface\\n" >&2\n'
         "  exit 1\n"
         "fi\n"

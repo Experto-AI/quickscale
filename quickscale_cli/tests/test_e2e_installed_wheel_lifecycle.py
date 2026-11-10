@@ -57,7 +57,7 @@ class LifecycleCleanupError(RuntimeError):
 
 def _diagnostic_retention_enabled() -> bool:
     """Return whether fixture teardown must retain resources for diagnosis."""
-    return os.environ.get("QS_E2E_NO_CLEANUP", "0") == "1"
+    return os.environ.get("_QS_E2E_NO_CLEANUP", "0") == "1"
 
 
 def _reap_process_group(process: subprocess.Popen[str]) -> None:
@@ -157,7 +157,7 @@ def _run_with_teardown(operation: Callable[[], _T], teardown: Callable[[], None]
 
 def _scoped_name() -> str:
     """Return stable project inputs; resources carry worker isolation separately."""
-    lane = os.environ.get("QS_E2E_LANE", "cli")
+    lane = os.environ.get("_QS_E2E_LANE", "cli")
     assert lane == "cli", (
         f"installed-wheel lifecycle belongs to the CLI lane, got {lane!r}"
     )
@@ -194,17 +194,17 @@ def _installed_environment(
     env["GIT_COMMITTER_EMAIL"] = "quickscale-e2e@example.invalid"
     env["PORT"] = str(port)
     resource_prefix = resource_prefix or os.environ.get(
-        "QS_E2E_RESOURCE_SCOPE", project_slug
+        "_QS_E2E_RESOURCE_SCOPE", project_slug
     )
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     if worker:
         normalized_worker = re.sub(r"[^a-z0-9]+", "_", worker.lower()).strip("_")
         resource_prefix = f"{resource_prefix}-{normalized_worker}"[:63]
     env["COMPOSE_PROJECT_NAME"] = resource_prefix
-    env["QS_E2E_CONTAINER_PREFIX"] = resource_prefix
+    env["_QS_E2E_CONTAINER_PREFIX"] = resource_prefix
     env["QUICKSCALE_RESOURCE_PREFIX"] = resource_prefix
-    env["QS_E2E_PROJECT_SLUG"] = project_slug
-    env["QS_E2E_NO_CLEANUP"] = os.environ.get("QS_E2E_NO_CLEANUP", "0")
+    env["_QS_E2E_PROJECT_SLUG"] = project_slug
+    env["_QS_E2E_NO_CLEANUP"] = os.environ.get("_QS_E2E_NO_CLEANUP", "0")
     # Test-only vendor credentials: the all-module lifecycle enables billing
     # and notifications, whose startup checks refuse an empty or unusable
     # secret, and Compose substitutes these into the backend container
@@ -589,9 +589,9 @@ def test_sa142_installed_fixture_retention_toggle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No-cleanup skips both fixture down and exact final destruction."""
-    monkeypatch.setenv("QS_E2E_NO_CLEANUP", "1")
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "1")
     assert _diagnostic_retention_enabled()
-    monkeypatch.setenv("QS_E2E_NO_CLEANUP", "0")
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "0")
     assert not _diagnostic_retention_enabled()
 
 
@@ -600,7 +600,7 @@ def test_sa142_worker_resources_do_not_change_project_inputs(
 ) -> None:
     """Worker resource suffixes isolate Docker without changing the slug."""
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-    monkeypatch.setenv("QS_E2E_RESOURCE_SCOPE", "run-scope")
+    monkeypatch.setenv("_QS_E2E_RESOURCE_SCOPE", "run-scope")
     assert _scoped_name() == "sa112d_cli"
     environment = _installed_environment(
         Path("/venv"), Path("/wheels"), _scoped_name(), 8123

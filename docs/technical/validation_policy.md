@@ -437,45 +437,47 @@ command instead of individual tests.
 
 ### Runner Tuning Knobs
 
-Environment variables that control concurrency and progress reporting for the
-repository validation runners. Defaults are tuned for CI parity; override only
-when diagnosing a run or working under constrained resources. See
+Make variables and environment variables that control concurrency and progress
+reporting for the repository validation runners. The unprefixed names are make
+variables; `_QS_*` names are internal runner variables, because the `QS_` namespace
+is reserved for the product (naming N10). Defaults are tuned for CI parity; override
+only when diagnosing a run or working under constrained resources. See
 [CHANGELOG.md](../../CHANGELOG.md) for each knob's implementation history.
 
 **Concurrency:**
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `QS_CI_PARALLEL` | `1` | `0` runs `make ci` static stages serially instead of concurrent fan-out. |
-| `QS_E2E_PARALLEL` | `1` | `0` runs the Core and CLI E2E lanes serially instead of concurrently. |
-| `QS_INTEGRATION_JOBS` | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = serial; positive `N` = at most `N` workers. |
+| `CI_PARALLEL` (make) | `1` | `0` runs `make ci` static stages serially instead of concurrent fan-out. |
+| `_QS_E2E_PARALLEL` | `1` | `0` runs the Core and CLI E2E lanes serially instead of concurrently. |
+| `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = serial; positive `N` = at most `N` workers. |
 | `PYTEST_XDIST_WORKERS` | `auto` | Pins xdist worker count for unit tests. `0` = true serial run; positive integer caps workers. |
-| `QS_E2E_XDIST_WORKERS` | `min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)` | Pins pytest-xdist workers per E2E lane. `0` or `1` runs each lane serially; values `>=2` append `-n N --dist loadscope`. |
+| `_QS_E2E_XDIST_WORKERS` | `min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)` | Pins pytest-xdist workers per E2E lane. `0` or `1` runs each lane serially; values `>=2` append `-n N --dist loadscope`. |
 
 **E2E memory guard.** A preflight check falls back to serial lanes when resting
 memory headroom is low, guarding against `systemd-oomd` reaping the run.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `QS_E2E_NO_MEMORY_GUARD` | unset | `1` skips the preflight entirely. |
-| `QS_E2E_MIN_AVAIL_MB` | `4096` | `MemAvailable` below this always forces serial. |
-| `QS_E2E_COMFORT_AVAIL_MB` | `8192` | Low `SwapFree` forces serial only when `MemAvailable` is also under this. |
-| `QS_E2E_MIN_SWAP_MB` | `3072` | `SwapFree` threshold, subject to the condition above. |
+| `_QS_E2E_NO_MEMORY_GUARD` | unset | `1` skips the preflight entirely. |
+| `_QS_E2E_MIN_AVAIL_MB` | `4096` | `MemAvailable` below this always forces serial. |
+| `_QS_E2E_COMFORT_AVAIL_MB` | `8192` | Low `SwapFree` forces serial only when `MemAvailable` is also under this. |
+| `_QS_E2E_MIN_SWAP_MB` | `3072` | `SwapFree` threshold, subject to the condition above. |
 
 The swap threshold is deliberately conditional: on a RAM-rich machine, gigabytes
 of swap held by idle browser or editor pages is normal and is not evidence of
 memory pressure. The memory guard takes precedence over the worker setting: when
 it fires, it forces serial lanes and sets the runner's internal
 `E2E_XDIST_WORKERS=1`, so pytest runs serially in each lane even when an explicit
- `QS_E2E_XDIST_WORKERS` value was supplied. Only `QS_E2E_NO_MEMORY_GUARD=1`
+ `_QS_E2E_XDIST_WORKERS` value was supplied. Only `_QS_E2E_NO_MEMORY_GUARD=1`
 bypasses this clamp; the threshold overrides do not bypass it.
 
 **Progress and provenance:**
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `QS_E2E_HEARTBEAT_INTERVAL` | `60` | Seconds between progress lines during the concurrent-lane phase. Each tick prints total elapsed time plus per-lane silence (`running` vs `running, quiet 7m`); durations over an hour use `2h05m` form. |
-| `QS_E2E_INTEGRATION_REF` | `v87` | Ref the provenance banner compares the checkout against. The banner prints the checkout path, the script's HEAD, and `OUT OF DATE — N commit(s) behind` when the checkout lags. |
+| `_QS_E2E_HEARTBEAT_INTERVAL` | `60` | Seconds between progress lines during the concurrent-lane phase. Each tick prints total elapsed time plus per-lane silence (`running` vs `running, quiet 7m`); durations over an hour use `2h05m` form. |
+| `_QS_E2E_INTEGRATION_REF` | `v87` | Ref the provenance banner compares the checkout against. The banner prints the checkout path, the script's HEAD, and `OUT OF DATE — N commit(s) behind` when the checkout lags. |
 
 <a id="reading-a-long-e2e-run"></a>
 ### Reading a Long E2E Run

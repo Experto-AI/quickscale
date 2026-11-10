@@ -31,9 +31,9 @@ def test_make_recipe_runs_hosted_and_keeps_lifecycle_isolation() -> None:
     assert '[ "$${GITHUB_ACTIONS:-}" = "true" ]' in recipe
     assert "$(PYTHON) scripts/check_generated_project_automation.py" in recipe
     assert '[ -n "$${QUICKSCALE_POSTGRES_LEASE:-}" ]' in recipe
-    assert "QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in recipe
+    assert "_QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in recipe
     gates_mk = (scripts_dir / "gates.mk").read_text(encoding="utf-8")
-    assert "QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in gates_mk
+    assert "_QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in gates_mk
     assert '[ "$${GITHUB_ACTIONS:-}" = "true" ]' in gates_mk
 
 

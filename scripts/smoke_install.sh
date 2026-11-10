@@ -17,7 +17,7 @@
 # backups, rewritten metadata, or dist directories.
 #
 # --- SA109 negative regression proof (for QG use) ---
-# The env var QS_SMOKE_REGRESSION_CORE can point to a disposable modified
+# The env var _QS_SMOKE_REGRESSION_CORE can point to a disposable modified
 # copy of quickscale_core.  When set, the smoke gate stages from that copy
 # instead of the real source tree.  The QG uses this to prove the gate goes
 # red when the installed-wheel bundled fallback is removed:
@@ -25,7 +25,7 @@
 #   REGRESSION_DIR=$(mktemp -d)
 #   cp -a quickscale_core/. "$REGRESSION_DIR/"
 #   rm -rf "$REGRESSION_DIR/src/quickscale_core/data/manifests"
-#   QS_SMOKE_REGRESSION_CORE="$REGRESSION_DIR" make smoke-install
+#   _QS_SMOKE_REGRESSION_CORE="$REGRESSION_DIR" make smoke-install
 #   # Expected: exit 1 — gate red, ImproperlyConfigured from discovery
 #   # (same SA109 failure class), NOT an ImportError.
 #   rm -rf "$REGRESSION_DIR"

@@ -21,9 +21,9 @@ REQUIRED_PYTHON_VERSION="$(quickscale_min_python_version "$REPO_ROOT")"
 POETRY_AVAILABLE=false
 
 # Lane mode: core and CLI unit suites are independent and DB-free, so they run
-# as concurrent background workers by default (mirrors QS_E2E_PARALLEL in
-# test_e2e.sh).  Set QS_UNIT_PARALLEL=0 to run the lanes serially.
-if [ "${QS_UNIT_PARALLEL:-1}" = "0" ]; then
+# as concurrent background workers by default (mirrors _QS_E2E_PARALLEL in
+# test_e2e.sh).  Set _QS_UNIT_PARALLEL=0 to run the lanes serially.
+if [ "${_QS_UNIT_PARALLEL:-1}" = "0" ]; then
   UNIT_PARALLEL=false
 else
   UNIT_PARALLEL=true
@@ -143,7 +143,7 @@ show_help() {
   echo "  --help, -h        Show this help message"
   echo ""
   echo "Environment:"
-  echo "  QS_UNIT_PARALLEL=0  Run core and CLI lanes serially (default: concurrent)"
+  echo "  _QS_UNIT_PARALLEL=0  Run core and CLI lanes serially (default: concurrent)"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -458,7 +458,7 @@ echo "Coverage policy: ${COVERAGE_MEAN_THRESHOLD}% overall mean, ${FILE_COVERAGE
 if [ "$UNIT_PARALLEL" = true ]; then
   echo "Lane mode: parallel (core + CLI)"
 else
-  echo "Lane mode: serial (QS_UNIT_PARALLEL=0)"
+  echo "Lane mode: serial (_QS_UNIT_PARALLEL=0)"
 fi
 if [ "$POETRY_AVAILABLE" = false ] && [ -x "$VENV_BIN/python" ]; then
   echo "Execution environment: repo-local .venv (Poetry not found on PATH)"

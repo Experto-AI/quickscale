@@ -1,6 +1,7 @@
 """Constants, path inventories, and static grammars for website migration."""
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
+from quickscale_core.generator.kit_styles import KIT_STYLES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
 from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
 from quickscale_core.runtime.seam import (
@@ -185,15 +186,17 @@ FRESH_FIRST_PROTECTED_PACKAGE_FILES = (
 # Recipient-managed files the fresh-first path preserves without donor
 # overwrite.  ``railway.json`` carries deploy configuration; the theme's
 # managed seam declaration, key manifest, and module hooks, the managed
-# Tailwind source list, the managed CI environment file, and the operations
-# page are regenerated in the recipient by ``quickscale apply``/
-# ``quickscale update``, so donor content never belongs over them.
+# Tailwind source list, the managed UI kit stylesheet, the managed CI
+# environment file, and the operations page are regenerated in the recipient
+# by ``quickscale apply``/``quickscale update``, so donor content never
+# belongs over them.
 FRESH_FIRST_PROTECTED_ROOT_FILES = (
     "railway.json",
     SEAM_DECLARATION_RELATIVE_PATH,
     SEAM_KEY_MANIFEST_RELATIVE_PATH,
     SEAM_HOOKS_RELATIVE_PATH,
     TAILWIND_SOURCES_RELATIVE_PATH,
+    KIT_STYLES_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
 )

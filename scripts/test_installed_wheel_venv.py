@@ -304,7 +304,7 @@ def _fake_environment(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     env["PATH"] = os.pathsep.join((str(bin_dir), env.get("PATH", "")))
     env["TMPDIR"] = str(tmp_root)
     env["FAKE_POETRY_LOG"] = str(tmp_path / "poetry.log")
-    env.pop("QS_SMOKE_REGRESSION_CORE", None)
+    env.pop("_QS_SMOKE_REGRESSION_CORE", None)
     return repo, env
 
 
@@ -1432,12 +1432,12 @@ quickscale_provision_installed_venv '{repo}' '{output}'
 
 
 def test_regression_core_forwarding(tmp_path: Path) -> None:
-    """QS_SMOKE_REGRESSION_CORE makes the provisioner stage core from that copy."""
+    """_QS_SMOKE_REGRESSION_CORE makes the provisioner stage core from that copy."""
     repo, env = _fake_environment(tmp_path)
     regression = tmp_path / "regression-core"
     shutil.copytree(repo / "quickscale_core", regression)
     (regression / "REGRESSION_SENTINEL").write_text("marker\n", encoding="utf-8")
-    env["QS_SMOKE_REGRESSION_CORE"] = str(regression)
+    env["_QS_SMOKE_REGRESSION_CORE"] = str(regression)
 
     result = _run_wrapper(env, repo, tmp_path / "output")
     assert result.returncode == 0, result.stderr

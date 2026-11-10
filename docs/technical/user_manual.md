@@ -32,7 +32,7 @@ quickscale plan myapp
 # → Generates quickscale.yml with theme: showcase_react
 ```
 
-**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleSources.css`, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status`. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
+**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status`. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
 
 **Typical flow** to create and run a generated project:
 
@@ -192,9 +192,9 @@ first.
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |
 | `modules/<name>/` — module code, including its Django templates and static files | Yes | Local edits are unsupported; `quickscale update` refuses and lists them unless `--allow-local-changes` is passed. |
-| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleSources.css`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
+| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
 | Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
-| `frontend/` — the React app | Never, except the managed `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, and `frontend/src/quickscaleSources.css` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
+| `frontend/` — the React app | Never, except the managed `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleSources.css`, and `frontend/src/quickscaleUi.css` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
 | `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
 | Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
 | Project-owned apps (for example a `properties` app) | Never | Yours entirely. |
@@ -250,7 +250,7 @@ user-owned generated files an adoption step names, but for `quickscale update` a
 apply` the automatic and confirming paths regenerate the QuickScale-managed files (`<package>/settings/modules.py`,
 `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`,
 `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`,
-`frontend/src/quickscaleSources.css`, `.github/quickscale-ci-env`, and
+`frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `.github/quickscale-ci-env`, and
 `quickscale-operations.md`)
 from the installed modules — which is how an adoption step whose
 deliverable is managed wiring, such as the SA217 settings schema, completes. Such a step therefore
@@ -292,8 +292,8 @@ following project-owned changes before recording adoption or using
    (`@import "tailwindcss";`), the `@theme inline` mapping, and the `oklch()` `:root`/`.dark`
    custom properties. Add `fonts/` for project webfonts and `brand/` for brand assets when you
    need them.
-2. Reduce `frontend/src/index.css` to imports of `../design/tokens.css` and
-   `./quickscaleSources.css`, then add `@tailwindcss/vite` to the dev dependencies and to
+2. Reduce `frontend/src/index.css` to imports of `../design/tokens.css`,
+   `./quickscaleSources.css`, and `./quickscaleUi.css`, then add `@tailwindcss/vite` to the dev dependencies and to
    `frontend/vite.config.ts`'s `plugins`, and remove the old `tailwind.config.js` and
    `postcss.config.js`; Tailwind 4 reads neither.
 3. Adopt the current `Dockerfile` frontend-builder stage: install with the working directory at
@@ -309,9 +309,11 @@ following project-owned changes before recording adoption or using
 5. Keep future color, radius, font, and brand changes in `frontend/design/`: nothing overwrites
    that folder on an upgrade or `quickscale apply` run, so it is the one design source for the
    React host and the Django-rendered shell.
-6. Do not edit `frontend/src/quickscaleSources.css` by hand. `quickscale apply` and
-   `quickscale update` regenerate it from the embedded module set so Tailwind emits utilities
-   written only in project or module templates.
+6. Do not edit `frontend/src/quickscaleSources.css` or `frontend/src/quickscaleUi.css` by hand.
+   `quickscale apply` and `quickscale update` regenerate them from the embedded module set and
+   the installed QuickScale version. The kit classes are compiled into the theme entry, but no
+   template uses them yet: the generated shell keeps its own `qs-shell-*` classes until the
+   base-template migration in design-system step 4.
 
 Both stylesheet paths originate from the project-owned `frontend/design/tokens.css`: change colors and
 radii there once, then keep Vite running for local development or rebuild for deployment. Module
@@ -326,8 +328,9 @@ a canonical HTTP(S) origin with no path, query, fragment, or user information.
 
 **Keeping the frontend separate from updates.** It already is: `frontend/` is your code and no
 QuickScale command rewrites it, except the managed `frontend/src/quickscaleSeam.d.ts`,
-`frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, and
-`frontend/src/quickscaleSources.css` that apply, update, and remove regenerate. What can still
+`frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`,
+`frontend/src/quickscaleSources.css`, and `frontend/src/quickscaleUi.css` that apply,
+update, and remove regenerate. What can still
 change under it is the backend it calls — module API responses such as `/orgs/api/`,
 `/forms/api/<slug>/`, and the CRM API, and the page configuration
 Django passes to the React bundle through `window.__QUICKSCALE__`. Keep the frontend in the same

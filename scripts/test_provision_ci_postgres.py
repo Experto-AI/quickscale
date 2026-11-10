@@ -34,7 +34,7 @@ def _invoke_environment(env: dict[str, str] | None = None) -> dict[str, str]:
         "PGHOST",
         "PGPORT",
         "PGUSER",
-        "QS_PROVISION_SCOPE",
+        "_QS_PROVISION_SCOPE",
         # Hosted-runner markers; cases that model GitHub set them explicitly.
         "GITHUB_ACTIONS",
         "RUNNER_TEMP",
@@ -91,7 +91,7 @@ case " $* " in
   *" image inspect "*) echo "sha256:{image_id}" ;;
   *" create "*) echo "container-id" ;;
   *" port "*) echo "127.0.0.1:55432" ;;
-  *"Config.Labels"*) echo "quickscale|integration|${{QS_PROVISION_SCOPE}}" ;;
+  *"Config.Labels"*) echo "quickscale|integration|${{_QS_PROVISION_SCOPE}}" ;;
   *" inspect --type container "*) echo "sha256:{image_id}" ;;
 esac''',
     )
@@ -126,7 +126,7 @@ def test_immediate_children_preserve_status_and_cleanup(
     tools, docker_log = fake_local_lifecycle_tools(tmp_path)
     obsolete_record = tmp_path / "obsolete-record.json"
     obsolete_record_environment = {
-        "QS_PROVISION_" + "LIFECYCLE_RECORD": str(obsolete_record),
+        "_QS_PROVISION_" + "LIFECYCLE_RECORD": str(obsolete_record),
         "QUICKSCALE_POSTGRES_" + "LIFECYCLE_RECORD": str(obsolete_record),
     }
     ps_count = tmp_path / "ps-count"
@@ -153,7 +153,7 @@ exit 1''',
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": f"immediate_{expected_status}",
+            "_QS_PROVISION_SCOPE": f"immediate_{expected_status}",
             **obsolete_record_environment,
         },
     )
@@ -189,12 +189,34 @@ def test_local_lease_security_does_not_leak_restrictive_umask_to_child(
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "umask_child",
+            "_QS_PROVISION_SCOPE": "umask_child",
         },
     )
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == expected_umask
+
+
+def test_local_run_exports_the_tooling_backups_view(tmp_path: Path) -> None:
+    """_QS_BACKUPS_DB_* mirrors the product mapping for repo tooling."""
+    tools, _ = fake_local_lifecycle_tools(tmp_path)
+    result = invoke(
+        "run",
+        "--profile",
+        "restricted",
+        "--",
+        "/usr/bin/env",
+        env={
+            "PATH": f"{tools}:/usr/bin",
+            "TMPDIR": str(tmp_path),
+            "_QS_PROVISION_SCOPE": "tooling_view",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    lines = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    assert lines["_QS_BACKUPS_DB_HOST"] == lines["QS_BACKUPS_DB_HOST"]
+    assert lines["_QS_BACKUPS_DB_NAME"] == lines["QS_BACKUPS_DB_NAME"]
 
 
 def test_live_child_probe_failure_still_fails_distinct_group_verification(
@@ -229,7 +251,7 @@ exit 1''',
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "live_probe",
+            "_QS_PROVISION_SCOPE": "live_probe",
         },
     )
 
@@ -279,7 +301,7 @@ exit 1''',
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "high_normal_exit",
+            "_QS_PROVISION_SCOPE": "high_normal_exit",
         },
     )
 
@@ -315,7 +337,7 @@ if [[ "$count" -eq 2 ]]; then : > "{release_child}"; fi''',
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "verified_signal",
+            "_QS_PROVISION_SCOPE": "verified_signal",
         },
     )
 
@@ -372,7 +394,7 @@ exec /usr/bin/ps "$@"''',
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": f"signal_barrier_{signal_name.lower()}",
+            "_QS_PROVISION_SCOPE": f"signal_barrier_{signal_name.lower()}",
         },
     )
     try:
@@ -468,7 +490,7 @@ def test_reused_local_lease_corrects_profile_environment_and_consumers_reject_re
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "reused",
+            "_QS_PROVISION_SCOPE": "reused",
         },
     )
     assert corrected.returncode == 0, corrected.stderr
@@ -488,7 +510,7 @@ def test_reused_local_lease_corrects_profile_environment_and_consumers_reject_re
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "rejected",
+            "_QS_PROVISION_SCOPE": "rejected",
         },
     )
     assert rejected.returncode != 0
@@ -506,7 +528,7 @@ def test_reused_local_lease_corrects_profile_environment_and_consumers_reject_re
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "bypass_rejected",
+            "_QS_PROVISION_SCOPE": "bypass_rejected",
         },
     )
     assert bypass_rejected.returncode != 0
@@ -620,7 +642,7 @@ def test_all_profiles_have_exact_database_and_environment_contract(profile: str)
         profile,
         "--format",
         "json",
-        env={"QS_PROVISION_HOSTED": "1"},
+        env={"_QS_PROVISION_HOSTED": "1"},
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
@@ -642,7 +664,7 @@ def test_profile_descriptions_are_complete_source_bindings() -> None:
             profile,
             "--format",
             "json",
-            env={"QS_PROVISION_HOSTED": "1"},
+            env={"_QS_PROVISION_HOSTED": "1"},
         )
         assert result.returncode == 0, result.stderr
         data = json.loads(result.stdout)
@@ -664,7 +686,7 @@ def test_local_profile_names_are_qualified_and_disjoint() -> None:
         "restricted",
         "--format",
         "json",
-        env={"QS_PROVISION_SCOPE": "alpha"},
+        env={"_QS_PROVISION_SCOPE": "alpha"},
     )
     bypass = invoke(
         "describe",
@@ -672,7 +694,7 @@ def test_local_profile_names_are_qualified_and_disjoint() -> None:
         "bypassrls",
         "--format",
         "json",
-        env={"QS_PROVISION_SCOPE": "beta"},
+        env={"_QS_PROVISION_SCOPE": "beta"},
     )
     assert restricted.returncode == bypass.returncode == 0
     left = {entry["name"] for entry in json.loads(restricted.stdout)["databases"]}
@@ -749,8 +771,8 @@ def test_local_never_installs_clients_and_requires_docker(tmp_path: Path) -> Non
         env={
             "PATH": str(tools),
             "TMPDIR": str(tmp_path),
-            "QS_DOCKER_LOG": str(docker_log),
-            "QS_APT_LOG": str(apt_log),
+            "_QS_DOCKER_LOG": str(docker_log),
+            "_QS_APT_LOG": str(apt_log),
         },
     )
     assert result.returncode != 0
@@ -783,7 +805,7 @@ def test_hosted_setup_is_github_only_and_client_only_writes_lease(tmp_path: Path
     lines = github_env.read_text().splitlines()
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE=") for line in lines)
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE_TOKEN=") for line in lines)
-    assert "QS_PROVISION_HOSTED=1" in lines
+    assert "_QS_PROVISION_HOSTED=1" in lines
     assert "QUICKSCALE_POSTGRES_PROFILE=client-only" in lines
     token = next(
         line.split("=", 1)[1]
@@ -822,7 +844,7 @@ def test_hosted_bypassrls_setup_keeps_authorization_step_scoped(tmp_path: Path) 
     assert not any(line.startswith("QUICKSCALE_ALLOW_BYPASSRLS=") for line in lines)
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE=") for line in lines)
     assert any(line.startswith("QUICKSCALE_POSTGRES_LEASE_TOKEN=") for line in lines)
-    assert "QS_PROVISION_HOSTED=1" in lines
+    assert "_QS_PROVISION_HOSTED=1" in lines
     assert "QUICKSCALE_POSTGRES_PROFILE=bypassrls" in lines
     token = next(
         line.split("=", 1)[1]
@@ -901,7 +923,7 @@ def test_lease_description_digest_is_bound_to_current_profile(tmp_path: Path) ->
         env={
             "QUICKSCALE_POSTGRES_LEASE": str(lease),
             "QUICKSCALE_POSTGRES_LEASE_TOKEN": token,
-            "QS_PROVISION_SCOPE": "scope",
+            "_QS_PROVISION_SCOPE": "scope",
             "PATH": f"{tools}:/usr/bin",
         },
     )
@@ -934,7 +956,7 @@ esac''',
         env={
             "PATH": f"{tools}:/usr/bin",
             "TMPDIR": str(tmp_path),
-            "QS_PROVISION_SCOPE": "preid",
+            "_QS_PROVISION_SCOPE": "preid",
         },
     )
     assert result.returncode != 0
@@ -957,7 +979,7 @@ def test_roles_sql_and_safety_contracts_are_explicit() -> None:
     assert "image-contract" in helper and "label=com.quickscale.scope" in helper
     assert "apt.postgresql.org" in helper and "postgresql-client-18" in helper
     assert "GITHUB_PATH" in helper
-    assert "QS_PROVISION_" + "LIFECYCLE_RECORD" not in helper
+    assert "_QS_PROVISION_" + "LIFECYCLE_RECORD" not in helper
     assert "QUICKSCALE_POSTGRES_" + "LIFECYCLE_RECORD" not in helper
     assert "LIFECYCLE_" + "RECORD=" not in helper
 

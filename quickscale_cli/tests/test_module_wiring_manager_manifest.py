@@ -1642,6 +1642,25 @@ class TestRegenerateManagedWiringEmptySelection:
             assert operations_page.exists()
             assert operations_page.read_text() == render_operations_page([])
 
+            # The managed Tailwind source list and UI kit stylesheet are
+            # regenerated too (SA365, SA367).
+            from quickscale_core.generator.kit_styles import (
+                KIT_STYLES_RELATIVE_PATH,
+                render_kit_styles,
+            )
+            from quickscale_core.generator.tailwind_sources import (
+                TAILWIND_SOURCES_RELATIVE_PATH,
+                render_tailwind_sources,
+            )
+
+            tailwind_sources = project / TAILWIND_SOURCES_RELATIVE_PATH
+            assert tailwind_sources.exists()
+            assert tailwind_sources.read_text() == render_tailwind_sources([])
+
+            kit_styles = project / KIT_STYLES_RELATIVE_PATH
+            assert kit_styles.exists()
+            assert kit_styles.read_text() == render_kit_styles()
+
             # No managed files when no module specs exist.
             managed_init = project / "myapp" / "quickscale_managed" / "__init__.py"
             assert not managed_init.exists()

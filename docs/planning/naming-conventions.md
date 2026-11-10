@@ -155,7 +155,7 @@ module labels in 288 files; 12 app labels.
 |---|---|---|
 | Env vars and settings | `QUICKSCALE_BLOG_API_RATE_LIMIT` | `QS_BLOG_API_RATE_LIMIT` |
 | Core env vars | `QUICKSCALE_ALLOW_BYPASSRLS` | `QS_ALLOW_BYPASSRLS` |
-| Repo tooling env vars (today `QS_*`) | `QS_E2E_*`, `QS_JOBS` | `_QS_*` or no env var (see Tooling below) |
+| Repo tooling env vars (before N10, `QS_*`) | `QS_E2E_*`, `QS_JOBS` | `_QS_*` or no env var (see Tooling below) |
 | Database tables | `quickscale_blog_post` | `qs_blog_post` (follows the label) |
 | Index names | `qs_blog_post_slug_idx` | unchanged |
 | Constraints | `quickscale_<module>_<model>_<purpose>` | `qs_<module>_<model>_<purpose>` |
@@ -184,8 +184,9 @@ two small downstream sites exist, and both are migrated in the release (no compa
 ### Tooling: `_QS_*` plus fewer env vars (decided 2026-11-07)
 
 Problem: once the product uses `QS_*`, the ~90 repo-tooling names (about 25 families) share its
-namespace and collide with module settings (`QS_BACKUPS_DB_HOST` is a test database knob today,
-while `QS_BACKUPS_*` becomes the backups module's product settings).
+namespace and collide with module settings (`QS_BACKUPS_DB_HOST` was a test database knob until
+N10 moved the tooling read to `_QS_BACKUPS_DB_HOST`, while `QS_BACKUPS_*` becomes the backups
+module's product settings).
 
 1. **Remove what does not need an env var.** Make and linter knobs become make variables or
    `pyproject.toml` settings without a prefix: `QS_JOBS`, `QS_CI_PARALLEL`, `QS_PYLINT_*`,

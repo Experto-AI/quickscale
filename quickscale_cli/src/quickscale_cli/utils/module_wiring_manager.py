@@ -28,6 +28,10 @@ from quickscale_core.generator.operations_page import (
     OPERATIONS_PAGE_RELATIVE_PATH,
     render_operations_page,
 )
+from quickscale_core.generator.kit_styles import (
+    KIT_STYLES_RELATIVE_PATH,
+    render_kit_styles,
+)
 from quickscale_core.generator.project_blocks import (
     ProjectBlockContent,
     render_project_block_content,
@@ -375,6 +379,19 @@ def _write_tailwind_sources(project_path: Path, module_names: list[str]) -> None
     target_path.write_text(render_tailwind_sources(module_names))
 
 
+def _write_kit_styles(project_path: Path) -> None:
+    """Write the managed QuickScale UI kit stylesheet (SA367).
+
+    The file carries the kit's component classes, stamped with the QuickScale
+    version that rendered it.  Apply, embed, update, and remove all regenerate
+    it from the installed QuickScale version alongside the managed wiring
+    files, so a local edit is reported as managed-file drift.
+    """
+    target_path = project_path / KIT_STYLES_RELATIVE_PATH
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(render_kit_styles())
+
+
 def _write_wiring_files(
     project_path: Path,
     package_name: str,
@@ -392,6 +409,7 @@ def _write_wiring_files(
         write_managed_wiring(package_dir, specs)
         _write_seam_files(project_path)
         _write_tailwind_sources(project_path, sorted(specs))
+        _write_kit_styles(project_path)
         _write_ci_environment(project_path, ci_entries)
         _seed_local_environment(project_path, ci_entries)
         _write_operations_page(project_path, operations_page)
