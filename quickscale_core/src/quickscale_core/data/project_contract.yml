@@ -185,7 +185,7 @@ steps:
     minimum: "0.89.0"
     title: "Adopt the Compose backend vendor-credential route"
     adoption_steps:
-      - "Compare and manually adopt the current docker-compose.yml backend environment list: it forwards STRIPE_PUBLISHABLE_KEY, STRIPE_SECRET_KEY, QUICKSCALE_BILLING_WEBHOOK_SECRET, RESEND_API_KEY, QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET, POSTHOG_API_KEY, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID, and QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY from the environment Compose sees, so a secret placed in the project's .env reaches the container and an enabled module's empty-secret startup check can pass."
+      - "Compare and manually adopt the current docker-compose.yml backend environment list: it forwards STRIPE_PUBLISHABLE_KEY, STRIPE_SECRET_KEY, QUICKSCALE_BILLING_WEBHOOK_SECRET, RESEND_API_KEY, QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET, POSTHOG_API_KEY, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, QS_BACKUPS_REMOTE_ACCESS_KEY_ID, and QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY from the environment Compose sees, so a secret placed in the project's .env reaches the container and an enabled module's empty-secret startup check can pass."
   - id: sa225-vendor-secret-build-placeholders
     class: informational
     minimum: "0.89.0"
@@ -981,8 +981,23 @@ steps:
     title: "Adopt the QS_ core, CLI and deploy environment-variable names"
     adoption_steps:
       - "Rename every core, CLI and deploy variable in the project's user-owned files: RUNTIME_DATABASE_URL becomes QS_RUNTIME_DB_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, QUICKSCALE_PRIVILEGED_COMMAND becomes QS_PRIVILEGED_COMMAND, QUICKSCALE_NON_DB_COMMAND becomes QS_NON_DB_COMMAND, QUICKSCALE_ALLOW_BYPASSRLS becomes QS_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA becomes QS_ALLOW_LOCAL_MEDIA, QUICKSCALE_SKIP_MODULE_CHECKS becomes QS_SKIP_MODULE_CHECKS, QUICKSCALE_REQUIRE_TENANT_ISOLATION becomes QS_REQUIRE_TENANT_ISOLATION, QUICKSCALE_FRONTEND_HOST_PORT and QUICKSCALE_FRONTEND_ORIGIN become QS_FRONTEND_HOST_PORT and QS_FRONTEND_ORIGIN, and QUICKSCALE_RESOURCE_PREFIX, QUICKSCALE_BACKEND_IMAGE, QUICKSCALE_BACKEND_IMAGE_DIGEST and QUICKSCALE_IMAGE_CONTRACT become QS_RESOURCE_PREFIX, QS_BACKEND_IMAGE, QS_BACKEND_IMAGE_DIGEST and QS_IMAGE_CONTRACT. Update .env, .env.example, start.sh, predeploy.sh, Dockerfile, docker-compose.yml, settings/base.py, settings/local.py, settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py, the Makefile, .github/workflows/ci.yml, templates/base.html, templates/index.html and frontend/vite.config.ts. There is no fallback read: a deployment that keeps an old name fails closed, and the CLI deploy refuses a service that still carries only the old runtime-role variables instead of rotating the live role password."
-      - "Before deploying the renamed image, re-set the Railway variables on every deployed environment: for bap-web and experto-ai-web, copy the existing RUNTIME_DATABASE_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD values to QS_RUNTIME_DB_URL, QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, then delete the old names; do the same for any QUICKSCALE_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA, QUICKSCALE_DEBUG or QUICKSCALE_ENVIRONMENT a service sets. The values do not change. Module settings (QUICKSCALE_<MODULE>_*) and backup names (QUICKSCALE_BACKUPS_*) are re-set by their own later slices and stay as they are in this step."
+      - "Before deploying the renamed image, re-set the Railway variables on every deployed environment: for bap-web and experto-ai-web, copy the existing RUNTIME_DATABASE_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD values to QS_RUNTIME_DB_URL, QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, then delete the old names; do the same for any QUICKSCALE_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA, QUICKSCALE_DEBUG or QUICKSCALE_ENVIRONMENT a service sets. The values do not change. Module settings (QUICKSCALE_<MODULE>_*) and backup names (QUICKSCALE_BACKUPS_*) are re-set by their own 0.90.0 steps (`sa373-module-qs-settings` and `sa372b-backups-qs-settings`); leave them as they are in this step."
       - "Run `quickscale apply` (or `quickscale update` when modules are embedded) to regenerate managed regions and record this step once every target above carries the new name; rebuild the frontend with `pnpm build` if the project uses the React theme."
+
+  - id: sa372b-backups-qs-settings
+    class: manual
+    content_check:
+      path: "{package}/settings/modules.py"
+      contains: "QS_BACKUPS_ENABLED"
+      requires_modules: [backups]
+    minimum: "0.90.0"
+    title: "Adopt the QS_ backups settings and environment-variable names"
+    adoption_steps:
+      - "Update the embedded backups module (`quickscale update`, or `quickscale apply` when it is not embedded) and run the command against a clean tree: the manifest now declares `QS_BACKUPS_*` settings, so `settings/modules.py` carries the new names and the generic settings check refuses a leftover `QUICKSCALE_BACKUPS_*` setting with `quickscale_settings.E004`."
+      - "Inspect `quickscale.yml` before regenerating: a project that persisted the previous defaults `modules.backups.remote_access_key_id_env_var: QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` and `modules.backups.remote_secret_access_key_env_var: QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY` must change them to `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` and `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY`; keep a genuinely custom variable name unchanged. The manifest rejects the two old default values, so `quickscale plan`/`apply` refuse them instead of rendering a read of a retired variable."
+      - "Rename the deployment environment variables in Railway, Compose, and any local `.env`: `QUICKSCALE_BACKUPS_ALLOW_RESTORE` becomes `QS_BACKUPS_ALLOW_RESTORE`, `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` and `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY` become `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` and `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY`, and `QUICKSCALE_BACKUP_DATABASE_URL`/`QS_BACKUP_DATABASE_URL` become `QS_BACKUPS_DB_URL`. The old backup-URL names are refused rather than read, so a deployment left on either fails its backup instead of silently connecting with the superuser `DATABASE_URL` credentials."
+      - "Remove every `QUICKSCALE_BACKUPS_*` setting from the project's settings; the manifest no longer reads it and the generic settings check refuses it as retired. Re-run `quickscale apply` or `quickscale update` to record this step."
+
   - id: sa373-module-qs-settings
     class: manual
     content_check:

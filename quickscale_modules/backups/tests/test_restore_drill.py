@@ -151,7 +151,7 @@ from tests.settings import *  # noqa: F401, F403
 DEBUG = False
 BASE_DIR = os.environ["_QS_DRILL_BASE_DIR"]
 MEDIA_ROOT = os.environ["_QS_DRILL_MEDIA_ROOT"]
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
+QS_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
 INSTALLED_APPS = [*INSTALLED_APPS, "projectapp", "squashapp"]
 DATABASES = {
     "default": dj_database_url.parse(
@@ -160,7 +160,9 @@ DATABASES = {
         conn_health_checks=False,
     ),
 }
+os.environ.pop("QS_BACKUPS_DB_URL", None)
 os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+os.environ.pop("QS_BACKUP_DATABASE_URL", None)
 '''
 
 _FORWARD_RESTORE_SETTINGS = '''"""Production-shaped settings for role-separated forward restore."""
@@ -175,9 +177,11 @@ from tests.settings import *  # noqa: F401, F403
 
 DEBUG = False
 BASE_DIR = os.environ["_QS_DRILL_BASE_DIR"]
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
+QS_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
 INSTALLED_APPS = [*INSTALLED_APPS, "projectapp"]
+os.environ.pop("QS_BACKUPS_DB_URL", None)
 os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+os.environ.pop("QS_BACKUP_DATABASE_URL", None)
 
 _database_url = resolve_runtime_database_url(
     runtime_database_url=os.environ.get("QS_RUNTIME_DB_URL"),
@@ -396,10 +400,12 @@ def _forward_restore_environment(
     environment["_QS_DRILL_BASE_DIR"] = str(base_dir)
     environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
     environment["_QS_CHECK_ROLE_FILE"] = str(check_role_file)
-    environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
+    environment["QS_BACKUPS_ALLOW_RESTORE"] = "true"
     environment["DATABASE_URL"] = database_url
     environment["QS_RUNTIME_DB_URL"] = runtime_url
+    environment.pop("QS_BACKUPS_DB_URL", None)
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+    environment.pop("QS_BACKUP_DATABASE_URL", None)
     environment.pop("QS_PRIVILEGED_COMMAND", None)
     python_paths = [
         str(settings_directory),
@@ -530,8 +536,10 @@ def _drill_environment(
     environment["_QS_DRILL_BASE_DIR"] = str(base_dir)
     environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
     environment["_QS_DRILL_MEDIA_ROOT"] = str(media_root)
-    environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
+    environment["QS_BACKUPS_ALLOW_RESTORE"] = "true"
+    environment.pop("QS_BACKUPS_DB_URL", None)
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+    environment.pop("QS_BACKUP_DATABASE_URL", None)
     environment.pop("QS_RUNTIME_DB_URL", None)
     environment.pop("QS_PRIVILEGED_COMMAND", None)
     environment.pop("DATABASE_URL", None)

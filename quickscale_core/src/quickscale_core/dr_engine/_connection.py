@@ -8,7 +8,7 @@ the one command that needs it instead of reusing Django's serving connection.
 
 Resolution order for a PostgreSQL project:
 
-1. ``QUICKSCALE_BACKUP_DATABASE_URL`` — an optional dedicated backup role.
+1. ``QS_BACKUPS_DB_URL`` — an optional dedicated backup role.
 2. ``DATABASE_URL`` — the superuser connection the deployment already uses for
    migrations and other privileged commands.
 3. Django's default connection — accepted for SQLite and for a PostgreSQL role
@@ -18,6 +18,12 @@ The resolved URL never enters the serving process's Django ``DATABASES`` and is
 never exported to serving workers: it reaches only child processes — the
 ``pg_dump``/``pg_restore`` command and, after a DR snapshot restore, the fresh
 privileged migration child bound to the same target.
+
+The retired ``QUICKSCALE_BACKUP_DATABASE_URL`` and ``QS_BACKUP_DATABASE_URL``
+names are refused, not read: they differ from the backups family by one letter,
+so a deployment left on an old name would otherwise fall through to
+``DATABASE_URL`` under different credentials.  Rename it to
+``QS_BACKUPS_DB_URL`` and delete the old name.
 """
 
 from __future__ import annotations
@@ -34,7 +40,11 @@ from django.db import connections as _django_connections
 import quickscale_core.dr_engine.primitives as _primitives
 
 _POSTGRESQL_ENGINE = "django.db.backends.postgresql"
-_BACKUP_DB_URL_ENV_VAR = "QUICKSCALE_BACKUP_DATABASE_URL"
+_BACKUP_DB_URL_ENV_VAR = "QS_BACKUPS_DB_URL"
+_RETIRED_BACKUP_DB_URL_ENV_VARS = (
+    "QUICKSCALE_BACKUP_DATABASE_URL",
+    "QS_BACKUP_DATABASE_URL",
+)
 _DB_URL_ENV_VAR = "DATABASE_URL"
 
 #: The URL parameters that become Django connection ``OPTIONS``.  The one
@@ -82,6 +92,8 @@ def _resolve_backup_connection(
     engine = str(default_settings.get("ENGINE") or "").strip()
     if _primitives._database_engine_family(engine) != "postgresql":
         return ResolvedBackupConnection(dict(default_settings), None, "default")
+
+    _refuse_retired_backup_db_url()
 
     for environment_variable in (
         _BACKUP_DB_URL_ENV_VAR,
@@ -218,6 +230,26 @@ def _ensure_backup_connection_is_privileged(
                     f"{_DB_URL_ENV_VAR} to the migration role's "
                     "connection string."
                 )
+
+
+def _refuse_retired_backup_db_url() -> None:
+    """Refuse a retired backup URL instead of falling back to ``DATABASE_URL``.
+
+    The retired name differs from the backups family by one letter, so a
+    deployment that kept it would silently connect as the superuser instead of
+    the dedicated backup role.  The read is fail-hard: the presence of a
+    non-empty old value stops the operation and names the replacement.  A
+    misspelling that matches no known name still falls back, as before, but a
+    known retired name never does.
+    """
+    for environment_variable in _RETIRED_BACKUP_DB_URL_ENV_VARS:
+        retired_database_url = _read_configuration_value(environment_variable)
+        if retired_database_url:
+            raise _primitives.BackupConfigurationError(
+                f"{environment_variable} is retired and is no longer read. "
+                f"Set {_BACKUP_DB_URL_ENV_VAR} to the same value and delete the "
+                "old name; there is no fallback read."
+            )
 
 
 def _read_configuration_value(name: str) -> str:

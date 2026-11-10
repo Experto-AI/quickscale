@@ -4309,8 +4309,8 @@ class TestDockerComposeContent:
             "POSTHOG_API_KEY",
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",
-            "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
-            "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+            "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
+            "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
         ):
             assert f"- {variable}=${{{variable}:-}}" in output
 

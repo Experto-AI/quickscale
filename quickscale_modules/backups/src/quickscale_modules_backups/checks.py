@@ -25,7 +25,7 @@ def check_private_remote_credentials(
     snapshot the backup commands use, so the check and the command agree on
     which environment variable an empty value comes from.
     """
-    if not bool(settings.QUICKSCALE_BACKUPS_ENABLED):
+    if not bool(settings.QS_BACKUPS_ENABLED):
         # Rule 1 (D3): a module switched off has no switched-on feature, so
         # its credential requirement does not apply while it is off.
         return []
@@ -42,7 +42,7 @@ def check_private_remote_credentials(
     if not snapshot.resolve_remote_access_key_id():
         messages.append(
             Error(
-                "QUICKSCALE_BACKUPS_TARGET_MODE is 'private_remote' but the "
+                "QS_BACKUPS_TARGET_MODE is 'private_remote' but the "
                 f"remote access key id environment variable "
                 f"{snapshot.remote_access_key_id_env_var.strip()!r} "
                 "is empty. Set the credential or switch the target mode.",
@@ -52,7 +52,7 @@ def check_private_remote_credentials(
     if not snapshot.resolve_remote_secret_access_key():
         messages.append(
             Error(
-                "QUICKSCALE_BACKUPS_TARGET_MODE is 'private_remote' but the "
+                "QS_BACKUPS_TARGET_MODE is 'private_remote' but the "
                 f"remote secret access key environment variable "
                 f"{snapshot.remote_secret_access_key_env_var.strip()!r} "
                 "is empty. Set the credential or switch the target mode.",

@@ -422,7 +422,7 @@ def test_recorded_credential_exceptions_are_reasoned() -> None:
     for module_name, options in checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.items():
         for option_key, entry in options.items():
             assert entry["why"].strip(), f"{module_name}.{option_key} needs a reason"
-            assert entry["default"].startswith("QUICKSCALE_"), (
+            assert entry["default"].startswith(("QUICKSCALE_", "QS_")), (
                 f"{module_name}.{option_key} records a non-QuickScale default"
             )
 

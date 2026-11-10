@@ -35,6 +35,19 @@ _SQLITE_DEFAULT: dict[str, Any] = {
 }
 
 
+_RETIRED_BACKUP_DB_URL_NAMES = (
+    "QUICKSCALE_BACKUP_DATABASE_URL",
+    "QS_BACKUP_DATABASE_URL",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clear_retired_backup_db_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a developer's retired backup URL from leaking into these tests."""
+    for retired_name in _RETIRED_BACKUP_DB_URL_NAMES:
+        monkeypatch.delenv(retired_name, raising=False)
+
+
 class _FakeCursor:
     """A cursor that returns one queued row per ``fetchone`` call."""
 
@@ -91,7 +104,7 @@ class TestParsePostgresqlUrl:
     def test_accepts_postgres_scheme(self) -> None:
         settings = _postgresql_settings_from_url(
             "postgres://backup@db:5432/app",
-            environment_variable="QUICKSCALE_BACKUP_DATABASE_URL",
+            environment_variable="QS_BACKUPS_DB_URL",
         )
 
         assert settings["USER"] == "backup"
@@ -148,18 +161,18 @@ class TestResolveBackupConnection:
     def test_dedicated_url_wins_over_database_url(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("QUICKSCALE_BACKUP_DATABASE_URL", "postgresql://ded@db/app")
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://ded@db/app")
         monkeypatch.setenv("DATABASE_URL", "postgresql://super@db/app")
 
         resolved = _resolve_backup_connection(_POSTGRESQL_DEFAULT)
 
         assert resolved.settings["USER"] == "ded"
-        assert resolved.source == "QUICKSCALE_BACKUP_DATABASE_URL"
+        assert resolved.source == "QS_BACKUPS_DB_URL"
 
     def test_database_url_is_the_fallback(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.setenv("DATABASE_URL", "  postgresql://super@db/app  ")
 
         resolved = _resolve_backup_connection(_POSTGRESQL_DEFAULT)
@@ -168,8 +181,56 @@ class TestResolveBackupConnection:
         assert resolved.url == "postgresql://super@db/app"
         assert resolved.source == "DATABASE_URL"
 
+    @pytest.mark.parametrize("retired_name", _RETIRED_BACKUP_DB_URL_NAMES)
+    @pytest.mark.parametrize("with_new_name", [False, True])
+    def test_retired_backup_url_is_refused(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        with_new_name: bool,
+        retired_name: str,
+    ) -> None:
+        """Either old spelling fails hard instead of falling back to DATABASE_URL."""
+        monkeypatch.setenv(retired_name, "postgresql://old@db/app")
+        if with_new_name:
+            monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://ded@db/app")
+        else:
+            monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
+        monkeypatch.setenv("DATABASE_URL", "postgresql://super@db/app")
+
+        with pytest.raises(
+            BackupConfigurationError,
+            match=f"{retired_name} is retired",
+        ):
+            _resolve_backup_connection(_POSTGRESQL_DEFAULT)
+
+    @pytest.mark.parametrize("retired_name", _RETIRED_BACKUP_DB_URL_NAMES)
+    def test_retired_backup_url_in_dotenv_is_refused(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        retired_name: str,
+    ) -> None:
+        """The fail-hard check reads the generated project's .env too."""
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        (tmp_path / ".env").write_text(
+            f"{retired_name}=postgresql://old@db/app\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            connection_module,
+            "_django_settings",
+            SimpleNamespace(BASE_DIR=tmp_path),
+        )
+
+        with pytest.raises(
+            BackupConfigurationError,
+            match=f"{retired_name} is retired",
+        ):
+            _resolve_backup_connection(_POSTGRESQL_DEFAULT)
+
     def test_no_url_keeps_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.delenv("DATABASE_URL", raising=False)
 
         resolved = _resolve_backup_connection(_POSTGRESQL_DEFAULT)
@@ -181,7 +242,7 @@ class TestResolveBackupConnection:
     def test_reads_dotenv_when_environment_is_absent(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.delenv("DATABASE_URL", raising=False)
         (tmp_path / ".env").write_text(
             "DATABASE_URL=postgresql://dotenv@db/app\n", encoding="utf-8"
@@ -200,7 +261,7 @@ class TestResolveBackupConnection:
     def test_environment_wins_over_dotenv(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.setenv("DATABASE_URL", "postgresql://environment@db/app")
         (tmp_path / ".env").write_text(
             "DATABASE_URL=postgresql://dotenv@db/app\n", encoding="utf-8"

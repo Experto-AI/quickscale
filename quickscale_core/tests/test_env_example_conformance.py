@@ -180,8 +180,8 @@ def test_backups_private_remote_placeholders_are_present(
 ) -> None:
     """The runtime-required private-remote names are shown to the operator."""
     content = generated_env_example.read_text()
-    assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
-    assert "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in content
+    assert "QS_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
+    assert "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in content
 
 
 def test_covered_module_blocks_stay_byte_identical() -> None:
@@ -232,7 +232,7 @@ def test_absent_storage_and_backups_blocks_are_removed(tmp_path: Path) -> None:
     ).success
     content = (output_path / ".env.example").read_text()
     assert "AWS_ACCESS_KEY_ID=" in content
-    assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
+    assert "QS_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
 
     result = sync_env_example_blocks(
         output_path,

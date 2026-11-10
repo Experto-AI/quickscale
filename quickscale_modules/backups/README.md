@@ -76,7 +76,7 @@ not add root dependency constraints.
 ## Database connection
 
 Dump and restore never use the restricted runtime role. The DR engine resolves a privileged
-connection for the one command that needs it: `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated
+connection for the one command that needs it: `QS_BACKUPS_DB_URL` when a dedicated
 backup role is configured, otherwise the superuser `DATABASE_URL` the deployment already uses for
 migrations. That URL travels only to child processes — the `pg_dump`/`pg_restore` child, and after
 a DR snapshot restore the fresh privileged Django migration child bound to the same target. The
@@ -95,21 +95,26 @@ superuser or has `BYPASSRLS` needs no extra configuration.
 The module declares the options below in `module.yml`; `quickscale plan` and `quickscale apply`
 write them to the generated settings, and `quickscale.yml` carries the desired values.
 
+The 0.90 rename moves every backups setting and environment variable to `QS_BACKUPS_*`; a leftover
+`QUICKSCALE_BACKUPS_*` setting refuses startup as retired, and the retired
+`QUICKSCALE_BACKUP_DATABASE_URL` and `QS_BACKUP_DATABASE_URL` are refused in favor of
+`QS_BACKUPS_DB_URL`.
+
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_BACKUPS_ENABLED` | Run the module's scheduled jobs. Off keeps the app, its data, and the admin available, refuses the scheduled create/prune runs (operator and admin invocations stay), and skips the private-remote credential startup check. |
-| `retention_days` | integer | `14` | `QUICKSCALE_BACKUPS_RETENTION_DAYS` | Number of days backup artifacts are retained before pruning. |
-| `naming_prefix` | string | `db` | `QUICKSCALE_BACKUPS_NAMING_PREFIX` | Prefix used when generating backup filenames. |
-| `target_mode` | string | `local` | `QUICKSCALE_BACKUPS_TARGET_MODE` | Backup target mode: `local` or `private_remote`. |
-| `local_directory` | string | `.quickscale/backups` | `QUICKSCALE_BACKUPS_LOCAL_DIRECTORY` | Private local directory used for stored backup artifacts. |
-| `remote_bucket_name` | string | `""` | `QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME` | Private S3-compatible bucket used when `private_remote` mode is enabled. |
-| `remote_prefix` | string | `backups/private` | `QUICKSCALE_BACKUPS_REMOTE_PREFIX` | Object-key prefix for private remote backup artifacts. |
-| `remote_endpoint_url` | string | `""` | `QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL` | Optional custom S3-compatible endpoint URL. |
-| `remote_region_name` | string | `""` | `QUICKSCALE_BACKUPS_REMOTE_REGION_NAME` | Cloud provider region (or `auto` for endpoint-driven providers). |
-| `remote_access_key_id_env_var` | string | `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` | `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR` | Environment-variable name containing the private remote access key id. |
-| `remote_secret_access_key_env_var` | string | `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY` | `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR` | Environment-variable name containing the private remote secret access key. |
-| `automation_enabled` | boolean | `false` | `QUICKSCALE_BACKUPS_AUTOMATION_ENABLED` | Document whether cron or platform schedulers should invoke backup commands. |
-| `schedule` | string | `0 2 * * *` | `QUICKSCALE_BACKUPS_SCHEDULE` | Cron-like schedule documentation for command-driven backup automation. |
+| `enabled` | boolean | `true` | `QS_BACKUPS_ENABLED` | Run the module's scheduled jobs. Off keeps the app, its data, and the admin available, refuses the scheduled create/prune runs (operator and admin invocations stay), and skips the private-remote credential startup check. |
+| `retention_days` | integer | `14` | `QS_BACKUPS_RETENTION_DAYS` | Number of days backup artifacts are retained before pruning. |
+| `naming_prefix` | string | `db` | `QS_BACKUPS_NAMING_PREFIX` | Prefix used when generating backup filenames. |
+| `target_mode` | string | `local` | `QS_BACKUPS_TARGET_MODE` | Backup target mode: `local` or `private_remote`. |
+| `local_directory` | string | `.quickscale/backups` | `QS_BACKUPS_LOCAL_DIRECTORY` | Private local directory used for stored backup artifacts. |
+| `remote_bucket_name` | string | `""` | `QS_BACKUPS_REMOTE_BUCKET_NAME` | Private S3-compatible bucket used when `private_remote` mode is enabled. |
+| `remote_prefix` | string | `backups/private` | `QS_BACKUPS_REMOTE_PREFIX` | Object-key prefix for private remote backup artifacts. |
+| `remote_endpoint_url` | string | `""` | `QS_BACKUPS_REMOTE_ENDPOINT_URL` | Optional custom S3-compatible endpoint URL. |
+| `remote_region_name` | string | `""` | `QS_BACKUPS_REMOTE_REGION_NAME` | Cloud provider region (or `auto` for endpoint-driven providers). |
+| `remote_access_key_id_env_var` | string | `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` | `QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR` | Environment-variable name containing the private remote access key id. |
+| `remote_secret_access_key_env_var` | string | `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY` | `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR` | Environment-variable name containing the private remote secret access key. |
+| `automation_enabled` | boolean | `false` | `QS_BACKUPS_AUTOMATION_ENABLED` | Document whether cron or platform schedulers should invoke backup commands. |
+| `schedule` | string | `0 2 * * *` | `QS_BACKUPS_SCHEDULE` | Cron-like schedule documentation for command-driven backup automation. |
 
 The same desired state in `quickscale.yml`:
 
@@ -124,8 +129,8 @@ modules:
     remote_prefix: backups/private
     remote_endpoint_url: ""
     remote_region_name: ""
-    remote_access_key_id_env_var: QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID
-    remote_secret_access_key_env_var: QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY
+    remote_access_key_id_env_var: QS_BACKUPS_REMOTE_ACCESS_KEY_ID
+    remote_secret_access_key_env_var: QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY
     automation_enabled: false
     schedule: "0 2 * * *"
 ```
@@ -134,7 +139,7 @@ Remote mode uses private S3-compatible API calls only. It requires `remote_bucke
 `remote_access_key_id_env_var`, `remote_secret_access_key_env_var`, and at least one of
 `remote_region_name` or `remote_endpoint_url`. The referenced environment variables must be
 set in the runtime environment; the default references expect
-`QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` and `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY`.
+`QS_BACKUPS_REMOTE_ACCESS_KEY_ID` and `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY`.
 Raw private-remote credentials are never stored in `quickscale.yml`,
 `.quickscale/state.yml`, or `BackupArtifact` rows.
 
@@ -231,7 +236,7 @@ Production-style restores, including the `BackupPolicy` admin action, require an
 environment gate:
 
 ```bash
-export QUICKSCALE_BACKUPS_ALLOW_RESTORE=true
+export QS_BACKUPS_ALLOW_RESTORE=true
 python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump
 python manage.py quickscale_backups_restore --snapshot-id snap-restore-123 --confirm BACKUP_FILENAME.dump
 ```
@@ -243,7 +248,7 @@ the backend container, and paths are resolved there (typically
 guard explicitly inside the container:
 
 ```bash
-quickscale shell -c 'QUICKSCALE_BACKUPS_ALLOW_RESTORE=true python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump'
+quickscale shell -c 'QS_BACKUPS_ALLOW_RESTORE=true python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump'
 ```
 
 ## Operations
@@ -271,7 +276,7 @@ Guardrails:
   scheduled` and `quickscale_backups_prune --trigger scheduled` on the declared `schedule` (default
   `0 2 * * *`) so artifacts past `retention_days` do not accumulate; the module ships no
   scheduler, so the operator's cron or platform scheduler runs both. While the module is switched
-  off, those scheduled runs refuse with `QUICKSCALE_BACKUPS_ENABLED` named; the admin action and
+  off, those scheduled runs refuse with `QS_BACKUPS_ENABLED` named; the admin action and
   `--trigger manual` runs stay available.
 - Destructive restore execution is guarded. BackupPolicy-admin restore accepts either a
   row-backed eligible artifact already present on disk or a staff-uploaded PostgreSQL custom
@@ -341,7 +346,7 @@ backup-persistence port, and the managed wiring `quickscale apply` writes
 ### What the project owns
 
 `quickscale.yml` values for the options above, the backup destination and retention policy
-operators choose, the privileged `DATABASE_URL`/`QUICKSCALE_BACKUP_DATABASE_URL` deployment
+operators choose, the privileged `DATABASE_URL`/`QS_BACKUPS_DB_URL` deployment
 secret, the external scheduler, and every project-owned app's migrations and media.
 
 ### Update-safe customizations

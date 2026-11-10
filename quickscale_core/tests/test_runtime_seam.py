@@ -88,7 +88,7 @@ class TestSeamInventory:
         assert module_enabled_setting("analytics") == "QS_ANALYTICS_ENABLED"
         assert module_enabled_setting("forms") == "QS_FORMS_ENABLED"
         assert module_enabled_setting("storage") == "QS_STORAGE_ENABLED"
-        assert module_enabled_setting("backups") == "QUICKSCALE_BACKUPS_ENABLED"
+        assert module_enabled_setting("backups") == "QS_BACKUPS_ENABLED"
 
     def test_seam_path_names_are_the_theme_surfaces(self) -> None:
         assert seam_path_names() == ("blog", "listings", "crm", "social", "analytics")

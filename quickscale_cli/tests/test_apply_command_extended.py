@@ -3754,8 +3754,8 @@ class TestStorageAndBackupsEnvExampleSync:
         updated = env_example.read_text()
         assert "AWS_ACCESS_KEY_ID=" in updated
         assert "AWS_SECRET_ACCESS_KEY=" in updated
-        assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID=" in updated
-        assert "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in updated
+        assert "QS_BACKUPS_REMOTE_ACCESS_KEY_ID=" in updated
+        assert "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in updated
 
 
 # ============================================================================

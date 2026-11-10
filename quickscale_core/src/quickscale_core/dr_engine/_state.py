@@ -158,7 +158,7 @@ def _resolve_snapshot_database_local_path(
         return Path(str(artifact.local_path))
     return (
         Path(str(snapshot.local_root_path))
-        / _primitives._SNAPSHOT_DATABASE_DIRECTORY_NAME
+        / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         / str(artifact.filename)
     )
 

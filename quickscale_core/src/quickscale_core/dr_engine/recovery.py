@@ -365,12 +365,12 @@ def _restore_execution_allowed(*, is_debug: bool = False) -> bool:
 
     When *is_debug* is *True* (the Django ``settings.DEBUG`` equivalent),
     execution is always allowed.  Otherwise the
-    ``QUICKSCALE_BACKUPS_ALLOW_RESTORE`` environment variable must be set to
+    ``QS_BACKUPS_ALLOW_RESTORE`` environment variable must be set to
     ``"true"``.
     """
     if is_debug:
         return True
-    return os.getenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "").strip().lower() == "true"
+    return os.getenv("QS_BACKUPS_ALLOW_RESTORE", "").strip().lower() == "true"
 
 
 # ---------------------------------------------------------------------------
@@ -665,7 +665,7 @@ def _execute_restore_for_resolved_source(
         ``PORT``, ``USER``, ``NAME``, ``PASSWORD``).  Required when
         *dry_run* is *False* and a PostgreSQL restore must execute.
     is_debug:
-        When *True* bypass the ``QUICKSCALE_BACKUPS_ALLOW_RESTORE``
+        When *True* bypass the ``QS_BACKUPS_ALLOW_RESTORE``
         environment-variable gate (callers should pass ``True`` only in
         local development contexts).
     pg_contract_checker:
@@ -738,7 +738,7 @@ def _execute_restore_for_resolved_source(
     if not _restore_execution_allowed(is_debug=is_debug):
         message = (
             "Restore execution is blocked outside local development until "
-            "QUICKSCALE_BACKUPS_ALLOW_RESTORE=true is set."
+            "QS_BACKUPS_ALLOW_RESTORE=true is set."
         )
         if allow_production:
             message += " --allow-production does not bypass this environment gate."

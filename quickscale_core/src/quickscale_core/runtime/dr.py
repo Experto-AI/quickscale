@@ -123,7 +123,7 @@ from quickscale_core.dr_engine.primitives import (  # noqa: F401
     _REQUIRED_POSTGRESQL_MAJOR as _REQUIRED_POSTGRESQL_MAJOR,
     _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES as _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES,
     _SNAPSHOTS_DIRECTORY_NAME as _SNAPSHOTS_DIRECTORY_NAME,
-    _SNAPSHOT_DATABASE_DIRECTORY_NAME as _SNAPSHOT_DATABASE_DIRECTORY_NAME,
+    _SNAPSHOT_DB_DIRECTORY_NAME as _SNAPSHOT_DB_DIRECTORY_NAME,
     _build_pg_dump_command as _build_pg_dump_command,
     _build_pg_restore_command as _build_pg_restore_command,
     _build_snapshot_child_descriptor as _build_snapshot_child_descriptor,

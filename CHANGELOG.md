@@ -66,6 +66,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `QS_ALLOW_BYPASSRLS` and the other core flags, and the retired `QUICKSCALE_*` and
     `RUNTIME_*` names are never read; operators re-set each variable in every deployed
     environment from the per-environment list in the Railway guide.
+  - **Backups settings and credentials use the `QS_` namespace.** The backups module reads
+    `QS_BACKUPS_*` settings and environment variables (including `QS_BACKUPS_ALLOW_RESTORE`),
+    and a leftover `QUICKSCALE_BACKUPS_*` setting refuses startup as retired. The dedicated
+    backup role reads `QS_BACKUPS_DB_URL`, and the retired `QUICKSCALE_BACKUP_DATABASE_URL`
+    and `QS_BACKUP_DATABASE_URL` spellings fail the backup instead of silently falling back to
+    `DATABASE_URL`.
   - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update` and `remove` accept
     `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and
     upgrade automation run without keystrokes.

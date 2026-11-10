@@ -129,9 +129,11 @@ def _set_privileged_backup_url(monkeypatch: pytest.MonkeyPatch) -> None:
     port = str(settings_dict.get("PORT") or "5432")
     database = str(settings_dict.get("NAME") or "")
     monkeypatch.setenv(
-        "QUICKSCALE_BACKUP_DATABASE_URL",
+        "QS_BACKUPS_DB_URL",
         f"postgresql://postgres@{host}:{port}/{database}",
     )
+    monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+    monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
 
 
 @contextmanager
@@ -149,8 +151,8 @@ def _isolated_environment(
     with override_settings(
         BASE_DIR=base_dir,
         MEDIA_ROOT=media_root,
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY=str(backup_directory),
-        QUICKSCALE_BACKUPS_TARGET_MODE="local",
+        QS_BACKUPS_LOCAL_DIRECTORY=str(backup_directory),
+        QS_BACKUPS_TARGET_MODE="local",
         STORAGES=_local_storage(media_root),
     ):
         yield base_dir, media_root, backup_directory

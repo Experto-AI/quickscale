@@ -201,12 +201,18 @@ deployment that keeps only the old names fails closed at boot.
 | both, when set | `QUICKSCALE_ALLOW_LOCAL_MEDIA` | `QS_ALLOW_LOCAL_MEDIA` |
 | both, when set | `QUICKSCALE_DEBUG` | `QS_DEBUG` |
 | both, when set | `QUICKSCALE_ENVIRONMENT` | `QS_ENVIRONMENT` |
+| both, when set | `QUICKSCALE_BACKUPS_ALLOW_RESTORE` | `QS_BACKUPS_ALLOW_RESTORE` |
+| both, when set | `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` / `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY` | `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` / `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY` |
+| both, when set | `QUICKSCALE_BACKUP_DATABASE_URL` / `QS_BACKUP_DATABASE_URL` | `QS_BACKUPS_DB_URL` |
 
 Any other deployed environment follows the same mapping. `QUICKSCALE_PRIVILEGED_COMMAND` and
 `QUICKSCALE_NON_DB_COMMAND` are one-shot inline prefixes in `predeploy.sh` and the Dockerfile, never
 persistent Railway variables, so there is nothing to re-set for them. Module settings
-(`QUICKSCALE_<MODULE>_*`) and the backups names (`QUICKSCALE_BACKUPS_*`) follow in their own slices;
-leave them until that step.
+(`QUICKSCALE_<MODULE>_*`) are re-set by their own 0.90.0 steps (`sa373-module-qs-settings` in the
+project contract). The backups names are part of this release: the retired
+`QUICKSCALE_BACKUP_DATABASE_URL` and `QS_BACKUP_DATABASE_URL` are refused rather than read, so a
+deployment left on either fails its backup instead of silently connecting with the superuser
+`DATABASE_URL` credentials.
 
 ### Module Vendor Credentials
 

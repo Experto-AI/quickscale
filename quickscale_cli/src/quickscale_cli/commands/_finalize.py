@@ -117,7 +117,7 @@ def _display_backups_next_steps(
         "  poetry run python manage.py quickscale_backups_restore --file /path/to/BACKUP_FILENAME.dump --confirm BACKUP_FILENAME.dump --dry-run"
     )
     click.echo(
-        "  export QUICKSCALE_BACKUPS_ALLOW_RESTORE=true  # Required for destructive restores outside local DEBUG"
+        "  export QS_BACKUPS_ALLOW_RESTORE=true  # Required for destructive restores outside local DEBUG"
     )
     click.echo(
         "  JSON artifacts are export-only; generated PostgreSQL projects restore only PostgreSQL 18 custom dumps."

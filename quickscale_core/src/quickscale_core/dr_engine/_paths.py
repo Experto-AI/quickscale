@@ -19,7 +19,7 @@ from quickscale_core.dr_engine.primitives import (
     _build_snapshot_child_descriptor,
     _relative_snapshot_child_path,
     _SNAPSHOTS_DIRECTORY_NAME,
-    _SNAPSHOT_DATABASE_DIRECTORY_NAME,
+    _SNAPSHOT_DB_DIRECTORY_NAME,
     _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES,
 )
 
@@ -113,12 +113,12 @@ def _build_snapshot_database_descriptor(
     """Build the authoritative dump descriptor stored on a snapshot row."""
     local_path = Path(artifact.local_path) if artifact.local_path else None
     snapshot_root = Path(snapshot.local_root_path)
-    relative_path = f"{_SNAPSHOT_DATABASE_DIRECTORY_NAME}/{artifact.filename}"
+    relative_path = f"{_SNAPSHOT_DB_DIRECTORY_NAME}/{artifact.filename}"
     if local_path is not None:
         try:
             relative_path = _relative_snapshot_child_path(snapshot_root, local_path)
         except ValueError:
-            relative_path = f"{_SNAPSHOT_DATABASE_DIRECTORY_NAME}/{artifact.filename}"
+            relative_path = f"{_SNAPSHOT_DB_DIRECTORY_NAME}/{artifact.filename}"
 
     return _build_snapshot_child_descriptor(
         kind="database_dump",

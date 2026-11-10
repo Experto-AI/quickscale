@@ -72,6 +72,7 @@
       "sa375a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the native checkbox and radio control states used by the kit partials, the pagination disabled state, and the alert description contrast fix on the secondary and accent surfaces (SA375 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa375b": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the toast region and its opaque toast surface, the htmx indicator rules used by the loading partial, and the avatar loaded/fallback states (SA375 slice b). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa376a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the form field wrapper and help-text classes used by the Django form renderer templates (SA376 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa372b": "Regenerated 2026-11-10 \u2014 backups settings and environment variables rename to QS_BACKUPS_* (SA372 slice b), with the dedicated backup URL merged into QS_BACKUPS_DB_URL and the old name refused. One fixture hash updated per affected variant: docker-compose.yml in react_default because the Compose backend environment list forwards the renamed remote-credential variables. All unrelated paths, hashes, and modes remain authoritative.",
       "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
@@ -174,7 +175,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "ee5a184a29120d1f27a9f799a64e783cc3baefe97939ddf3c31a1a39d78122f5"
+      "sha256": "71005bbd22736f2c17c5295140925c5b84422d888b889f58514fefff1d9428ae"
     },
     "frontend/.prettierignore": {
       "mode": "644",

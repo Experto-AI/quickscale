@@ -369,7 +369,7 @@ embeddable `backups` module keeps only thin Django-facing surfaces, reached thro
     calls for project-bound operations. Management commands, if retained, become
     thin wrappers over this boundary rather than the protocol itself.
 - Destructive restore stays gated; the gate becomes an explicit parameter on the
-  restore request rather than the `QUICKSCALE_BACKUPS_ALLOW_RESTORE` env var.
+  restore request rather than the `QS_BACKUPS_ALLOW_RESTORE` env var.
 
 **Invariants preserved across the split:**
 - The Backups contract rule (above) remains authoritative: PostgreSQL 18 native

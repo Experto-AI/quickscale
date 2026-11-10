@@ -807,7 +807,7 @@ class TestPlanApplyEnforcement:
         )
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config(body))
-        assert "QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME" in str(exc_info.value)
+        assert "QS_BACKUPS_REMOTE_BUCKET_NAME" in str(exc_info.value)
 
     def test_retired_option_fails_with_its_declared_message(self) -> None:
         body = "  crm:\n    default_pipeline_stages:\n      - lead\n"

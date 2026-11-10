@@ -974,7 +974,9 @@ class TestRestoreLockDirectory:
         from quickscale_core.dr_engine import _restore as restore_module
         from quickscale_core.dr_engine._connection import _resolve_backup_connection
 
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+        monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
         monkeypatch.setenv(
             "DATABASE_URL",
             "postgresql://backup_role:secret@db.internal:5432/app",
@@ -1044,7 +1046,9 @@ class TestRestoreLockDirectory:
 
         from quickscale_core.dr_engine import _restore as restore_module
 
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+        monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
         monkeypatch.setenv(
             "DATABASE_URL",
             "postgresql://backup_role:secret@db.internal:5432/app",

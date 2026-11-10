@@ -669,10 +669,10 @@ class TestPolicyProviderLoadDefault:
         assert snapshot.local_directory == backup_policy.local_directory
 
     @override_settings(
-        QUICKSCALE_BACKUPS_RETENTION_DAYS=30,
-        QUICKSCALE_BACKUPS_TARGET_MODE="private_remote",
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY=".managed/backups",
-        QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME="managed-bucket",
+        QS_BACKUPS_RETENTION_DAYS=30,
+        QS_BACKUPS_TARGET_MODE="private_remote",
+        QS_BACKUPS_LOCAL_DIRECTORY=".managed/backups",
+        QS_BACKUPS_REMOTE_BUCKET_NAME="managed-bucket",
     )
     def test_load_from_model_prefers_row_over_settings(
         self,
@@ -692,18 +692,18 @@ class TestPolicyProviderSettingsSnapshot:
     """settings_policy_snapshot behavior — the engine's settings-derived snapshot."""
 
     @override_settings(
-        QUICKSCALE_BACKUPS_RETENTION_DAYS="7",
-        QUICKSCALE_BACKUPS_NAMING_PREFIX=" app ",
-        QUICKSCALE_BACKUPS_TARGET_MODE="private_remote",
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY="backups",
-        QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME="bucket",
-        QUICKSCALE_BACKUPS_REMOTE_PREFIX="prefix",
-        QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL="endpoint",
-        QUICKSCALE_BACKUPS_REMOTE_REGION_NAME="",
-        QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR="ACCESS",
-        QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR="SECRET",
-        QUICKSCALE_BACKUPS_AUTOMATION_ENABLED=True,
-        QUICKSCALE_BACKUPS_SCHEDULE="schedule",
+        QS_BACKUPS_RETENTION_DAYS="7",
+        QS_BACKUPS_NAMING_PREFIX=" app ",
+        QS_BACKUPS_TARGET_MODE="private_remote",
+        QS_BACKUPS_LOCAL_DIRECTORY="backups",
+        QS_BACKUPS_REMOTE_BUCKET_NAME="bucket",
+        QS_BACKUPS_REMOTE_PREFIX="prefix",
+        QS_BACKUPS_REMOTE_ENDPOINT_URL="endpoint",
+        QS_BACKUPS_REMOTE_REGION_NAME="",
+        QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR="ACCESS",
+        QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR="SECRET",
+        QS_BACKUPS_AUTOMATION_ENABLED=True,
+        QS_BACKUPS_SCHEDULE="schedule",
     )
     def test_settings_snapshot_applies_module_settings_and_coercion(
         self,
@@ -725,7 +725,7 @@ class TestPolicyProviderSettingsSnapshot:
         assert result.automation_enabled is True
         assert result.schedule == "schedule"
 
-    @override_settings(QUICKSCALE_BACKUPS_RETENTION_DAYS=45)
+    @override_settings(QS_BACKUPS_RETENTION_DAYS=45)
     def test_settings_snapshot_prefers_settings_over_persisted_row(
         self,
         policy_provider: _BackupPolicyPersistenceProvider,

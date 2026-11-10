@@ -795,6 +795,43 @@ def test_sa372a_adoption_requires_the_renamed_consumers(tmp_path: Path) -> None:
     }
 
 
+def test_sa372b_adoption_requires_the_renamed_backups_wiring(
+    tmp_path: Path,
+) -> None:
+    """A project still on QUICKSCALE_BACKUPS_* cannot record the step."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa372b-backups-qs-settings"
+    )
+    wiring = tmp_path / "example" / "settings" / "modules.py"
+    wiring.parent.mkdir(parents=True)
+
+    wiring.write_text(
+        "MODULE_SETTINGS = {'QS_BACKUPS_ENABLED': True}\n", encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(
+            step, tmp_path, package="example", installed_modules=("backups",)
+        )
+    )
+
+    wiring.write_text(
+        "MODULE_SETTINGS = {'QUICKSCALE_BACKUPS_ENABLED': True}\n", encoding="utf-8"
+    )
+    assert any(
+        result.outcome == CHECK_FAILED
+        for result in check_contract_content(
+            step, tmp_path, package="example", installed_modules=("backups",)
+        )
+    )
+
+    assert all(
+        result.outcome == CHECK_NOT_APPLICABLE
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+
 def test_sa367_adoption_requires_both_social_templates(tmp_path: Path) -> None:
     """A project that adopts only one social template cannot record the step."""
     from quickscale_core.manifest.loader import load_project_contract_vintage

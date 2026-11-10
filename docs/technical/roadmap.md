@@ -106,8 +106,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─────────────────────┤      R: SA381 ─► SA383 ───────────────────────┘
-Track 3: ✓SA372 (a) ─► SA372 (b) ─► (c) ────┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA372 (b) (Track 3); SA378 (a) in progress (Track 1)
+Track 3: ✓SA372 (a) ─► ✓SA372 (b) ─► (c) ────┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
+Next ready work: SA372 (c) (Track 3); SA378 (a) in progress (Track 1)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -122,7 +122,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380–SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) |
 | 2 | SA381 → SA383 | SA381 ← SA379, SA380 | — | Blog and auth templates; no shared production files with SA372 (b) after SA373 closed |
-| 3 | SA372 (b) → (c) → SA380 → SA382 → SA384 | SA380 ← SA376 (b); SA382 ← SA379 | SA370, SA381 | Core/CLI/deploy/backups env, conventions checker, CI; starts from the merged SA373 tree |
+| 3 | SA372 (c) → SA380 → SA382 → SA384 | SA380 ← SA376 (b); SA382 ← SA379 | SA370, SA381 | Core/CLI/deploy/backups env, conventions checker, CI; starts from the merged SA373 tree |
 
 **Track states.**
 
@@ -130,10 +130,10 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA378 (a) | in progress | — | `quickscale_ui` tests | after review, serialized queue | — |
 | 2 | SA381 | no: waits on SA379, SA380 | yes | blog integration suite | after review, serialized queue | SA379, SA380 |
-| 3 | SA372 (b) | yes: SA373 (c) merged | yes | backups integration, restore drill | after review, serialized queue | — |
+| 3 | SA372 (c) | yes: SA372 (b) met | yes | conventions accept/reject controls; `make check QUIET=1` | after review, serialized queue | — |
 
-SA372 (a) and (b) own disjoint names; the module rename (SA373) is complete, so SA372 (b) starts from
-the merged tree. SA372 (c) turns enforcement on after every rename. SA370 consumes all
+SA372 (a) and (b) owned disjoint names and are complete; the module rename (SA373) is complete, so
+SA372 (c) starts from the merged tree and turns enforcement on after every rename. SA370 consumes all
 v0.90 work. SA376 (a) and SA378 (a) write only `quickscale_ui/`, which no rename touches; the rest of M2
 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
 serialize; SA379 checks what they emit. SA380 needs the new `base.html` for `qs_head`. Module steps need the partials, htmx rules and
@@ -297,11 +297,10 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 - [x] **SA374 — Move repo tooling env vars off `QS_`.**
 
 - [ ] **SA372 — Rename core, CLI, deploy and backups env vars. Tier 2-full; Track 3.**
-  **Scope:** ENV rules 1–4, no fallback reads. (a) ✓ core/CLI/deploy. (b) `QUICKSCALE_BACKUPS_*` →
-  `QS_BACKUPS_*`; `QS_BACKUP_DATABASE_URL` and `QUICKSCALE_BACKUP_DATABASE_URL` merge into
-  `QS_BACKUPS_DB_URL` with a fail-hard read; `_SNAPSHOT_DATABASE_DIRECTORY_NAME`. (c) the conventions
-  checker enforces rules 1–4 with `DATABASE_URL` as the only exception, rejects a `_QS_` read in
-  shipped `src/` and a `QS_` read in tooling, plus accept/reject controls.
+  **Scope:** ENV rules 1–4, no fallback reads. (a) ✓ core/CLI/deploy. (b) ✓ backups/DR names,
+  `QS_BACKUPS_DB_URL` merge with a fail-hard read and `_SNAPSHOT_DB_DIRECTORY_NAME`. (c) the
+  conventions checker enforces rules 1–4 with `DATABASE_URL` as the only exception, rejects a
+  `_QS_` read in shipped `src/` and a `QS_` read in tooling, plus accept/reject controls.
   **Files:** as listed per slice; their tests and docs.
   **Acceptance:** (b) backups integration and a restore drill pass.
   (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only

@@ -62,9 +62,9 @@ After SA372(a) the core, CLI and deploy reads in the next section use `QS_*`; `Q
 
 ### Direct `QS_` env reads in shipped source
 
-`QS_ALLOW_BYPASSRLS`, `QS_NON_DB_COMMAND`, `QS_PRIVILEGED_COMMAND` (generated production settings), `QS_DEBUG` (CLI), `QS_ENVIRONMENT`, `QS_RUNTIME_DB_URL` and `QUICKSCALE_BACKUPS_ALLOW_RESTORE` (`dr_engine`), and `QS_SIMULATE_MISSING_DEPS` (generated `manage.py`).
+`QS_ALLOW_BYPASSRLS`, `QS_NON_DB_COMMAND`, `QS_PRIVILEGED_COMMAND` (generated production settings), `QS_DEBUG` (CLI), `QS_ENVIRONMENT`, `QS_RUNTIME_DB_URL` and `QS_BACKUPS_ALLOW_RESTORE` (`dr_engine`), and `QS_SIMULATE_MISSING_DEPS` (generated `manage.py`).
 
-`QUICKSCALE_BACKUP_DATABASE_URL` is also read by `dr_engine/_connection.py`, through a constant, until its own slice renames it.
+`dr_engine/_connection.py` also reads `QS_BACKUPS_DB_URL` through a constant and refuses the retired `QUICKSCALE_BACKUP_DATABASE_URL` name.
 
 ## Gaps
 
@@ -76,9 +76,9 @@ The boundary is now documented and enforced: the product uses `QS_*`, repo tooli
 
 SA372(a) declares the core, CLI and deploy names in `project_contract.yml`; the conventions checker enforces the naming rules once SA372(c) lands.
 
-### G3. `QUICKSCALE_BACKUP_DATABASE_URL` near-collision (medium)
+### G3. `QUICKSCALE_BACKUP_DATABASE_URL` near-collision (resolved)
 
-It differs by one letter from the `QUICKSCALE_BACKUPS_*` family. It is an optional dedicated backup role, so a misspelling would silently fall through to `DATABASE_URL` and still work under different credentials. It appears in 11 tracked files.
+It differed by one letter from the `QUICKSCALE_BACKUPS_*` family. It is an optional dedicated backup role, so a misspelling would silently fall through to `DATABASE_URL` and still work under different credentials. SA372(b) merges it and `QS_BACKUP_DATABASE_URL` into `QS_BACKUPS_DB_URL` and refuses both retired names rather than reading them.
 
 ### G4. Unprefixed QuickScale-defined variables (resolved)
 
@@ -98,7 +98,7 @@ Rule 33 does not list CSS classes. Module stylesheets use generic names such as 
 
 ### To check: core reads a module-named variable
 
-`dr_engine/recovery.py` reads `QUICKSCALE_BACKUPS_ALLOW_RESTORE`, while rule 5 says core never names a module's settings. It may be a permitted env gate rather than a setting. It has not been assessed.
+`dr_engine/recovery.py` reads `QS_BACKUPS_ALLOW_RESTORE`, while rule 5 says core never names a module's settings. It may be a permitted env gate rather than a setting. It has not been assessed.
 
 ### Not gaps
 

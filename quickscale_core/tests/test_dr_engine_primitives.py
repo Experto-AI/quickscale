@@ -22,7 +22,7 @@ from quickscale_core.dr_engine.primitives import (
     _REQUIRED_POSTGRESQL_MAJOR,
     _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES,
     _SNAPSHOTS_DIRECTORY_NAME,
-    _SNAPSHOT_DATABASE_DIRECTORY_NAME,
+    _SNAPSHOT_DB_DIRECTORY_NAME,
     _SNAPSHOT_MEDIA_DIRECTORY_NAME,
     _SUPPORTED_BACKUP_MANIFEST_VERSIONS,
     _build_pg_dump_command,
@@ -64,7 +64,7 @@ class TestConstants:
         assert _SNAPSHOT_MEDIA_DIRECTORY_NAME == "media"
 
     def test_snapshot_database_directory_name(self) -> None:
-        assert _SNAPSHOT_DATABASE_DIRECTORY_NAME == "database"
+        assert _SNAPSHOT_DB_DIRECTORY_NAME == "database"
 
     def test_required_snapshot_sidecar_filenames(self) -> None:
         assert "media-sync-manifest.json" in _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES

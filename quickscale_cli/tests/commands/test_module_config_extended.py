@@ -1452,12 +1452,11 @@ class TestBackupsModuleConfig:
         assert config["naming_prefix"] == "db"
         assert config["target_mode"] == "local"
         assert (
-            config["remote_access_key_id_env_var"]
-            == "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
+            config["remote_access_key_id_env_var"] == "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
         )
         assert (
             config["remote_secret_access_key_env_var"]
-            == "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
+            == "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
         )
         assert config["automation_enabled"] is False
 
@@ -1597,8 +1596,8 @@ class TestBackupsModuleConfig:
                     "remote_prefix": "ops/backups",
                     "remote_endpoint_url": "https://account.r2.example.com",
                     "remote_region_name": "auto",
-                    "remote_access_key_id_env_var": "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
-                    "remote_secret_access_key_env_var": "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+                    "remote_access_key_id_env_var": "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
+                    "remote_secret_access_key_env_var": "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
                     "automation_enabled": True,
                     "schedule": "0 2 * * *",
                 }
@@ -1607,13 +1606,13 @@ class TestBackupsModuleConfig:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_BACKUPS_TARGET_MODE"] == "private_remote"
-        assert settings["QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME"] == "private-bucket"
-        assert settings["QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR"] == (
-            "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
+        assert settings["QS_BACKUPS_TARGET_MODE"] == "private_remote"
+        assert settings["QS_BACKUPS_REMOTE_BUCKET_NAME"] == "private-bucket"
+        assert settings["QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR"] == (
+            "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
         )
-        assert settings["QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR"] == (
-            "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
+        assert settings["QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR"] == (
+            "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
         )
         assert "QS_STORAGE_PUBLIC_BASE_URL" not in settings
         assert "MEDIA_URL" not in settings

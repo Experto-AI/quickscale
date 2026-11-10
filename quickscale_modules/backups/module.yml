@@ -7,14 +7,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_BACKUPS_ENABLED
+      django_setting: QS_BACKUPS_ENABLED
       description: "Enable the backups module. Off keeps the module installed with its data intact and stops its scheduled backup and retention runs."
       validation: {}
 
     retention_days:
       type: integer
       default: 14
-      django_setting: QUICKSCALE_BACKUPS_RETENTION_DAYS
+      django_setting: QS_BACKUPS_RETENTION_DAYS
       description: "Number of days backup artifacts are retained before pruning."
       validation:
         min: 1
@@ -22,7 +22,7 @@ config:
     naming_prefix:
       type: string
       default: "db"
-      django_setting: QUICKSCALE_BACKUPS_NAMING_PREFIX
+      django_setting: QS_BACKUPS_NAMING_PREFIX
       description: "Prefix used when generating backup filenames."
       validation:
         pattern: '(?s)^.*\S.*$'
@@ -30,7 +30,7 @@ config:
     target_mode:
       type: string
       default: "local"
-      django_setting: QUICKSCALE_BACKUPS_TARGET_MODE
+      django_setting: QS_BACKUPS_TARGET_MODE
       description: "Backup target mode: local or private_remote."
       validation:
         choices: ["local", "private_remote"]
@@ -38,7 +38,7 @@ config:
     local_directory:
       type: string
       default: ".quickscale/backups"
-      django_setting: QUICKSCALE_BACKUPS_LOCAL_DIRECTORY
+      django_setting: QS_BACKUPS_LOCAL_DIRECTORY
       description: "Private local directory used for stored backup artifacts."
       validation:
         pattern: '(?s)^.*\S.*$'
@@ -46,7 +46,7 @@ config:
     remote_bucket_name:
       type: string
       default: ""
-      django_setting: QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME
+      django_setting: QS_BACKUPS_REMOTE_BUCKET_NAME
       description: "Private S3-compatible bucket used when private_remote mode is enabled."
       validation:
         required_when:
@@ -55,7 +55,7 @@ config:
     remote_prefix:
       type: string
       default: "backups/private"
-      django_setting: QUICKSCALE_BACKUPS_REMOTE_PREFIX
+      django_setting: QS_BACKUPS_REMOTE_PREFIX
       description: "Object-key prefix for private remote backup artifacts."
       validation:
         pattern: '(?s)^.*\S.*$'
@@ -63,7 +63,7 @@ config:
     remote_endpoint_url:
       type: string
       default: ""
-      django_setting: QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL
+      django_setting: QS_BACKUPS_REMOTE_ENDPOINT_URL
       description: "Optional custom S3-compatible endpoint URL."
       validation:
         pattern: '^(?:https?://(?:[A-Za-z0-9.-]+|\[(?:(?:[a-fA-F0-9]{1,4}:){7}[a-fA-F0-9]{1,4}|(?:[a-fA-F0-9]{1,4}:){1,7}:|(?:[a-fA-F0-9]{1,4}:){1,6}:[a-fA-F0-9]{1,4}|(?:[a-fA-F0-9]{1,4}:){1,5}(?::[a-fA-F0-9]{1,4}){1,2}|(?:[a-fA-F0-9]{1,4}:){1,4}(?::[a-fA-F0-9]{1,4}){1,3}|(?:[a-fA-F0-9]{1,4}:){1,3}(?::[a-fA-F0-9]{1,4}){1,4}|(?:[a-fA-F0-9]{1,4}:){1,2}(?::[a-fA-F0-9]{1,4}){1,5}|[a-fA-F0-9]{1,4}:(?::[a-fA-F0-9]{1,4}){1,6}|:(?:(?::[a-fA-F0-9]{1,4}){1,7}|:)|(?:(?:[a-fA-F0-9]{1,4}:){6}|::(?:[a-fA-F0-9]{1,4}:){0,5}|(?=(?:[^:\]]*:){2,6}[^:\]]*\])[a-fA-F0-9]{1,4}(?::[a-fA-F0-9]{1,4}){0,4}::(?:[a-fA-F0-9]{1,4}:){0,4})(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]))\])(?::[0-9]+)?(?:[/?#][^\s]*)?)?$'
@@ -75,41 +75,45 @@ config:
     remote_region_name:
       type: string
       default: ""
-      django_setting: QUICKSCALE_BACKUPS_REMOTE_REGION_NAME
+      django_setting: QS_BACKUPS_REMOTE_REGION_NAME
       description: "Cloud provider region (or auto for endpoint-driven providers)."
       validation: {}
 
     remote_access_key_id_env_var:
       type: string
-      default: "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
-      django_setting: QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR
+      default: "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
+      django_setting: QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR
       description: "Environment-variable name containing the private remote access key id."
       validation:
         required_when:
           target_mode: private_remote
         pattern: '^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?:[A-Z][A-Z0-9_]*)?$'
+        excludes:
+          values: ["QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"]
 
     remote_secret_access_key_env_var:
       type: string
-      default: "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
-      django_setting: QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR
+      default: "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
+      django_setting: QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR
       description: "Environment-variable name containing the private remote secret access key."
       validation:
         required_when:
           target_mode: private_remote
         pattern: '^(?:[A-Z][A-Z0-9_]*)?$'
+        excludes:
+          values: ["QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"]
 
     automation_enabled:
       type: boolean
       default: false
-      django_setting: QUICKSCALE_BACKUPS_AUTOMATION_ENABLED
+      django_setting: QS_BACKUPS_AUTOMATION_ENABLED
       description: "Document whether cron or platform schedulers should invoke backup commands."
       validation: {}
 
     schedule:
       type: string
       default: "0 2 * * *"
-      django_setting: QUICKSCALE_BACKUPS_SCHEDULE
+      django_setting: QS_BACKUPS_SCHEDULE
       description: "Cron-like schedule documentation for command-driven backup automation."
       validation:
         required_when:
@@ -150,6 +154,56 @@ retired_options:
     Legacy config key 'remote_secret_access_key' is no longer supported. Use
     'remote_secret_access_key_env_var' to reference an environment variable
     instead.
+
+# Retired Django setting names are refused at startup with the message
+# declared here; the generic settings check reads this section.
+retired_settings:
+  QUICKSCALE_BACKUPS_ENABLED: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_ENABLED' is no longer supported. Use
+    'QS_BACKUPS_ENABLED' instead.
+  QUICKSCALE_BACKUPS_RETENTION_DAYS: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_RETENTION_DAYS' is no longer supported.
+    Use 'QS_BACKUPS_RETENTION_DAYS' instead.
+  QUICKSCALE_BACKUPS_NAMING_PREFIX: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_NAMING_PREFIX' is no longer supported.
+    Use 'QS_BACKUPS_NAMING_PREFIX' instead.
+  QUICKSCALE_BACKUPS_TARGET_MODE: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_TARGET_MODE' is no longer supported.
+    Use 'QS_BACKUPS_TARGET_MODE' instead.
+  QUICKSCALE_BACKUPS_LOCAL_DIRECTORY: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_LOCAL_DIRECTORY' is no longer
+    supported. Use 'QS_BACKUPS_LOCAL_DIRECTORY' instead.
+  QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME' is no longer
+    supported. Use 'QS_BACKUPS_REMOTE_BUCKET_NAME' instead.
+  QUICKSCALE_BACKUPS_REMOTE_PREFIX: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_PREFIX' is no longer supported.
+    Use 'QS_BACKUPS_REMOTE_PREFIX' instead.
+  QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL' is no longer
+    supported. Use 'QS_BACKUPS_REMOTE_ENDPOINT_URL' instead.
+  QUICKSCALE_BACKUPS_REMOTE_REGION_NAME: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_REGION_NAME' is no longer
+    supported. Use 'QS_BACKUPS_REMOTE_REGION_NAME' instead.
+  QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR' is no
+    longer supported. Use 'QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR' instead.
+  QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR' is no
+    longer supported. Use 'QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR'
+    instead.
+  QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID' is no longer
+    supported. Use 'QS_BACKUPS_REMOTE_ACCESS_KEY_ID' instead.
+  QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY' is no longer
+    supported. Use 'QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY' instead.
+  QUICKSCALE_BACKUPS_AUTOMATION_ENABLED: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_AUTOMATION_ENABLED' is no longer
+    supported. Use 'QS_BACKUPS_AUTOMATION_ENABLED' instead.
+  QUICKSCALE_BACKUPS_SCHEDULE: >-
+    Legacy setting 'QUICKSCALE_BACKUPS_SCHEDULE' is no longer supported. Use
+    'QS_BACKUPS_SCHEDULE' instead.
 
 derivation:
   wiring_projections:

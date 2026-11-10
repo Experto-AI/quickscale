@@ -486,9 +486,7 @@ def _resume_backup_capture(
         snapshot_root = Path(snapshot.local_root_path)
         _primitives._ensure_private_directory(snapshot_root.parent)
         _primitives._ensure_private_directory(snapshot_root)
-        database_directory = (
-            snapshot_root / _primitives._SNAPSHOT_DATABASE_DIRECTORY_NAME
-        )
+        database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         _primitives._ensure_private_directory(database_directory)
 
         backup_connection = _connection._resolve_backup_connection(
@@ -623,9 +621,7 @@ def create_backup(
         snapshot_root = _paths._build_snapshot_local_root(resolved_policy, snapshot_id)
         _primitives._ensure_private_directory(snapshot_root.parent)
         _primitives._ensure_private_directory(snapshot_root)
-        database_directory = (
-            snapshot_root / _primitives._SNAPSHOT_DATABASE_DIRECTORY_NAME
-        )
+        database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         _primitives._ensure_private_directory(database_directory)
         snapshot = _persistence.create_snapshot(
             snapshot_id=snapshot_id,

@@ -819,21 +819,21 @@ class TestRestoreExecutionAllowed:
     def test_non_debug_with_env_var(self) -> None:
         with patch.dict(
             "os.environ",
-            {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+            {"QS_BACKUPS_ALLOW_RESTORE": "true"},
         ):
             assert _restore_execution_allowed(is_debug=False) is True
 
     def test_env_var_case_insensitive(self) -> None:
         with patch.dict(
             "os.environ",
-            {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "True"},
+            {"QS_BACKUPS_ALLOW_RESTORE": "True"},
         ):
             assert _restore_execution_allowed(is_debug=False) is True
 
     def test_env_var_false_value(self) -> None:
         with patch.dict(
             "os.environ",
-            {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "false"},
+            {"QS_BACKUPS_ALLOW_RESTORE": "false"},
         ):
             assert _restore_execution_allowed(is_debug=False) is False
 
@@ -1355,7 +1355,7 @@ class TestExecuteRestoreForResolvedSource:
         # For json format without export-only and with matching checksum,
         # source validation passes but execution is blocked
         # because executable restore requires pg_dump_custom format.
-        with patch.dict("os.environ", {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"}):
+        with patch.dict("os.environ", {"QS_BACKUPS_ALLOW_RESTORE": "true"}):
             with pytest.raises(
                 BackupRestoreBlocked,
                 match="Executable restore is only supported for PostgreSQL",
@@ -1379,7 +1379,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             result = _execute_restore_for_resolved_source(
@@ -1429,7 +1429,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             with pytest.raises(
@@ -1484,7 +1484,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             result = _execute_restore_for_resolved_source(
@@ -1539,7 +1539,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             with pytest.raises(
@@ -1593,7 +1593,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             with pytest.raises(
@@ -1647,7 +1647,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             result = _execute_restore_for_resolved_source(
@@ -1698,7 +1698,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             with pytest.raises(
@@ -1737,7 +1737,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             with pytest.raises(
@@ -1780,7 +1780,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             with pytest.raises(
@@ -1820,7 +1820,7 @@ class TestExecuteRestoreForResolvedSource:
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
             patch.dict(
                 "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
             ),
         ):
             result = _execute_restore_for_resolved_source(

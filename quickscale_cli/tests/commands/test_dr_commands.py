@@ -1368,7 +1368,7 @@ def test_build_env_sync_plan_keeps_destructive_restore_gate_manual_only() -> Non
     with patch.object(
         _dr_adapter,
         "_load_source_live_variables",
-        return_value={"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+        return_value={"QS_BACKUPS_ALLOW_RESTORE": "true"},
     ):
         env_sync_plan = _dr_env_sync._build_env_sync_plan(
             context,
@@ -1376,7 +1376,7 @@ def test_build_env_sync_plan_keeps_destructive_restore_gate_manual_only() -> Non
                 "sidecar_payloads": {
                     "env-var-manifest.json": {
                         "status": "ready",
-                        "names": ["QUICKSCALE_BACKUPS_ALLOW_RESTORE"],
+                        "names": ["QS_BACKUPS_ALLOW_RESTORE"],
                     }
                 }
             },
@@ -1389,7 +1389,7 @@ def test_build_env_sync_plan_keeps_destructive_restore_gate_manual_only() -> Non
         "portable_conflicts": [],
         "manual_requirements": [
             {
-                "name": "QUICKSCALE_BACKUPS_ALLOW_RESTORE",
+                "name": "QS_BACKUPS_ALLOW_RESTORE",
                 "reason": "destructive restore gate must be set manually",
                 "target_has_value": False,
             }

@@ -251,12 +251,12 @@ VENDOR_CREDENTIAL_DEFAULTS: dict[str, dict[str, str]] = {
 QS_ENV_VAR_DEFAULT_EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "backups": {
         "remote_access_key_id_env_var": {
-            "default": "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
+            "default": "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
             "why": "backups' own private artifact store stays distinct from "
             "storage's media credentials and the ambient AWS_* provider chain",
         },
         "remote_secret_access_key_env_var": {
-            "default": "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+            "default": "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
             "why": "backups' own private artifact store stays distinct from "
             "storage's media credentials and the ambient AWS_* provider chain",
         },

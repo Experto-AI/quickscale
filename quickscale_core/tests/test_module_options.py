@@ -47,7 +47,7 @@ class TestGetEnvVarPortability:
         assert cat == ENV_VAR_PORTABILITY_MANUAL
 
     def test_restore_gate_is_manual(self) -> None:
-        cat, _ = get_env_var_portability("QUICKSCALE_BACKUPS_ALLOW_RESTORE")
+        cat, _ = get_env_var_portability("QS_BACKUPS_ALLOW_RESTORE")
         assert cat == ENV_VAR_PORTABILITY_MANUAL
         assert "destructive" in _
 

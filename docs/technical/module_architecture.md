@@ -141,7 +141,7 @@ files.
 - ✅ Scheduled execution is command-driven only (`manage.py quickscale_backups_create
   --trigger scheduled`, or an equivalent platform cron job)
 - ✅ Dump and restore run under a privileged PostgreSQL connection —
-  `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated backup role is configured,
+  `QS_BACKUPS_DB_URL` when a dedicated backup role is configured,
   otherwise `DATABASE_URL` — never the restricted runtime role; the engine refuses
   a `NOBYPASSRLS` role
 - ✅ Capture MUST refuse while the database has an unapplied migration, so the

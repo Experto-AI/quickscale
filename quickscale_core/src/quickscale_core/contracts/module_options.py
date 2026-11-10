@@ -254,16 +254,13 @@ ENV_VAR_PORTABILITY_IGNORED: Final[str] = "ignored"
 def _is_manual_only_restore_gate(normalized_name: str) -> bool:
     """Return whether a normalised env-var name is a destructive restore gate.
 
-    The backups module exposes a small set of ``QUICKSCALE_BACKUPS_*_ALLOW_*``
+    The backups module exposes a small set of ``QS_BACKUPS_*_ALLOW_*``
     variables that gate destructive operations. The DR sync planner must
     always require the operator to set these manually on the target, even
     if the name otherwise looks portable, so a destructive flag cannot
     silently ride along with a routine env-var promotion.
     """
-    return normalized_name in {
-        "QUICKSCALE_BACKUPS_ALLOW_RESTORE",
-        "QS_BACKUPS_ALLOW_RESTORE",
-    } or (
+    return normalized_name == "QS_BACKUPS_ALLOW_RESTORE" or (
         normalized_name.startswith(("QUICKSCALE_", "QS_"))
         and "ALLOW" in normalized_name
         and "RESTORE" in normalized_name

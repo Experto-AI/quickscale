@@ -1177,7 +1177,7 @@ class TestCallerParityPassEagerSurface:
             "_RELEASE_METADATA_FILENAME",
             "_REQUIRED_POSTGRESQL_MAJOR",
             "_REQUIRED_SNAPSHOT_SIDECAR_FILENAMES",
-            "_SNAPSHOT_DATABASE_DIRECTORY_NAME",
+            "_SNAPSHOT_DB_DIRECTORY_NAME",
             "_SNAPSHOTS_DIRECTORY_NAME",
             "ArtifactLike",
             "BackupConfigurationError",

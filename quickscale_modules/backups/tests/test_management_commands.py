@@ -522,7 +522,7 @@ def test_backups_pin_command_dry_run_json_serializes_the_preview() -> None:
 
 def test_backups_create_refuses_scheduled_runs_when_disabled(settings) -> None:
     """Rule 1 (D3): a module switched off runs none of its scheduled jobs."""
-    settings.QUICKSCALE_BACKUPS_ENABLED = False
+    settings.QS_BACKUPS_ENABLED = False
 
     with pytest.raises(CommandError, match="scheduled runs do not run"):
         call_command(
@@ -536,7 +536,7 @@ def test_backups_create_refuses_scheduled_runs_when_disabled(settings) -> None:
 
 def test_backups_create_keeps_manual_runs_when_disabled(settings) -> None:
     """Operator invocations stay available while off, like the retained admin."""
-    settings.QUICKSCALE_BACKUPS_ENABLED = False
+    settings.QS_BACKUPS_ENABLED = False
     report = {
         "snapshot_id": "snap-manual",
         "status": "ready",
@@ -562,7 +562,7 @@ def test_backups_create_keeps_manual_runs_when_disabled(settings) -> None:
 
 def test_backups_prune_refuses_scheduled_runs_when_disabled(settings) -> None:
     """Rule 1 (D3): a scheduled prune refuses while the module is off."""
-    settings.QUICKSCALE_BACKUPS_ENABLED = False
+    settings.QS_BACKUPS_ENABLED = False
 
     with pytest.raises(CommandError, match="scheduled runs do not run"):
         call_command(
@@ -576,7 +576,7 @@ def test_backups_prune_refuses_scheduled_runs_when_disabled(settings) -> None:
 
 def test_backups_prune_keeps_admin_runs_when_disabled(settings) -> None:
     """The retained admin action keeps working while the module is off."""
-    settings.QUICKSCALE_BACKUPS_ENABLED = False
+    settings.QS_BACKUPS_ENABLED = False
     mock_prune = MagicMock(return_value={"deleted_count": 0})
 
     with patch.dict(
@@ -596,7 +596,7 @@ def test_backups_prune_keeps_admin_runs_when_disabled(settings) -> None:
 
 def test_backups_prune_keeps_manual_runs_when_disabled(settings) -> None:
     """An explicit operator run stays available while the module is off."""
-    settings.QUICKSCALE_BACKUPS_ENABLED = False
+    settings.QS_BACKUPS_ENABLED = False
     mock_prune = MagicMock(return_value={"deleted_count": 0})
 
     with patch.dict(
