@@ -67,7 +67,7 @@ references identify source findings, not evidence that their proposed checks hav
 | Terminal outcomes | coherence `deploy-cancellation-exit-code`, `command-failure-exit-contract` | Terminal declines and operational errors exit nonzero; completed/no-op exits 0; usage errors 2. |
 | Naming scope this release | [naming plan](../planning/naming-conventions.md) | v0.90 ships the guard harness (SA371) and the env-var rename (SA372, SA373). Package and label slices N2–N8 wait for the migration release. |
 | Migration freeze (MIG) | naming plan § migration freeze | Re-freeze at the migration release: one new `0001_initial` per module under its `qs_` label; downstream sites move by a tested operator script or backup and restore. No edits to frozen files. |
-| Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo tooling keeps `_QS_*` (2026-11-07). |
+| Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
 with required adoption steps in its owning task, preserving user edits and lockstep consumers. Do not
@@ -92,7 +92,8 @@ scope, sizing, write ownership and acceptance.
 | SA371 | Stem-agnostic convention guard harness (naming N1) | 3 | — | Required |
 | SA372 | Core, CLI, deploy and backups env-var rename | 3 | SA371, SA367 | Required |
 | SA373 | Module settings env-var rename | 2 | SA371 | Required |
-| SA370 | Verify and document the combined release | 1 | SA365, SA367, SA371, SA372, SA373 | Required |
+| SA374 | Repo tooling env vars to make variables or `_QS_*` (naming N10) | 3 | SA371 | Required |
+| SA370 | Verify and document the combined release | 1 | SA365, SA367, SA371, SA372, SA373, SA374 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -103,7 +104,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          O                   P
 Track 1: SA365 ─► SA367 ─► SA370 (release close)
 Track 2:          SA373 (a) ─► (b) ─► (c) ──────┐
-Track 3: SA371 ─► SA372 (a) ─► (b) ─────────────┴─► SA372 (c)
+Track 3: SA371 ─► SA374 ─► SA372 (a) ─► (b) ────┴─► SA372 (c)
 Next ready work: SA371 (Track 3); SA365 is in delivery on wt-track1
 ```
 
@@ -120,7 +121,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|
 | 1 | SA365 (in delivery) → SA367 → SA370 | SA370 ← all tickets | SA372 | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
 | 2 | SA373 (a) → (b) → (c) | SA373 ← SA371 | SA372 (c) | Module packages, READMEs, `module.yml` env declarations |
-| 3 | SA371 → SA372 (a) → (b) → (c) | SA372 (a) ← SA367; SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after SA367 |
+| 3 | SA371 → SA374 → SA372 (a) → (b) → (c) | SA372 (a) ← SA367; SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after SA367 |
 
 **Track states.**
 
@@ -148,12 +149,13 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA371 | naming N1: stem-agnostic guards | 2-full | 3 | — | O |
 | SA372 (a) | ENV: core/CLI/deploy names, `RUNTIME_*` | 2-full | 3 | SA371, SA367 | P |
 | SA372 (b) | ENV: backups/DR names, `QS_BACKUPS_DB_URL` merge | 2-full | 3 | SA372 (a) | P |
-| SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373 | P |
+| SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373, SA374 | P |
+| SA374 | naming N10: tooling env vars | 2-fast | 3 | SA371 | O |
 | SA373 (a–c) | ENV: module `QS_<MODULE>_*` settings | 2-full | 2 | SA371 | O–P |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA365, SA367, SA371, SA372, SA373 | P |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA365, SA367, SA371–SA374 | P |
 
 SA367 consumes SA365's Tailwind 4 build and tokens. SA371's guards accept either stem, so both renames
-build on it. SA372 (a) edits generator env templates, so it follows SA367. SA372 (c) turns enforcement on
+build on it. SA372 (a) edits generator env templates, so it follows SA367. SA374 frees the `QS_` namespace that tooling shares today. SA372 (c) turns enforcement on
 only after every rename has landed. SA370 consumes all. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -251,22 +253,32 @@ a finding closes after its last slice, not its first.
   `repository_layout.md`. **Acceptance:** `make check-module-conventions` and `make check-gate-suites`
   pass with both stems; reject controls still fire. **Dependencies:** none. why → naming N1
 
+- [ ] **SA374 — Move repo tooling env vars off `QS_`. Tier 2-fast; Track 3.**
+  **Scope:** naming N10: make/linter knobs (`QS_JOBS`, `QS_CI_PARALLEL`, `QS_PYLINT_*`…) become make
+  variables or `pyproject.toml` settings; other tooling names become `_QS_*` (`QS_E2E_*` → `_QS_E2E_*`,
+  `QS_DRILL_DATABASE_URL` → `_QS_DRILL_DB_URL`, `QS_BACKUPS_DB_HOST` → `_QS_BACKUPS_DB_HOST`); drop the
+  ticket number from `QS_SA142_TIMING_ACCEPTANCE`. `QS_SKIP_POETRY_LOCK` stays (product read).
+  **Files:** `Makefile`, `scripts/`, `.github/workflows/`, test conftests, `gate_registry.json`, docs.
+  **Acceptance:** `make check-gate-suites` and `make check QUIET=1` pass; `git grep` finds no `QS_` read
+  in repo tooling except `QS_SKIP_POETRY_LOCK`. **Dependencies:** SA371. why → naming N10
+
 - [ ] **SA372 — Rename core, CLI, deploy and backups env vars. Tier 2-full; Track 3.**
   **Scope:** ENV rules 1–4, no fallback reads. (a) `RUNTIME_DATABASE_URL` → `QS_RUNTIME_DB_URL`,
-  `RUNTIME_DB_ROLE`/`_PASSWORD` → `QS_RUNTIME_DB_*`, `QS_DRILL_DATABASE_URL` → `QS_DRILL_DB_URL`,
+  `RUNTIME_DB_ROLE`/`_PASSWORD` → `QS_RUNTIME_DB_*`,
   `QUICKSCALE_NON_DB_COMMAND` → `QS_NON_DB_COMMAND`, every other core/CLI/generated `QUICKSCALE_*`
   (swept, not listed) and the matching constants (`DATABASE_NAMES`, `DATABASE_MODULES`,
   `NON_DB_FALLBACK_DATABASE_URL`, `*_ENV_VAR`), across `runtime/settings.py`, `dr_engine`, the CLI deploy
   producer, `start.sh`/`predeploy.sh`, generator env templates and CI. (b) `QUICKSCALE_BACKUPS_*` →
   `QS_BACKUPS_*`; `QS_BACKUP_DATABASE_URL` and `QUICKSCALE_BACKUP_DATABASE_URL` merge into
   `QS_BACKUPS_DB_URL` with a fail-hard read; `_SNAPSHOT_DATABASE_DIRECTORY_NAME`. (c) the conventions
-  checker enforces rules 1–4 with `DATABASE_URL` as the only exception, plus accept/reject controls.
+  checker enforces rules 1–4 with `DATABASE_URL` as the only exception, rejects a `_QS_` read in
+  shipped `src/` and a `QS_` read in tooling, plus accept/reject controls.
   **Files:** as listed per slice; their tests and docs.
   **Acceptance:** (a) ships a per-environment list of Railway variables to re-set; generated
   deploy posture and fresh generate+boot pass. (b) backups integration and a restore drill pass.
   (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only
   `DATABASE_URL` and history docs; `make check QUIET=1` passes; vintage gate assessed with adoption steps.
-  **Dependencies:** SA371; (a) after SA367; (c) after SA373.
+  **Dependencies:** SA371; (a) after SA367; (c) after SA373 and SA374.
   **Sizing:** mechanical rename split by owner; the Railway update is an operator gate at release.
   why → naming ENV
 
@@ -290,7 +302,7 @@ in generated projects.
 | bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked);
-N1 is SA371 and the env renames in N9, N13, N14 and each module slice are SA372/SA373. Unchanged: product packages,
+N1 is SA371, N10 is SA374, and the env renames in N9, N13, N14 and each module slice are SA372/SA373. Unchanged: product packages,
 the `quickscale` CLI, `quickscale.yml`, distribution names, the `quickscale_modules/` workspace, `QS_SKIP_POETRY_LOCK`, `__QS_ENV__`; SPA retirement and `frontend_resources` stay with steps 11–14.
 
 | Slice | Scope and files | Depends on | Tier | Rollback and checks |
@@ -302,7 +314,6 @@ the `quickscale` CLI, `quickscale.yml`, distribution names, the `quickscale_modu
 | N6 | `blog` + `listings`: package, label, constraints, 4 migrations, RLS targets, `django_migrations`, content types, permissions, templates/static, namespaces, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, `pg_policies` 22/44 parity, downstream parity. |
 | N7 | `crm` + `forms`: package, label, constraints, 3 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance, downstream parity. |
 | N8 | `billing` + `social`: package, label, constraints, 3 migrations, RLS targets, `django_migrations`, content types, permissions, provider keys, templates, settings. | N3 | 2-full | Pre-release backup restore; module integration, RLS conformance, downstream parity. |
-| N10 | Repo tooling: `QS_*` to make variables or `_QS_*`; remove the ticket number from `QS_SA142_TIMING_ACCEPTANCE`. | N3–N8, SA372 | 2-fast | Revert; `gate_registry.json`, `make check-gate-suites`, `make check QUIET=1`. |
 | N11 | Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin; serialize with SA365. | SA371 | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
 | N12 | Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make ci-e2e`. |
 | N13 | Backup archives: restore maps or refuses pre-rename table names. | N3–N8 | 2-full | Refusal keeps the old restore path; backups integration, restore drill, downstream archive probe. |
