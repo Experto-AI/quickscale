@@ -659,7 +659,12 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
         not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
     ):
         raise ManifestError(f"'{label}.sha256' must be a 64-character hex digest")
-    return ContentCheckTarget(path=path, contains=contains, sha256=sha256)
+    optional = raw_target.get("optional", False)
+    if not isinstance(optional, bool):
+        raise ManifestError(f"'{label}.optional' must be a boolean")
+    return ContentCheckTarget(
+        path=path, contains=contains, sha256=sha256, optional=optional
+    )
 
 
 def _parse_contract_content_check(

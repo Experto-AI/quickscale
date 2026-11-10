@@ -182,7 +182,7 @@ class TestNotifySubmission:
             "quickscale_modules_forms._email.send_notification",
             recording_send,
         )
-        with override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False):
+        with override_settings(QS_NOTIFICATIONS_ENABLED=False):
             with django_capture_on_commit_callbacks(execute=True):
                 status = notify_submission(submission)
 
@@ -198,14 +198,14 @@ class TestNotifySubmission:
         """Rule 43: a failing is_enabled() question is not swallowed by preparation."""
 
         def failing_enabled():
-            raise AttributeError("QUICKSCALE_NOTIFICATIONS_ENABLED")
+            raise AttributeError("QS_NOTIFICATIONS_ENABLED")
 
         monkeypatch.setattr(
             "quickscale_modules_forms._email.is_enabled",
             failing_enabled,
         )
 
-        with pytest.raises(AttributeError, match="QUICKSCALE_NOTIFICATIONS_ENABLED"):
+        with pytest.raises(AttributeError, match="QS_NOTIFICATIONS_ENABLED"):
             notify_submission(submission)
 
     def test_subject_without_name_field(

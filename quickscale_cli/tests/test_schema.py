@@ -456,12 +456,12 @@ modules:
             (
                 "publishable_key_env_var",
                 '"stripe-publishable-key"',
-                "QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR",
+                "QS_BILLING_PUBLISHABLE_KEY_ENV_VAR",
             ),
             (
                 "currency",
                 '"credits"',
-                "QUICKSCALE_BILLING_CURRENCY",
+                "QS_BILLING_CURRENCY",
             ),
         ],
     )

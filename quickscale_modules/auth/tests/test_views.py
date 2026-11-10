@@ -884,7 +884,7 @@ class TestAccountDeleteView:
                 stripe_subscription_id="sub_disabled_billing_account_delete",
             )
 
-        with override_settings(QUICKSCALE_BILLING_ENABLED=False):
+        with override_settings(QS_BILLING_ENABLED=False):
             response = authenticated_client.post(
                 reverse("quickscale_auth:account_delete")
             )
@@ -919,7 +919,7 @@ class TestAccountDeleteView:
             role=OrgRole.OWNER,
         )
 
-        with override_settings(QUICKSCALE_BILLING_ENABLED=False):
+        with override_settings(QS_BILLING_ENABLED=False):
             response = authenticated_client.post(
                 reverse("quickscale_auth:account_delete")
             )

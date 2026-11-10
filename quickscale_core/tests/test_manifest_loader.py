@@ -3869,6 +3869,13 @@ class TestLoadProjectContractVintage:
                 "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      targets:\n"
+                "        - path: x\n          contains: y\n          optional: 'yes'\n",
+                "optional",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
                 "        - path: x\n          contains: y\n          sha256: z\n",
                 "exactly one",
             ),

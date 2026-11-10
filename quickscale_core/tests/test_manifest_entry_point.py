@@ -759,7 +759,7 @@ class TestRegisteredAdapterPaths:
         spec = build_manifest_wiring_spec("social", {}, project_package="myproject")
         assert isinstance(spec, ModuleWiringSpec)
         assert spec.apps == ("quickscale_modules_social",)
-        assert "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED" in spec.settings
+        assert "QS_SOCIAL_LINK_TREE_ENABLED" in spec.settings
         assert len(spec.managed_files) == 3
 
     def test_social_adapter_requires_project_package(self) -> None:
@@ -828,7 +828,7 @@ class TestRegisteredAdapterPaths:
             (
                 "notifications",
                 {"default_tags": []},
-                "QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS",
+                "QS_NOTIFICATIONS_DEFAULT_TAGS",
                 [],
             ),
         ],
@@ -857,7 +857,7 @@ class TestRegisteredAdapterPaths:
                 "social", {"provider_allowlist": []}, project_package="myapp"
             )
         message = str(exc_info.value)
-        assert "QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST" in message
+        assert "QS_SOCIAL_PROVIDER_ALLOWLIST" in message
         assert "modules.social.provider_allowlist" in message
 
 
@@ -934,11 +934,11 @@ class TestManagedAdapterProvenance:
             )
             # Verify module-specific keys are present.
             if name == "social":
-                assert "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED" in spec.settings
+                assert "QS_SOCIAL_LINK_TREE_ENABLED" in spec.settings
                 assert len(spec.managed_files) == 3
             elif name == "billing":
                 assert "quickscale_modules_billing" in spec.apps
-                assert "QUICKSCALE_BILLING_ENABLED" in spec.settings
+                assert "QS_BILLING_ENABLED" in spec.settings
             elif name == "crm":
                 assert "quickscale_modules_crm" in spec.apps
                 assert "QUICKSCALE_CRM_DEALS_PER_PAGE" in spec.settings

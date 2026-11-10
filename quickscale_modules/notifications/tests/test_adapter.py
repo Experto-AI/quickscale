@@ -70,7 +70,7 @@ def test_live_resend_delivery_sets_email_settings() -> None:
     # base settings template .
     assert spec.settings["ANYMAIL"] == {
         "RESEND_API_KEY": "__QS_ENV__:OPS_RESEND_API_KEY",
-        "WEBHOOK_SECRET": "__QS_ENV__:QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+        "WEBHOOK_SECRET": "__QS_ENV__:QS_NOTIFICATIONS_WEBHOOK_SECRET",
         "RESEND_SENDER_DOMAIN": "mg.example.com",
     }
 
@@ -93,12 +93,11 @@ def test_adapter_projects_secret_settings_from_env_var_names() -> None:
     spec = _notifications_manifest_adapter({})
 
     assert (
-        spec.settings["QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY"]
-        == "__QS_ENV__:RESEND_API_KEY"
+        spec.settings["QS_NOTIFICATIONS_RESEND_API_KEY"] == "__QS_ENV__:RESEND_API_KEY"
     )
     assert (
-        spec.settings["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"]
-        == "__QS_ENV__:QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
+        spec.settings["QS_NOTIFICATIONS_WEBHOOK_SECRET"]
+        == "__QS_ENV__:QS_NOTIFICATIONS_WEBHOOK_SECRET"
     )
 
 
@@ -113,14 +112,14 @@ def test_adapter_projects_configured_resend_key_env_var_name() -> None:
     )
 
     assert (
-        spec.settings["QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY"]
+        spec.settings["QS_NOTIFICATIONS_RESEND_API_KEY"]
         == "__QS_ENV__:OPS_RESEND_API_KEY"
     )
 
 
 def test_null_reply_to_email_is_refused() -> None:
     """A null option value is refused as the wrong raw type, never coerced."""
-    with pytest.raises(ManifestError, match="QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL"):
+    with pytest.raises(ManifestError, match="QS_NOTIFICATIONS_REPLY_TO_EMAIL"):
         _notifications_manifest_adapter({"reply_to_email": None})
 
 

@@ -47,33 +47,33 @@ def test_organization_cache_keys_cover_bare_and_org_partitioned_keys() -> None:
     ("overrides", "message"),
     [
         (
-            {"QUICKSCALE_SOCIAL_LINK_TREE_ENABLED": "sometimes"},
-            r"QUICKSCALE_SOCIAL_LINK_TREE_ENABLED.*must be a boolean",
+            {"QS_SOCIAL_LINK_TREE_ENABLED": "sometimes"},
+            r"QS_SOCIAL_LINK_TREE_ENABLED.*must be a boolean",
         ),
         (
-            {"QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE": 0},
-            r"QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE.*must be >= 1",
+            {"QS_SOCIAL_EMBEDS_PER_PAGE": 0},
+            r"QS_SOCIAL_EMBEDS_PER_PAGE.*must be >= 1",
         ),
         (
-            {"QUICKSCALE_SOCIAL_LAYOUT_VARIANT": "mosaic"},
-            r"QUICKSCALE_SOCIAL_LAYOUT_VARIANT.*must be one of: list, cards, grid",
+            {"QS_SOCIAL_LAYOUT_VARIANT": "mosaic"},
+            r"QS_SOCIAL_LAYOUT_VARIANT.*must be one of: list, cards, grid",
         ),
         (
-            {"QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST": []},
-            r"QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST.*cannot be empty",
+            {"QS_SOCIAL_PROVIDER_ALLOWLIST": []},
+            r"QS_SOCIAL_PROVIDER_ALLOWLIST.*cannot be empty",
         ),
         (
-            {"QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST": ["youtube", "mastodon"]},
+            {"QS_SOCIAL_PROVIDER_ALLOWLIST": ["youtube", "mastodon"]},
             r"contains unsupported values: mastodon",
         ),
         (
-            {"QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST": ["linkedin"]},
+            {"QS_SOCIAL_PROVIDER_ALLOWLIST": ["linkedin"]},
             r"must include one of: tiktok, youtube",
         ),
         (
             {
-                "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED": False,
-                "QUICKSCALE_SOCIAL_EMBEDS_ENABLED": False,
+                "QS_SOCIAL_LINK_TREE_ENABLED": False,
+                "QS_SOCIAL_EMBEDS_ENABLED": False,
             },
             r"is required",
         ),

@@ -173,6 +173,13 @@ def _check_target(
     try:
         data = resolved.read_bytes()
     except FileNotFoundError:
+        if target.optional:
+            return ContentCheckResult(
+                step_id=step.id,
+                path=relative_path,
+                outcome=CHECK_NOT_APPLICABLE,
+                contains=contains,
+            )
         return ContentCheckResult(
             step_id=step.id,
             path=relative_path,
@@ -240,7 +247,9 @@ def check_contract_content(
     Returns one result per declared target, in declaration order, so a
     multi-target check reports each file that still fails.  A step without a
     check fails with one result, and a check whose ``requires_modules`` are
-    not installed returns one not-applicable result instead of failing.
+    not installed returns one not-applicable result instead of failing.  An
+    ``optional`` target that is absent also returns not-applicable; a present
+    optional target is checked like any other.
     """
     check = step.content_check
     if check is None or not check.targets:

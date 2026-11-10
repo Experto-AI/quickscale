@@ -48,6 +48,8 @@ from django.urls import (
 )
 from django.views.generic import TemplateView
 
+from quickscale_core.runtime.seam import module_enabled_setting
+
 __all__ = [
     "ManagedURLPattern",
     "compose_managed_urlpatterns",
@@ -147,10 +149,10 @@ def compose_managed_urlpatterns(
 
 #: The template-visible URL table: one entry per module whose named routes
 #: the Django-rendered shell links, as ``(module, anonymous route,
-#: authenticated route)``.  The module's enabled setting
-#: (``QUICKSCALE_<MODULE>_ENABLED``) gates the value exactly the way the
-#: React seam gates its module flags, so a module that is absent or switched
-#: off yields ``None``.  The routes are named, never literal paths: the
+#: authenticated route)``.  The module's manifest-declared enabled setting
+#: gates the value exactly the way the React seam gates its module flags, so a
+#: module that is absent or switched off yields ``None``.  The routes are
+#: named, never literal paths: the
 #: module owns its URLs (rule 41).  This is the theme seam's server-side
 #: route knowledge (rule 37's listed exception), the sibling of
 #: ``runtime/seam._SEAM_MODULE_PATHS``.
@@ -167,7 +169,7 @@ def _template_module_url(
     request: HttpRequest,
 ) -> str | None:
     """Resolve one module's template URL for the request's authentication."""
-    if not getattr(settings, f"QUICKSCALE_{module.upper()}_ENABLED", False):
+    if not getattr(settings, module_enabled_setting(module), False):
         return None
     user = getattr(request, "user", None)
     if user is None or not getattr(user, "is_authenticated", False):

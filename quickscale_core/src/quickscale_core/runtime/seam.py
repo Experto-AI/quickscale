@@ -3,7 +3,7 @@
 Module Conventions rule 31: the theme's ``index.html`` and its public social
 pages report modules from the shipped module inventory, so the seam carries a
 key for every shipped module — ``true`` only while the module is installed and
-its ``QUICKSCALE_<MODULE>_ENABLED`` setting is on — a ``modulePaths`` entry per
+its manifest-declared enabled setting is on — a ``modulePaths`` entry per
 path-bearing module whose named route resolves at request time, never a mount
 literal, and a ``moduleDocumentPaths`` entry per module-owned server-rendered
 document the theme's launcher pages link to.  Rule 41: the seam carries each API-bearing module's base in
@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from quickscale_core.contracts.module_catalog import MODULE_CATALOG
@@ -56,6 +57,7 @@ __all__ = [
     "render_seam_declaration",
     "render_seam_hooks",
     "render_seam_key_manifest",
+    "module_enabled_setting",
     "seam_api_path_names",
     "seam_document_path_names",
     "seam_module_api_paths",
@@ -107,12 +109,26 @@ _SEAM_MODULE_PATHS: tuple[tuple[str, tuple[SeamRoute, ...]], ...] = (
     (
         "social",
         (
-            SeamRoute("social-link-tree", "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED"),
-            SeamRoute("social-embeds", "QUICKSCALE_SOCIAL_EMBEDS_ENABLED"),
+            SeamRoute("social-link-tree", "QS_SOCIAL_LINK_TREE_ENABLED"),
+            SeamRoute("social-embeds", "QS_SOCIAL_EMBEDS_ENABLED"),
         ),
     ),
     ("analytics", (SeamRoute("quickscale_analytics:dashboard"),)),
 )
+
+
+@lru_cache(maxsize=None)
+def module_enabled_setting(module_name: str) -> str:
+    """Return the manifest-declared enabled setting name for *module_name*.
+
+    The module's manifest is the one home of its setting names, so a rename
+    needs no second edit here and a not-yet-renamed module keeps its current
+    spelling.  Loading is cached because the seam resolves the shipped set on
+    every request.  A module without a declared enabled option is a manifest
+    defect and fails hard with ``KeyError`` instead of inventing a name.
+    """
+    manifest = _load_contract_manifest(module_name)
+    return manifest.get_django_settings_mapping()["enabled"]
 
 
 def seam_modules() -> tuple[SeamModule, ...]:
@@ -128,7 +144,7 @@ def seam_modules() -> tuple[SeamModule, ...]:
         SeamModule(
             name=entry.name,
             app_label=f"quickscale_modules_{entry.name}",
-            enabled_setting=f"QUICKSCALE_{entry.name.upper()}_ENABLED",
+            enabled_setting=module_enabled_setting(entry.name),
         )
         for entry in MODULE_CATALOG
         if entry.name not in _NON_SEAM_MODULES
@@ -234,9 +250,7 @@ def seam_module_document_paths(
     resolved: dict[str, str] = {}
     for name, module, routes in _SEAM_DOCUMENT_PATHS:
         installed = f"quickscale_modules_{module}" in installed_apps
-        enabled = bool(
-            getattr(settings_obj, f"QUICKSCALE_{module.upper()}_ENABLED", False)
-        )
+        enabled = bool(getattr(settings_obj, module_enabled_setting(module), False))
         if installed and enabled:
             resolved[name] = reverse_func(_applicable_route(routes, settings_obj))
         else:
@@ -294,9 +308,7 @@ def seam_module_api_paths(
     resolved: dict[str, str] = {}
     for module, route, endpoint_suffix in _SEAM_MODULE_API_PATHS:
         installed = f"quickscale_modules_{module}" in installed_apps
-        enabled = bool(
-            getattr(settings_obj, f"QUICKSCALE_{module.upper()}_ENABLED", False)
-        )
+        enabled = bool(getattr(settings_obj, module_enabled_setting(module), False))
         if installed and enabled:
             resolved[module] = _api_base_from_path(
                 reverse_func(route), module, endpoint_suffix

@@ -124,24 +124,22 @@ CACHES = {
     }
 }
 
-QUICKSCALE_NOTIFICATIONS_ENABLED = True
-QUICKSCALE_NOTIFICATIONS_PROVIDER = "resend"
-QUICKSCALE_NOTIFICATIONS_SENDER_NAME = "QuickScale"
-QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"
-QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL = "support@example.com"
-QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
-QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "RESEND_API_KEY"
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = (
-    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
-)
-QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY = "test-resend-api-key"
+QS_NOTIFICATIONS_ENABLED = True
+QS_NOTIFICATIONS_PROVIDER = "resend"
+QS_NOTIFICATIONS_SENDER_NAME = "QuickScale"
+QS_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"
+QS_NOTIFICATIONS_REPLY_TO_EMAIL = "support@example.com"
+QS_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
+QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "RESEND_API_KEY"
+QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = "QS_NOTIFICATIONS_WEBHOOK_SECRET"
+QS_NOTIFICATIONS_RESEND_API_KEY = "test-resend-api-key"
 # Synthetic, non-secret fixture for the Svix-shaped webhook signing secret:
 # base64 of sixteen literal "a" bytes. The human-readable variant previously
 # here (base64 of "test-webhook-secret") tripped the gate's generic-api-key
 # entropy rule as a false positive.
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS = ["quickscale", "transactional"]
-QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS = [
+QS_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
+QS_NOTIFICATIONS_DEFAULT_TAGS = ["quickscale", "transactional"]
+QS_NOTIFICATIONS_ALLOWED_TAGS = [
     "quickscale",
     "transactional",
     "notifications",
@@ -150,7 +148,7 @@ QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS = [
     "ops",
     "testing",
 ]
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 300
+QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 300
 
 _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
 MODULE_SETTINGS_SCHEMA = module_settings_schema(

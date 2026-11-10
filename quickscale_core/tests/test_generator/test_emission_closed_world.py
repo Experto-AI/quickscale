@@ -737,7 +737,7 @@ def test_operations_guide_detector_rejects_a_module_operations_value() -> None:
 
 def test_operations_guide_detector_rejects_a_module_ci_value() -> None:
     assert _operations_guide_violations(
-        "Set QUICKSCALE_BILLING_WEBHOOK_SECRET before enabling billing.\n"
+        "Set QS_BILLING_WEBHOOK_SECRET before enabling billing.\n"
     )
     assert _operations_guide_violations("Stripe CI key: sk_test_ci\n")
 

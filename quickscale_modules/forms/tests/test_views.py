@@ -636,7 +636,7 @@ class TestFormSubmitAPIView:
                 value="Alice",
             ).exists()
 
-    @override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False)
+    @override_settings(QS_NOTIFICATIONS_ENABLED=False)
     def test_submission_persists_when_notifications_disabled(
         self,
         api_client,

@@ -20,6 +20,7 @@ from quickscale_core.contracts.adoption_checks import (
     recorded_content_check_failures,
     satisfied_package_step_ids,
 )
+from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.manifest.schema import (
     ContentCheckTarget,
     ContractContentCheck,
@@ -401,6 +402,86 @@ def test_a_multi_target_check_passes_only_when_every_target_verifies(
 
     assert failing[0].outcome == CHECK_PASSED
     assert failing[1].outcome == CHECK_FAILED
+
+
+def test_an_absent_optional_target_proves_nothing_to_migrate(tmp_path: Path) -> None:
+    """A user-owned page a project never emitted is skipped, not failed."""
+    (tmp_path / "base.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="base.html", contains="settings.QS_SOCIAL_ENABLED"),
+            ContentCheckTarget(
+                path="social/link_tree.html",
+                contains="settings.QS_SOCIAL_ENABLED",
+                optional=True,
+            ),
+        )
+    )
+
+    results = check_contract_content(_step(check=check), tmp_path, package="example")
+
+    assert [result.outcome for result in results] == [
+        CHECK_PASSED,
+        CHECK_NOT_APPLICABLE,
+    ]
+    assert all(result.passed for result in results)
+
+
+def test_a_present_optional_target_is_still_checked(tmp_path: Path) -> None:
+    """Optionality skips absence only; a stale present page still fails."""
+    (tmp_path / "base.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    (tmp_path / "social").mkdir()
+    (tmp_path / "social" / "link_tree.html").write_text(
+        "settings.QUICKSCALE_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="base.html", contains="settings.QS_SOCIAL_ENABLED"),
+            ContentCheckTarget(
+                path="social/link_tree.html",
+                contains="settings.QS_SOCIAL_ENABLED",
+                optional=True,
+            ),
+        )
+    )
+
+    failures = failed_content_checks((_step(check=check),), tmp_path, package="example")
+
+    assert [(failure.path, failure.reason) for failure in failures] == [
+        ("social/link_tree.html", "target does not contain the declared text")
+    ]
+
+
+def test_sa373_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:
+    """Adopting base.html alone cannot certify the current social pages."""
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa373-module-qs-settings"
+    )
+    (tmp_path / "templates" / "social").mkdir(parents=True)
+    (tmp_path / "templates" / "base.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social" / "link_tree.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    stale_page = tmp_path / "templates" / "social" / "embeds.html"
+    stale_page.write_text("settings.QUICKSCALE_SOCIAL_ENABLED\n", encoding="utf-8")
+
+    failures = failed_content_checks((step,), tmp_path, package=None)
+
+    assert [failure.path for failure in failures] == ["templates/social/embeds.html"]
+
+    stale_page.unlink()
+    assert failed_content_checks((step,), tmp_path, package=None) == ()
+
+    stale_page.write_text("settings.QS_SOCIAL_ENABLED\n", encoding="utf-8")
+    assert failed_content_checks((step,), tmp_path, package=None) == ()
 
 
 def test_a_multi_target_check_names_each_failing_target(tmp_path: Path) -> None:

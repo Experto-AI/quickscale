@@ -2274,7 +2274,7 @@ class TestUpdateCommand:
         package_dir = tmp_path / "example" / "settings"
         package_dir.mkdir(parents=True)
         (package_dir / "modules.py").write_text(
-            "QUICKSCALE_BILLING_SECRET_KEY = ''\n", encoding="utf-8"
+            "QS_BILLING_SECRET_KEY = ''\n", encoding="utf-8"
         )
         (tmp_path / "quickscale-operations.md").write_text(
             "checkout.session.async_payment_succeeded\n", encoding="utf-8"

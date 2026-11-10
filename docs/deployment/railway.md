@@ -190,8 +190,8 @@ step) until the credential is present on the service:
 
 | Module | Variables |
 |--------|-----------|
-| `billing` | `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `QUICKSCALE_BILLING_WEBHOOK_SECRET` |
-| `notifications` | `RESEND_API_KEY`, `QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET` |
+| `billing` | `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `QS_BILLING_WEBHOOK_SECRET` |
+| `notifications` | `RESEND_API_KEY`, `QS_NOTIFICATIONS_WEBHOOK_SECRET` |
 | `analytics` | `POSTHOG_API_KEY` |
 
 Set each value through stdin so it never appears in process arguments, for example:

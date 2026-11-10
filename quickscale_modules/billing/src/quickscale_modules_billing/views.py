@@ -113,15 +113,15 @@ def _format_price_cents(cents: int, currency: str) -> str:
 
 
 class _TransactionPagination(PlainListPagination):
-    """Transactions page size driven by QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE."""
+    """Transactions page size driven by QS_BILLING_TRANSACTIONS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE"
+    page_size_setting = "QS_BILLING_TRANSACTIONS_PER_PAGE"
 
 
 class _PlanPagination(PlainListPagination):
-    """Plan catalog page size driven by QUICKSCALE_BILLING_PLANS_PER_PAGE."""
+    """Plan catalog page size driven by QS_BILLING_PLANS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_BILLING_PLANS_PER_PAGE"
+    page_size_setting = "QS_BILLING_PLANS_PER_PAGE"
 
 
 class _BillingAPIView(APIView):

@@ -7,14 +7,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_NOTIFICATIONS_ENABLED
+      django_setting: QS_NOTIFICATIONS_ENABLED
       description: "Enable the notifications module runtime. Safe local backends remain valid when live delivery is not configured."
       validation: {}
 
     provider:
       type: string
       default: "resend"
-      django_setting: QUICKSCALE_NOTIFICATIONS_PROVIDER
+      django_setting: QS_NOTIFICATIONS_PROVIDER
       description: "Transactional email provider backing the notifications runtime."
       validation:
         not_empty: true
@@ -23,7 +23,7 @@ config:
     sender_name:
       type: string
       default: "QuickScale"
-      django_setting: QUICKSCALE_NOTIFICATIONS_SENDER_NAME
+      django_setting: QS_NOTIFICATIONS_SENDER_NAME
       description: "Display name used for outbound transactional email."
       validation:
         not_empty: true
@@ -31,7 +31,7 @@ config:
     sender_email:
       type: string
       default: "noreply@example.com"
-      django_setting: QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL
+      django_setting: QS_NOTIFICATIONS_SENDER_EMAIL
       description: "Authoritative sender email address used for outbound transactional email. The default placeholder must be overridden before live delivery is configured."
       validation:
         not_empty: true
@@ -45,7 +45,7 @@ config:
     reply_to_email:
       type: string
       default: ""
-      django_setting: QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL
+      django_setting: QS_NOTIFICATIONS_REPLY_TO_EMAIL
       description: "Optional reply-to email address for transactional messages."
       validation:
         pattern: '^(?:[^@\s]+@[^@\s]+\.[^@\s]+)?$'
@@ -53,7 +53,7 @@ config:
     resend_domain:
       type: string
       default: ""
-      django_setting: QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN
+      django_setting: QS_NOTIFICATIONS_RESEND_DOMAIN
       description: "Verified Resend sending domain for operational visibility."
       validation:
         pattern: '^(?:|(?!\.)(?!.*\.$)[A-Za-z0-9.-]*\.[A-Za-z0-9.-]*)$'
@@ -61,7 +61,7 @@ config:
     resend_api_key_env_var:
       type: string
       default: "RESEND_API_KEY"
-      django_setting: QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR
+      django_setting: QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR
       description: "Environment-variable name containing the Resend API key."
       validation:
         pattern: '^(?:[A-Z][A-Z0-9_]*)?$'
@@ -71,16 +71,18 @@ config:
 
     webhook_secret_env_var:
       type: string
-      default: "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
-      django_setting: QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR
+      default: "QS_NOTIFICATIONS_WEBHOOK_SECRET"
+      django_setting: QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR
       description: "Environment-variable name containing the Resend Svix webhook signing secret."
       validation:
         pattern: '^(?:[A-Z][A-Z0-9_]*)?$'
+        excludes:
+          values: ["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"]
 
     default_tags:
       type: list
       default: ["quickscale", "transactional"]
-      django_setting: QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS
+      django_setting: QS_NOTIFICATIONS_DEFAULT_TAGS
       description: "Provider-visible default tags from the approved non-sensitive allowlist."
       validation:
         subset_of: allowed_tags
@@ -88,7 +90,7 @@ config:
     allowed_tags:
       type: list
       default: ["quickscale", "transactional", "notifications", "auth", "forms", "ops", "testing"]
-      django_setting: QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS
+      django_setting: QS_NOTIFICATIONS_ALLOWED_TAGS
       description: "Tiny non-sensitive allowlist for provider-visible tags."
       validation:
         not_empty: true
@@ -96,7 +98,7 @@ config:
     webhook_ttl_seconds:
       type: integer
       default: 300
-      django_setting: QUICKSCALE_NOTIFICATIONS_WEBHOOK_TTL_SECONDS
+      django_setting: QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS
       description: "Maximum accepted webhook timestamp skew in seconds."
       validation:
         min: 1
@@ -139,6 +141,49 @@ retired_options:
   webhook_secret: >-
     Legacy config key 'webhook_secret' is no longer supported. Use
     'webhook_secret_env_var' to reference an environment variable instead.
+
+# Retired Django setting names are refused at startup with the message
+# declared here; the generic settings check reads this section.
+retired_settings:
+  QUICKSCALE_NOTIFICATIONS_ENABLED: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_ENABLED' is no longer supported.
+    Use 'QS_NOTIFICATIONS_ENABLED' instead.
+  QUICKSCALE_NOTIFICATIONS_PROVIDER: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_PROVIDER' is no longer supported.
+    Use 'QS_NOTIFICATIONS_PROVIDER' instead.
+  QUICKSCALE_NOTIFICATIONS_SENDER_NAME: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_SENDER_NAME' is no longer
+    supported. Use 'QS_NOTIFICATIONS_SENDER_NAME' instead.
+  QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL' is no longer
+    supported. Use 'QS_NOTIFICATIONS_SENDER_EMAIL' instead.
+  QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL' is no longer
+    supported. Use 'QS_NOTIFICATIONS_REPLY_TO_EMAIL' instead.
+  QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN' is no longer
+    supported. Use 'QS_NOTIFICATIONS_RESEND_DOMAIN' instead.
+  QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR' is no
+    longer supported. Use 'QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR' instead.
+  QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR' is no
+    longer supported. Use 'QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR' instead.
+  QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS' is no longer
+    supported. Use 'QS_NOTIFICATIONS_DEFAULT_TAGS' instead.
+  QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS' is no longer
+    supported. Use 'QS_NOTIFICATIONS_ALLOWED_TAGS' instead.
+  QUICKSCALE_NOTIFICATIONS_WEBHOOK_TTL_SECONDS: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_WEBHOOK_TTL_SECONDS' is no longer
+    supported. Use 'QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS' instead.
+  QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY' is no longer
+    supported. Use 'QS_NOTIFICATIONS_RESEND_API_KEY' instead.
+  QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET: >-
+    Legacy setting 'QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET' is no longer
+    supported. Use 'QS_NOTIFICATIONS_WEBHOOK_SECRET' instead.
 
 derivation:
   wiring_projections:

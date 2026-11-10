@@ -547,12 +547,12 @@ def organization_cache_keys(organization_id: object) -> tuple[str, ...]:
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_SOCIAL_ENABLED``.
+    """Return whether the module is enabled by ``QS_SOCIAL_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_SOCIAL_ENABLED)
+    return bool(settings.QS_SOCIAL_ENABLED)
 
 
 # ``invalidate_social_cache()`` intentionally stays out of ``__all__``: it only

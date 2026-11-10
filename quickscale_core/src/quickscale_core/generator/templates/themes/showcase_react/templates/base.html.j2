@@ -108,11 +108,11 @@
         <a href="/" class="qs-topbar-brand">{%endraw%}{{ project_name }}{%raw%}</a>
         <div class="qs-topbar-nav">
             <a href="/" class="qs-topbar-link">App</a>
-            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QUICKSCALE_SOCIAL_ENABLED and settings.QUICKSCALE_SOCIAL_LINK_TREE_ENABLED %}
-            <a href="{{ settings.QUICKSCALE_SOCIAL_LINK_TREE_PATH }}" class="qs-topbar-link">Social</a>
+            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED and settings.QS_SOCIAL_LINK_TREE_ENABLED %}
+            <a href="{{ settings.QS_SOCIAL_LINK_TREE_PATH }}" class="qs-topbar-link">Social</a>
             {% endif %}
-            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QUICKSCALE_SOCIAL_ENABLED and settings.QUICKSCALE_SOCIAL_EMBEDS_ENABLED %}
-            <a href="{{ settings.QUICKSCALE_SOCIAL_EMBEDS_PATH }}" class="qs-topbar-link">Embeds</a>
+            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED and settings.QS_SOCIAL_EMBEDS_ENABLED %}
+            <a href="{{ settings.QS_SOCIAL_EMBEDS_PATH }}" class="qs-topbar-link">Embeds</a>
             {% endif %}
         </div>
     </nav>
