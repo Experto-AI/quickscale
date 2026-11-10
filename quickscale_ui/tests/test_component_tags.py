@@ -35,6 +35,7 @@ class FakeMessage:
 ALL_COMPONENTS = """
 {% load qs_ui %}
 {% qs_alert variant="info" %}{% qs_alert_title %}Title{% endqs_alert_title %}{% qs_alert_description %}Description{% endqs_alert_description %}{% endqs_alert %}
+{% qs_icon "check" %}
 {% qs_label for_id="id_field" %}Label{% endqs_label %}
 {% qs_input id="id_field" name="field" %}
 {% qs_textarea name="body" rows=2 %}Body{% endqs_textarea %}

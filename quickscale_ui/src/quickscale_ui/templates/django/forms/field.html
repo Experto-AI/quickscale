@@ -1,0 +1,15 @@
+{% if field.is_hidden %}{{ field }}{% elif field.use_fieldset %}<fieldset class="qs-field"{% if field.aria_describedby %} aria-describedby="{{ field.aria_describedby }}"{% endif %}>
+  {% if field.label %}<legend class="qs-label">{{ field.label }}</legend>{% endif %}
+  {{ field }}
+  {{ field.errors }}
+  {% if field.help_text %}<div class="qs-field-help"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text|safe }}</div>{% endif %}
+</fieldset>{% elif field.field.widget.input_type == "checkbox" %}<div class="qs-field">
+  <label class="qs-checkbox-field"><span class="qs-checkbox-control">{{ field }}{% include "quickscale_ui/forms/checkbox_indicator.html" %}</span> {{ field.label }}</label>
+  {{ field.errors }}
+  {% if field.help_text %}<div class="qs-field-help"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text|safe }}</div>{% endif %}
+</div>{% else %}<div class="qs-field">
+  {% if field.label %}<label class="qs-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{% endif %}
+  {{ field }}
+  {{ field.errors }}
+  {% if field.help_text %}<div class="qs-field-help"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text|safe }}</div>{% endif %}
+</div>{% endif %}

@@ -8,6 +8,7 @@ The library covers the kit v1 component set: button, badge, card, alert,
 input, select, textarea, checkbox, radio, pagination, header, footer and the
 flash-message region; the interactive widgets (dialog, dropdown, tabs, toast);
 and the app set (table, empty state, loading indicator, avatar, breadcrumb).
+It also inlines the vendored Lucide icon set through ``{% qs_icon %}``.
 Widgets express state through Radix's attributes (``data-state``,
 ``aria-selected``, …); their keyboard behavior lives in the kit's Alpine
 components.
@@ -20,7 +21,9 @@ import re
 import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from html import escape
+from pathlib import Path
 from typing import Any, Final
 
 from django import template
@@ -121,6 +124,7 @@ COMPONENT_CONTRACTS: Final[tuple[ComponentContract, ...]] = (
     ),
     ComponentContract("input", "input"),
     ComponentContract("label", "label"),
+    ComponentContract("field", "field", parts=("help",)),
     ComponentContract("select", "select"),
     ComponentContract("textarea", "textarea"),
     ComponentContract(
@@ -191,6 +195,10 @@ _CONTRACTS_BY_COMPONENT: Final[dict[str, ComponentContract]] = {
 _VARIANT_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 _ATTRIBUTE_NAME = re.compile(r"^(?:hx|x)-[A-Za-z0-9_.:-]+$")
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+_ICON_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_ICON_BODY = re.compile(r"<svg\b[^>]*>(?P<body>.*)</svg>", re.DOTALL)
+_ICON_VIEWBOX = re.compile(r'viewBox="([^"]*)"')
+ICON_DIR: Final[Path] = Path(__file__).resolve().parent.parent / "icons"
 _DROPDOWN_IDS = itertools.count(1)
 _DIALOG_IDS = itertools.count(1)
 
@@ -384,6 +392,54 @@ def _classes(*names: str) -> str:
 def _render(template_name: str, **context: Any) -> SafeString:
     """Render a kit partial around already validated context."""
     return mark_safe(render_to_string(template_name, context))  # noqa: S308 - autoescaped template
+
+
+@lru_cache(maxsize=1)
+def vendored_icons() -> frozenset[str]:
+    """Return the icon names vendored from ``lucide-static``."""
+    return frozenset(path.stem for path in ICON_DIR.glob("*.svg"))
+
+
+@register.simple_tag
+def qs_icon(
+    name: str,
+    size: Any = 24,
+    label: str = "",
+    stroke_width: Any = 2,
+) -> SafeString:
+    """Inline one vendored Lucide icon on ``currentColor``.
+
+    ``size`` sets both the width and the height, ``stroke_width`` the line
+    weight, and ``label`` turns the icon into a named image; without a label
+    the icon is decorative and hidden from assistive technology.  An unknown
+    name is a template error, never an empty placeholder.
+    """
+    icon_name = str(name)
+    if not _ICON_NAME.fullmatch(icon_name) or icon_name not in vendored_icons():
+        raise TemplateSyntaxError(
+            f"qs_icon: unknown icon {icon_name!r}; expected a vendored Lucide icon name"
+        )
+    icon_size = _positive_int(size, tag="qs_icon", parameter="size") or "24"
+    stroke = _positive_int(stroke_width, tag="qs_icon", parameter="stroke_width") or "2"
+    source = (ICON_DIR / f"{icon_name}.svg").read_text(encoding="utf-8")
+    body = _ICON_BODY.search(source)
+    view_box = _ICON_VIEWBOX.search(source)
+    if body is None or view_box is None:
+        raise TemplateSyntaxError(f"qs_icon: vendored icon {icon_name!r} is malformed")
+    accessibility = (
+        f'role="img" aria-label="{escape(str(label).strip(), quote=True)}"'
+        if str(label).strip()
+        else 'aria-hidden="true" focusable="false"'
+    )
+    markup = (
+        f'<svg class="qs-icon" xmlns="http://www.w3.org/2000/svg" '
+        f'width="{icon_size}" height="{icon_size}" '
+        f'viewBox="{escape(view_box.group(1), quote=True)}" fill="none" '
+        f'stroke="currentColor" stroke-width="{stroke}" '
+        f'stroke-linecap="round" stroke-linejoin="round" {accessibility}>'
+        f"{body.group('body').strip()}</svg>"
+    )
+    return mark_safe(markup)  # noqa: S308 - vendored file, values escaped
 
 
 @register.simple_block_tag

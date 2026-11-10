@@ -1,0 +1,1 @@
+{% if widget.wrap_label %}<label class="qs-checkbox-field"><span class="qs-checkbox-control">{% include "django/forms/widgets/input.html" %}{% include "quickscale_ui/forms/checkbox_indicator.html" %}</span> {{ widget.label }}</label>{% else %}{% include "django/forms/widgets/input.html" %}{% endif %}

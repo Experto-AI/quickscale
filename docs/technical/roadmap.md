@@ -111,7 +111,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: SA376 (a) ─► SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: SA373 ✓ (a) ─► ✓ (b) ─► (c) ┤      R: SA381 ─► SA383 ───────────────────────┘
 Track 3: SA372 (a) ─► (b) ─► (c) ──┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA376 (a) (Track 1), SA373 (c) (Track 2) and SA372 (Track 3), in parallel
+Next ready work: SA378 (a) (Track 1), SA373 (c) (Track 2) and SA372 (Track 3), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -132,7 +132,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA376 (a) | yes: no dependencies | yes | `quickscale_ui` suite | after review, serialized queue; yields to SA370 once SA372 and SA373 merge | — |
+| 1 | SA378 (a) | yes: SA376 (a) met | yes | `quickscale_ui` suite | after review, serialized queue; yields to SA370 once SA372 and SA373 merge | — |
 | 2 | SA373 (c) | yes: SA373 (b) met | yes | module suites, conventions check | after review, serialized queue | — |
 | 3 | SA372 (a) | yes | yes | generated deploy posture and fresh generate+boot | after review, serialized queue | — |
 
@@ -234,7 +234,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [x] **SA375 — Build the kit partials.**
 
 - [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
-  **Scope:** (a) library only, no generated file: `FORM_RENDERER` field templates on the partials
+  **Scope:** (a) ✓ library only, no generated file: `FORM_RENDERER` field templates on the partials
   (allauth included) and `{% qs_icon %}` with Lucide SVGs vendored from `lucide-static`.
   (b) `base.html` with named blocks and project-owned nav, no module slots, header/main/alert
   partials instead of the inline `<style>`; the generated settings set `FORM_RENDERER`. SPA pages

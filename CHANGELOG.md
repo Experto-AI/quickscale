@@ -42,6 +42,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the kit classes, with Radix state attributes and WAI-ARIA keyboard behavior;
     `QS_UI_EXTRA_VARIANTS` adds project-declared variants that a sync test checks against the
     stylesheets.
+  - **Django forms render on the kit classes.** Setting
+    `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
+    `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
+    `{% qs_icon %}` inlines the vendored Lucide icon set on `currentColor` and rejects an unknown
+    name.
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.
