@@ -40,11 +40,11 @@ INSTALLED_APPS = [
     "quickscale_modules_blog",
 ]
 
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 MIDDLEWARE = [
     "quickscale_core.runtime.settings.ClientIdentityMiddleware",
@@ -98,14 +98,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 
 # Blog module required settings (fail-hard defaults)
-QUICKSCALE_BLOG_ENABLED = True
-QUICKSCALE_BLOG_RSS_ENABLED = True
-QUICKSCALE_BLOG_API_RATE_LIMIT = "5/hour"
-QUICKSCALE_BLOG_POSTS_PER_PAGE = 10
-QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
-QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH = 4096
-QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT = 4096
-QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS = ["PNG", "JPEG", "WEBP", "GIF"]
+QS_BLOG_ENABLED = True
+QS_BLOG_RSS_ENABLED = True
+QS_BLOG_API_RATE_LIMIT = "5/hour"
+QS_BLOG_POSTS_PER_PAGE = 10
+QS_BLOG_API_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+QS_BLOG_API_UPLOAD_MAX_WIDTH = 4096
+QS_BLOG_API_UPLOAD_MAX_HEIGHT = 4096
+QS_BLOG_API_ALLOWED_IMAGE_FORMATS = ["PNG", "JPEG", "WEBP", "GIF"]
 
 # Rule 3: storage's declared settings, so installing it here satisfies both
 # its generic settings check and the rule 35 vendor check.
@@ -152,7 +152,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "1200/hour",
         "user": "3000/hour",
-        "quickscale_blog_api": QUICKSCALE_BLOG_API_RATE_LIMIT,
+        "quickscale_blog_api": QS_BLOG_API_RATE_LIMIT,
     },
     "EXCEPTION_HANDLER": "quickscale_core.runtime.conventions.exception_handler",
 }

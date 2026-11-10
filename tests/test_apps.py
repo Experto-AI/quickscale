@@ -1,7 +1,7 @@
 """Tests for blog AppConfig startup behavior.
 
 Fail-hard blog module settings: ``AppConfig.ready()`` must raise
-``ImproperlyConfigured`` when ``QUICKSCALE_BLOG_RSS_ENABLED`` or ``MEDIA_URL`` is
+``ImproperlyConfigured`` when ``QS_BLOG_RSS_ENABLED`` or ``MEDIA_URL`` is
 missing.
 """
 
@@ -99,7 +99,7 @@ def test_media_url_check_is_skipped_when_disabled(settings: Any) -> None:
     """Rule 1 (D3): a switched-off blog does not require MEDIA_URL."""
     from quickscale_modules_blog.checks import check_media_url
 
-    settings.QUICKSCALE_BLOG_ENABLED = False
+    settings.QS_BLOG_ENABLED = False
     settings.MEDIA_URL = "/"
     assert check_media_url() == []
 
@@ -118,8 +118,8 @@ def test_app_config_ready_is_safe_to_call() -> None:
 def test_ready_raises_improperly_configured_when_blog_enable_rss_missing(
     settings: Any,
 ) -> None:
-    """Missing QUICKSCALE_BLOG_RSS_ENABLED must raise at startup."""
-    del settings.QUICKSCALE_BLOG_RSS_ENABLED
+    """Missing QS_BLOG_RSS_ENABLED must raise at startup."""
+    del settings.QS_BLOG_RSS_ENABLED
 
     config = QuickscaleBlogConfig(
         "quickscale_modules_blog",
@@ -128,7 +128,7 @@ def test_ready_raises_improperly_configured_when_blog_enable_rss_missing(
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_BLOG_RSS_ENABLED",
+        match="QS_BLOG_RSS_ENABLED",
     ):
         config.ready()
 
@@ -168,7 +168,7 @@ def test_ready_raises_improperly_configured_when_retired_setting_present(
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_BLOG_POSTS_PER_PAGE",
+        match="QS_BLOG_POSTS_PER_PAGE",
     ):
         config.ready()
 
@@ -199,11 +199,11 @@ def test_missing_rss_setting_fails_check_migrate_and_runserver(settings: Any) ->
     from django.core.management.base import SystemCheckError
     from django.core.management.commands import migrate, runserver
 
-    del settings.QUICKSCALE_BLOG_RSS_ENABLED
+    del settings.QS_BLOG_RSS_ENABLED
 
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_BLOG_RSS_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_BLOG_RSS_ENABLED"):
         call_command("check")
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_BLOG_RSS_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_BLOG_RSS_ENABLED"):
         migrate.Command().check()
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_BLOG_RSS_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_BLOG_RSS_ENABLED"):
         runserver.Command().check()

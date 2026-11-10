@@ -274,7 +274,7 @@ class PostListView(BlogPublicReadMixin, ListView):
     def get_paginate_by(self, queryset):  # type: ignore[no-untyped-def]
         """Return the project's declared posts-per-page value (rule 3)."""
         del queryset
-        return settings.QUICKSCALE_BLOG_POSTS_PER_PAGE
+        return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
         """Return only published posts, ordered by publish date"""
@@ -318,7 +318,7 @@ class CategoryListView(BlogPublicReadMixin, ListView):
     def get_paginate_by(self, queryset):  # type: ignore[no-untyped-def]
         """Return the project's declared posts-per-page value (rule 3)."""
         del queryset
-        return settings.QUICKSCALE_BLOG_POSTS_PER_PAGE
+        return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
         """Return published posts in the specified category"""
@@ -349,7 +349,7 @@ class TagListView(BlogPublicReadMixin, ListView):
     def get_paginate_by(self, queryset):  # type: ignore[no-untyped-def]
         """Return the project's declared posts-per-page value (rule 3)."""
         del queryset
-        return settings.QUICKSCALE_BLOG_POSTS_PER_PAGE
+        return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
         """Return published posts with the specified tag"""

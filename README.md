@@ -26,14 +26,14 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_BLOG_ENABLED` | Mount the module's pages, API, and RSS routes. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
-| `posts_per_page` | integer | `10` | `QUICKSCALE_BLOG_POSTS_PER_PAGE` | Number of posts per page. |
-| `api_rate_limit` | string | `5/hour` | `QUICKSCALE_BLOG_API_RATE_LIMIT` | Throttle rate for the blog API, keyed per authenticated user. Format: `<count>/<period>`. |
-| `rss_enabled` | boolean | `true` | `QUICKSCALE_BLOG_RSS_ENABLED` | Enable the RSS route at runtime. |
-| `api_upload_max_bytes` | integer | `10485760` | `QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES` | Maximum accepted media-upload size in bytes. |
-| `api_upload_max_width` | integer | `4096` | `QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH` | Maximum accepted media-upload image width in pixels. |
-| `api_upload_max_height` | integer | `4096` | `QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT` | Maximum accepted media-upload image height in pixels. |
-| `api_allowed_image_formats` | list | `["PNG", "JPEG", "WEBP", "GIF"]` | `QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS` | Image formats accepted by the media-upload API. |
+| `enabled` | boolean | `true` | `QS_BLOG_ENABLED` | Mount the module's pages, API, and RSS routes. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
+| `posts_per_page` | integer | `10` | `QS_BLOG_POSTS_PER_PAGE` | Number of posts per page. |
+| `api_rate_limit` | string | `5/hour` | `QS_BLOG_API_RATE_LIMIT` | Throttle rate for the blog API, keyed per authenticated user. Format: `<count>/<period>`. |
+| `rss_enabled` | boolean | `true` | `QS_BLOG_RSS_ENABLED` | Enable the RSS route at runtime. |
+| `api_upload_max_bytes` | integer | `10485760` | `QS_BLOG_API_UPLOAD_MAX_BYTES` | Maximum accepted media-upload size in bytes. |
+| `api_upload_max_width` | integer | `4096` | `QS_BLOG_API_UPLOAD_MAX_WIDTH` | Maximum accepted media-upload image width in pixels. |
+| `api_upload_max_height` | integer | `4096` | `QS_BLOG_API_UPLOAD_MAX_HEIGHT` | Maximum accepted media-upload image height in pixels. |
+| `api_allowed_image_formats` | list | `["PNG", "JPEG", "WEBP", "GIF"]` | `QS_BLOG_API_ALLOWED_IMAGE_FORMATS` | Image formats accepted by the media-upload API. |
 
 Additional Django settings configure the editor and the shared error shape. The staff-guarded
 Markdownx editor mount and its `MARKDOWNX_*` globals belong to the storage module (the one shared
@@ -47,7 +47,7 @@ from quickscale_core.runtime.settings import compose_rest_framework
 REST_FRAMEWORK = compose_rest_framework(
     {
         "DEFAULT_THROTTLE_RATES": {
-            "quickscale_blog_api": QUICKSCALE_BLOG_API_RATE_LIMIT,
+            "quickscale_blog_api": QS_BLOG_API_RATE_LIMIT,
         },
     },
     use_x_forwarded_for=USE_X_FORWARDED_FOR,
@@ -77,10 +77,10 @@ The two-step automation flow is:
 
 Both endpoints accept a member session with CSRF and authorize by the active organization's
 role (minimum role: `member`; a `viewer` is refused); the DRF throttle (`quickscale_blog_api`, its
-rate from `QUICKSCALE_BLOG_API_RATE_LIMIT`) applies after authentication and permissions. Media upload
+rate from `QS_BLOG_API_RATE_LIMIT`) applies after authentication and permissions. Media upload
 accepts `multipart/form-data` with `file` (required), `alt`, and `kind`
-(`inline`, `featured`, or `general`), and enforces `QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES`, the allowed
-image formats, `QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH`, and `QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT`. Publish accepts
+(`inline`, `featured`, or `general`), and enforces `QS_BLOG_API_UPLOAD_MAX_BYTES`, the allowed
+image formats, `QS_BLOG_API_UPLOAD_MAX_WIDTH`, and `QS_BLOG_API_UPLOAD_MAX_HEIGHT`. Publish accepts
 `application/json` with `title` and `content` (required), and optional `excerpt`,
 `category_slug`, `tags`, `featured_image_id`, and `featured_image_alt`. The publish response
 returns the post `id`, `slug`, `url`, and `status`.
@@ -91,7 +91,7 @@ former bearer-token scheme (`BLOG_API_TOKENS`) is removed.
 
 ### RSS feed
 
-The default `blog/feed/` route exists only when `QUICKSCALE_BLOG_RSS_ENABLED` is true; it publishes the
+The default `blog/feed/` route exists only when `QS_BLOG_RSS_ENABLED` is true; it publishes the
 latest 20 published posts with full metadata.
 
 ## URLs
@@ -105,7 +105,7 @@ module's routes are:
 | `quickscale_blog:post_detail` | `blog/post/<slug>/` | Post detail |
 | `quickscale_blog:category_list` | `blog/category/<slug>/` | Posts by category |
 | `quickscale_blog:tag_list` | `blog/tag/<slug>/` | Posts by tag |
-| `quickscale_blog:feed` | `blog/feed/` | RSS feed when `QUICKSCALE_BLOG_RSS_ENABLED` is true |
+| `quickscale_blog:feed` | `blog/feed/` | RSS feed when `QS_BLOG_RSS_ENABLED` is true |
 | `quickscale_blog:api_upload_media` | `blog/api/media/` | Member-role image upload for the automation API |
 | `quickscale_blog:api_publish_post` | `blog/api/publish/` | Member-role publish endpoint for Markdown posts |
 
@@ -134,7 +134,7 @@ A manual installation embeds the orgs baseline first, then adds `rest_framework`
 `quickscale_modules_orgs`, `quickscale_modules_storage`, and `quickscale_modules_blog` to
 `INSTALLED_APPS`, adds
 `quickscale_modules_orgs.middleware.TenantMiddleware` after the session and authentication
-middleware, sets the required `MEDIA_URL` (non-trivial) and `QUICKSCALE_BLOG_RSS_ENABLED` settings,
+middleware, sets the required `MEDIA_URL` (non-trivial) and `QS_BLOG_RSS_ENABLED` settings,
 relies on storage's shared staff-guarded Markdownx editor mount, and composes DRF through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler, core's
 default throttle classes, the proxy state, and the `quickscale_blog_api` throttle rate shown
@@ -196,7 +196,7 @@ template.
 Subclass `Post` (a proxy model works when no extra columns are needed) and register the
 subclass in the admin with `MarkdownxModelAdmin`. Subclass
 `quickscale_modules_blog.feeds.LatestPostsFeed`, override its `title`, `description`, or
-`items()`, and mount it at `blog/feed/` under the `QUICKSCALE_BLOG_RSS_ENABLED` gate.
+`items()`, and mount it at `blog/feed/` under the `QS_BLOG_RSS_ENABLED` gate.
 `BlogMediaAssetImageField`'s import path is a stability promise. The automation API contract is
 documented under Public surface.
 

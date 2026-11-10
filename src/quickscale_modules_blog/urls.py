@@ -20,7 +20,7 @@ def _blog_rss_enabled() -> bool:
     ``AppConfig.ready()`` ensures this setting is always present
     — no fallback default.
     """
-    value = settings.QUICKSCALE_BLOG_RSS_ENABLED
+    value = settings.QS_BLOG_RSS_ENABLED
     if isinstance(value, bool):
         return value
     if isinstance(value, str):

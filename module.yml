@@ -10,14 +10,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_BLOG_ENABLED
+      django_setting: QS_BLOG_ENABLED
       description: "Enable the blog module. Off keeps the module installed with its data intact and mounts none of its public URLs."
       validation: {}
 
     posts_per_page:
       type: integer
       default: 10
-      django_setting: QUICKSCALE_BLOG_POSTS_PER_PAGE
+      django_setting: QS_BLOG_POSTS_PER_PAGE
       description: "Number of blog posts per page"
       validation:
         min: 1
@@ -25,7 +25,7 @@ config:
     api_rate_limit:
       type: string
       default: "5/hour"
-      django_setting: QUICKSCALE_BLOG_API_RATE_LIMIT
+      django_setting: QS_BLOG_API_RATE_LIMIT
       description: "Throttle rate for the blog API (per authenticated user). Format: '<count>/<period>'."
       validation:
         pattern: ^\d+/(second|minute|hour|day)$
@@ -33,14 +33,14 @@ config:
     rss_enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_BLOG_RSS_ENABLED
+      django_setting: QS_BLOG_RSS_ENABLED
       description: "Enable RSS routes at runtime"
       validation: {}
 
     api_upload_max_bytes:
       type: integer
       default: 10485760
-      django_setting: QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES
+      django_setting: QS_BLOG_API_UPLOAD_MAX_BYTES
       description: "Maximum accepted media-upload size in bytes."
       validation:
         min: 1
@@ -48,7 +48,7 @@ config:
     api_upload_max_width:
       type: integer
       default: 4096
-      django_setting: QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH
+      django_setting: QS_BLOG_API_UPLOAD_MAX_WIDTH
       description: "Maximum accepted media-upload image width in pixels."
       validation:
         min: 1
@@ -56,7 +56,7 @@ config:
     api_upload_max_height:
       type: integer
       default: 4096
-      django_setting: QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT
+      django_setting: QS_BLOG_API_UPLOAD_MAX_HEIGHT
       description: "Maximum accepted media-upload image height in pixels."
       validation:
         min: 1
@@ -64,7 +64,7 @@ config:
     api_allowed_image_formats:
       type: list
       default: ["PNG", "JPEG", "WEBP", "GIF"]
-      django_setting: QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS
+      django_setting: QS_BLOG_API_ALLOWED_IMAGE_FORMATS
       description: "Image formats accepted by the media-upload API, matched case-insensitively."
       validation:
         not_empty: true
@@ -97,27 +97,51 @@ retired_options:
 # Retired Django setting names are refused at startup with the message
 # declared here; the generic settings check reads this section.
 retired_settings:
+  QUICKSCALE_BLOG_ENABLED: >-
+    Legacy setting 'QUICKSCALE_BLOG_ENABLED' is no longer supported. Use
+    'QS_BLOG_ENABLED' instead.
+  QUICKSCALE_BLOG_POSTS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_BLOG_POSTS_PER_PAGE' is no longer supported. Use
+    'QS_BLOG_POSTS_PER_PAGE' instead.
+  QUICKSCALE_BLOG_API_RATE_LIMIT: >-
+    Legacy setting 'QUICKSCALE_BLOG_API_RATE_LIMIT' is no longer supported. Use
+    'QS_BLOG_API_RATE_LIMIT' instead.
+  QUICKSCALE_BLOG_RSS_ENABLED: >-
+    Legacy setting 'QUICKSCALE_BLOG_RSS_ENABLED' is no longer supported. Use
+    'QS_BLOG_RSS_ENABLED' instead.
+  QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES: >-
+    Legacy setting 'QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES' is no longer
+    supported. Use 'QS_BLOG_API_UPLOAD_MAX_BYTES' instead.
+  QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH: >-
+    Legacy setting 'QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH' is no longer
+    supported. Use 'QS_BLOG_API_UPLOAD_MAX_WIDTH' instead.
+  QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT: >-
+    Legacy setting 'QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT' is no longer
+    supported. Use 'QS_BLOG_API_UPLOAD_MAX_HEIGHT' instead.
+  QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS: >-
+    Legacy setting 'QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS' is no longer
+    supported. Use 'QS_BLOG_API_ALLOWED_IMAGE_FORMATS' instead.
   BLOG_API_ALLOWED_IMAGE_FORMATS: >-
     Legacy setting 'BLOG_API_ALLOWED_IMAGE_FORMATS' is no longer supported.
-    Use 'QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS' instead.
+    Use 'QS_BLOG_API_ALLOWED_IMAGE_FORMATS' instead.
   BLOG_API_RATE_LIMIT: >-
     Legacy setting 'BLOG_API_RATE_LIMIT' is no longer supported. Use
-    'QUICKSCALE_BLOG_API_RATE_LIMIT' instead.
+    'QS_BLOG_API_RATE_LIMIT' instead.
   BLOG_API_UPLOAD_MAX_BYTES: >-
     Legacy setting 'BLOG_API_UPLOAD_MAX_BYTES' is no longer supported. Use
-    'QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES' instead.
+    'QS_BLOG_API_UPLOAD_MAX_BYTES' instead.
   BLOG_API_UPLOAD_MAX_HEIGHT: >-
     Legacy setting 'BLOG_API_UPLOAD_MAX_HEIGHT' is no longer supported. Use
-    'QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT' instead.
+    'QS_BLOG_API_UPLOAD_MAX_HEIGHT' instead.
   BLOG_API_UPLOAD_MAX_WIDTH: >-
     Legacy setting 'BLOG_API_UPLOAD_MAX_WIDTH' is no longer supported. Use
-    'QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH' instead.
+    'QS_BLOG_API_UPLOAD_MAX_WIDTH' instead.
   BLOG_ENABLE_RSS: >-
     Legacy setting 'BLOG_ENABLE_RSS' is no longer supported. Use
-    'QUICKSCALE_BLOG_RSS_ENABLED' instead.
+    'QS_BLOG_RSS_ENABLED' instead.
   BLOG_POSTS_PER_PAGE: >-
     Legacy setting 'BLOG_POSTS_PER_PAGE' is no longer supported. Use
-    'QUICKSCALE_BLOG_POSTS_PER_PAGE' instead.
+    'QS_BLOG_POSTS_PER_PAGE' instead.
 
 # ---------------------------------------------------------------------------
 # Manifest derivation rules
