@@ -7,7 +7,7 @@ configuration and invariant checks below to
 error-level check fails) and registers them as ``quickscale_orgs`` system
 checks.
 
-The declared options (``QUICKSCALE_ORGS_MODE`` and its type/choices) are validated
+The declared options (``QS_ORGS_MODE`` and its type/choices) are validated
 by rule 3's generic settings check, registered from ``ready()`` before these.
 
 The checks:
@@ -167,7 +167,7 @@ def check_rls_role(
 ) -> list[CheckMessage]:
     """Verify the connected PostgreSQL role does not have BYPASSRLS or SUPERUSER.
 
-    The guard is always active (regardless of ``QUICKSCALE_ORGS_MODE``
+    The guard is always active (regardless of ``QS_ORGS_MODE``
     or ``DEBUG``) with two narrow exemptions:
 
     1. ``QUICKSCALE_PRIVILEGED_COMMAND`` set to a sanctioned value

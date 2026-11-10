@@ -330,6 +330,6 @@ class TenantMiddleware:
 
     @staticmethod
     def _is_saas_mode() -> bool:
-        # QUICKSCALE_ORGS_MODE is guaranteed by the boot guard in
+        # QS_ORGS_MODE is guaranteed by the boot guard in
         # QuickscaleOrgsConfig.ready() — direct access, no fallback.
-        return settings.QUICKSCALE_ORGS_MODE == "saas"
+        return settings.QS_ORGS_MODE == "saas"

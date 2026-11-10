@@ -47,7 +47,7 @@ class TestAutocommitRequestPathProof:
 
     @pytest.fixture(autouse=True)
     def _setup(self, settings) -> None:
-        settings.QUICKSCALE_ORGS_MODE = "saas"
+        settings.QS_ORGS_MODE = "saas"
         self.user = get_user_model().objects.create_user(
             username="guc-probe",
             email="guc-probe@example.com",

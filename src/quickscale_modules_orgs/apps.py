@@ -14,7 +14,7 @@ has two narrow exemptions:
 
 All other startup paths (including ``manage.py runserver``,
 gunicorn, and WSGI) remain fail-closed regardless of
-``QUICKSCALE_ORGS_MODE`` or ``DEBUG``.
+``QS_ORGS_MODE`` or ``DEBUG``.
 
 The priming seam installs the connection-layer GUC priming execute wrapper
 on every Django ``DatabaseWrapper`` so that ``SET LOCAL app.current_org_id``
@@ -293,7 +293,7 @@ class QuickscaleOrgsConfig(AppConfig):
         # WSGI server all refuse to start on an error-level failure, and it
         # registers the same callables as ``quickscale_orgs`` system checks
         # for ``manage.py check``.  Order matters: rule 3's generic check
-        # validates QUICKSCALE_ORGS_MODE before the BYPASSRLS/SUPERUSER role guard.
+        # validates QS_ORGS_MODE before the BYPASSRLS/SUPERUSER role guard.
         #
         # a privileged command exempts *only* the role check, inside
         # check_rls_role.  The installations below stay unconditional, so a

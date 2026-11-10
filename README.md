@@ -27,11 +27,11 @@ write it to the generated settings, and `quickscale.yml` carries the desired val
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_ORGS_ENABLED` | Mount the module's organization pages and API. Off keeps the app, its data, the tenant middleware, and the admin installed but mounts none of its organization URLs in either mode; an installed module that lists `orgs` in `required_modules` (auth, billing, blog, crm, listings, social) makes `apply` refuse the switch. |
-| `mode` | string | `solo` | `QUICKSCALE_ORGS_MODE` | Organization runtime mode: `solo` or `saas`. |
-| `invite_rate_limit` | string | `20/day` | `QUICKSCALE_ORGS_INVITE_RATE_LIMIT` | Throttle rate for organization invitation sends, per sender and per organization, through the `quickscale_orgs_invite` and `quickscale_orgs_invite_organization` DRF scopes. Format: `<count>/<period>`. |
-| `pending_invitation_limit` | integer | `50` | `QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT` | Maximum active pending invitations one organization may hold; further invitations are refused until older ones are revoked or expire. |
-| `organizations_per_page` | integer | `50` | `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE` | Number of organizations per page in the organization list API. |
+| `enabled` | boolean | `true` | `QS_ORGS_ENABLED` | Mount the module's organization pages and API. Off keeps the app, its data, the tenant middleware, and the admin installed but mounts none of its organization URLs in either mode; an installed module that lists `orgs` in `required_modules` (auth, billing, blog, crm, listings, social) makes `apply` refuse the switch. |
+| `mode` | string | `solo` | `QS_ORGS_MODE` | Organization runtime mode: `solo` or `saas`. |
+| `invite_rate_limit` | string | `20/day` | `QS_ORGS_INVITE_RATE_LIMIT` | Throttle rate for organization invitation sends, per sender and per organization, through the `quickscale_orgs_invite` and `quickscale_orgs_invite_organization` DRF scopes. Format: `<count>/<period>`. |
+| `pending_invitation_limit` | integer | `50` | `QS_ORGS_PENDING_INVITATION_LIMIT` | Maximum active pending invitations one organization may hold; further invitations are refused until older ones are revoked or expire. |
+| `organizations_per_page` | integer | `50` | `QS_ORGS_ORGANIZATIONS_PER_PAGE` | Number of organizations per page in the organization list API. |
 
 Both invite paths (the HTML members surface and the JSON API) are throttled through two scopes
 fed by `invite_rate_limit`: the sender bucket does not reset on revoke and re-invite and spans
@@ -200,7 +200,7 @@ refused.
   while a current Stripe-backed subscription, a pending subscription checkout, or a
   preparing/open one-time purchase checkout exists.
 - `quickscale_orgs_promote_to_saas` — normalize every personal organization to a valid unique
-  slug and print the required `QUICKSCALE_ORGS_MODE` SaaS setting change. `--dry-run` reports
+  slug and print the required `QS_ORGS_MODE` SaaS setting change. `--dry-run` reports
   the slug changes without saving them.
 - `quickscale_orgs_check_tenant_isolation` — discover tenant models by `TenantModel`
   inheritance across all installed apps and verify each has `organization_id` plus conformant
@@ -266,7 +266,7 @@ connection except for the guarded one-shot `migrate` command; serve under a rest
 ### Mode changes
 
 Promote a solo project to saas with `quickscale_orgs_promote_to_saas`, then set
-`QUICKSCALE_ORGS_MODE` to `saas` as the command's output directs. Purging an organization is the
+`QS_ORGS_MODE` to `saas` as the command's output directs. Purging an organization is the
 supported removal path; organization data cannot be silently dropped.
 
 ## Extending

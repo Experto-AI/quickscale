@@ -128,14 +128,14 @@ def test_invalidate_organization_cache_collects_declared_keys(monkeypatch) -> No
 
 def test_startup_check_refuses_a_missing_mode(settings) -> None:
     """Rule 3: the generic settings check refuses a missing declared setting."""
-    del settings.QUICKSCALE_ORGS_MODE
+    del settings.QS_ORGS_MODE
 
     config = QuickscaleOrgsConfig(
         "quickscale_modules_orgs",
         import_module("quickscale_modules_orgs"),
     )
 
-    with pytest.raises(ImproperlyConfigured, match="QUICKSCALE_ORGS_MODE"):
+    with pytest.raises(ImproperlyConfigured, match="QS_ORGS_MODE"):
         config.ready()
 
 
@@ -148,7 +148,7 @@ def test_startup_check_refuses_a_retired_setting(settings) -> None:
         import_module("quickscale_modules_orgs"),
     )
 
-    with pytest.raises(ImproperlyConfigured, match="QUICKSCALE_ORGS_MODE"):
+    with pytest.raises(ImproperlyConfigured, match="QS_ORGS_MODE"):
         config.ready()
 
 

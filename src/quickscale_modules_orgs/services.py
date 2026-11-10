@@ -83,12 +83,12 @@ UNAVAILABLE_ACCOUNT_ERROR = (
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_ORGS_ENABLED``.
+    """Return whether the module is enabled by ``QS_ORGS_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_ORGS_ENABLED)
+    return bool(settings.QS_ORGS_ENABLED)
 
 
 @dataclass(frozen=True)
@@ -580,7 +580,7 @@ def create_invitation(
             raise OrgsValidationError({"email": [error_message]})
         if (
             pending_invitations(organization=locked_organization).count()
-            >= settings.QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT
+            >= settings.QS_ORGS_PENDING_INVITATION_LIMIT
         ):
             raise OrgsValidationError({"non_field_errors": [_PENDING_LIMIT_ERROR]})
 
