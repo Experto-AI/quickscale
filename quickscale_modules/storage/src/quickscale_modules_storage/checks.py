@@ -40,7 +40,7 @@ def check_vendor_secrets(
         # Django runs every registered check independently, so this check
         # stays silent until the project is fully applied.
         return []
-    if not bool(settings.QUICKSCALE_STORAGE_ENABLED):
+    if not bool(settings.QS_STORAGE_ENABLED):
         # Rule 1 (D3): a module switched off has no switched-on feature, so
         # its credential requirement does not apply while it is off.
         return []
@@ -67,7 +67,7 @@ def check_vendor_secrets(
     if not access_key_id:
         messages.append(
             Error(
-                "QUICKSCALE_STORAGE_BACKEND is "
+                "QS_STORAGE_BACKEND is "
                 f"{selection.backend!r} and AWS_SECRET_ACCESS_KEY is set, but "
                 "AWS_ACCESS_KEY_ID is empty. Set both credentials or neither.",
                 id="quickscale_storage.E002",
@@ -76,7 +76,7 @@ def check_vendor_secrets(
     if not secret_access_key:
         messages.append(
             Error(
-                "QUICKSCALE_STORAGE_BACKEND is "
+                "QS_STORAGE_BACKEND is "
                 f"{selection.backend!r} and AWS_ACCESS_KEY_ID is set, but "
                 "AWS_SECRET_ACCESS_KEY is empty. Set both credentials or neither.",
                 id="quickscale_storage.E003",

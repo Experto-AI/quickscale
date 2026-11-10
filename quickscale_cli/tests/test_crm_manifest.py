@@ -64,17 +64,14 @@ class TestCrmManifestContract:
 
     def test_django_settings_are_declared(self) -> None:
         manifest = _manifest()
-        assert (
-            manifest.get_option("api_enabled").django_setting
-            == "QUICKSCALE_CRM_API_ENABLED"
-        )
+        assert manifest.get_option("api_enabled").django_setting == "QS_CRM_API_ENABLED"
         assert (
             manifest.get_option("deals_per_page").django_setting
-            == "QUICKSCALE_CRM_DEALS_PER_PAGE"
+            == "QS_CRM_DEALS_PER_PAGE"
         )
         assert (
             manifest.get_option("contacts_per_page").django_setting
-            == "QUICKSCALE_CRM_CONTACTS_PER_PAGE"
+            == "QS_CRM_CONTACTS_PER_PAGE"
         )
 
     def test_manifest_declares_the_option_types(self) -> None:
@@ -123,7 +120,7 @@ class TestCrmValidation:
         )
         assert any(
             issue.option_name == "deals_per_page"
-            and "QUICKSCALE_CRM_DEALS_PER_PAGE" in issue.message
+            and "QS_CRM_DEALS_PER_PAGE" in issue.message
             for issue in issues
         )
 
@@ -134,7 +131,7 @@ class TestCrmValidation:
         )
         assert any(
             issue.option_name == "contacts_per_page"
-            and "QUICKSCALE_CRM_CONTACTS_PER_PAGE" in issue.message
+            and "QS_CRM_CONTACTS_PER_PAGE" in issue.message
             for issue in issues
         )
 

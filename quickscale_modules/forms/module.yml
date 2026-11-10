@@ -13,14 +13,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_FORMS_ENABLED
+      django_setting: QS_FORMS_ENABLED
       description: "Enable the forms module. Off keeps the module installed with its data intact, mounts none of its public URLs, and stops its scheduled retention command."
       validation: {}
 
     submissions_per_page:
       type: integer
       default: 25
-      django_setting: QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE
+      django_setting: QS_FORMS_SUBMISSIONS_PER_PAGE
       description: "Number of submissions shown per page in admin."
       validation:
         min: 1
@@ -28,7 +28,7 @@ config:
     per_page:
       type: integer
       default: 25
-      django_setting: QUICKSCALE_FORMS_PER_PAGE
+      django_setting: QS_FORMS_PER_PAGE
       description: "Number of forms per page in the admin form list API."
       validation:
         min: 1
@@ -36,14 +36,14 @@ config:
     spam_protection_enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED
+      django_setting: QS_FORMS_SPAM_PROTECTION_ENABLED
       description: "Enable honeypot spam protection globally for forms that also keep their per-form flag enabled."
       validation: {}
 
     rate_limit:
       type: string
       default: "5/hour"
-      django_setting: QUICKSCALE_FORMS_RATE_LIMIT
+      django_setting: QS_FORMS_RATE_LIMIT
       description: "Throttle rate for form submissions (per IP). Format: '<count>/<period>'."
       validation:
         pattern: ^\d+/(second|minute|hour|day)$
@@ -51,7 +51,7 @@ config:
     retention_days:
       type: integer
       default: 365
-      django_setting: QUICKSCALE_FORMS_RETENTION_DAYS
+      django_setting: QS_FORMS_RETENTION_DAYS
       description: "Default days assigned to newly created forms before anonymization (0 = keep forever); existing forms keep their stored value."
       validation:
         min: 0
@@ -59,7 +59,7 @@ config:
     api_enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_FORMS_API_ENABLED
+      django_setting: QS_FORMS_API_ENABLED
       description: "Enable REST API endpoints for admin submission management."
       validation: {}
 
@@ -141,19 +141,40 @@ retired_options:
 retired_settings:
   FORMS_DATA_RETENTION_DAYS: >-
     Legacy setting 'FORMS_DATA_RETENTION_DAYS' is no longer supported. Use
-    'QUICKSCALE_FORMS_RETENTION_DAYS' instead.
+    'QS_FORMS_RETENTION_DAYS' instead.
   FORMS_PER_PAGE: >-
     Legacy setting 'FORMS_PER_PAGE' is no longer supported. Use
-    'QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE' instead.
+    'QS_FORMS_SUBMISSIONS_PER_PAGE' instead.
   FORMS_RATE_LIMIT: >-
     Legacy setting 'FORMS_RATE_LIMIT' is no longer supported. Use
-    'QUICKSCALE_FORMS_RATE_LIMIT' instead.
+    'QS_FORMS_RATE_LIMIT' instead.
   FORMS_SPAM_PROTECTION: >-
     Legacy setting 'FORMS_SPAM_PROTECTION' is no longer supported. Use
-    'QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED' instead.
+    'QS_FORMS_SPAM_PROTECTION_ENABLED' instead.
   FORMS_SUBMISSIONS_API: >-
     Legacy setting 'FORMS_SUBMISSIONS_API' is no longer supported. Use
-    'QUICKSCALE_FORMS_API_ENABLED' instead.
+    'QS_FORMS_API_ENABLED' instead.
+  QUICKSCALE_FORMS_ENABLED: >-
+    Legacy setting 'QUICKSCALE_FORMS_ENABLED' is no longer supported. Use
+    'QS_FORMS_ENABLED' instead.
+  QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE' is no longer
+    supported. Use 'QS_FORMS_SUBMISSIONS_PER_PAGE' instead.
+  QUICKSCALE_FORMS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_FORMS_PER_PAGE' is no longer supported. Use
+    'QS_FORMS_PER_PAGE' instead.
+  QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED: >-
+    Legacy setting 'QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED' is no longer
+    supported. Use 'QS_FORMS_SPAM_PROTECTION_ENABLED' instead.
+  QUICKSCALE_FORMS_RATE_LIMIT: >-
+    Legacy setting 'QUICKSCALE_FORMS_RATE_LIMIT' is no longer supported. Use
+    'QS_FORMS_RATE_LIMIT' instead.
+  QUICKSCALE_FORMS_RETENTION_DAYS: >-
+    Legacy setting 'QUICKSCALE_FORMS_RETENTION_DAYS' is no longer supported.
+    Use 'QS_FORMS_RETENTION_DAYS' instead.
+  QUICKSCALE_FORMS_API_ENABLED: >-
+    Legacy setting 'QUICKSCALE_FORMS_API_ENABLED' is no longer supported. Use
+    'QS_FORMS_API_ENABLED' instead.
 
 # ---------------------------------------------------------------------------
 # Manifest derivation rules

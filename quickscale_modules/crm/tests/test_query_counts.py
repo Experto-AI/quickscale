@@ -165,7 +165,7 @@ class TestCRMListQueryBounds:
         self, org_client, org_a, org_a_admin, settings
     ):
         """Fifty deals serialize owner names and tags without per-row queries."""
-        settings.QUICKSCALE_CRM_DEALS_PER_PAGE = 50
+        settings.QS_CRM_DEALS_PER_PAGE = 50
         with org_scope(org_a):
             tags = [
                 Tag.objects.create(name=f"Deal Tag {index}", organization=org_a)

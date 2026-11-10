@@ -29,14 +29,14 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
 }
 
 _EXPECTED_SETTINGS: dict[str, str] = {
-    "enabled": "QUICKSCALE_ANALYTICS_ENABLED",
-    "provider": "QUICKSCALE_ANALYTICS_PROVIDER",
-    "posthog_api_key_env_var": "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
-    "posthog_host_env_var": "QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR",
-    "posthog_host": "QUICKSCALE_ANALYTICS_POSTHOG_HOST",
-    "exclude_debug": "QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG",
-    "exclude_staff": "QUICKSCALE_ANALYTICS_EXCLUDE_STAFF",
-    "anonymous_by_default": "QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT",
+    "enabled": "QS_ANALYTICS_ENABLED",
+    "provider": "QS_ANALYTICS_PROVIDER",
+    "posthog_api_key_env_var": "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
+    "posthog_host_env_var": "QS_ANALYTICS_POSTHOG_HOST_ENV_VAR",
+    "posthog_host": "QS_ANALYTICS_POSTHOG_HOST",
+    "exclude_debug": "QS_ANALYTICS_EXCLUDE_DEBUG",
+    "exclude_staff": "QS_ANALYTICS_EXCLUDE_STAFF",
+    "anonymous_by_default": "QS_ANALYTICS_ANONYMOUS_BY_DEFAULT",
 }
 
 

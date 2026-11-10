@@ -50,14 +50,13 @@ def test_disabled_analytics_keeps_apps_and_drops_public_urls() -> None:
     assert result.url_includes == ()
     assert result.pre_home_url_includes == ()
     assert result.spa_routes == ()
-    assert result.settings["QUICKSCALE_ANALYTICS_ENABLED"] is False
+    assert result.settings["QS_ANALYTICS_ENABLED"] is False
     # The settings surface is retained, including the secret projections.
     assert (
-        result.settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"]
-        == "__QS_ENV__:POSTHOG_API_KEY"
+        result.settings["QS_ANALYTICS_POSTHOG_API_KEY"] == "__QS_ENV__:POSTHOG_API_KEY"
     )
     assert (
-        result.settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
+        result.settings["QS_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
         == "__QS_ENV__:POSTHOG_HOST"
     )
 
@@ -66,11 +65,10 @@ def test_manifest_projects_secret_settings_from_env_var_names() -> None:
     result = _analytics_manifest_adapter({})
 
     assert (
-        result.settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"]
-        == "__QS_ENV__:POSTHOG_API_KEY"
+        result.settings["QS_ANALYTICS_POSTHOG_API_KEY"] == "__QS_ENV__:POSTHOG_API_KEY"
     )
     assert (
-        result.settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
+        result.settings["QS_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
         == "__QS_ENV__:POSTHOG_HOST"
     )
 
@@ -84,11 +82,10 @@ def test_manifest_projects_configured_env_var_names() -> None:
     )
 
     assert (
-        result.settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"]
-        == "__QS_ENV__:OPS_POSTHOG_KEY"
+        result.settings["QS_ANALYTICS_POSTHOG_API_KEY"] == "__QS_ENV__:OPS_POSTHOG_KEY"
     )
     assert (
-        result.settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
+        result.settings["QS_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
         == "__QS_ENV__:OPS_POSTHOG_HOST"
     )
 
@@ -97,7 +94,7 @@ def test_manifest_owns_canonical_types() -> None:
     """Canonical boolean values survive the adapter without re-coercion."""
     result = _analytics_manifest_adapter({"exclude_debug": False})
 
-    assert result.settings["QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG"] is False
+    assert result.settings["QS_ANALYTICS_EXCLUDE_DEBUG"] is False
 
 
 def test_post_hook_only_transforms_when_disabled() -> None:
@@ -105,7 +102,7 @@ def test_post_hook_only_transforms_when_disabled() -> None:
     spec = ModuleWiringSpec(
         apps=("analytics",),
         url_includes=(("analytics/", "quickscale_modules_analytics.urls"),),
-        settings={"QUICKSCALE_ANALYTICS_ENABLED": True},
+        settings={"QS_ANALYTICS_ENABLED": True},
     )
 
     assert _analytics_post_hook(spec, ResolvedOptions({"enabled": True})) is spec

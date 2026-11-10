@@ -7,14 +7,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_STORAGE_ENABLED
+      django_setting: QS_STORAGE_ENABLED
       description: "Enable the storage module. Off keeps the module installed with its data intact and skips the vendor-credential startup check."
       validation: {}
 
     backend:
       type: string
       default: "local"
-      django_setting: QUICKSCALE_STORAGE_BACKEND
+      django_setting: QS_STORAGE_BACKEND
       description: "Storage backend: local, s3, or r2"
       validation:
         choices: ["local", "s3", "r2"]
@@ -29,7 +29,7 @@ config:
     public_base_url:
       type: string
       default: ""
-      django_setting: QUICKSCALE_STORAGE_PUBLIC_BASE_URL
+      django_setting: QS_STORAGE_PUBLIC_BASE_URL
       description: "Optional absolute CDN/base URL used as the canonical source for helper-built public media URLs"
       validation:
         pattern: &absolute_url '^(?:https?://(?:[A-Za-z0-9.-]+|\[(?:(?:[a-fA-F0-9]{1,4}:){7}[a-fA-F0-9]{1,4}|(?:[a-fA-F0-9]{1,4}:){1,7}:|(?:[a-fA-F0-9]{1,4}:){1,6}:[a-fA-F0-9]{1,4}|(?:[a-fA-F0-9]{1,4}:){1,5}(?::[a-fA-F0-9]{1,4}){1,2}|(?:[a-fA-F0-9]{1,4}:){1,4}(?::[a-fA-F0-9]{1,4}){1,3}|(?:[a-fA-F0-9]{1,4}:){1,3}(?::[a-fA-F0-9]{1,4}){1,4}|(?:[a-fA-F0-9]{1,4}:){1,2}(?::[a-fA-F0-9]{1,4}){1,5}|[a-fA-F0-9]{1,4}:(?::[a-fA-F0-9]{1,4}){1,6}|:(?:(?::[a-fA-F0-9]{1,4}){1,7}|:)|(?:(?:[a-fA-F0-9]{1,4}:){6}|::(?:[a-fA-F0-9]{1,4}:){0,5}|(?=(?:[^:\]]*:){2,6}[^:\]]*\])[a-fA-F0-9]{1,4}(?::[a-fA-F0-9]{1,4}){0,4}::(?:[a-fA-F0-9]{1,4}:){0,4})(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]))\])(?::[0-9]+)?(?:[/?#][^\s]*)?)?$'
@@ -59,7 +59,7 @@ config:
     access_key_id_env_var:
       type: string
       default: "AWS_ACCESS_KEY_ID"
-      django_setting: QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR
+      django_setting: QS_STORAGE_ACCESS_KEY_ID_ENV_VAR
       description: "Environment variable name for the S3-compatible access key id"
       validation:
         required_when:
@@ -69,7 +69,7 @@ config:
     secret_access_key_env_var:
       type: string
       default: "AWS_SECRET_ACCESS_KEY"
-      django_setting: QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR
+      django_setting: QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR
       description: "Environment variable name for the S3-compatible secret access key"
       validation:
         required_when:
@@ -128,6 +128,27 @@ retired_options:
     the option; public media delivery keeps its current contract.
 
 retired_settings:
+  QUICKSCALE_STORAGE_ENABLED: >-
+    Legacy setting 'QUICKSCALE_STORAGE_ENABLED' is no longer supported. Use
+    'QS_STORAGE_ENABLED' instead.
+  QUICKSCALE_STORAGE_BACKEND: >-
+    Legacy setting 'QUICKSCALE_STORAGE_BACKEND' is no longer supported. Use
+    'QS_STORAGE_BACKEND' instead.
+  QUICKSCALE_STORAGE_PUBLIC_BASE_URL: >-
+    Legacy setting 'QUICKSCALE_STORAGE_PUBLIC_BASE_URL' is no longer
+    supported. Use 'QS_STORAGE_PUBLIC_BASE_URL' instead.
+  QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR' is no longer
+    supported. Use 'QS_STORAGE_ACCESS_KEY_ID_ENV_VAR' instead.
+  QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR: >-
+    Legacy setting 'QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR' is no longer
+    supported. Use 'QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR' instead.
+  QUICKSCALE_STORAGE_ACCESS_KEY_ID: >-
+    Legacy setting 'QUICKSCALE_STORAGE_ACCESS_KEY_ID' is no longer supported.
+    Use 'QS_STORAGE_ACCESS_KEY_ID' instead.
+  QUICKSCALE_STORAGE_SECRET_ACCESS_KEY: >-
+    Legacy setting 'QUICKSCALE_STORAGE_SECRET_ACCESS_KEY' is no longer
+    supported. Use 'QS_STORAGE_SECRET_ACCESS_KEY' instead.
   QUICKSCALE_STORAGE_PRIVATE_MEDIA_ENABLED: >-
     Setting 'QUICKSCALE_STORAGE_PRIVATE_MEDIA_ENABLED' is no longer supported:
     QuickScale has no private-media authorization. Remove the setting; public

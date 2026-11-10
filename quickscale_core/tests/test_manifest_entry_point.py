@@ -661,13 +661,13 @@ class TestRegisteredAdapterPaths:
         assert isinstance(spec, ModuleWiringSpec)
         assert "quickscale_modules_analytics" in spec.apps
         assert spec.url_includes == ()
-        assert spec.settings["QUICKSCALE_ANALYTICS_ENABLED"] is False
+        assert spec.settings["QS_ANALYTICS_ENABLED"] is False
         assert (
-            spec.settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"]
+            spec.settings["QS_ANALYTICS_POSTHOG_API_KEY"]
             == "__QS_ENV__:POSTHOG_API_KEY"
         )
         assert (
-            spec.settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
+            spec.settings["QS_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
             == "__QS_ENV__:POSTHOG_HOST"
         )
 
@@ -824,7 +824,7 @@ class TestRegisteredAdapterPaths:
     @pytest.mark.parametrize(
         ("module_name", "overrides", "setting_name", "expected"),
         [
-            ("analytics", {"enabled": False}, "QUICKSCALE_ANALYTICS_ENABLED", False),
+            ("analytics", {"enabled": False}, "QS_ANALYTICS_ENABLED", False),
             (
                 "notifications",
                 {"default_tags": []},
@@ -941,7 +941,7 @@ class TestManagedAdapterProvenance:
                 assert "QS_BILLING_ENABLED" in spec.settings
             elif name == "crm":
                 assert "quickscale_modules_crm" in spec.apps
-                assert "QUICKSCALE_CRM_DEALS_PER_PAGE" in spec.settings
+                assert "QS_CRM_DEALS_PER_PAGE" in spec.settings
 
     def test_managed_adapter_origins_refect_registered_modules(self) -> None:
         """MANAGED_ADAPTER_ORIGINS contains exactly the managed modules."""
@@ -1978,19 +1978,19 @@ class TestAnalyticsManifestBoundary:
     """Analytics invalid options fail closed at the manifest boundary."""
 
     def test_empty_provider_is_refused_by_the_choices_rule(self) -> None:
-        """An empty QUICKSCALE_ANALYTICS_PROVIDER names its setting path."""
+        """An empty QS_ANALYTICS_PROVIDER names its setting path."""
         with pytest.raises(ManifestError) as exc_info:
             build_manifest_wiring_spec("analytics", {"provider": ""})
         message = str(exc_info.value)
-        assert "QUICKSCALE_ANALYTICS_PROVIDER" in message
+        assert "QS_ANALYTICS_PROVIDER" in message
         assert "modules.analytics.provider" in message
 
     def test_blank_host_is_refused_by_the_pattern_rule(self) -> None:
-        """A blank QUICKSCALE_ANALYTICS_POSTHOG_HOST names its setting path."""
+        """A blank QS_ANALYTICS_POSTHOG_HOST names its setting path."""
         with pytest.raises(ManifestError) as exc_info:
             build_manifest_wiring_spec("analytics", {"posthog_host": ""})
         message = str(exc_info.value)
-        assert "QUICKSCALE_ANALYTICS_POSTHOG_HOST" in message
+        assert "QS_ANALYTICS_POSTHOG_HOST" in message
         assert "modules.analytics.posthog_host" in message
 
     def test_blank_env_var_names_are_accepted_spellings(self) -> None:
@@ -1999,8 +1999,8 @@ class TestAnalyticsManifestBoundary:
 
         spec = build_manifest_wiring_spec("analytics", {"posthog_api_key_env_var": ""})
 
-        assert spec.settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"] == ""
-        assert spec.settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"] == ""
+        assert spec.settings["QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"] == ""
+        assert spec.settings["QS_ANALYTICS_POSTHOG_API_KEY"] == ""
         content = render_settings_modules_py({"analytics": spec})
         assert 'os.environ.get("", "")' not in content
 
@@ -2010,10 +2010,10 @@ class TestAnalyticsManifestBoundary:
 
         assert spec.apps == ("quickscale_modules_analytics",)
         assert spec.url_includes == ()
-        assert spec.settings["QUICKSCALE_ANALYTICS_ENABLED"] is False
-        assert spec.settings["QUICKSCALE_ANALYTICS_PROVIDER"] == "posthog"
+        assert spec.settings["QS_ANALYTICS_ENABLED"] is False
+        assert spec.settings["QS_ANALYTICS_PROVIDER"] == "posthog"
         assert (
-            spec.settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"]
+            spec.settings["QS_ANALYTICS_POSTHOG_API_KEY"]
             == "__QS_ENV__:POSTHOG_API_KEY"
         )
 
@@ -2148,7 +2148,7 @@ class TestFormsManifestBoundary:
     def test_valid_options_flow_to_canonical_settings(self) -> None:
         spec = build_manifest_wiring_spec("forms", {"submissions_per_page": 25})
 
-        assert spec.settings["QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"] == 25
+        assert spec.settings["QS_FORMS_SUBMISSIONS_PER_PAGE"] == 25
         assert dict(spec.throttle_scopes) == {"quickscale_forms_submit": "5/hour"}
 
 

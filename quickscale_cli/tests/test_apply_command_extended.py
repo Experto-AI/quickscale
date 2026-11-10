@@ -6172,8 +6172,8 @@ class TestManagedAnalyticsApplyRegression:
             output_path / project_name / "settings" / "modules.py"
         ).read_text()
 
-        assert "QUICKSCALE_ANALYTICS_ENABLED" in managed_settings
-        assert "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR" in managed_settings
+        assert "QS_ANALYTICS_ENABLED" in managed_settings
+        assert "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR" in managed_settings
 
 
 class TestManagedDesignLayerApplyRegression:

@@ -130,12 +130,12 @@ class TestAnalyticsManifestEntryPoint:
     def test_provider_setting_in_spec(self) -> None:
         """Analytics spec includes the provider derived setting."""
         spec = build_manifest_wiring_spec("analytics", self._ANALYTICS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_ANALYTICS_PROVIDER") == "posthog"
+        assert spec.settings.get("QS_ANALYTICS_PROVIDER") == "posthog"
 
     def test_enabled_setting_in_spec(self) -> None:
         """Analytics spec includes the enabled derived setting."""
         spec = build_manifest_wiring_spec("analytics", self._ANALYTICS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_ANALYTICS_ENABLED") is True
+        assert spec.settings.get("QS_ANALYTICS_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         """options=None falls back to manifest defaults.
@@ -168,9 +168,9 @@ class TestAnalyticsManifestEntryPoint:
         enabled_options["enabled"] = True
 
         enabled_spec = build_manifest_wiring_spec("analytics", enabled_options)
-        assert enabled_spec.settings.get("QUICKSCALE_ANALYTICS_ENABLED") is True
+        assert enabled_spec.settings.get("QS_ANALYTICS_ENABLED") is True
         assert (
-            enabled_spec.settings.get("QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR")
+            enabled_spec.settings.get("QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR")
             == "MY_CUSTOM_KEY"
         )
 
@@ -182,18 +182,18 @@ class TestAnalyticsManifestEntryPoint:
         disabled_spec = build_manifest_wiring_spec("analytics", disabled_options)
         assert disabled_spec.apps == enabled_spec.apps
         assert disabled_spec.url_includes == ()
-        assert disabled_spec.settings["QUICKSCALE_ANALYTICS_ENABLED"] is False
-        assert "QUICKSCALE_ANALYTICS_PROVIDER" in disabled_spec.settings
+        assert disabled_spec.settings["QS_ANALYTICS_ENABLED"] is False
+        assert "QS_ANALYTICS_PROVIDER" in disabled_spec.settings
 
     def test_all_expected_settings_present(self) -> None:
         """All expected analytics settings are present in the spec."""
         spec = build_manifest_wiring_spec("analytics", self._ANALYTICS_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_ANALYTICS_PROVIDER",
-            "QUICKSCALE_ANALYTICS_ENABLED",
-            "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
-            "QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR",
-            "QUICKSCALE_ANALYTICS_POSTHOG_HOST",
+            "QS_ANALYTICS_PROVIDER",
+            "QS_ANALYTICS_ENABLED",
+            "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
+            "QS_ANALYTICS_POSTHOG_HOST_ENV_VAR",
+            "QS_ANALYTICS_POSTHOG_HOST",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
@@ -605,28 +605,28 @@ class TestCrmManifestEntryPoint:
 
     def test_deals_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_CRM_DEALS_PER_PAGE") == 25
+        assert spec.settings.get("QS_CRM_DEALS_PER_PAGE") == 25
 
     def test_contacts_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_CRM_CONTACTS_PER_PAGE") == 50
+        assert spec.settings.get("QS_CRM_CONTACTS_PER_PAGE") == 50
 
     def test_enable_api_setting(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_CRM_API_ENABLED") is True
+        assert spec.settings.get("QS_CRM_API_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         spec = build_manifest_wiring_spec("crm", None)
         assert isinstance(spec, ModuleWiringSpec)
-        assert spec.settings.get("QUICKSCALE_CRM_DEALS_PER_PAGE") == 25
-        assert spec.settings.get("QUICKSCALE_CRM_API_ENABLED") is True
+        assert spec.settings.get("QS_CRM_DEALS_PER_PAGE") == 25
+        assert spec.settings.get("QS_CRM_API_ENABLED") is True
 
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_CRM_DEALS_PER_PAGE",
-            "QUICKSCALE_CRM_CONTACTS_PER_PAGE",
-            "QUICKSCALE_CRM_API_ENABLED",
+            "QS_CRM_DEALS_PER_PAGE",
+            "QS_CRM_CONTACTS_PER_PAGE",
+            "QS_CRM_API_ENABLED",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
@@ -669,38 +669,38 @@ class TestFormsManifestEntryPoint:
 
     def test_forms_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE") == 25
+        assert spec.settings.get("QS_FORMS_SUBMISSIONS_PER_PAGE") == 25
 
     def test_spam_protection_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED") is True
+        assert spec.settings.get("QS_FORMS_SPAM_PROTECTION_ENABLED") is True
 
     def test_rate_limit_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_RATE_LIMIT") == "5/hour"
+        assert spec.settings.get("QS_FORMS_RATE_LIMIT") == "5/hour"
 
     def test_retention_days_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_RETENTION_DAYS") == 365
+        assert spec.settings.get("QS_FORMS_RETENTION_DAYS") == 365
 
     def test_submissions_api_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_API_ENABLED") is True
+        assert spec.settings.get("QS_FORMS_API_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         spec = build_manifest_wiring_spec("forms", None)
         assert isinstance(spec, ModuleWiringSpec)
-        assert spec.settings.get("QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE") == 25
-        assert spec.settings.get("QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED") is True
+        assert spec.settings.get("QS_FORMS_SUBMISSIONS_PER_PAGE") == 25
+        assert spec.settings.get("QS_FORMS_SPAM_PROTECTION_ENABLED") is True
 
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE",
-            "QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED",
-            "QUICKSCALE_FORMS_RATE_LIMIT",
-            "QUICKSCALE_FORMS_RETENTION_DAYS",
-            "QUICKSCALE_FORMS_API_ENABLED",
+            "QS_FORMS_SUBMISSIONS_PER_PAGE",
+            "QS_FORMS_SPAM_PROTECTION_ENABLED",
+            "QS_FORMS_RATE_LIMIT",
+            "QS_FORMS_RETENTION_DAYS",
+            "QS_FORMS_API_ENABLED",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"

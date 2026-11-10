@@ -1,8 +1,8 @@
 """Tests for Forms AppConfig startup behavior.
 
 Fail-hard forms settings: ``AppConfig.ready()`` must raise
-``ImproperlyConfigured`` when any of ``QUICKSCALE_FORMS_API_ENABLED``,
-``QUICKSCALE_FORMS_RATE_LIMIT``, or ``QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED`` is missing from
+``ImproperlyConfigured`` when any of ``QS_FORMS_API_ENABLED``,
+``QS_FORMS_RATE_LIMIT``, or ``QS_FORMS_SPAM_PROTECTION_ENABLED`` is missing from
 Django settings.
 """
 
@@ -35,8 +35,8 @@ def test_app_config_ready_is_safe_to_call() -> None:
 def test_ready_raises_improperly_configured_when_submissions_api_missing(
     settings,
 ) -> None:
-    """Missing QUICKSCALE_FORMS_API_ENABLED must raise at startup."""
-    del settings.QUICKSCALE_FORMS_API_ENABLED
+    """Missing QS_FORMS_API_ENABLED must raise at startup."""
+    del settings.QS_FORMS_API_ENABLED
 
     config = QuickscaleFormsConfig(
         "quickscale_modules_forms",
@@ -45,7 +45,7 @@ def test_ready_raises_improperly_configured_when_submissions_api_missing(
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_FORMS_API_ENABLED",
+        match="QS_FORMS_API_ENABLED",
     ):
         config.ready()
 
@@ -53,8 +53,8 @@ def test_ready_raises_improperly_configured_when_submissions_api_missing(
 def test_ready_raises_improperly_configured_when_rate_limit_missing(
     settings,
 ) -> None:
-    """Missing QUICKSCALE_FORMS_RATE_LIMIT must raise at startup."""
-    del settings.QUICKSCALE_FORMS_RATE_LIMIT
+    """Missing QS_FORMS_RATE_LIMIT must raise at startup."""
+    del settings.QS_FORMS_RATE_LIMIT
 
     config = QuickscaleFormsConfig(
         "quickscale_modules_forms",
@@ -63,7 +63,7 @@ def test_ready_raises_improperly_configured_when_rate_limit_missing(
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_FORMS_RATE_LIMIT",
+        match="QS_FORMS_RATE_LIMIT",
     ):
         config.ready()
 
@@ -71,8 +71,8 @@ def test_ready_raises_improperly_configured_when_rate_limit_missing(
 def test_ready_raises_improperly_configured_when_spam_protection_missing(
     settings,
 ) -> None:
-    """Missing QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED must raise at startup."""
-    del settings.QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED
+    """Missing QS_FORMS_SPAM_PROTECTION_ENABLED must raise at startup."""
+    del settings.QS_FORMS_SPAM_PROTECTION_ENABLED
 
     config = QuickscaleFormsConfig(
         "quickscale_modules_forms",
@@ -81,7 +81,7 @@ def test_ready_raises_improperly_configured_when_spam_protection_missing(
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED",
+        match="QS_FORMS_SPAM_PROTECTION_ENABLED",
     ):
         config.ready()
 
@@ -99,7 +99,7 @@ def test_ready_raises_improperly_configured_when_retired_setting_present(
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE",
+        match="QS_FORMS_SUBMISSIONS_PER_PAGE",
     ):
         config.ready()
 
@@ -130,11 +130,11 @@ def test_missing_setting_fails_check_migrate_and_runserver(settings) -> None:
     from django.core.management.base import SystemCheckError
     from django.core.management.commands import migrate, runserver
 
-    del settings.QUICKSCALE_FORMS_RATE_LIMIT
+    del settings.QS_FORMS_RATE_LIMIT
 
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_FORMS_RATE_LIMIT"):
+    with pytest.raises(SystemCheckError, match="QS_FORMS_RATE_LIMIT"):
         call_command("check")
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_FORMS_RATE_LIMIT"):
+    with pytest.raises(SystemCheckError, match="QS_FORMS_RATE_LIMIT"):
         migrate.Command().check()
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_FORMS_RATE_LIMIT"):
+    with pytest.raises(SystemCheckError, match="QS_FORMS_RATE_LIMIT"):
         runserver.Command().check()

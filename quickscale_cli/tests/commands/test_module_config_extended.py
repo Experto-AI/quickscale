@@ -849,20 +849,13 @@ class TestModuleWiringSpecs:
         apps, _, settings, _ = collect_wiring(specs)
 
         assert "quickscale_modules_analytics" in apps
-        assert settings["QUICKSCALE_ANALYTICS_ENABLED"] is True
-        assert settings["QUICKSCALE_ANALYTICS_PROVIDER"] == "posthog"
-        assert (
-            settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"]
-            == "OPS_POSTHOG_API_KEY"
-        )
-        assert (
-            settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR"] == "OPS_POSTHOG_HOST"
-        )
-        assert (
-            settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST"] == "https://eu.i.posthog.com"
-        )
-        assert settings["QUICKSCALE_ANALYTICS_EXCLUDE_STAFF"] is True
-        assert settings["QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT"] is False
+        assert settings["QS_ANALYTICS_ENABLED"] is True
+        assert settings["QS_ANALYTICS_PROVIDER"] == "posthog"
+        assert settings["QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"] == "OPS_POSTHOG_API_KEY"
+        assert settings["QS_ANALYTICS_POSTHOG_HOST_ENV_VAR"] == "OPS_POSTHOG_HOST"
+        assert settings["QS_ANALYTICS_POSTHOG_HOST"] == "https://eu.i.posthog.com"
+        assert settings["QS_ANALYTICS_EXCLUDE_STAFF"] is True
+        assert settings["QS_ANALYTICS_ANONYMOUS_BY_DEFAULT"] is False
 
     def test_analytics_wiring_disabled_keeps_app_and_omits_public_urls(self):
         """Rule 1 (D3): disabled analytics keeps the app and drops its public URLs."""
@@ -872,8 +865,8 @@ class TestModuleWiringSpecs:
 
         assert "quickscale_modules_analytics" in apps
         assert specs["analytics"].url_includes == ()
-        assert settings["QUICKSCALE_ANALYTICS_ENABLED"] is False
-        assert settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"] == (
+        assert settings["QS_ANALYTICS_ENABLED"] is False
+        assert settings["QS_ANALYTICS_POSTHOG_API_KEY"] == (
             "__QS_ENV__:POSTHOG_API_KEY"
         )
 
@@ -947,7 +940,7 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_STORAGE_BACKEND"] == "local"
+        assert settings["QS_STORAGE_BACKEND"] == "local"
         assert settings["MEDIA_URL"] == "/media/"
         assert "STORAGES" not in settings
 
@@ -972,7 +965,7 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_STORAGE_BACKEND"] == "s3"
+        assert settings["QS_STORAGE_BACKEND"] == "s3"
         assert (
             settings["STORAGES"]["default"]["BACKEND"]
             == "quickscale_modules_storage._backends.UniqueKeyS3Storage"
@@ -981,7 +974,7 @@ class TestModuleWiringSpecs:
             settings["STORAGES"]["staticfiles"]["BACKEND"]
             == "whitenoise.storage.CompressedManifestStaticFilesStorage"
         )
-        assert settings["QUICKSCALE_STORAGE_PUBLIC_BASE_URL"] == ""
+        assert settings["QS_STORAGE_PUBLIC_BASE_URL"] == ""
         assert settings["AWS_STORAGE_BUCKET_NAME"] == "assets"
         assert settings["AWS_QUERYSTRING_AUTH"] is False
 
@@ -1021,11 +1014,9 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_STORAGE_BACKEND"] == "r2"
+        assert settings["QS_STORAGE_BACKEND"] == "r2"
         assert settings["MEDIA_URL"] == "https://cdn.example.com/"
-        assert (
-            settings["QUICKSCALE_STORAGE_PUBLIC_BASE_URL"] == "https://cdn.example.com"
-        )
+        assert settings["QS_STORAGE_PUBLIC_BASE_URL"] == "https://cdn.example.com"
         assert (
             settings["AWS_S3_ENDPOINT_URL"]
             == "https://account.r2.cloudflarestorage.com"
@@ -1099,11 +1090,11 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"] == 15
-        assert settings["QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED"] is False
-        assert settings["QUICKSCALE_FORMS_RATE_LIMIT"] == "10/minute"
-        assert settings["QUICKSCALE_FORMS_RETENTION_DAYS"] == 14
-        assert settings["QUICKSCALE_FORMS_API_ENABLED"] is False
+        assert settings["QS_FORMS_SUBMISSIONS_PER_PAGE"] == 15
+        assert settings["QS_FORMS_SPAM_PROTECTION_ENABLED"] is False
+        assert settings["QS_FORMS_RATE_LIMIT"] == "10/minute"
+        assert settings["QS_FORMS_RETENTION_DAYS"] == 14
+        assert settings["QS_FORMS_API_ENABLED"] is False
         assert "REST_FRAMEWORK" not in settings
         assert collect_throttle_scopes(specs) == {
             "quickscale_forms_submit": "10/minute",
@@ -1132,11 +1123,11 @@ class TestModuleWiringSpecs:
 
         assert "rest_framework" in apps
         assert "django_filters" in apps
-        assert settings["QUICKSCALE_CRM_API_ENABLED"] is True
-        assert settings["QUICKSCALE_CRM_DEALS_PER_PAGE"] == 10
-        assert settings["QUICKSCALE_CRM_CONTACTS_PER_PAGE"] == 20
-        assert settings["QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"] == 15
-        assert settings["QUICKSCALE_FORMS_API_ENABLED"] is True
+        assert settings["QS_CRM_API_ENABLED"] is True
+        assert settings["QS_CRM_DEALS_PER_PAGE"] == 10
+        assert settings["QS_CRM_CONTACTS_PER_PAGE"] == 20
+        assert settings["QS_FORMS_SUBMISSIONS_PER_PAGE"] == 15
+        assert settings["QS_FORMS_API_ENABLED"] is True
         assert "REST_FRAMEWORK" not in settings
         assert collect_throttle_scopes(specs) == {
             "quickscale_forms_submit": "10/minute",
@@ -1624,7 +1615,7 @@ class TestBackupsModuleConfig:
         assert settings["QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR"] == (
             "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
         )
-        assert "QUICKSCALE_STORAGE_PUBLIC_BASE_URL" not in settings
+        assert "QS_STORAGE_PUBLIC_BASE_URL" not in settings
         assert "MEDIA_URL" not in settings
 
 

@@ -39,7 +39,7 @@ class TestGetEnvVarPortability:
         assert cat == ENV_VAR_PORTABILITY_PORTABLE
 
     def test_legacy_stem_stays_portable(self) -> None:
-        cat, _ = get_env_var_portability("QUICKSCALE_CRM_ENABLED")
+        cat, _ = get_env_var_portability("QS_CRM_ENABLED")
         assert cat == ENV_VAR_PORTABILITY_PORTABLE
 
     def test_manual_variable(self) -> None:

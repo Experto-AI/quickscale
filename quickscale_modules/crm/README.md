@@ -21,15 +21,15 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_CRM_ENABLED` | Mount the module's dashboard and API. Off keeps the app and its data installed but serves none of its URLs. |
-| `api_enabled` | boolean | `true` | `QUICKSCALE_CRM_API_ENABLED` | Enable REST API endpoints at `crm/api/`. |
-| `deals_per_page` | integer | `25` | `QUICKSCALE_CRM_DEALS_PER_PAGE` | Number of deals per page in list views. |
-| `contacts_per_page` | integer | `50` | `QUICKSCALE_CRM_CONTACTS_PER_PAGE` | Number of contacts per page in list views. |
-| `tags_per_page` | integer | `50` | `QUICKSCALE_CRM_TAGS_PER_PAGE` | Number of tags per page in the tag list API. |
-| `companies_per_page` | integer | `50` | `QUICKSCALE_CRM_COMPANIES_PER_PAGE` | Number of companies per page in the company list API. |
-| `stages_per_page` | integer | `50` | `QUICKSCALE_CRM_STAGES_PER_PAGE` | Number of pipeline stages per page in the stage list API. |
-| `contact_notes_per_page` | integer | `50` | `QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE` | Number of contact notes per page in the contact note list APIs. |
-| `deal_notes_per_page` | integer | `50` | `QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE` | Number of deal notes per page in the deal note list APIs. |
+| `enabled` | boolean | `true` | `QS_CRM_ENABLED` | Mount the module's dashboard and API. Off keeps the app and its data installed but serves none of its URLs. |
+| `api_enabled` | boolean | `true` | `QS_CRM_API_ENABLED` | Enable REST API endpoints at `crm/api/`. |
+| `deals_per_page` | integer | `25` | `QS_CRM_DEALS_PER_PAGE` | Number of deals per page in list views. |
+| `contacts_per_page` | integer | `50` | `QS_CRM_CONTACTS_PER_PAGE` | Number of contacts per page in list views. |
+| `tags_per_page` | integer | `50` | `QS_CRM_TAGS_PER_PAGE` | Number of tags per page in the tag list API. |
+| `companies_per_page` | integer | `50` | `QS_CRM_COMPANIES_PER_PAGE` | Number of companies per page in the company list API. |
+| `stages_per_page` | integer | `50` | `QS_CRM_STAGES_PER_PAGE` | Number of pipeline stages per page in the stage list API. |
+| `contact_notes_per_page` | integer | `50` | `QS_CRM_CONTACT_NOTES_PER_PAGE` | Number of contact notes per page in the contact note list APIs. |
+| `deal_notes_per_page` | integer | `50` | `QS_CRM_DEAL_NOTES_PER_PAGE` | Number of deal notes per page in the deal note list APIs. |
 
 ## Public surface
 
@@ -61,7 +61,7 @@ stage.
 ### API
 
 All member-authenticated API endpoints are available under `crm/api/` when
-`QUICKSCALE_CRM_API_ENABLED` is `true` (route names are snake_case under
+`QS_CRM_API_ENABLED` is `true` (route names are snake_case under
 `quickscale_crm:`):
 
 | Endpoint | Methods | Description |
@@ -95,8 +95,8 @@ bulk actions, and note creation) require the `member` role, and an authenticated
 the minimum is refused. The HTML dashboard at `crm/dashboard/` requires the `viewer` role:
 anonymous users are redirected to
 the configured login entry, an authenticated caller below `viewer` receives `403`, and a
-`viewer` can view the dashboard regardless of the `QUICKSCALE_CRM_API_ENABLED` toggle. When
-`QUICKSCALE_CRM_API_ENABLED` is `false`, the
+`viewer` can view the dashboard regardless of the `QS_CRM_API_ENABLED` toggle. When
+`QS_CRM_API_ENABLED` is `false`, the
 `crm/api/` routes remain hidden and return `404`.
 
 The list endpoints keep rule 9's bare-list shape — a page is the whole response body — so the

@@ -332,11 +332,11 @@ modules:
         [
             (
                 {"backend": "invalid"},
-                "QUICKSCALE_STORAGE_BACKEND (modules.storage.backend) must be one of",
+                "QS_STORAGE_BACKEND (modules.storage.backend) must be one of",
             ),
             (
                 {"backend": "s3", "access_key_id_env_var": ""},
-                "QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR",
+                "QS_STORAGE_ACCESS_KEY_ID_ENV_VAR",
             ),
             (
                 {"access_key_id": "raw-secret"},
@@ -565,7 +565,7 @@ docker:
         with pytest.raises(ConfigValidationError) as excinfo:
             validate_config(yaml_content)
 
-        assert "QUICKSCALE_CRM_API_ENABLED" in str(excinfo.value)
+        assert "QS_CRM_API_ENABLED" in str(excinfo.value)
         assert "api_enabled" in str(excinfo.value)
 
     def test_abort_for_not_ready_modules_reports_reason(self, capsys, monkeypatch):

@@ -445,8 +445,8 @@ class TestProjectedSettingNames:
             (
                 "analytics",
                 (
-                    "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY",
-                    "QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE",
+                    "QS_ANALYTICS_POSTHOG_API_KEY",
+                    "QS_ANALYTICS_POSTHOG_HOST_OVERRIDE",
                 ),
             ),
             (
@@ -475,9 +475,7 @@ class TestProjectedSettingNames:
 
     def test_declared_option_setting_is_owned_by_the_generic_check(self) -> None:
         """A stripped name a declared option's setting already covers stays out."""
-        assert "QUICKSCALE_ANALYTICS_POSTHOG_HOST" not in (
-            projected_setting_names("analytics")
-        )
+        assert "QS_ANALYTICS_POSTHOG_HOST" not in (projected_setting_names("analytics"))
 
     def test_control_conditional_derivation_is_not_projected(self) -> None:
         with patch(
