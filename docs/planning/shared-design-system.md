@@ -360,7 +360,7 @@ Rendering per request keeps content fresh; caching keeps it cheap.
 
 **Pages are cache-safe from day one; caching ships off.** The release
 renders every page fresh. `base.html` and module templates follow the cache-safe rule
-(cross-cutting rules above), so caching can later be turned on by one setting without template
+(cross-cutting rules above), so caching can later be turned on without template
 changes. When it is on (round 13):
 
 - **Two switches, both required.** A project setting turns public caching on (off by default),
