@@ -20,11 +20,11 @@ SECRET_KEY = suite_secret_key("forms")
 DEBUG = True
 BASE_DIR = Path(tempfile.mkdtemp(prefix="qs_forms_test_state_"))
 
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 # The notifications webhook signing secret must resolve and be Svix-shaped
 # because the suite installs notifications enabled; its rule 35 startup check
