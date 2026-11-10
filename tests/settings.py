@@ -53,11 +53,11 @@ MIDDLEWARE = [
 ]
 
 # SaaS mode for org-scoped route testing
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 ROOT_URLCONF = "tests.urls"
 
@@ -100,9 +100,9 @@ LOGGING_CONFIG = None
 LOGGING: dict[str, object] = {}
 
 # Listings module settings
-QUICKSCALE_LISTINGS_ENABLED = True
-QUICKSCALE_LISTINGS_PER_PAGE = 12
-QUICKSCALE_LISTINGS_API_RATE_LIMIT = "5/hour"
+QS_LISTINGS_ENABLED = True
+QS_LISTINGS_PER_PAGE = 12
+QS_LISTINGS_API_RATE_LIMIT = "5/hour"
 
 # Rule 3: storage's declared settings, so installing it here satisfies both
 # its generic settings check and the rule 35 vendor check.

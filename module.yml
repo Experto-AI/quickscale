@@ -10,14 +10,14 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_LISTINGS_ENABLED
+      django_setting: QS_LISTINGS_ENABLED
       description: "Enable the listings module. Off keeps the module installed with its data intact and mounts none of its public URLs."
       validation: {}
 
     per_page:
       type: integer
       default: 12
-      django_setting: QUICKSCALE_LISTINGS_PER_PAGE
+      django_setting: QS_LISTINGS_PER_PAGE
       description: "Number of listings per page"
       validation:
         min: 1
@@ -25,7 +25,7 @@ config:
     api_rate_limit:
       type: string
       default: "5/hour"
-      django_setting: QUICKSCALE_LISTINGS_API_RATE_LIMIT
+      django_setting: QS_LISTINGS_API_RATE_LIMIT
       description: "Throttle rate for the listing publish API, keyed per authenticated user. Format: '<count>/<period>'."
       validation:
         pattern: ^\d+/(second|minute|hour|day)$
@@ -58,9 +58,18 @@ retired_options:
 # Retired Django setting names are refused at startup with the message
 # declared here; the generic settings check reads this section.
 retired_settings:
+  QUICKSCALE_LISTINGS_ENABLED: >-
+    Legacy setting 'QUICKSCALE_LISTINGS_ENABLED' is no longer supported. Use
+    'QS_LISTINGS_ENABLED' instead.
+  QUICKSCALE_LISTINGS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_LISTINGS_PER_PAGE' is no longer supported. Use
+    'QS_LISTINGS_PER_PAGE' instead.
+  QUICKSCALE_LISTINGS_API_RATE_LIMIT: >-
+    Legacy setting 'QUICKSCALE_LISTINGS_API_RATE_LIMIT' is no longer supported.
+    Use 'QS_LISTINGS_API_RATE_LIMIT' instead.
   LISTINGS_PER_PAGE: >-
     Legacy setting 'LISTINGS_PER_PAGE' is no longer supported. Use
-    'QUICKSCALE_LISTINGS_PER_PAGE' instead.
+    'QS_LISTINGS_PER_PAGE' instead.
 
 # ---------------------------------------------------------------------------
 # Manifest derivation rules
