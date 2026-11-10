@@ -103,21 +103,19 @@ class TestStorageManifestAdapter:
             ("markdownx/", "quickscale_modules_storage.markdownx_urls"),
         )
         assert spec.settings == {
-            "QUICKSCALE_STORAGE_ENABLED": True,
-            "QUICKSCALE_STORAGE_BACKEND": "local",
+            "QS_STORAGE_ENABLED": True,
+            "QS_STORAGE_BACKEND": "local",
             "MEDIA_URL": "/media/",
-            "QUICKSCALE_STORAGE_PUBLIC_BASE_URL": "",
+            "QS_STORAGE_PUBLIC_BASE_URL": "",
             "AWS_STORAGE_BUCKET_NAME": "",
             "AWS_S3_ENDPOINT_URL": "",
             "AWS_S3_REGION_NAME": "",
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR": "AWS_ACCESS_KEY_ID",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR": "AWS_SECRET_ACCESS_KEY",
+            "QS_STORAGE_ACCESS_KEY_ID_ENV_VAR": "AWS_ACCESS_KEY_ID",
+            "QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR": "AWS_SECRET_ACCESS_KEY",
             "AWS_DEFAULT_ACL": "",
             "AWS_QUERYSTRING_AUTH": False,
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID": "__QS_ENV__:AWS_ACCESS_KEY_ID",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY": (
-                "__QS_ENV__:AWS_SECRET_ACCESS_KEY"
-            ),
+            "QS_STORAGE_ACCESS_KEY_ID": "__QS_ENV__:AWS_ACCESS_KEY_ID",
+            "QS_STORAGE_SECRET_ACCESS_KEY": ("__QS_ENV__:AWS_SECRET_ACCESS_KEY"),
             "MARKDOWNX_MARKDOWN_EXTENSIONS": [
                 "markdown.extensions.fenced_code",
                 "markdown.extensions.tables",
@@ -131,19 +129,19 @@ class TestStorageManifestAdapter:
             ],
         }
         assert list(spec.settings) == [
-            "QUICKSCALE_STORAGE_ENABLED",
-            "QUICKSCALE_STORAGE_BACKEND",
+            "QS_STORAGE_ENABLED",
+            "QS_STORAGE_BACKEND",
             "MEDIA_URL",
-            "QUICKSCALE_STORAGE_PUBLIC_BASE_URL",
+            "QS_STORAGE_PUBLIC_BASE_URL",
             "AWS_STORAGE_BUCKET_NAME",
             "AWS_S3_ENDPOINT_URL",
             "AWS_S3_REGION_NAME",
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR",
+            "QS_STORAGE_ACCESS_KEY_ID_ENV_VAR",
+            "QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR",
             "AWS_DEFAULT_ACL",
             "AWS_QUERYSTRING_AUTH",
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY",
+            "QS_STORAGE_ACCESS_KEY_ID",
+            "QS_STORAGE_SECRET_ACCESS_KEY",
             "MARKDOWNX_MARKDOWN_EXTENSIONS",
             "MARKDOWNX_MEDIA_PATH",
             "MARKDOWNX_UPLOAD_CONTENT_TYPES",
@@ -185,7 +183,7 @@ class TestStorageManifestAdapter:
         spec = _storage_manifest_adapter({"backend": backend, **extra_options})
 
         assert spec.apps == ("quickscale_modules_storage",)
-        assert spec.settings["QUICKSCALE_STORAGE_BACKEND"] == backend
+        assert spec.settings["QS_STORAGE_BACKEND"] == backend
         assert spec.settings["STORAGES"] == {
             "default": {
                 "BACKEND": "quickscale_modules_storage._backends.UniqueKeyS3Storage",
@@ -200,19 +198,19 @@ class TestStorageManifestAdapter:
             },
         }
         assert list(spec.settings) == [
-            "QUICKSCALE_STORAGE_ENABLED",
-            "QUICKSCALE_STORAGE_BACKEND",
+            "QS_STORAGE_ENABLED",
+            "QS_STORAGE_BACKEND",
             "MEDIA_URL",
-            "QUICKSCALE_STORAGE_PUBLIC_BASE_URL",
+            "QS_STORAGE_PUBLIC_BASE_URL",
             "AWS_STORAGE_BUCKET_NAME",
             "AWS_S3_ENDPOINT_URL",
             "AWS_S3_REGION_NAME",
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR",
+            "QS_STORAGE_ACCESS_KEY_ID_ENV_VAR",
+            "QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR",
             "AWS_DEFAULT_ACL",
             "AWS_QUERYSTRING_AUTH",
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY",
+            "QS_STORAGE_ACCESS_KEY_ID",
+            "QS_STORAGE_SECRET_ACCESS_KEY",
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",
             "STORAGES",
@@ -259,8 +257,8 @@ class TestStorageManifestAdapter:
             }
         )
 
-        assert spec.settings["QUICKSCALE_STORAGE_BACKEND"] == "s3"
-        assert spec.settings["QUICKSCALE_STORAGE_PUBLIC_BASE_URL"] == (
+        assert spec.settings["QS_STORAGE_BACKEND"] == "s3"
+        assert spec.settings["QS_STORAGE_PUBLIC_BASE_URL"] == (
             "https://cdn.example.com"
         )
         assert spec.settings["MEDIA_URL"] == "/uploads/"
@@ -354,23 +352,21 @@ class TestStorageManifestAdapter:
             {"backend": "r2", "bucket_name": "r2-bucket", "endpoint_url": "https://r2"}
         )
 
-        assert s3.settings["QUICKSCALE_STORAGE_BACKEND"] == "s3"
+        assert s3.settings["QS_STORAGE_BACKEND"] == "s3"
         assert local.settings == {
-            "QUICKSCALE_STORAGE_ENABLED": True,
-            "QUICKSCALE_STORAGE_BACKEND": "local",
+            "QS_STORAGE_ENABLED": True,
+            "QS_STORAGE_BACKEND": "local",
             "MEDIA_URL": "/media/",
-            "QUICKSCALE_STORAGE_PUBLIC_BASE_URL": "",
+            "QS_STORAGE_PUBLIC_BASE_URL": "",
             "AWS_STORAGE_BUCKET_NAME": "",
             "AWS_S3_ENDPOINT_URL": "",
             "AWS_S3_REGION_NAME": "",
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR": "AWS_ACCESS_KEY_ID",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR": "AWS_SECRET_ACCESS_KEY",
+            "QS_STORAGE_ACCESS_KEY_ID_ENV_VAR": "AWS_ACCESS_KEY_ID",
+            "QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR": "AWS_SECRET_ACCESS_KEY",
             "AWS_DEFAULT_ACL": "",
             "AWS_QUERYSTRING_AUTH": False,
-            "QUICKSCALE_STORAGE_ACCESS_KEY_ID": "__QS_ENV__:AWS_ACCESS_KEY_ID",
-            "QUICKSCALE_STORAGE_SECRET_ACCESS_KEY": (
-                "__QS_ENV__:AWS_SECRET_ACCESS_KEY"
-            ),
+            "QS_STORAGE_ACCESS_KEY_ID": "__QS_ENV__:AWS_ACCESS_KEY_ID",
+            "QS_STORAGE_SECRET_ACCESS_KEY": ("__QS_ENV__:AWS_SECRET_ACCESS_KEY"),
             "MARKDOWNX_MARKDOWN_EXTENSIONS": [
                 "markdown.extensions.fenced_code",
                 "markdown.extensions.tables",
@@ -383,7 +379,7 @@ class TestStorageManifestAdapter:
                 "image/gif",
             ],
         }
-        assert r2.settings["QUICKSCALE_STORAGE_BACKEND"] == "r2"
+        assert r2.settings["QS_STORAGE_BACKEND"] == "r2"
         assert r2.settings["AWS_STORAGE_BUCKET_NAME"] == "r2-bucket"
 
 

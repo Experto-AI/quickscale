@@ -39,15 +39,15 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_STORAGE_ENABLED` | Keep the module's vendor-credential startup check active. Off keeps the app, its settings, and its data untouched (the storage backend stays projected) and skips the check, so a project switching storage off is not refused startup by a half-configured credential pair. |
-| `backend` | string | `local` | `QUICKSCALE_STORAGE_BACKEND` | Storage backend: `local`, `s3`, or `r2`. |
+| `enabled` | boolean | `true` | `QS_STORAGE_ENABLED` | Keep the module's vendor-credential startup check active. Off keeps the app, its settings, and its data untouched (the storage backend stays projected) and skips the check, so a project switching storage off is not refused startup by a half-configured credential pair. |
+| `backend` | string | `local` | `QS_STORAGE_BACKEND` | Storage backend: `local`, `s3`, or `r2`. |
 | `media_url` | string | `/media/` | `MEDIA_URL` | Base media URL for local/public delivery. |
-| `public_base_url` | string | `""` | `QUICKSCALE_STORAGE_PUBLIC_BASE_URL` | Optional absolute CDN/base URL used as the canonical source for helper-built public media URLs. |
+| `public_base_url` | string | `""` | `QS_STORAGE_PUBLIC_BASE_URL` | Optional absolute CDN/base URL used as the canonical source for helper-built public media URLs. |
 | `bucket_name` | string | `""` | `AWS_STORAGE_BUCKET_NAME` | S3-compatible bucket name when cloud storage is enabled. |
 | `endpoint_url` | string | `""` | `AWS_S3_ENDPOINT_URL` | Optional S3 endpoint URL (required for Cloudflare R2). |
 | `region_name` | string | `""` | `AWS_S3_REGION_NAME` | Cloud provider region name (or `auto` for endpoint providers). |
-| `access_key_id_env_var` | string | `AWS_ACCESS_KEY_ID` | `QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR` | Environment variable name for the S3-compatible access key id. |
-| `secret_access_key_env_var` | string | `AWS_SECRET_ACCESS_KEY` | `QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR` | Environment variable name for the S3-compatible secret access key. |
+| `access_key_id_env_var` | string | `AWS_ACCESS_KEY_ID` | `QS_STORAGE_ACCESS_KEY_ID_ENV_VAR` | Environment variable name for the S3-compatible access key id. |
+| `secret_access_key_env_var` | string | `AWS_SECRET_ACCESS_KEY` | `QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR` | Environment variable name for the S3-compatible secret access key. |
 | `default_acl` | string | `""` | `AWS_DEFAULT_ACL` | Default ACL for uploaded objects (blank recommended for modern buckets). |
 | `querystring_auth` | boolean | `false` | `AWS_QUERYSTRING_AUTH` | When false, media URLs are public and cache-friendly. |
 
