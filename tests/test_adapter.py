@@ -135,7 +135,7 @@ class TestSocialManifestMount:
         mounts none of the module's public URLs."""
         spec = _social_manifest_adapter({"enabled": False}, project_package="myapp")
 
-        assert spec.settings["QUICKSCALE_SOCIAL_ENABLED"] is False
+        assert spec.settings["QS_SOCIAL_ENABLED"] is False
         assert spec.apps == ("quickscale_modules_social",)
         assert spec.url_includes == ()
         assert spec.pre_home_url_includes == ()
@@ -225,14 +225,12 @@ class TestSocialManifestAdapterEmbedFiltering:
             project_package="myapp",
         )
 
-        assert spec.settings["QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST"] == [
+        assert spec.settings["QS_SOCIAL_PROVIDER_ALLOWLIST"] == [
             "youtube",
             "linkedin",
             "x",
         ]
-        assert spec.settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == [
-            "youtube"
-        ]
+        assert spec.settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == ["youtube"]
 
     def test_empty_embed_allowlist_when_no_providers_support_embeds(self) -> None:
         """When no provider supports embeds, the embed allowlist is empty."""
@@ -241,7 +239,7 @@ class TestSocialManifestAdapterEmbedFiltering:
             project_package="myapp",
         )
 
-        assert spec.settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == []
+        assert spec.settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == []
 
 
 class TestSocialManifestAdapterRendererIdReplacement:
