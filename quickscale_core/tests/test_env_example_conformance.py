@@ -192,7 +192,7 @@ def test_covered_module_blocks_stay_byte_identical() -> None:
             "# Leave these blank until your verified Resend domain is ready for live delivery.",
             "# Sender address from quickscale.yml: noreply@example.com",
             "RESEND_API_KEY=",
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=",
+            "QS_NOTIFICATIONS_WEBHOOK_SECRET=",
             "# End QuickScale Notifications",
         ]
     )
@@ -216,7 +216,7 @@ def test_covered_module_blocks_stay_byte_identical() -> None:
             "# Billing currency from quickscale.yml: usd",
             "STRIPE_PUBLISHABLE_KEY=",
             "STRIPE_SECRET_KEY=",
-            "QUICKSCALE_BILLING_WEBHOOK_SECRET=",
+            "QS_BILLING_WEBHOOK_SECRET=",
             "# End QuickScale Billing",
         ]
     )

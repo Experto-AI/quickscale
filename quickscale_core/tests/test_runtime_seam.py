@@ -24,6 +24,7 @@ from quickscale_core.runtime.seam import (
     SEAM_HOOKS_RELATIVE_PATH,
     SEAM_KEY_MANIFEST_RELATIVE_PATH,
     _frontend_resources_by_module,
+    module_enabled_setting,
     render_module_api_paths,
     render_module_document_paths,
     render_module_flags,
@@ -76,9 +77,14 @@ class TestSeamInventory:
         assert modules["auth"].app_label == "quickscale_modules_auth"
         assert modules["auth"].enabled_setting == "QUICKSCALE_AUTH_ENABLED"
         assert modules["notifications"].app_label == "quickscale_modules_notifications"
-        assert modules["notifications"].enabled_setting == (
-            "QUICKSCALE_NOTIFICATIONS_ENABLED"
-        )
+        assert modules["notifications"].enabled_setting == ("QS_NOTIFICATIONS_ENABLED")
+
+    def test_enabled_setting_follows_the_module_manifest(self) -> None:
+        """The seam reads each module's declared name, so a rename needs no map."""
+        assert module_enabled_setting("billing") == "QS_BILLING_ENABLED"
+        assert module_enabled_setting("social") == "QS_SOCIAL_ENABLED"
+        assert module_enabled_setting("notifications") == "QS_NOTIFICATIONS_ENABLED"
+        assert module_enabled_setting("crm") == "QUICKSCALE_CRM_ENABLED"
 
     def test_seam_path_names_are_the_theme_surfaces(self) -> None:
         assert seam_path_names() == ("blog", "listings", "crm", "social", "analytics")
@@ -131,9 +137,9 @@ class TestSeamResolution:
             QUICKSCALE_BLOG_ENABLED=True,
             QUICKSCALE_LISTINGS_ENABLED=True,
             QUICKSCALE_CRM_ENABLED=True,
-            QUICKSCALE_SOCIAL_ENABLED=True,
+            QS_SOCIAL_ENABLED=True,
             QUICKSCALE_ANALYTICS_ENABLED=True,
-            QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=True,
+            QS_SOCIAL_LINK_TREE_ENABLED=True,
         )
         reverse = _RecordingReverse(
             {
@@ -259,13 +265,13 @@ class TestSeamResolution:
         }
         base = {
             "INSTALLED_APPS": ["quickscale_modules_social"],
-            "QUICKSCALE_SOCIAL_ENABLED": True,
+            "QS_SOCIAL_ENABLED": True,
         }
 
         link_tree = _settings(
             **base,
-            QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=True,
-            QUICKSCALE_SOCIAL_EMBEDS_ENABLED=True,
+            QS_SOCIAL_LINK_TREE_ENABLED=True,
+            QS_SOCIAL_EMBEDS_ENABLED=True,
         )
         link_tree_reverse = _RecordingReverse(routes)
         assert seam_module_paths(link_tree, link_tree_reverse)["social"] == "/social"
@@ -273,8 +279,8 @@ class TestSeamResolution:
 
         embeds = _settings(
             **base,
-            QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=False,
-            QUICKSCALE_SOCIAL_EMBEDS_ENABLED=True,
+            QS_SOCIAL_LINK_TREE_ENABLED=False,
+            QS_SOCIAL_EMBEDS_ENABLED=True,
         )
         embeds_reverse = _RecordingReverse(routes)
         assert seam_module_paths(embeds, embeds_reverse)["social"] == "/social/embeds"
@@ -282,8 +288,8 @@ class TestSeamResolution:
 
         neither = _settings(
             **base,
-            QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=False,
-            QUICKSCALE_SOCIAL_EMBEDS_ENABLED=False,
+            QS_SOCIAL_LINK_TREE_ENABLED=False,
+            QS_SOCIAL_EMBEDS_ENABLED=False,
         )
         neither_reverse = _RecordingReverse(routes)
         # No feature enabled: the link tree stays the default route.
@@ -356,7 +362,7 @@ class TestSeamApiBaseResolution:
                 "quickscale_modules_forms",
             ],
             QUICKSCALE_ORGS_ENABLED=True,
-            QUICKSCALE_BILLING_ENABLED=True,
+            QS_BILLING_ENABLED=True,
             QUICKSCALE_CRM_ENABLED=True,
             QUICKSCALE_FORMS_ENABLED=True,
         )
@@ -807,16 +813,16 @@ class TestSeamTemplateTags:
             "QUICKSCALE_BLOG_RSS_ENABLED",
             "QUICKSCALE_LISTINGS_ENABLED",
             "QUICKSCALE_CRM_ENABLED",
-            "QUICKSCALE_SOCIAL_ENABLED",
+            "QS_SOCIAL_ENABLED",
             "QUICKSCALE_ANALYTICS_ENABLED",
-            "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED",
+            "QS_SOCIAL_LINK_TREE_ENABLED",
             "QUICKSCALE_ORGS_ENABLED",
-            "QUICKSCALE_BILLING_ENABLED",
+            "QS_BILLING_ENABLED",
             "QUICKSCALE_FORMS_ENABLED",
         ):
             monkeypatch.setattr(django_settings, name, True, raising=False)
         monkeypatch.setattr(
-            django_settings, "QUICKSCALE_SOCIAL_EMBEDS_ENABLED", False, raising=False
+            django_settings, "QS_SOCIAL_EMBEDS_ENABLED", False, raising=False
         )
 
         engine = Engine(
@@ -859,10 +865,7 @@ class TestSeamTemplateTags:
             INSTALLED_APPS=[
                 f"quickscale_modules_{name}" for name in seam_api_path_names()
             ],
-            **{
-                f"QUICKSCALE_{name.upper()}_ENABLED": True
-                for name in seam_api_path_names()
-            },
+            **{module_enabled_setting(name): True for name in seam_api_path_names()},
         )
         urlconf = self._urlconf()
         previous_prefix = get_script_prefix()

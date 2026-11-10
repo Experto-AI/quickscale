@@ -36,11 +36,11 @@ def test_app_config_ready_is_safe_to_call() -> None:
 def test_app_config_ready_raises_improperly_configured_when_enabled_setting_missing(
     settings,
 ) -> None:
-    """Missing QUICKSCALE_BILLING_ENABLED must raise at startup."""
+    """Missing QS_BILLING_ENABLED must raise at startup."""
     from quickscale_modules_billing.apps import QuickscaleBillingConfig
 
     # Remove the setting to simulate a misconfigured project
-    del settings.QUICKSCALE_BILLING_ENABLED
+    del settings.QS_BILLING_ENABLED
 
     config = QuickscaleBillingConfig(
         "quickscale_modules_billing",
@@ -49,7 +49,7 @@ def test_app_config_ready_raises_improperly_configured_when_enabled_setting_miss
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_BILLING_ENABLED",
+        match="QS_BILLING_ENABLED",
     ):
         config.ready()
 
@@ -60,12 +60,12 @@ def test_billing_settings_check_reports_missing_secret_key(
     """An enabled billing runtime needs its Stripe secret key."""
     from quickscale_modules_billing.checks import check_billing_settings
 
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "")
 
     messages = check_billing_settings()
 
     assert messages
-    assert "QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR" in messages[0].msg
+    assert "QS_BILLING_SECRET_KEY_ENV_VAR" in messages[0].msg
 
 
 def test_billing_settings_check_reports_missing_webhook_secret(
@@ -74,22 +74,22 @@ def test_billing_settings_check_reports_missing_webhook_secret(
     """An enabled billing runtime needs its Stripe webhook signing secret."""
     from quickscale_modules_billing.checks import check_billing_settings
 
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "sk_test_dummy")
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "sk_test_dummy")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "")
 
     messages = check_billing_settings()
 
     assert messages
-    assert "QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR" in messages[0].msg
+    assert "QS_BILLING_WEBHOOK_SECRET_ENV_VAR" in messages[0].msg
 
 
 def test_billing_settings_check_passes_when_disabled(settings, monkeypatch) -> None:
     """A disabled billing runtime needs no Stripe secrets."""
     from quickscale_modules_billing.checks import check_billing_settings
 
-    settings.QUICKSCALE_BILLING_ENABLED = False
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "")
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "")
+    settings.QS_BILLING_ENABLED = False
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "")
 
     assert check_billing_settings() == []
 
@@ -101,13 +101,13 @@ def test_missing_setting_fails_check_migrate_and_runserver(settings) -> None:
     from django.core.management.base import SystemCheckError
     from django.core.management.commands import migrate, runserver
 
-    del settings.QUICKSCALE_BILLING_ENABLED
+    del settings.QS_BILLING_ENABLED
 
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_BILLING_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_BILLING_ENABLED"):
         call_command("check")
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_BILLING_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_BILLING_ENABLED"):
         migrate.Command().check()
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_BILLING_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_BILLING_ENABLED"):
         runserver.Command().check()
 
 
@@ -320,7 +320,7 @@ def test_app_config_declares_no_pricing_url_when_switched_off(settings) -> None:
     """A switched-off billing declares no handoff; the consumer falls back."""
     from quickscale_modules_billing.apps import QuickscaleBillingConfig
 
-    settings.QUICKSCALE_BILLING_ENABLED = False
+    settings.QS_BILLING_ENABLED = False
     config = QuickscaleBillingConfig(
         "quickscale_modules_billing",
         import_module("quickscale_modules_billing"),

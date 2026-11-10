@@ -120,7 +120,7 @@ def _notifications_post_hook(
     """Select the runtime email backend for the resolved options.
 
     The manifest owns every option default, normalization rule, check, and
-    projection: the ``QUICKSCALE_NOTIFICATIONS_*`` settings (each secret
+    projection: the ``QS_NOTIFICATIONS_*`` settings (each secret
     included, through the generic ``_ENV_VAR`` boundary) and the
     ``DEFAULT_FROM_EMAIL``/``SERVER_EMAIL`` aliases arrive already projected,
     so this hook contributes the runtime-selected backend and, while live
@@ -142,10 +142,10 @@ def _notifications_post_hook(
         # process environment, so ANYMAIL reuses them instead of reading the
         # variables a second way.
         anymail: dict[str, object] = {}
-        resend_api_key = settings.get("QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY")
+        resend_api_key = settings.get("QS_NOTIFICATIONS_RESEND_API_KEY")
         if resend_api_key:
             anymail["RESEND_API_KEY"] = resend_api_key
-        webhook_secret = settings.get("QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET")
+        webhook_secret = settings.get("QS_NOTIFICATIONS_WEBHOOK_SECRET")
         if webhook_secret:
             anymail["WEBHOOK_SECRET"] = webhook_secret
         resend_domain = str(resolved.resend_domain).strip()

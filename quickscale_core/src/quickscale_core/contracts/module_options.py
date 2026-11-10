@@ -163,6 +163,7 @@ PORTABLE_ENV_PREFIXES: Final[tuple[str, ...]] = (
     "FORMS_",
     "LISTINGS_",
     "NOTIFICATIONS_",
+    "QS_",
     "QUICKSCALE_",
     "SOCIAL_",
     "SOCIALACCOUNT_",
@@ -259,8 +260,11 @@ def _is_manual_only_restore_gate(normalized_name: str) -> bool:
     if the name otherwise looks portable, so a destructive flag cannot
     silently ride along with a routine env-var promotion.
     """
-    return normalized_name == "QUICKSCALE_BACKUPS_ALLOW_RESTORE" or (
-        normalized_name.startswith("QUICKSCALE_")
+    return normalized_name in {
+        "QUICKSCALE_BACKUPS_ALLOW_RESTORE",
+        "QS_BACKUPS_ALLOW_RESTORE",
+    } or (
+        normalized_name.startswith(("QUICKSCALE_", "QS_"))
         and "ALLOW" in normalized_name
         and "RESTORE" in normalized_name
     )

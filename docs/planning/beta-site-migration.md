@@ -340,7 +340,7 @@ See [railway.md § Minimum environment variable contract](../deployment/railway-
 ### `notifications`
 
 The module reads its vendor values from the environment: `RESEND_API_KEY` and
-`QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET` (the Resend endpoint's signing secret, one per
+`QS_NOTIFICATIONS_WEBHOOK_SECRET` (the Resend endpoint's signing secret, one per
 environment). Sender and Resend domain come from `quickscale.yml` through `quickscale apply`.
 Delete any old `EMAIL_*` and `DEFAULT_FROM_EMAIL` variables: the module owns mail settings. A
 Resend account sends every event to every endpoint, so remove a rehearsal environment's

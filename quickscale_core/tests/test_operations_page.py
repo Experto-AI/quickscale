@@ -60,7 +60,7 @@ def test_the_whole_shipped_set_renders_the_declared_sections() -> None:
             "checkout.session.async_payment_failed",
             "customer.subscription.*",
         ),
-        "webhook_secret_env_var": "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "webhook_secret_env_var": "QS_BILLING_WEBHOOK_SECRET",
         "stripe_api_version": STRIPE_API_VERSION,
     }
     assert "https://<your-host>/billing/webhooks/stripe/" in section.text
@@ -70,7 +70,7 @@ def test_the_whole_shipped_set_renders_the_declared_sections() -> None:
         "checkout.session.async_payment_failed, customer.subscription.*."
     ) in section.text
     assert STRIPE_API_VERSION in section.text
-    assert "QUICKSCALE_BILLING_WEBHOOK_SECRET" in section.text
+    assert "QS_BILLING_WEBHOOK_SECRET" in section.text
     assert "{webhook_events}" not in section.text
     assert "{stripe_api_version}" not in section.text
     assert "{webhook_secret_env_var}" not in section.text
@@ -91,7 +91,7 @@ def test_configured_option_name_moves_the_variable_in_the_text() -> None:
     (section,) = sections
     assert section.values["webhook_secret_env_var"] == "ACME_STRIPE_SECRET"
     assert "ACME_STRIPE_SECRET" in section.text
-    assert "QUICKSCALE_BILLING_WEBHOOK_SECRET" not in section.text
+    assert "QS_BILLING_WEBHOOK_SECRET" not in section.text
 
 
 def test_blank_option_name_contributes_no_value() -> None:
@@ -102,7 +102,7 @@ def test_blank_option_name_contributes_no_value() -> None:
 
     (section,) = sections
     assert "webhook_secret_env_var" not in section.values
-    assert "QUICKSCALE_BILLING_WEBHOOK_SECRET" not in section.text
+    assert "QS_BILLING_WEBHOOK_SECRET" not in section.text
     assert "{webhook_secret_env_var}" not in section.text
 
 
@@ -218,7 +218,7 @@ def test_operations_guide_links_the_managed_page_once_and_names_no_module_value(
     for moved in (
         "Stripe",
         "invoice.paid",
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         STRIPE_API_VERSION,
         "billing",
     ):

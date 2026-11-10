@@ -964,7 +964,7 @@ class TestReactThemeBaseTemplate:
         for token in (
             "/billing/",
             "/orgs/",
-            "QUICKSCALE_BILLING_ENABLED",
+            "QS_BILLING_ENABLED",
             "quickscale_billing:",
         ):
             assert token not in source
@@ -973,7 +973,7 @@ class TestReactThemeBaseTemplate:
         assert "reverse(route_name)" in runtime_urls
         assert '"quickscale_billing:pricing_page"' in runtime_urls
         assert '"quickscale_billing:dashboard"' in runtime_urls
-        assert 'f"QUICKSCALE_{module.upper()}_ENABLED"' in runtime_urls
+        assert "module_enabled_setting(module)" in runtime_urls
 
 
 @pytest.mark.integration
@@ -1616,20 +1616,20 @@ class TestReactThemeModuleActivationMatrix:
         assert urls_py.index('path("", include(') < urls_py.index(
             're_path(r".*", react_shell_view)'
         )
-        assert 'href="{{ settings.QUICKSCALE_SOCIAL_LINK_TREE_PATH }}"' in base_template
-        assert 'href="{{ settings.QUICKSCALE_SOCIAL_EMBEDS_PATH }}"' in base_template
+        assert 'href="{{ settings.QS_SOCIAL_LINK_TREE_PATH }}"' in base_template
+        assert 'href="{{ settings.QS_SOCIAL_EMBEDS_PATH }}"' in base_template
         assert 'id="root" class="qs-social-react-shell"' in link_tree_template
         assert "Social module not active" in link_tree_template
         assert "{% load static quickscale_seam %}" in link_tree_template
         assert (
             "{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and "
-            "settings.QUICKSCALE_SOCIAL_ENABLED %}"
+            "settings.QS_SOCIAL_ENABLED %}"
         ) in link_tree_template
         assert "frontend/assets/index.css" not in link_tree_template
         assert "frontend/assets/index.js" in link_tree_template
         assert "surface: 'link_tree'" in link_tree_template
         assert (
-            'endpoint: "{{ settings.QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH }}"'
+            'endpoint: "{{ settings.QS_SOCIAL_INTEGRATION_BASE_PATH }}"'
             in link_tree_template
         )
         assert 'id="root" class="qs-social-react-shell"' in embeds_template
@@ -1637,13 +1637,13 @@ class TestReactThemeModuleActivationMatrix:
         assert "{% load static quickscale_seam %}" in embeds_template
         assert (
             "{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and "
-            "settings.QUICKSCALE_SOCIAL_ENABLED %}"
+            "settings.QS_SOCIAL_ENABLED %}"
         ) in embeds_template
         assert "frontend/assets/index.css" not in embeds_template
         assert "frontend/assets/index.js" in embeds_template
         assert "surface: 'embeds'" in embeds_template
         assert (
-            'endpoint: "{{ settings.QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH }}"'
+            'endpoint: "{{ settings.QS_SOCIAL_INTEGRATION_EMBEDS_PATH }}"'
             in embeds_template
         )
 
@@ -1703,13 +1703,13 @@ class TestReactThemeModuleActivationMatrix:
                     "messages": [],
                     "settings": types.SimpleNamespace(
                         INSTALLED_APPS=["quickscale_modules_social"],
-                        QUICKSCALE_SOCIAL_ENABLED=True,
-                        QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=True,
-                        QUICKSCALE_SOCIAL_EMBEDS_ENABLED=True,
-                        QUICKSCALE_SOCIAL_LINK_TREE_PATH="/social",
-                        QUICKSCALE_SOCIAL_EMBEDS_PATH="/social/embeds",
-                        QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                        QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
+                        QS_SOCIAL_ENABLED=True,
+                        QS_SOCIAL_LINK_TREE_ENABLED=True,
+                        QS_SOCIAL_EMBEDS_ENABLED=True,
+                        QS_SOCIAL_LINK_TREE_PATH="/social",
+                        QS_SOCIAL_EMBEDS_PATH="/social/embeds",
+                        QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
+                        QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
                     ),
                 }
             )
@@ -1756,9 +1756,9 @@ class TestReactThemeModuleActivationMatrix:
             raising=False,
         )
         for name in (
-            "QUICKSCALE_SOCIAL_ENABLED",
-            "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED",
-            "QUICKSCALE_SOCIAL_EMBEDS_ENABLED",
+            "QS_SOCIAL_ENABLED",
+            "QS_SOCIAL_LINK_TREE_ENABLED",
+            "QS_SOCIAL_EMBEDS_ENABLED",
         ):
             monkeypatch.setattr(django_settings, name, True, raising=False)
 
@@ -1787,13 +1787,13 @@ class TestReactThemeModuleActivationMatrix:
                         "messages": [],
                         "settings": types.SimpleNamespace(
                             INSTALLED_APPS=["quickscale_modules_social"],
-                            QUICKSCALE_SOCIAL_ENABLED=False,
-                            QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=True,
-                            QUICKSCALE_SOCIAL_EMBEDS_ENABLED=True,
-                            QUICKSCALE_SOCIAL_LINK_TREE_PATH="/social",
-                            QUICKSCALE_SOCIAL_EMBEDS_PATH="/social/embeds",
-                            QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                            QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
+                            QS_SOCIAL_ENABLED=False,
+                            QS_SOCIAL_LINK_TREE_ENABLED=True,
+                            QS_SOCIAL_EMBEDS_ENABLED=True,
+                            QS_SOCIAL_LINK_TREE_PATH="/social",
+                            QS_SOCIAL_EMBEDS_PATH="/social/embeds",
+                            QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
+                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
                         ),
                     }
                 )
@@ -1810,13 +1810,13 @@ class TestReactThemeModuleActivationMatrix:
                         "messages": [],
                         "settings": types.SimpleNamespace(
                             INSTALLED_APPS=["quickscale_modules_social"],
-                            QUICKSCALE_SOCIAL_ENABLED=True,
-                            QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=True,
-                            QUICKSCALE_SOCIAL_EMBEDS_ENABLED=True,
-                            QUICKSCALE_SOCIAL_LINK_TREE_PATH="/social",
-                            QUICKSCALE_SOCIAL_EMBEDS_PATH="/social/embeds",
-                            QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                            QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
+                            QS_SOCIAL_ENABLED=True,
+                            QS_SOCIAL_LINK_TREE_ENABLED=True,
+                            QS_SOCIAL_EMBEDS_ENABLED=True,
+                            QS_SOCIAL_LINK_TREE_PATH="/social",
+                            QS_SOCIAL_EMBEDS_PATH="/social/embeds",
+                            QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
+                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
                         ),
                     }
                 )

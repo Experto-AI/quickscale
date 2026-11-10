@@ -211,9 +211,9 @@ def _installed_environment(
     # environment.
     env["STRIPE_PUBLISHABLE_KEY"] = "pk_test_installed_wheel"
     env["STRIPE_SECRET_KEY"] = "sk_test_installed_wheel"
-    env["QUICKSCALE_BILLING_WEBHOOK_SECRET"] = "whsec_test_installed_wheel"
+    env["QS_BILLING_WEBHOOK_SECRET"] = "whsec_test_installed_wheel"
     env["RESEND_API_KEY"] = "re_test_installed_wheel"
-    env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
+    env["QS_NOTIFICATIONS_WEBHOOK_SECRET"] = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
     env["POSTHOG_API_KEY"] = "ph_test_installed_wheel"
     return env
 

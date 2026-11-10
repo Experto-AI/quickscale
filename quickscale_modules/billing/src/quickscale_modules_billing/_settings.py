@@ -114,15 +114,11 @@ class BillingSettingsSnapshot:
         snapshot neither defaults nor coerces.
         """
         return cls(
-            enabled=bool(settings.QUICKSCALE_BILLING_ENABLED),
-            publishable_key_env_var=str(
-                settings.QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR
-            ),
-            secret_key_env_var=str(settings.QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR),
-            webhook_secret_env_var=str(
-                settings.QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR
-            ),
-            billing_currency=str(settings.QUICKSCALE_BILLING_CURRENCY),
+            enabled=bool(settings.QS_BILLING_ENABLED),
+            publishable_key_env_var=str(settings.QS_BILLING_PUBLISHABLE_KEY_ENV_VAR),
+            secret_key_env_var=str(settings.QS_BILLING_SECRET_KEY_ENV_VAR),
+            webhook_secret_env_var=str(settings.QS_BILLING_WEBHOOK_SECRET_ENV_VAR),
+            billing_currency=str(settings.QS_BILLING_CURRENCY),
         )
 
     def resolve_publishable_key(self) -> str:
@@ -132,7 +128,7 @@ class BillingSettingsSnapshot:
         resolves to no key and is refused here, because the key is served to
         the checkout client rather than gatekeeping startup.
         """
-        publishable_key = str(settings.QUICKSCALE_BILLING_PUBLISHABLE_KEY).strip()
+        publishable_key = str(settings.QS_BILLING_PUBLISHABLE_KEY).strip()
         if not publishable_key:
             raise BillingConfigurationError(
                 "Stripe publishable key is not configured in the runtime settings."
@@ -146,7 +142,7 @@ class BillingSettingsSnapshot:
         resolves to no key, and the startup check refuses the enabled module
         rather than this method substituting a runtime fallback.
         """
-        return str(settings.QUICKSCALE_BILLING_SECRET_KEY).strip()
+        return str(settings.QS_BILLING_SECRET_KEY).strip()
 
     def resolve_webhook_secret(self) -> str:
         """Resolve the Stripe webhook signing secret from the applied setting (rule 35).
@@ -155,7 +151,7 @@ class BillingSettingsSnapshot:
         resolves to no secret, and the startup check refuses the enabled
         module rather than this method substituting a runtime fallback.
         """
-        return str(settings.QUICKSCALE_BILLING_WEBHOOK_SECRET).strip()
+        return str(settings.QS_BILLING_WEBHOOK_SECRET).strip()
 
 
 @dataclass(frozen=True)
@@ -309,9 +305,9 @@ def organization_pricing_page_url(organization: Any) -> str:
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_BILLING_ENABLED``.
+    """Return whether the module is enabled by ``QS_BILLING_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_BILLING_ENABLED)
+    return bool(settings.QS_BILLING_ENABLED)

@@ -818,6 +818,35 @@ class TestPlanApplyEnforcement:
         assert "default_pipeline_stages" in str(exc_info.value)
         assert "no longer supported" in str(exc_info.value)
 
+    def test_retired_webhook_env_var_defaults_are_refused(self) -> None:
+        """A persisted old webhook-variable default must be updated, not read."""
+        for module, old, new in (
+            (
+                "billing",
+                "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+                "QS_BILLING_WEBHOOK_SECRET",
+            ),
+            (
+                "notifications",
+                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET",
+            ),
+        ):
+            with pytest.raises(ConfigValidationError) as exc_info:
+                validate_config(
+                    self._config(f"  {module}:\n    webhook_secret_env_var: {old}\n")
+                )
+            assert old in str(exc_info.value)
+            assert "must not be one of" in str(exc_info.value)
+            validate_config(
+                self._config(f"  {module}:\n    webhook_secret_env_var: {new}\n")
+            )
+            validate_config(
+                self._config(
+                    f"  {module}:\n    webhook_secret_env_var: CUSTOM_HOOK_SECRET\n"
+                )
+            )
+
     def test_valid_options_pass(self) -> None:
         config = validate_config(self._config("  listings:\n    per_page: 24\n"))
         assert config.modules["listings"].options["per_page"] == 24
@@ -840,7 +869,7 @@ class TestPlanApplyEnforcement:
     def test_billing_wrong_type_names_the_setting(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config('  billing:\n    enabled: "true"\n'))
-        assert "QUICKSCALE_BILLING_ENABLED" in str(exc_info.value)
+        assert "QS_BILLING_ENABLED" in str(exc_info.value)
 
     def test_canonicalizable_values_pass(self) -> None:
         """An accepted spelling loads in the manifest's canonical form."""
@@ -884,7 +913,7 @@ class TestPlanApplyEnforcement:
             validate_config(
                 self._config("  notifications:\n    allowed_tags: {ops: true}\n")
             )
-        assert "QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
+        assert "QS_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
         assert "must be a list" in str(exc_info.value)
 
     def test_nested_mapping_item_for_a_list_option_is_refused(self) -> None:
@@ -896,7 +925,7 @@ class TestPlanApplyEnforcement:
                     "    allowed_tags: [quickscale, transactional, {ops: true}]\n"
                 )
             )
-        assert "QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
+        assert "QS_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
         assert "unsupported items" in str(exc_info.value)
 
     def test_empty_set_item_for_a_list_option_is_dropped(self) -> None:

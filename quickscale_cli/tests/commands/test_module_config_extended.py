@@ -1176,18 +1176,17 @@ class TestModuleWiringSpecs:
             "quickscale_managed/social_views.py"
         ]
 
-        assert settings["QUICKSCALE_SOCIAL_LINK_TREE_PATH"] == SOCIAL_LINK_TREE_PATH
-        assert settings["QUICKSCALE_SOCIAL_EMBEDS_PATH"] == SOCIAL_EMBEDS_PATH
+        assert settings["QS_SOCIAL_LINK_TREE_PATH"] == SOCIAL_LINK_TREE_PATH
+        assert settings["QS_SOCIAL_EMBEDS_PATH"] == SOCIAL_EMBEDS_PATH
         assert (
-            settings["QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH"]
-            == SOCIAL_INTEGRATION_BASE_PATH
+            settings["QS_SOCIAL_INTEGRATION_BASE_PATH"] == SOCIAL_INTEGRATION_BASE_PATH
         )
         assert (
-            settings["QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH"]
+            settings["QS_SOCIAL_INTEGRATION_EMBEDS_PATH"]
             == SOCIAL_INTEGRATION_EMBEDS_PATH
         )
-        assert settings["QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST"] == ["x", "youtube"]
-        assert settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == ["youtube"]
+        assert settings["QS_SOCIAL_PROVIDER_ALLOWLIST"] == ["x", "youtube"]
+        assert settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == ["youtube"]
         assert urls == [
             ("_quickscale/social/", "myproject.quickscale_managed.social_urls")
         ]
@@ -1221,7 +1220,7 @@ class TestModuleWiringSpecs:
             specs = _build_specs({"billing": {"enabled": True, "currency": "usd"}})
             apps, _, settings, _ = collect_wiring(specs)
             assert "quickscale_modules_billing" in apps
-            assert settings["QUICKSCALE_BILLING_ENABLED"] is True
+            assert settings["QS_BILLING_ENABLED"] is True
         finally:
             MANIFEST_ADAPTER_REGISTRY.clear()
             MANIFEST_ADAPTER_REGISTRY.update(original)
@@ -1402,7 +1401,7 @@ class TestBillingModuleConfig:
         assert config["enabled"] is True
         assert config["publishable_key_env_var"] == "STRIPE_PUBLISHABLE_KEY"
         assert config["secret_key_env_var"] == "STRIPE_SECRET_KEY"
-        assert config["webhook_secret_env_var"] == "QUICKSCALE_BILLING_WEBHOOK_SECRET"
+        assert config["webhook_secret_env_var"] == "QS_BILLING_WEBHOOK_SECRET"
         assert config["currency"] == "usd"
         assert config["api_rate_limit"] == "30/hour"
 
@@ -1693,7 +1692,7 @@ class TestNotificationsModuleConfig:
             == "django.core.mail.backends.console.EmailBackend"
         )
         assert settings["DEFAULT_FROM_EMAIL"] == "noreply@example.com"
-        assert "QUICKSCALE_NOTIFICATIONS_ENABLED" in settings
+        assert "QS_NOTIFICATIONS_ENABLED" in settings
         assert ("notifications/", "quickscale_modules_notifications.urls") in urls
 
     def test_notifications_wiring_live_delivery_owns_email_backend(self):
@@ -1718,10 +1717,9 @@ class TestNotificationsModuleConfig:
 
         assert "anymail" in apps
         assert settings["EMAIL_BACKEND"] == "anymail.backends.resend.EmailBackend"
-        assert settings["QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN"] == "mg.example.com"
+        assert settings["QS_NOTIFICATIONS_RESEND_DOMAIN"] == "mg.example.com"
         assert (
-            settings["QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR"]
-            == "OPS_RESEND_API_KEY"
+            settings["QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR"] == "OPS_RESEND_API_KEY"
         )
 
     def test_notifications_wiring_disabled_retains_email_settings(self):

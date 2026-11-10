@@ -35,7 +35,11 @@ class TestGetEnvVarPortability:
         assert cat == ENV_VAR_PORTABILITY_IGNORED
 
     def test_portable_variable(self) -> None:
-        cat, _ = get_env_var_portability("QUICKSCALE_BILLING_ENABLED")
+        cat, _ = get_env_var_portability("QS_BILLING_ENABLED")
+        assert cat == ENV_VAR_PORTABILITY_PORTABLE
+
+    def test_legacy_stem_stays_portable(self) -> None:
+        cat, _ = get_env_var_portability("QUICKSCALE_CRM_ENABLED")
         assert cat == ENV_VAR_PORTABILITY_PORTABLE
 
     def test_manual_variable(self) -> None:
@@ -44,6 +48,11 @@ class TestGetEnvVarPortability:
 
     def test_restore_gate_is_manual(self) -> None:
         cat, _ = get_env_var_portability("QUICKSCALE_BACKUPS_ALLOW_RESTORE")
+        assert cat == ENV_VAR_PORTABILITY_MANUAL
+        assert "destructive" in _
+
+    def test_qs_restore_gate_is_manual(self) -> None:
+        cat, _ = get_env_var_portability("QS_BACKUPS_ALLOW_RESTORE")
         assert cat == ENV_VAR_PORTABILITY_MANUAL
         assert "destructive" in _
 

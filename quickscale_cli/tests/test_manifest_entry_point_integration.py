@@ -24,6 +24,7 @@ from quickscale_core.manifest import (
 )
 from quickscale_core.manifest.loader import load_manifest_from_path
 from quickscale_core.module_wiring import ModuleWiringSpec, collect_wiring
+from quickscale_core.runtime.seam import module_enabled_setting
 
 # SA44 Phase 1: managed adapters require explicit
 # refresh_managed_adapters() before use.
@@ -249,24 +250,24 @@ class TestSocialManifestEntryPoint:
         assert module_path == f"{self._PROJECT_PACKAGE}.quickscale_managed.social_urls"
 
     def test_social_settings_contain_all_expected_keys(self) -> None:
-        """Social spec contains all expected QUICKSCALE_SOCIAL_* settings."""
+        """Social spec contains all expected QS_SOCIAL_* settings."""
         spec = build_manifest_wiring_spec(
             "social", {}, project_package=self._PROJECT_PACKAGE
         )
         expected_keys = {
-            "QUICKSCALE_SOCIAL_ENABLED",
-            "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED",
-            "QUICKSCALE_SOCIAL_LAYOUT_VARIANT",
-            "QUICKSCALE_SOCIAL_EMBEDS_ENABLED",
-            "QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST",
-            "QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST",
-            "QUICKSCALE_SOCIAL_CACHE_TTL_SECONDS",
-            "QUICKSCALE_SOCIAL_LINKS_PER_PAGE",
-            "QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE",
-            "QUICKSCALE_SOCIAL_LINK_TREE_PATH",
-            "QUICKSCALE_SOCIAL_EMBEDS_PATH",
-            "QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH",
-            "QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH",
+            "QS_SOCIAL_ENABLED",
+            "QS_SOCIAL_LINK_TREE_ENABLED",
+            "QS_SOCIAL_LAYOUT_VARIANT",
+            "QS_SOCIAL_EMBEDS_ENABLED",
+            "QS_SOCIAL_PROVIDER_ALLOWLIST",
+            "QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST",
+            "QS_SOCIAL_CACHE_TTL_SECONDS",
+            "QS_SOCIAL_LINKS_PER_PAGE",
+            "QS_SOCIAL_EMBEDS_PER_PAGE",
+            "QS_SOCIAL_LINK_TREE_PATH",
+            "QS_SOCIAL_EMBEDS_PATH",
+            "QS_SOCIAL_INTEGRATION_BASE_PATH",
+            "QS_SOCIAL_INTEGRATION_EMBEDS_PATH",
         }
         assert expected_keys == set(spec.settings.keys())
 
@@ -275,14 +276,13 @@ class TestSocialManifestEntryPoint:
         spec = build_manifest_wiring_spec(
             "social", {}, project_package=self._PROJECT_PACKAGE
         )
-        assert spec.settings["QUICKSCALE_SOCIAL_LINK_TREE_PATH"] == "/social"
-        assert spec.settings["QUICKSCALE_SOCIAL_EMBEDS_PATH"] == "/social/embeds"
+        assert spec.settings["QS_SOCIAL_LINK_TREE_PATH"] == "/social"
+        assert spec.settings["QS_SOCIAL_EMBEDS_PATH"] == "/social/embeds"
         assert (
-            spec.settings["QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH"]
-            == "/_quickscale/social/"
+            spec.settings["QS_SOCIAL_INTEGRATION_BASE_PATH"] == "/_quickscale/social/"
         )
         assert (
-            spec.settings["QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH"]
+            spec.settings["QS_SOCIAL_INTEGRATION_EMBEDS_PATH"]
             == "/_quickscale/social/embeds/"
         )
 
@@ -293,9 +293,9 @@ class TestSocialManifestEntryPoint:
             {"provider_allowlist": ["Twitter", "YouTube", "FB"]},
             project_package=self._PROJECT_PACKAGE,
         )
-        allowlist = spec.settings["QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST"]
+        allowlist = spec.settings["QS_SOCIAL_PROVIDER_ALLOWLIST"]
         assert allowlist == ["x", "youtube", "facebook"]
-        embed_allowlist = spec.settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"]
+        embed_allowlist = spec.settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"]
         assert embed_allowlist == ["youtube"]
 
     def test_social_managed_files_contain_real_content(self) -> None:
@@ -382,7 +382,7 @@ class TestBillingManifestEntryPoint:
         "enabled": True,
         "publishable_key_env_var": "STRIPE_PUBLISHABLE_KEY",
         "secret_key_env_var": "STRIPE_SECRET_KEY",
-        "webhook_secret_env_var": "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "webhook_secret_env_var": "QS_BILLING_WEBHOOK_SECRET",
         "currency": "usd",
     }
 
@@ -409,39 +409,39 @@ class TestBillingManifestEntryPoint:
 
     def test_currency_setting(self) -> None:
         spec = build_manifest_wiring_spec("billing", self._BILLING_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BILLING_CURRENCY") == "usd"
+        assert spec.settings.get("QS_BILLING_CURRENCY") == "usd"
 
     def test_enabled_setting(self) -> None:
         spec = build_manifest_wiring_spec("billing", self._BILLING_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BILLING_ENABLED") is True
+        assert spec.settings.get("QS_BILLING_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         spec = build_manifest_wiring_spec("billing", None)
         assert isinstance(spec, ModuleWiringSpec)
         assert "quickscale_modules_billing" in spec.apps
         # Default currency should be usd
-        assert spec.settings.get("QUICKSCALE_BILLING_CURRENCY") == "usd"
+        assert spec.settings.get("QS_BILLING_CURRENCY") == "usd"
 
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("billing", self._BILLING_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_BILLING_ENABLED",
-            "QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR",
-            "QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR",
-            "QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR",
-            "QUICKSCALE_BILLING_CURRENCY",
+            "QS_BILLING_ENABLED",
+            "QS_BILLING_PUBLISHABLE_KEY_ENV_VAR",
+            "QS_BILLING_SECRET_KEY_ENV_VAR",
+            "QS_BILLING_WEBHOOK_SECRET_ENV_VAR",
+            "QS_BILLING_CURRENCY",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
         # Rule 35: each Stripe secret is projected from its `_ENV_VAR` option.
-        assert spec.settings["QUICKSCALE_BILLING_PUBLISHABLE_KEY"] == (
+        assert spec.settings["QS_BILLING_PUBLISHABLE_KEY"] == (
             "__QS_ENV__:STRIPE_PUBLISHABLE_KEY"
         )
-        assert spec.settings["QUICKSCALE_BILLING_SECRET_KEY"] == (
+        assert spec.settings["QS_BILLING_SECRET_KEY"] == (
             "__QS_ENV__:STRIPE_SECRET_KEY"
         )
-        assert spec.settings["QUICKSCALE_BILLING_WEBHOOK_SECRET"] == (
-            "__QS_ENV__:QUICKSCALE_BILLING_WEBHOOK_SECRET"
+        assert spec.settings["QS_BILLING_WEBHOOK_SECRET"] == (
+            "__QS_ENV__:QS_BILLING_WEBHOOK_SECRET"
         )
 
     def test_disabled_returns_empty_spec(self) -> None:
@@ -847,7 +847,7 @@ class TestModuleDisabledSwitch:
         spec = build_manifest_wiring_spec(
             module_name, _DISABLED_MODULE_OPTIONS[module_name], **extra_kwargs
         )
-        assert spec.settings[f"QUICKSCALE_{module_name.upper()}_ENABLED"] is False
+        assert spec.settings[module_enabled_setting(module_name)] is False
         assert f"quickscale_modules_{module_name}" in spec.apps
         assert spec.url_includes == _DISABLED_EDITOR_INCLUDES[module_name]
         assert (f"{module_name}/", f"quickscale_modules_{module_name}.urls") not in (

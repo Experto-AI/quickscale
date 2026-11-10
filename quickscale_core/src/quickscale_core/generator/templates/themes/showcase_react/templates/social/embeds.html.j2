@@ -29,7 +29,7 @@
 {% endblock %}
 
 {% block content %}
-{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QUICKSCALE_SOCIAL_ENABLED %}
+{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED %}
 <div id="root" class="qs-social-react-shell"></div>
 <noscript>
     <div class="qs-alert qs-alert-info">
@@ -41,7 +41,7 @@
   <h1>Social module not active</h1>
   <p>
     This theme reserves <code>/social/embeds</code>, but the managed public embed gallery only
-    hydrates when the social module is installed and its <code>QUICKSCALE_SOCIAL_ENABLED</code>
+    hydrates when the social module is installed and its <code>QS_SOCIAL_ENABLED</code>
     setting is on.
   </p>
 </section>
@@ -49,7 +49,7 @@
 {% endblock %}{% endraw %}
 
 {% raw %}{% block extra_js %}
-{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QUICKSCALE_SOCIAL_ENABLED %}
+{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED %}
 <script>
   window.__QUICKSCALE__ = {
     projectName: "{% endraw %}{{ project_name }}{% raw %}",
@@ -72,11 +72,11 @@
     publicPage: {
       module: 'social',
       surface: 'embeds',
-      endpoint: "{{ settings.QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH }}",
+      endpoint: "{{ settings.QS_SOCIAL_INTEGRATION_EMBEDS_PATH }}",
       navigation: {
         home: '/',
-        linkTree: "{{ settings.QUICKSCALE_SOCIAL_LINK_TREE_PATH }}",
-        embeds: "{{ settings.QUICKSCALE_SOCIAL_EMBEDS_PATH }}",
+        linkTree: "{{ settings.QS_SOCIAL_LINK_TREE_PATH }}",
+        embeds: "{{ settings.QS_SOCIAL_EMBEDS_PATH }}",
       },
     },
   }

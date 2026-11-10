@@ -527,7 +527,7 @@ public surface is `services.py` (rule 4).
 - ✅ Every email a module sends goes through notifications' `send_notification`; a module that
   emails lists `notifications` in `required_modules` (orgs' `implies: notifications` becomes a
   requirement). Listed exception: auth's django-allauth mail.
-- ✅ Notifications can still be off at runtime; `QUICKSCALE_NOTIFICATIONS_ENABLED` is the only
+- ✅ Notifications can still be off at runtime; `QS_NOTIFICATIONS_ENABLED` is the only
   switch (its `NotificationSettings` row is a read-only mirror, not a switch). `send_notification`
   then raises `NotificationDisabledError` (rule 23), and a sender for which email is optional checks
   `is_enabled()` first instead of catching it (rule 43).

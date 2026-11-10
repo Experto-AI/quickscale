@@ -195,9 +195,7 @@ class TestNotificationsManifest:
         assert resolved["reply_to_email"] == ""
         assert resolved["resend_domain"] == ""
         assert resolved["resend_api_key_env_var"] == "RESEND_API_KEY"
-        assert resolved["webhook_secret_env_var"] == (
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
-        )
+        assert resolved["webhook_secret_env_var"] == ("QS_NOTIFICATIONS_WEBHOOK_SECRET")
         assert resolved["default_tags"] == ["quickscale", "transactional"]
         assert resolved["webhook_ttl_seconds"] == 300
 
@@ -292,9 +290,7 @@ class TestNotificationsAdapterPredicates:
         """A null option value is refused as the wrong raw type, never coerced."""
         from quickscale_core.manifest import ManifestError
 
-        with pytest.raises(
-            ManifestError, match="QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL"
-        ):
+        with pytest.raises(ManifestError, match="QS_NOTIFICATIONS_REPLY_TO_EMAIL"):
             get_notifications_adapter()({"reply_to_email": None})
 
     def test_adapter_refuses_a_retired_key(self) -> None:
@@ -351,7 +347,7 @@ class TestSocialManifest:
     def test_invalid_layout_names_the_setting(self) -> None:
         manifest = load_module_manifest_with_fallback("social")
         issues = validate_module_options(manifest, {"layout_variant": "mosaic"})
-        assert any("QUICKSCALE_SOCIAL_LAYOUT_VARIANT" in issue for issue in issues)
+        assert any("QS_SOCIAL_LAYOUT_VARIANT" in issue for issue in issues)
 
     def test_unknown_provider_is_refused(self) -> None:
         manifest = load_module_manifest_with_fallback("social")
@@ -392,8 +388,8 @@ class TestSocialManifest:
     def test_adapter_spec_comes_from_the_manifest(self) -> None:
         spec = get_manifest_adapter()({}, project_package="myapp")
         assert spec.apps == ("quickscale_modules_social",)
-        assert spec.settings["QUICKSCALE_SOCIAL_LAYOUT_VARIANT"] == "list"
-        assert spec.settings["QUICKSCALE_SOCIAL_LINK_TREE_ENABLED"] is True
+        assert spec.settings["QS_SOCIAL_LAYOUT_VARIANT"] == "list"
+        assert spec.settings["QS_SOCIAL_LINK_TREE_ENABLED"] is True
 
 
 # ===================================================================
@@ -456,17 +452,17 @@ class TestProjectedSettingNames:
             (
                 "billing",
                 (
-                    "QUICKSCALE_BILLING_PUBLISHABLE_KEY",
-                    "QUICKSCALE_BILLING_SECRET_KEY",
-                    "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+                    "QS_BILLING_PUBLISHABLE_KEY",
+                    "QS_BILLING_SECRET_KEY",
+                    "QS_BILLING_WEBHOOK_SECRET",
                 ),
             ),
             (
                 "notifications",
                 (
                     "DEFAULT_FROM_EMAIL",
-                    "QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY",
-                    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+                    "QS_NOTIFICATIONS_RESEND_API_KEY",
+                    "QS_NOTIFICATIONS_WEBHOOK_SECRET",
                     "SERVER_EMAIL",
                 ),
             ),

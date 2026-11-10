@@ -101,9 +101,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          O                   P
 Track 1: ✓SA365 ─► SA367 ─► SA370 (release close)
-Track 2:          SA373 (a) ─► (b) ─► (c) ──────┐
+Track 2:          SA373 ✓ (a) ─► (b) ─► (c) ────┐
 Track 3: ✓SA371 ─► SA374 ─► SA372 (a) ─► (b) ────┴─► SA372 (c)
-Next ready work: SA367 (Track 1) and SA374 (Track 3), in parallel
+Next ready work: SA367 (Track 1), SA373 (b) (Track 2) and SA374 (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -118,7 +118,7 @@ Mark landed tasks with ✓.
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | ✓ SA365 → SA367 → SA370 | SA370 ← all tickets | SA372 | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
-| 2 | SA373 (a) → (b) → (c) | SA373 ← SA371 | SA372 (c) | Module packages, READMEs, `module.yml` env declarations |
+| 2 | SA373 ✓ (a) → (b) → (c) | SA373 ← SA371 | SA372 (c) | Module packages, READMEs, `module.yml` env declarations |
 | 3 | ✓ SA371 → SA374 → SA372 (a) → (b) → (c) | SA372 (a) ← SA367; SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after SA367 |
 
 **Track states.**
@@ -126,7 +126,7 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA367 | yes: SA365 met | yes | kit classes emitted, managed file guarded and stamped | after review, serialized queue | — |
-| 2 | SA373 (a) | yes: SA371 met | yes | module suites, conventions check | after review, serialized queue | — |
+| 2 | SA373 (b) | yes: SA373 (a) met | yes | module suites, conventions check | after review, serialized queue | — |
 | 3 | SA374 | yes: SA371 met | yes | `make check-gate-suites`, `make check QUIET=1` | after review, serialized queue | — |
 
 Column meanings:
@@ -221,7 +221,7 @@ a finding closes after its last slice, not its first.
 - [ ] **SA373 — Rename module settings to `QS_<MODULE>_*`. Tier 2-full; Track 2.**
   **Scope:** every `QUICKSCALE_<MODULE>_*` setting and env var outside backups becomes `QS_<MODULE>_*`
   (ENV rules 1–3), with readers, `module.yml` declarations, generated `.env` examples, docs and test
-  fixtures in the same slice; no fallback read. Slices: (a) billing, social, notifications; (b) analytics,
+  fixtures in the same slice; no fallback read. Slices: (a) ✓ billing, social, notifications; (b) analytics,
   storage, crm, forms; (c) blog, listings, orgs, auth and the demo/test fixtures. Packages and labels
   keep their names (N2–N8).
   **Files:** per slice, the modules' `settings`/`apps.py` readers, `module.yml`, READMEs, tests.

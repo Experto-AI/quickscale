@@ -315,7 +315,7 @@ steps:
     class: manual
     content_check:
       path: "templates/base.html"
-      contains: "settings.QUICKSCALE_SOCIAL_ENABLED"
+      contains: "settings.QS_SOCIAL_ENABLED"
     minimum: "0.89.0"
     title: "Adopt enabled awareness for the foundation modules and the remaining React flags"
     adoption_steps:
@@ -365,7 +365,7 @@ steps:
     class: manual
     content_check:
       path: "{package}/settings/modules.py"
-      contains: "QUICKSCALE_BILLING_SECRET_KEY"
+      contains: "QS_BILLING_SECRET_KEY"
       requires_modules: [billing]
     minimum: "0.89.0"
     title: "Adopt the projected Stripe secret settings billing reads at runtime"
@@ -925,3 +925,24 @@ steps:
       - "Compare and adopt the current Dockerfile frontend-builder stage: install the frontend dependencies with WORKDIR `/app/frontend` (so Corepack reads the pinned `packageManager`), then `COPY . /app` the whole project context before `pnpm run build` so the managed `@source` paths for `templates/` and each embedded `modules/<name>/` exist in the image build. A stage that keeps `COPY frontend .` omits utilities written only in those templates from the deployed stylesheet."
       - "Convert every token consumer from `hsl(var(--token))` to `var(--token)` and every alpha use (`hsl(var(--token) / 0.12)`) to `color-mix(in oklab, var(--token) 12%, transparent)`: the theme shell in `templates/base.html` and each module stylesheet. Run `quickscale update` (or `quickscale apply` when modules are not embedded) so the embedded modules carry the converted stylesheets."
       - "Reduce `frontend/src/index.css` to `@import \"../design/tokens.css\";` followed by `@import \"./quickscaleSources.css\";`. The managed source list is regenerated from the embedded module set by `quickscale apply`/`update`, so Tailwind emits a utility written only in a project or embedded-module template; a project that keeps its earlier `index.css` keeps the previous hand-written module styles but does not scan template utilities."
+
+  - id: sa373-module-qs-settings
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+        - path: "templates/social/link_tree.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+        - path: "templates/social/embeds.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+    minimum: "0.90.0"
+    title: "Adopt the QS_ module setting names"
+    adoption_steps:
+      - "Before regenerating, inspect `quickscale.yml`: a project created with the previous defaults persists `modules.billing.webhook_secret_env_var: QUICKSCALE_BILLING_WEBHOOK_SECRET` and `modules.notifications.webhook_secret_env_var: QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET`. Change each old default to `QS_BILLING_WEBHOOK_SECRET` / `QS_NOTIFICATIONS_WEBHOOK_SECRET`; keep a genuinely custom variable name unchanged. The manifests now reject the two old default values, so `quickscale plan`/`apply` refuse them instead of rendering a read of the retired variable."
+      - "Update the embedded billing, social, and notifications modules (`quickscale update`, or `quickscale apply` when the modules are not embedded) and run the command against a clean tree: the manifests now declare `QS_BILLING_*`, `QS_SOCIAL_*`, and `QS_NOTIFICATIONS_*`, so `settings/modules.py` carries the new names and each module's generic settings check refuses a leftover old setting with `quickscale_settings.E004`."
+      - "Compare and manually adopt the current templates/base.html and, when the project carries the fresh-generation public social pages, templates/social/link_tree.html and templates/social/embeds.html: every module setting read is now `settings.QS_SOCIAL_*` (`QS_SOCIAL_ENABLED`, `QS_SOCIAL_LINK_TREE_ENABLED`, `QS_SOCIAL_EMBEDS_ENABLED`, and the projected path settings), so a project that keeps the old attribute names renders no Social navigation and no public social page. Rebuild the frontend after the edit."
+      - "Rename the deployment environment variables in Railway, Compose, and any local `.env`: `QUICKSCALE_BILLING_*` to `QS_BILLING_*` and `QUICKSCALE_NOTIFICATIONS_*` to `QS_NOTIFICATIONS_*`. The `webhook_secret_env_var` default is now `QS_BILLING_WEBHOOK_SECRET`/`QS_NOTIFICATIONS_WEBHOOK_SECRET`, so a deployment left on the old key names boots an enabled module with empty secrets; re-set each credential under the new name."
+      - "Remove every `QUICKSCALE_BILLING_*`, `QUICKSCALE_SOCIAL_*`, and `QUICKSCALE_NOTIFICATIONS_*` setting from the project's settings; the manifest no longer reads it and the generic settings check refuses it as retired. Re-run `quickscale apply` or `quickscale update` to record this step."

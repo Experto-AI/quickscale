@@ -1097,7 +1097,7 @@ class TestFullE2EWorkflow:
                 {
                     "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.test_e2e",
                     "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
+                    "QS_NOTIFICATIONS_WEBHOOK_SECRET": (
                         "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                     ),
                 }
@@ -1127,7 +1127,7 @@ class TestFullE2EWorkflow:
                 {
                     "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.test_e2e",
                     "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
+                    "QS_NOTIFICATIONS_WEBHOOK_SECRET": (
                         "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                     ),
                 }
@@ -2245,9 +2245,7 @@ class TestModuleEmbedE2E(TestFullE2EWorkflow):
             project_path,
             env_overrides={
                 "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
             },
         )
 
@@ -2257,9 +2255,7 @@ class TestModuleEmbedE2E(TestFullE2EWorkflow):
             port=server_port,
             env_overrides={
                 "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
             },
         )
 

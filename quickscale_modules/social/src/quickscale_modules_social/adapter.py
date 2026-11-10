@@ -106,9 +106,7 @@ def _build_social_post_hook(project_package: str) -> Any:
         ]
 
         settings = dict(spec.settings)
-        settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] = (
-            embed_provider_allowlist
-        )
+        settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] = embed_provider_allowlist
 
         if resolved.enabled:
             url_includes = _qualify_managed_url_includes(
@@ -159,7 +157,7 @@ def _social_manifest_adapter(
 ) -> ModuleWiringSpec:
     """Build a ModuleWiringSpec for the social module via the manifest path.
 
-    Settings: the manifest's ``QUICKSCALE_SOCIAL_*`` projections plus the
+    Settings: the manifest's ``QS_SOCIAL_*`` projections plus the
     embed-capable provider allowlist the hook derives from the canonical
     provider allowlist.
     URL includes: the manifest-declared mount (``_quickscale/social/``) and

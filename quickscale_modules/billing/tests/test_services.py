@@ -314,11 +314,11 @@ class FakeStripeClient:
 def test_billing_settings_snapshot_reads_applied_secrets() -> None:
     """The snapshot resolves the applied secret settings, never the OS env (rule 35)."""
     with override_settings(
-        QUICKSCALE_BILLING_ENABLED=False,
-        QUICKSCALE_BILLING_PUBLISHABLE_KEY="pk_test_123",
-        QUICKSCALE_BILLING_SECRET_KEY="sk_test_123",
-        QUICKSCALE_BILLING_WEBHOOK_SECRET="whsec_123",
-        QUICKSCALE_BILLING_CURRENCY="eur",
+        QS_BILLING_ENABLED=False,
+        QS_BILLING_PUBLISHABLE_KEY="pk_test_123",
+        QS_BILLING_SECRET_KEY="sk_test_123",
+        QS_BILLING_WEBHOOK_SECRET="whsec_123",
+        QS_BILLING_CURRENCY="eur",
     ):
         snapshot = BillingSettingsSnapshot.from_settings()
 
@@ -332,8 +332,8 @@ def test_billing_settings_snapshot_reads_applied_secrets() -> None:
 def test_billing_settings_snapshot_missing_enabled_setting_raises_attribute_error(
     settings,
 ) -> None:
-    """Missing QUICKSCALE_BILLING_ENABLED in settings should raise AttributeError."""
-    del settings.QUICKSCALE_BILLING_ENABLED
+    """Missing QS_BILLING_ENABLED in settings should raise AttributeError."""
+    del settings.QS_BILLING_ENABLED
 
     with pytest.raises(AttributeError):
         BillingSettingsSnapshot.from_settings()
@@ -342,7 +342,7 @@ def test_billing_settings_snapshot_missing_enabled_setting_raises_attribute_erro
 def test_get_stripe_client_requires_secret_key_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "")
 
     with pytest.raises(BillingConfigurationError, match="secret key"):
         get_stripe_client()
@@ -351,7 +351,7 @@ def test_get_stripe_client_requires_secret_key_configuration(
 def test_get_stripe_client_wraps_missing_sdk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "sk_test_123")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "sk_test_123")
     monkeypatch.setattr(
         "quickscale_modules_billing._stripe_client.import_module",
         lambda module_name: (_ for _ in ()).throw(ImportError(module_name)),
@@ -372,7 +372,7 @@ def test_get_stripe_client_returns_configured_wrapper(
         ),
         Webhook=SimpleNamespace(construct_event=lambda **kwargs: {"id": "evt_123"}),
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "sk_test_123")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "sk_test_123")
     monkeypatch.setattr(
         "quickscale_modules_billing._stripe_client.import_module",
         lambda module_name: fake_module,
@@ -688,7 +688,7 @@ def test_get_or_create_stripe_customer_reuses_idempotent_create_when_search_stay
 def test_get_or_create_stripe_customer_rejects_disabled_runtime(
     user, organization, org_context
 ) -> None:
-    with override_settings(QUICKSCALE_BILLING_ENABLED=False):
+    with override_settings(QS_BILLING_ENABLED=False):
         with pytest.raises(BillingDisabledError, match="disabled"):
             get_or_create_stripe_customer(
                 user, organization=organization, stripe_client=FakeStripeClient()
@@ -1832,7 +1832,7 @@ def test_handle_stripe_event_credits_subscription_user_and_records_event(
             price_id=plan.stripe_price_id,
         )
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_runtime")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_runtime")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_runtime"}',
@@ -1905,9 +1905,7 @@ def test_handle_stripe_event_prefers_org_reference_and_credits_authoritative_org
             )
         },
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_org_runtime"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_org_runtime")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_org_runtime"}',
@@ -1968,7 +1966,7 @@ def test_handle_stripe_event_backfills_missing_subscription_before_crediting(
             )
         },
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_metadata")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_metadata")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_metadata"}',
@@ -2028,7 +2026,7 @@ def test_invoice_paid_backfill_keeps_the_provider_current_status(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_backfill_provider_status",
     )
 
@@ -2115,7 +2113,7 @@ def test_invoice_paid_org_discovery_refreshes_provider_truth_under_the_mutex(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_backfill_refresh",
     )
 
@@ -2186,7 +2184,7 @@ def test_invoice_paid_unresolved_org_holds_one_lock_through_backfill_and_credit(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_remote_org_lock",
     )
 
@@ -2235,9 +2233,7 @@ def test_handle_stripe_event_returns_duplicate_without_second_credit(
             subscription_id="sub_duplicate",
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_duplicate"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_duplicate")
 
     first_result = handle_stripe_event(
         body=b'{"id":"evt_duplicate"}',
@@ -2314,7 +2310,7 @@ def test_handle_stripe_event_serializes_concurrent_duplicate_deliveries(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_concurrent_duplicate",
     )
 
@@ -2510,9 +2506,7 @@ def test_invoice_paid_reloads_subscription_after_organization_lock(
             state_changed = True
         return original_lock(locked_organization)
 
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_invoice_reload"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_invoice_reload")
     monkeypatch.setattr(
         _locks,
         "_lock_organization_for_billing_mutation",
@@ -2592,7 +2586,7 @@ def test_invoice_paid_refuses_provider_identity_drift_before_finalization(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_invoice_identity_drift",
     )
 
@@ -2625,7 +2619,7 @@ def test_handle_stripe_event_marks_unknown_types_as_processed(
             event_object={"id": "cus_unknown"},
         )
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_unknown")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_unknown")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_unknown"}',
@@ -2657,7 +2651,7 @@ def test_handle_stripe_event_records_processing_errors_for_retry(
             user_reference=_user_reference(user),
         )
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_error")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_error")
 
     with pytest.raises(Exception, match="No billing plan matches Stripe price"):
         handle_stripe_event(
@@ -2680,7 +2674,7 @@ def test_handle_stripe_event_rejects_missing_webhook_secret(
     organization,
     org_context,
 ) -> None:
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "")
 
     with pytest.raises(BillingConfigurationError, match="webhook secret"):
         handle_stripe_event(
@@ -2698,9 +2692,7 @@ def test_handle_stripe_event_rejects_missing_event_id(
     organization,
     org_context,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_missing_id"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_missing_id")
 
     with pytest.raises(BillingWebhookError, match="missing an id"):
         handle_stripe_event(
@@ -2716,9 +2708,7 @@ def test_handle_stripe_event_rejects_missing_event_type(
     organization,
     org_context,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_missing_type"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_missing_type")
 
     with pytest.raises(BillingWebhookError, match="missing a type"):
         handle_stripe_event(
@@ -2734,9 +2724,7 @@ def test_handle_stripe_event_rejects_missing_event_object(
     organization,
     org_context,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_missing_object"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_missing_object")
 
     with pytest.raises(BillingWebhookError, match="data.object"):
         handle_stripe_event(
@@ -2762,9 +2750,7 @@ def test_handle_stripe_event_rejects_missing_event_data(
     organization,
     org_context,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_missing_data"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_missing_data")
 
     with pytest.raises(BillingWebhookError, match="data.object"):
         handle_stripe_event(
@@ -2811,7 +2797,7 @@ def test_handle_stripe_event_uses_metadata_price_fallback(
     fallback_event["data"]["object"]["parent"]["subscription_details"]["metadata"][
         "stripe_price_id"
     ] = plan.stripe_price_id
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_fallback")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_fallback")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_fallback"}',
@@ -2841,7 +2827,7 @@ def test_handle_stripe_event_rejects_invoice_without_id(
     event["data"]["object"].pop("id")
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_missing_invoice_id",
     )
 
@@ -2868,9 +2854,7 @@ def test_handle_stripe_event_rejects_missing_billing_price_id(
         user_reference=_user_reference(user),
     )
     event["data"]["object"]["lines"] = {"data": []}
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_missing_price_id"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_missing_price_id")
 
     with pytest.raises(BillingWebhookError, match="missing a billing price id"):
         handle_stripe_event(
@@ -2915,7 +2899,7 @@ def test_handle_stripe_event_uses_subscription_details_user_reference(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_subscription_details",
     )
 
@@ -2971,9 +2955,7 @@ def test_handle_stripe_event_rejects_multiple_price_ids(
             },
         ]
     }
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_many_prices"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_many_prices")
 
     with pytest.raises(BillingWebhookError, match="multiple billing price ids"):
         handle_stripe_event(
@@ -3001,9 +2983,7 @@ def test_handle_invoice_paid_credits_organization_after_provenance_user_deleted(
     )
     deleted_user_reference = _user_reference(user)
     user.delete()
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_unresolvable"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_unresolvable")
     event = _invoice_paid_event(
         event_id="evt_unresolvable",
         invoice_id="in_unresolvable",
@@ -3033,9 +3013,7 @@ def test_handle_invoice_paid_treats_unknown_user_model_as_nullable_provenance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plan = _create_plan(price_id="price_unknown_model")
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_unknown_model"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_unknown_model")
     event = _invoice_paid_event(
         event_id="evt_unknown_model",
         invoice_id="in_unknown_model",
@@ -3086,9 +3064,7 @@ def test_handle_stripe_event_rejects_unresolvable_organization_before_backfill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _create_plan(price_id="price_unresolvable_org")
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_unresolvable_org"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_unresolvable_org")
     fake_client = FakeStripeClient(
         event=_invoice_paid_event(
             event_id="evt_unresolvable_org",
@@ -3137,7 +3113,7 @@ def test_handle_stripe_event_rejects_invalid_signature(
     fake_client = FakeStripeClient(
         construct_error=BillingWebhookSignatureError("Webhook signature is invalid.")
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_invalid")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_invalid")
 
     with pytest.raises(BillingWebhookSignatureError, match="invalid"):
         handle_stripe_event(
@@ -3163,9 +3139,9 @@ def test_handle_stripe_event_rejects_disabled_runtime(
             price_id="price_disabled",
         )
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_disabled")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_disabled")
 
-    with override_settings(QUICKSCALE_BILLING_ENABLED=False):
+    with override_settings(QS_BILLING_ENABLED=False):
         with pytest.raises(BillingDisabledError, match="disabled"):
             handle_stripe_event(
                 body=b'{"id":"evt_disabled"}',
@@ -3705,8 +3681,8 @@ def test_cancel_current_subscription_translates_provider_errors(
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_BILLING_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_BILLING_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_BILLING_ENABLED`` both ways."""
+    with override_settings(QS_BILLING_ENABLED=True):
         assert _settings.is_enabled() is True
-    with override_settings(QUICKSCALE_BILLING_ENABLED=False):
+    with override_settings(QS_BILLING_ENABLED=False):
         assert _settings.is_enabled() is False

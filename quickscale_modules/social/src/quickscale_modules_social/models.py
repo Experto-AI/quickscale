@@ -115,7 +115,7 @@ class BaseSocialItem(TenantModel):
                 {
                     "provider_name": (
                         "This provider is not allowlisted by "
-                        "QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST."
+                        "QS_SOCIAL_PROVIDER_ALLOWLIST."
                     )
                 }
             )

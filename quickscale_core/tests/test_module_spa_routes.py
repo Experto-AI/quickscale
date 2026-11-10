@@ -270,9 +270,7 @@ def test_generated_context_processor_billing_url_follows_routes_and_enabled(
     authenticated = types.SimpleNamespace(
         user=types.SimpleNamespace(is_authenticated=True)
     )
-    monkeypatch.setattr(
-        django_settings, "QUICKSCALE_BILLING_ENABLED", True, raising=False
-    )
+    monkeypatch.setattr(django_settings, "QS_BILLING_ENABLED", True, raising=False)
 
     def billing_url(request: object) -> object:
         return module.installed_modules(request)["modules"]["billing"]["url"]
@@ -287,15 +285,11 @@ def test_generated_context_processor_billing_url_follows_routes_and_enabled(
             assert billing_url(anonymous) == "/billing/pricing/"
             assert billing_url(authenticated) == "/billing/dashboard/"
 
-        monkeypatch.setattr(
-            django_settings, "QUICKSCALE_BILLING_ENABLED", False, raising=False
-        )
+        monkeypatch.setattr(django_settings, "QS_BILLING_ENABLED", False, raising=False)
         assert billing_url(anonymous) is None
         assert billing_url(authenticated) is None
 
-        monkeypatch.setattr(
-            django_settings, "QUICKSCALE_BILLING_ENABLED", True, raising=False
-        )
+        monkeypatch.setattr(django_settings, "QS_BILLING_ENABLED", True, raising=False)
         set_urlconf(remounted_root)
         clear_url_caches()
         assert billing_url(anonymous) == "/payments/pricing/"

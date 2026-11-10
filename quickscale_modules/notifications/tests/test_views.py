@@ -42,7 +42,7 @@ def _signed_browser_headers(body: bytes, *, svix_id: str) -> dict[str, str]:
     """Return Django test-client header kwargs signed for *body*."""
     headers = build_webhook_signature_headers(
         body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id=svix_id,
         timestamp=int(time.time()),
     )
@@ -213,7 +213,7 @@ def test_webhook_view_rejects_when_runtime_disabled(
     )
     body = json.dumps(payload).encode("utf-8")
 
-    with override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False):
+    with override_settings(QS_NOTIFICATIONS_ENABLED=False):
         response = client.post(
             reverse(_WEBHOOK_URL_NAME),
             data=body,
