@@ -86,10 +86,10 @@ def test_error_hierarchy_derives_from_the_module_base() -> None:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_FORMS_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_FORMS_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_FORMS_ENABLED`` both ways."""
+    with override_settings(QS_FORMS_ENABLED=True):
         assert services.is_enabled() is True
-    with override_settings(QUICKSCALE_FORMS_ENABLED=False):
+    with override_settings(QS_FORMS_ENABLED=False):
         assert services.is_enabled() is False
 
 
@@ -279,7 +279,7 @@ class TestSubmitPublicForm:
             submission = FormSubmission.all_objects.get(form=form)
         assert submission.is_spam is True
 
-    @override_settings(QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED=False)
+    @override_settings(QS_FORMS_SPAM_PROTECTION_ENABLED=False)
     def test_honeypot_is_ignored_when_the_global_switch_is_off(
         self, form, form_field, email_field
     ):
