@@ -137,8 +137,221 @@ export function qsDropdown() {
   };
 }
 
+export function qsDialog() {
+  return {
+    init() {
+      this.$refs.dialog.addEventListener('cancel', (event) => {
+        // Keep the state attributes in step with Escape instead of letting the
+        // native close race the observer.
+        event.preventDefault();
+        this.close();
+      });
+      this.syncState();
+    },
+
+    show() {
+      if (this.$refs.dialog.open) {
+        return;
+      }
+      this.$refs.dialog.showModal();
+      this.syncState();
+    },
+
+    close() {
+      if (this.$refs.dialog.open) {
+        this.$refs.dialog.close();
+      }
+      this.syncState();
+    },
+
+    onNativeClose() {
+      this.syncState();
+    },
+
+    syncState() {
+      const open = this.$refs.dialog.open;
+      const state = open ? 'open' : 'closed';
+      this.$refs.trigger.setAttribute('aria-expanded', String(open));
+      this.$refs.trigger.setAttribute('data-state', state);
+      this.$refs.dialog.setAttribute('data-state', state);
+    },
+  };
+}
+
+export function qsTabs() {
+  return {
+    init() {
+      const list = this.tablist();
+      if (!list) {
+        return;
+      }
+      list.addEventListener('click', (event) => {
+        const tab = event.target.closest('[role="tab"]');
+        if (tab) {
+          this.activate(tab);
+        }
+      });
+      list.addEventListener('keydown', (event) => this.onKeydown(event));
+      const tabs = this.tabs();
+      const selected = tabs.find(
+        (tab) => tab.getAttribute('aria-selected') === 'true',
+      );
+      const initial = selected || tabs[0];
+      if (initial) {
+        this.activate(initial);
+      }
+    },
+
+    tablist() {
+      return this.$el.querySelector('[role="tablist"]');
+    },
+
+    tabs() {
+      const list = this.tablist();
+      return list ? Array.from(list.querySelectorAll('[role="tab"]')) : [];
+    },
+
+    activate(tab) {
+      for (const item of this.tabs()) {
+        const active = item === tab;
+        item.setAttribute('aria-selected', String(active));
+        item.setAttribute('data-state', active ? 'active' : 'inactive');
+        item.tabIndex = active ? 0 : -1;
+        const panel = document.getElementById(
+          item.getAttribute('aria-controls'),
+        );
+        if (panel) {
+          panel.setAttribute('data-state', active ? 'active' : 'inactive');
+          panel.hidden = !active;
+        }
+      }
+    },
+
+    onKeydown(event) {
+      const current = event.target.closest('[role="tab"]');
+      if (!current) {
+        return;
+      }
+      const tabs = this.tabs();
+      const index = tabs.indexOf(current);
+      let next = null;
+      if (event.key === 'ArrowRight') {
+        next = tabs[(index + 1) % tabs.length];
+      } else if (event.key === 'ArrowLeft') {
+        next = tabs[(index - 1 + tabs.length) % tabs.length];
+      } else if (event.key === 'Home') {
+        next = tabs[0];
+      } else if (event.key === 'End') {
+        next = tabs[tabs.length - 1];
+      }
+      if (!next) {
+        return;
+      }
+      event.preventDefault();
+      this.activate(next);
+      next.focus();
+    },
+  };
+}
+
+export function qsToast() {
+  let root = null;
+  const paused = { pointer: false, focus: false };
+
+  return {
+    timer: null,
+    remaining: 0,
+    startedAt: 0,
+
+    init() {
+      root = this.$el;
+      const duration = Number(root.dataset.qsDuration || 0);
+      this.remaining = Number.isFinite(duration) && duration > 0 ? duration : 0;
+      if (this.remaining > 0) {
+        this.start();
+      }
+      root.addEventListener('mouseenter', () => this.setPaused('pointer', true));
+      root.addEventListener('mouseleave', () => this.setPaused('pointer', false));
+      root.addEventListener('focusin', () => this.setPaused('focus', true));
+      root.addEventListener('focusout', (event) => {
+        if (!root.contains(event.relatedTarget)) {
+          this.setPaused('focus', false);
+        }
+      });
+    },
+
+    setPaused(reason, value) {
+      paused[reason] = value;
+      if (paused.pointer || paused.focus) {
+        this.pause();
+      } else {
+        this.resume();
+      }
+    },
+
+    start() {
+      this.startedAt = Date.now();
+      this.timer = setTimeout(() => this.dismiss(), this.remaining);
+    },
+
+    pause() {
+      if (this.timer === null) {
+        return;
+      }
+      clearTimeout(this.timer);
+      this.timer = null;
+      this.remaining -= Date.now() - this.startedAt;
+      if (this.remaining < 0) {
+        this.remaining = 0;
+      }
+    },
+
+    resume() {
+      if (
+        this.timer === null
+        && this.remaining > 0
+        && root.dataset.state === 'open'
+      ) {
+        this.start();
+      }
+    },
+
+    dismiss() {
+      if (this.timer !== null) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
+      root.setAttribute('data-state', 'closed');
+      root.hidden = true;
+    },
+  };
+}
+
+export function qsAvatar() {
+  let root = null;
+
+  return {
+    init() {
+      root = this.$el;
+      const image = this.$refs.image;
+      if (!image) {
+        return;
+      }
+      const fail = () => root.setAttribute('data-state', 'fallback');
+      image.addEventListener('error', fail);
+      if (image.complete && image.naturalWidth === 0) {
+        fail();
+      }
+    },
+  };
+}
+
 export function registerQuickScaleUI(Alpine) {
   Alpine.data('qsDropdown', qsDropdown);
+  Alpine.data('qsDialog', qsDialog);
+  Alpine.data('qsTabs', qsTabs);
+  Alpine.data('qsToast', qsToast);
+  Alpine.data('qsAvatar', qsAvatar);
 }
 
 if (typeof window !== 'undefined') {
