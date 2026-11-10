@@ -69,7 +69,8 @@
       "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
       "sa367": "Regenerated 2026-11-10 \u2014 added the managed frontend/src/quickscaleUi.css kit component-class stylesheet with its version stamp, imported it from frontend/src/index.css after the quickscaleSources list, and isolated the generated shell from the kit class names by renaming its own qs-main, qs-messages, qs-alert/qs-alert-* (including the dynamic message.tags suffix), and qs-footer classes to qs-shell-* and the social fallback card to qs-social-card (SA367). 5 fixture hashes updated per variant: frontend/src/index.css, the new frontend/src/quickscaleUi.css, templates/base.html, and the two templates/social pages. All unrelated paths, hashes, and modes remain authoritative.",
       "sa373a": "Regenerated 2026-11-10 \u2014 billing, social, and notifications settings and environment variables renamed to QS_<MODULE>_* (SA373 slice a). react_default re-hashed .github/quickscale-ci-env, docker-compose.yml, quickscale-operations.md, templates/base.html, templates/social/embeds.html, templates/social/link_tree.html, and frontend/src/test/PublicSocialPages.test.tsx; react_empty and react_selected re-hashed the same templates and test because their module blocks are empty or unchanged. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa375a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the native checkbox and radio control states used by the kit partials, the pagination disabled state, and the alert description contrast fix on the secondary and accent surfaces (SA375 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative."
+      "sa375a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the native checkbox and radio control states used by the kit partials, the pagination disabled state, and the alert description contrast fix on the secondary and accent surfaces (SA375 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa375b": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the toast region and its opaque toast surface, the htmx indicator rules used by the loading partial, and the avatar loaded/fallback states (SA375 slice b). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -114,27 +115,7 @@
     "sa349": "Regenerated 2026-11-06 \u2014 the organization list API returns one bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE instead of the organizations envelope, and the generated theme follows pages until the empty page (SA349). 10 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/quickscaleSeam.hooks.ts, frontend/src/test/App.test.tsx, frontend/src/test/AppRoutes.test.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx, frontend/src/test/useOrgs.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
     "sa372a": "Regenerated 2026-11-10 on the merged v0.90 tree \u2014 core, CLI and deploy environment variables move to the QS_ namespace (SA372a): RUNTIME_DATABASE_URL/RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_URL/QS_RUNTIME_DB_ROLE/QS_RUNTIME_DB_PASSWORD, and the core command-mode, bypass, media, module-check, isolation, frontend and image/resource names become their QS_ forms. The core-rename paths are: .env.example, .github/workflows/ci.yml, Dockerfile, Makefile, OPERATIONS.md, README.md, docker-compose.yml, frontend/src/test/viteAssetRouting.test.ts, frontend/vite.config.ts, manage.py, predeploy.sh, start.sh, templates/base.html, templates/index.html, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py. Module-setting hashes from SA373 are regenerated on the same merged tree; all unrelated paths, hashes and modes remain authoritative.",
-    "sa372a-changed-paths": [
-      ".env.example",
-      ".github/workflows/ci.yml",
-      "Dockerfile",
-      "Makefile",
-      "OPERATIONS.md",
-      "README.md",
-      "docker-compose.yml",
-      "frontend/src/test/viteAssetRouting.test.ts",
-      "frontend/vite.config.ts",
-      "manage.py",
-      "predeploy.sh",
-      "start.sh",
-      "templates/base.html",
-      "templates/index.html",
-      "testproject/settings/base.py",
-      "testproject/settings/local.py",
-      "testproject/settings/production.py",
-      "tests/conftest.py",
-      "tests/test_tenant_isolation.py"
-    ]
+    "sa372a-changed-paths": []
   },
   "react_default": {
     ".dockerignore": {
@@ -471,7 +452,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
+      "sha256": "012fd61cba386cd6f6d00a3087ad848e7b74a78f0e4e568871e4248045be3055"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1049,7 +1030,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
+      "sha256": "012fd61cba386cd6f6d00a3087ad848e7b74a78f0e4e568871e4248045be3055"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1627,7 +1608,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
+      "sha256": "012fd61cba386cd6f6d00a3087ad848e7b74a78f0e4e568871e4248045be3055"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",

@@ -25,12 +25,12 @@ generated project as the managed, version-stamped `frontend/src/quickscaleUi.css
 imported by the theme entry; no template uses them yet, because the generated shell keeps its
 own classes until the base-template migration.
 
-The `qs_ui` tag library renders the static components — button, badge, card, alert, input,
-select, textarea, checkbox, radio, pagination, header, footer and the `qs_messages` region —
-plus the spike's dropdown. The remaining interactive app widgets (dialog, tabs, toast, table,
-empty state, loading indicator, avatar, breadcrumb) follow the same pattern in the next step.
-The result, evidence and per-widget effort estimate are in
-[ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
+The `qs_ui` tag library renders the kit v1 set. The static components cover button, badge, card,
+alert, input, select, textarea, checkbox, radio, pagination, header, footer and the
+`qs_messages` region; the interactive widgets cover dialog, dropdown, tabs and toast; the app set
+covers table, empty state, loading indicator, avatar and breadcrumb. No page uses them yet, because
+the generated shell keeps its own classes until the base-template migration. The result, evidence
+and per-widget effort estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 
 ## Tags
 
@@ -50,11 +50,60 @@ The result, evidence and per-widget effort estimate are in
 {% qs_main %}Content{% endqs_main %}
 {% qs_footer %}Site{% endqs_footer %}
 {% qs_messages %}
+
+{% qs_dialog trigger="Invite" title="Invite a teammate" %}
+  {% qs_dialog_body %}Choose a role.{% endqs_dialog_body %}
+  {% qs_dialog_footer %}{% qs_button %}Send{% endqs_button %}{% endqs_dialog_footer %}
+{% endqs_dialog %}
+{% qs_tabs id="settings" %}
+  {% qs_tabs_list label="Settings" %}
+    {% qs_tabs_trigger for_id="settings" target="general" selected=True %}General{% endqs_tabs_trigger %}
+    {% qs_tabs_trigger for_id="settings" target="billing" %}Billing{% endqs_tabs_trigger %}
+  {% endqs_tabs_list %}
+  {% qs_tabs_content for_id="settings" target="general" selected=True %}General panel{% endqs_tabs_content %}
+  {% qs_tabs_content for_id="settings" target="billing" %}Billing panel{% endqs_tabs_content %}
+{% endqs_tabs %}
+{% qs_toast_region %}
+  {% qs_toast title="Saved" description="Your changes are live." duration=0 %}{% endqs_toast %}
+{% endqs_toast_region %}
+{% qs_table caption="Invoices" %}
+  {% qs_table_header %}{% qs_table_row %}{% qs_table_head %}Invoice{% endqs_table_head %}{% endqs_table_row %}{% endqs_table_header %}
+  {% qs_table_body %}{% qs_table_row selected=True %}{% qs_table_cell %}INV-1{% endqs_table_cell %}{% endqs_table_row %}{% endqs_table_body %}
+{% endqs_table %}
+{% qs_empty %}{% qs_empty_title %}No projects yet{% endqs_empty_title %}{% endqs_empty %}
+{% qs_loading htmx=True %}
+{% qs_avatar initials="AL" %}
+{% qs_breadcrumb %}
+  {% qs_breadcrumb_link href="/" %}Home{% endqs_breadcrumb_link %}
+  {% qs_breadcrumb_separator %}
+  {% qs_breadcrumb_page %}Settings{% endqs_breadcrumb_page %}
+{% endqs_breadcrumb %}
 ```
 
-Every partial writes only `qs-` classes. Card, alert, radio and layout parts are nested block
-tags. Native checkbox and radio inputs carry their checked state through `:checked`; island
-components express the same state through Radix's `data-state` and `aria-*` attributes.
+Every partial writes only `qs-` classes. Card, alert, radio, dialog, tabs, table, empty-state and
+layout parts are nested block tags. Native checkbox and radio inputs carry their checked state
+through `:checked`; island components express the same state through Radix's `data-state` and
+`aria-*` attributes.
+
+## Widgets
+
+- `qs_dialog` renders a native `<dialog>` and its trigger. `showModal()` supplies the focus trap;
+  the trigger's `aria-expanded` and both elements' `data-state` follow the open state, and closing
+  returns focus to the trigger. The title and description render inside the dialog so its
+  `aria-labelledby` and `aria-describedby` always resolve.
+- `qs_tabs` renders the WAI-ARIA tabs pattern. One trigger and its panel pass `selected=True`; the
+  `qsTabs` component then owns the roving tabindex, Arrow Left/Right, Home and End, and the
+  active/inactive `data-state` on the trigger and panel.
+- `qs_toast` renders a dismissible live-region toast. `duration` is the timeout in milliseconds
+  (`0` keeps it until dismissed); the countdown pauses while the toast has pointer or keyboard
+  focus. `qs_toast_region` is the fixed region the toasts stack in.
+- `qs_loading` opts into htmx with `htmx=True`, which adds the `htmx-indicator` hook the kit
+  stylesheet reveals while its requesting element carries `htmx-request`.
+- `qs_avatar` shows an image and keeps initials for the fallback; `qsAvatar` switches to the
+  fallback when the image fails. A source image needs `alt` or `label`, and the avatar element
+  carries that name in both states, so the fallback does not lose it.
+- `qs_dropdown` is the spike's Alpine menu-button pattern; `qs_breadcrumb` renders the current page
+  with `aria-current="page"` and hides its separators from assistive technology.
 
 ## Variants
 
@@ -86,9 +135,9 @@ The default suite needs only Python:
 poetry run pytest quickscale_ui/tests -q
 ```
 
-The browser suite renders the comparison page and the static component page, and proves the
-keyboard patterns, axe at WCAG 2.2 AA, and computed-style parity with shadcn. Build the scratch
-assets first:
+The browser suite renders the comparison page and the component page, and proves the keyboard
+patterns, axe at WCAG 2.2 AA, and computed-style parity with shadcn. Build the scratch assets
+first:
 
 ```bash
 cd quickscale_ui/spike
