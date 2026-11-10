@@ -279,7 +279,7 @@ class TestCRMAPIPermissions:
         with org_scope(organization):
             assert DealNote.objects.count() == before
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     def test_api_root_returns_404_when_api_disabled(
         self,
         api_client,
@@ -434,7 +434,7 @@ class TestCRMAPIPermissions:
             payload,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     @pytest.mark.parametrize(
         "route_name",
         [
@@ -465,7 +465,7 @@ class TestCRMAPIPermissions:
             url,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     @pytest.mark.parametrize(
         ("route_name", "method", "payload"),
         [
@@ -509,7 +509,7 @@ class TestCRMAPIPermissions:
             payload,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     @pytest.mark.parametrize(
         ("route_name", "payload_factory"),
         [
@@ -556,7 +556,7 @@ class TestCRMAPIPermissions:
             payload,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False)
+    @override_settings(QS_CRM_API_ENABLED=False)
     @override_settings(
         MIDDLEWARE=DASHBOARD_SAAS_TEST_MIDDLEWARE,
         TEMPLATES=DASHBOARD_TEST_TEMPLATES,
@@ -751,7 +751,7 @@ class TestContactViewSet:
 
         assert response.status_code == status.HTTP_200_OK
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     def test_contact_list_returns_404_when_api_disabled(
         self, authenticated_client, contact
     ):
@@ -1038,7 +1038,7 @@ class TestDealViewSet:
 class TestCRMPageSizeSettings:
     """Tests for CRM module-owned page size settings."""
 
-    @override_settings(QUICKSCALE_CRM_CONTACTS_PER_PAGE=1, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_CONTACTS_PER_PAGE=1, REST_FRAMEWORK={})
     def test_contact_list_respects_contacts_per_page_setting(
         self, authenticated_client, company, staff_personal_org
     ):
@@ -1065,7 +1065,7 @@ class TestCRMPageSizeSettings:
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 1
 
-    @override_settings(QUICKSCALE_CRM_DEALS_PER_PAGE=1, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_DEALS_PER_PAGE=1, REST_FRAMEWORK={})
     def test_deal_list_respects_deals_per_page_setting(
         self, authenticated_client, contact, stage, user, staff_personal_org
     ):
@@ -1102,43 +1102,43 @@ class TestCRMPageSizeReadsDeclaredSetting:
     before a request runs, so the paginators carry no validation of their own.
     """
 
-    @override_settings(QUICKSCALE_CRM_CONTACTS_PER_PAGE=33)
+    @override_settings(QS_CRM_CONTACTS_PER_PAGE=33)
     def test_contact_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import ContactPagination
 
         assert ContactPagination().get_page_size(None) == 33
 
-    @override_settings(QUICKSCALE_CRM_DEALS_PER_PAGE=44)
+    @override_settings(QS_CRM_DEALS_PER_PAGE=44)
     def test_deal_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import DealPagination
 
         assert DealPagination().get_page_size(None) == 44
 
-    @override_settings(QUICKSCALE_CRM_TAGS_PER_PAGE=11)
+    @override_settings(QS_CRM_TAGS_PER_PAGE=11)
     def test_tag_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import TagPagination
 
         assert TagPagination().get_page_size(None) == 11
 
-    @override_settings(QUICKSCALE_CRM_COMPANIES_PER_PAGE=12)
+    @override_settings(QS_CRM_COMPANIES_PER_PAGE=12)
     def test_company_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import CompanyPagination
 
         assert CompanyPagination().get_page_size(None) == 12
 
-    @override_settings(QUICKSCALE_CRM_STAGES_PER_PAGE=13)
+    @override_settings(QS_CRM_STAGES_PER_PAGE=13)
     def test_stage_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import StagePagination
 
         assert StagePagination().get_page_size(None) == 13
 
-    @override_settings(QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE=14)
+    @override_settings(QS_CRM_CONTACT_NOTES_PER_PAGE=14)
     def test_contact_note_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import ContactNotePagination
 
         assert ContactNotePagination().get_page_size(None) == 14
 
-    @override_settings(QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE=15)
+    @override_settings(QS_CRM_DEAL_NOTES_PER_PAGE=15)
     def test_deal_note_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import DealNotePagination
 
@@ -1149,7 +1149,7 @@ class TestCRMPageSizeReadsDeclaredSetting:
 class TestCRMSecondaryListPagination:
     """Every CRM list pages through core's paginator (rule 9)."""
 
-    @override_settings(QUICKSCALE_CRM_TAGS_PER_PAGE=1)
+    @override_settings(QS_CRM_TAGS_PER_PAGE=1)
     def test_tag_list_respects_tags_per_page_setting(
         self, authenticated_client, staff_personal_org
     ):
@@ -1164,7 +1164,7 @@ class TestCRMSecondaryListPagination:
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 1
 
-    @override_settings(QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE=1)
+    @override_settings(QS_CRM_CONTACT_NOTES_PER_PAGE=1)
     def test_contact_notes_action_respects_contact_notes_per_page_setting(
         self, authenticated_client, contact, staff_user, staff_personal_org
     ):
@@ -1675,7 +1675,7 @@ class TestCRMStatsView:
             status.HTTP_200_OK,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     def test_stats_returns_404_when_api_disabled(
         self,
         api_client,
