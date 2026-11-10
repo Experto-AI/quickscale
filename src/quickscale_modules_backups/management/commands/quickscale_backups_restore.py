@@ -152,7 +152,7 @@ class Command(BaseCommand):
             action="store_true",
             help=(
                 "Record explicit destructive-restore intent in CLI workflows; "
-                "outside DEBUG mode QUICKSCALE_BACKUPS_ALLOW_RESTORE=true is "
+                "outside DEBUG mode QS_BACKUPS_ALLOW_RESTORE=true is "
                 "still required."
             ),
         )

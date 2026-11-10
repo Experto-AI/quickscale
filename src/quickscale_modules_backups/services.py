@@ -24,7 +24,7 @@ from quickscale_core.runtime import (  # noqa: F401
     _RELEASE_METADATA_FILENAME,
     _REQUIRED_POSTGRESQL_MAJOR,
     _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES,
-    _SNAPSHOT_DATABASE_DIRECTORY_NAME,
+    _SNAPSHOT_DB_DIRECTORY_NAME,
     _SNAPSHOTS_DIRECTORY_NAME,
     # recovery surface
     ArtifactLike,
@@ -136,12 +136,12 @@ logger = logging.getLogger(__name__)
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_BACKUPS_ENABLED``.
+    """Return whether the module is enabled by ``QS_BACKUPS_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_BACKUPS_ENABLED)
+    return bool(settings.QS_BACKUPS_ENABLED)
 
 
 __all__ = [

@@ -185,7 +185,7 @@ def local_backup_settings(tmp_path: Path):
     backup_dir = tmp_path / "private-backups"
     with override_settings(
         BASE_DIR=tmp_path,
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY=str(backup_dir),
-        QUICKSCALE_BACKUPS_TARGET_MODE="local",
+        QS_BACKUPS_LOCAL_DIRECTORY=str(backup_dir),
+        QS_BACKUPS_TARGET_MODE="local",
     ):
         yield backup_dir

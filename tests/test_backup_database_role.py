@@ -181,8 +181,10 @@ import dj_database_url
 from tests.settings import *  # noqa: F401, F403
 
 DEBUG = False
+os.environ.pop("QS_BACKUPS_DB_URL", None)
 os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
+os.environ.pop("QS_BACKUP_DATABASE_URL", None)
+QS_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
 DATABASES = {
     "default": dj_database_url.parse(
         os.environ["_QS_DRILL_DB_URL"],
@@ -205,8 +207,10 @@ def _drill_environment(
     environment["DJANGO_SETTINGS_MODULE"] = settings_module
     environment["_QS_DRILL_DB_URL"] = database_url
     environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
-    environment["QUICKSCALE_BACKUPS_ALLOW_RESTORE"] = "true"
+    environment["QS_BACKUPS_ALLOW_RESTORE"] = "true"
+    environment.pop("QS_BACKUPS_DB_URL", None)
     environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+    environment.pop("QS_BACKUP_DATABASE_URL", None)
     environment.pop("QS_RUNTIME_DB_URL", None)
     environment.pop("QS_PRIVILEGED_COMMAND", None)
     if privileged_url is None:
@@ -278,8 +282,8 @@ def _policy(local_directory: Path) -> BackupPolicySnapshot:
         remote_prefix="backups/private",
         remote_endpoint_url="",
         remote_region_name="",
-        remote_access_key_id_env_var="QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
-        remote_secret_access_key_env_var="QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+        remote_access_key_id_env_var="QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
+        remote_secret_access_key_env_var="QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
         automation_enabled=False,
         schedule="0 2 * * *",
     )
@@ -316,7 +320,9 @@ def _configure_production_environment(
     scratch: dict[str, str],
 ) -> None:
     """Set both production URLs; no dedicated backup URL, so DATABASE_URL wins."""
+    monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
     monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
+    monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
     monkeypatch.setenv("DATABASE_URL", scratch["privileged_url"])
     monkeypatch.setenv("QS_RUNTIME_DB_URL", scratch["runtime_url"])
 
@@ -353,7 +359,7 @@ def test_privileged_dump_and_restore_preserve_every_force_rls_row(
 ) -> None:
     """The engine dumps and restores all rows under the superuser connection."""
     _configure_production_environment(monkeypatch, scratch_database)
-    monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
     resolved = _resolve_backup_connection(connections["default"].settings_dict)
     assert resolved.source == "DATABASE_URL"
     assert resolved.settings["USER"] == "postgres"
@@ -506,9 +512,7 @@ def test_capture_refuses_the_runtime_role_before_dumping(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A NOBYPASSRLS role is refused while the database holds a FORCE-RLS table."""
-    monkeypatch.setenv(
-        "QUICKSCALE_BACKUP_DATABASE_URL", scratch_database["runtime_url"]
-    )
+    monkeypatch.setenv("QS_BACKUPS_DB_URL", scratch_database["runtime_url"])
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
     commands: list[list[str]] = []
@@ -547,9 +551,7 @@ def test_restore_refuses_the_runtime_role_before_restoring(
         now=datetime.now(timezone.utc),
     )
 
-    monkeypatch.setenv(
-        "QUICKSCALE_BACKUP_DATABASE_URL", scratch_database["runtime_url"]
-    )
+    monkeypatch.setenv("QS_BACKUPS_DB_URL", scratch_database["runtime_url"])
     monkeypatch.delenv("DATABASE_URL", raising=False)
     restore_commands: list[list[str]] = []
 

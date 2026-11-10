@@ -70,7 +70,7 @@ def _attach_messages(request: HttpRequest) -> None:
 
 def _place_artifact_in_authoritative_root(artifact: BackupArtifact) -> Path:
     """Move one artifact file into the configured authoritative backup root."""
-    root = Path(str(getattr(settings, "QUICKSCALE_BACKUPS_LOCAL_DIRECTORY", "")))
+    root = Path(str(getattr(settings, "QS_BACKUPS_LOCAL_DIRECTORY", "")))
     if not root.is_absolute():
         root = Path(getattr(settings, "BASE_DIR", Path.cwd())) / root
     root.mkdir(parents=True, exist_ok=True)
