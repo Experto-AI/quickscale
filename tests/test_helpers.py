@@ -37,7 +37,7 @@ def _storage_settings(**overrides: object) -> dict[str, object]:
     ``select_storage_backend`` reads (the same set ``apply`` writes).
     """
     values: dict[str, object] = {
-        "QUICKSCALE_STORAGE_BACKEND": "local",
+        "QS_STORAGE_BACKEND": "local",
         "AWS_STORAGE_BUCKET_NAME": "",
         "AWS_S3_ENDPOINT_URL": "",
         "AWS_S3_REGION_NAME": "",
@@ -68,24 +68,24 @@ def _uploaded_image(
 
 class TestSelectStorageBackend:
     def test_missing_backend_raises_improperly_configured(self) -> None:
-        """Missing QUICKSCALE_STORAGE_BACKEND raises ImproperlyConfigured."""
+        """Missing QS_STORAGE_BACKEND raises ImproperlyConfigured."""
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND setting is required",
+            match="QS_STORAGE_BACKEND setting is required",
         ):
             select_storage_backend({})
 
     def test_missing_backend_on_settings_object_raises_improperly_configured(
         self,
     ) -> None:
-        """Missing QUICKSCALE_STORAGE_BACKEND on settings object raises."""
+        """Missing QS_STORAGE_BACKEND on settings object raises."""
 
         class Settings:
             pass
 
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND setting is required",
+            match="QS_STORAGE_BACKEND setting is required",
         ):
             select_storage_backend(Settings())
 
@@ -95,25 +95,25 @@ class TestSelectStorageBackend:
         """Invalid backend raises ImproperlyConfigured instead of normalizing."""
 
         class Settings:
-            QUICKSCALE_STORAGE_BACKEND = "invalid"
+            QS_STORAGE_BACKEND = "invalid"
 
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND must be one of",
+            match="QS_STORAGE_BACKEND must be one of",
         ):
             select_storage_backend(Settings())
 
     def test_empty_backend_string_raises_improperly_configured(self) -> None:
-        """Empty QUICKSCALE_STORAGE_BACKEND raises ImproperlyConfigured."""
+        """Empty QS_STORAGE_BACKEND raises ImproperlyConfigured."""
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND setting is required",
+            match="QS_STORAGE_BACKEND setting is required",
         ):
-            select_storage_backend({"QUICKSCALE_STORAGE_BACKEND": ""})
+            select_storage_backend({"QS_STORAGE_BACKEND": ""})
 
     def test_local_backend_explicit(self) -> None:
         """Explicit 'local' backend returns local selection."""
-        resolved = select_storage_backend({"QUICKSCALE_STORAGE_BACKEND": "local"})
+        resolved = select_storage_backend({"QS_STORAGE_BACKEND": "local"})
         assert resolved.backend == "local"
         assert resolved.use_s3_compatible is False
         assert resolved.django_backend == "django.core.files.storage.FileSystemStorage"
@@ -121,7 +121,7 @@ class TestSelectStorageBackend:
     def test_s3_backend_uses_s3_storage(self) -> None:
         resolved = select_storage_backend(
             _storage_settings(
-                QUICKSCALE_STORAGE_BACKEND="s3",
+                QS_STORAGE_BACKEND="s3",
                 AWS_STORAGE_BUCKET_NAME="my-bucket",
             )
         )
@@ -136,7 +136,7 @@ class TestSelectStorageBackend:
     def test_r2_backend_accepts_endpoint_mode(self) -> None:
         resolved = select_storage_backend(
             _storage_settings(
-                QUICKSCALE_STORAGE_BACKEND="r2",
+                QS_STORAGE_BACKEND="r2",
                 AWS_S3_ENDPOINT_URL="https://example.r2.cloudflarestorage.com",
             )
         )
@@ -199,7 +199,7 @@ class TestSelectStorageBackend:
 
         inventory = list_s3_compatible_media_inventory(
             {
-                "QUICKSCALE_STORAGE_BACKEND": "s3",
+                "QS_STORAGE_BACKEND": "s3",
                 "AWS_STORAGE_BUCKET_NAME": "media-bucket",
                 "AWS_S3_ENDPOINT_URL": "https://objects.example.invalid",
                 "AWS_S3_REGION_NAME": "auto",
@@ -226,7 +226,7 @@ class TestSelectStorageBackend:
             ValueError,
             match="requires an s3-compatible backend",
         ):
-            list_s3_compatible_media_inventory({"QUICKSCALE_STORAGE_BACKEND": "local"})
+            list_s3_compatible_media_inventory({"QS_STORAGE_BACKEND": "local"})
 
 
 class TestUploadPathAndNaming:
@@ -447,7 +447,7 @@ class TestDeleteOrganizationMedia:
             deleted = delete_organization_media(
                 organization_id,
                 module_name="blog",
-                settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                settings_obj={"QS_STORAGE_BACKEND": "local"},
             )
 
             assert deleted == 2
@@ -475,7 +475,7 @@ class TestDeleteOrganizationMedia:
 
             deleted = delete_organization_media(
                 organization_id,
-                settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                settings_obj={"QS_STORAGE_BACKEND": "local"},
             )
 
             assert deleted == 2
@@ -497,7 +497,7 @@ class TestDeleteOrganizationMedia:
                 delete_organization_media(
                     uuid4(),
                     module_name="blog",
-                    settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                    settings_obj={"QS_STORAGE_BACKEND": "local"},
                 )
                 == 0
             )
@@ -531,7 +531,7 @@ class TestDeleteOrganizationMedia:
                     delete_organization_media(
                         organization_id,
                         module_name="blog",
-                        settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                        settings_obj={"QS_STORAGE_BACKEND": "local"},
                     )
             finally:
                 os.chmod(owner, 0o700)
@@ -565,7 +565,7 @@ class TestDeleteOrganizationMedia:
                 delete_organization_media(
                     organization_id,
                     module_name="blog",
-                    settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                    settings_obj={"QS_STORAGE_BACKEND": "local"},
                 )
 
         assert (outside / "blog" / "keep.png").exists()
@@ -595,7 +595,7 @@ class TestDeleteOrganizationMedia:
                 delete_organization_media(
                     organization_id,
                     module_name="blog",
-                    settings_obj={"QUICKSCALE_STORAGE_BACKEND": "local"},
+                    settings_obj={"QS_STORAGE_BACKEND": "local"},
                 )
 
         assert (outside / "keep.png").exists()
@@ -603,7 +603,7 @@ class TestDeleteOrganizationMedia:
     def test_missing_backend_setting_fails_loudly(self) -> None:
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND",
+            match="QS_STORAGE_BACKEND",
         ):
             delete_organization_media(uuid4(), settings_obj={})
 
@@ -642,7 +642,7 @@ class TestDeleteOrganizationMedia:
             organization_id,
             module_name="blog",
             settings_obj=_storage_settings(
-                QUICKSCALE_STORAGE_BACKEND="s3",
+                QS_STORAGE_BACKEND="s3",
                 AWS_STORAGE_BUCKET_NAME="media-bucket",
             ),
             storage_factory=FakeStorage,
@@ -691,7 +691,7 @@ class TestDeleteOrganizationMedia:
                 uuid4(),
                 module_name="blog",
                 settings_obj=_storage_settings(
-                    QUICKSCALE_STORAGE_BACKEND="s3",
+                    QS_STORAGE_BACKEND="s3",
                     AWS_STORAGE_BUCKET_NAME="media-bucket",
                 ),
                 storage_factory=FakeStorage,
@@ -701,7 +701,7 @@ class TestDeleteOrganizationMedia:
         with pytest.raises(ValueError, match="AWS_STORAGE_BUCKET_NAME"):
             delete_organization_media(
                 uuid4(),
-                settings_obj=_storage_settings(QUICKSCALE_STORAGE_BACKEND="s3"),
+                settings_obj=_storage_settings(QS_STORAGE_BACKEND="s3"),
             )
 
 

@@ -38,12 +38,12 @@ from quickscale_modules_storage._helpers import (
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_STORAGE_ENABLED``.
+    """Return whether the module is enabled by ``QS_STORAGE_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_STORAGE_ENABLED)
+    return bool(settings.QS_STORAGE_ENABLED)
 
 
 __all__ = [
@@ -81,7 +81,7 @@ def build_public_media_url(
     return _build_public_media_url(
         stored_reference,
         request=request,
-        public_base_url=str(settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL),
+        public_base_url=str(settings.QS_STORAGE_PUBLIC_BASE_URL),
         media_url=str(settings.MEDIA_URL),
     )
 

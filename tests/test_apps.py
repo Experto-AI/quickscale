@@ -12,14 +12,14 @@ from quickscale_modules_storage.checks import check_vendor_secrets
 
 def test_local_backend_needs_no_credentials(settings) -> None:
     """Local storage needs no vendor credentials."""
-    settings.QUICKSCALE_STORAGE_BACKEND = "local"
+    settings.QS_STORAGE_BACKEND = "local"
 
     assert check_vendor_secrets() == []
 
 
 def test_s3_backend_reports_a_half_configured_pair(settings) -> None:
     """An s3-compatible backend with only one credential set is invalid."""
-    settings.QUICKSCALE_STORAGE_BACKEND = "s3"
+    settings.QS_STORAGE_BACKEND = "s3"
     settings.AWS_ACCESS_KEY_ID = "key-id"
     settings.AWS_SECRET_ACCESS_KEY = ""
 
@@ -32,8 +32,8 @@ def test_s3_backend_reports_a_half_configured_pair(settings) -> None:
 def test_switched_off_module_skips_the_vendor_check(settings) -> None:
     """Rule 1 (D3): a switched-off module has no switched-on feature, so a
     half-configured credential pair is not reported while it is off."""
-    settings.QUICKSCALE_STORAGE_ENABLED = False
-    settings.QUICKSCALE_STORAGE_BACKEND = "s3"
+    settings.QS_STORAGE_ENABLED = False
+    settings.QS_STORAGE_BACKEND = "s3"
     settings.AWS_ACCESS_KEY_ID = "key-id"
     settings.AWS_SECRET_ACCESS_KEY = ""
 
@@ -42,7 +42,7 @@ def test_switched_off_module_skips_the_vendor_check(settings) -> None:
 
 def test_s3_backend_reports_a_missing_projected_credential(settings) -> None:
     """A projected credential missing entirely is reported, not skipped."""
-    settings.QUICKSCALE_STORAGE_BACKEND = "s3"
+    settings.QS_STORAGE_BACKEND = "s3"
     del settings.AWS_SECRET_ACCESS_KEY
 
     messages = check_vendor_secrets()
@@ -53,7 +53,7 @@ def test_s3_backend_reports_a_missing_projected_credential(settings) -> None:
 
 def test_s3_backend_without_credentials_uses_the_default_chain(settings) -> None:
     """Both credentials empty defer to boto3's default credential chain."""
-    settings.QUICKSCALE_STORAGE_BACKEND = "s3"
+    settings.QS_STORAGE_BACKEND = "s3"
     settings.AWS_ACCESS_KEY_ID = ""
     settings.AWS_SECRET_ACCESS_KEY = ""
 
@@ -62,7 +62,7 @@ def test_s3_backend_without_credentials_uses_the_default_chain(settings) -> None
 
 def test_s3_backend_passes_with_credentials(settings) -> None:
     """Configured credentials satisfy the check for an s3-compatible backend."""
-    settings.QUICKSCALE_STORAGE_BACKEND = "r2"
+    settings.QS_STORAGE_BACKEND = "r2"
     settings.AWS_ACCESS_KEY_ID = "key-id"
     settings.AWS_SECRET_ACCESS_KEY = "secret-key"
 
@@ -74,9 +74,9 @@ def test_missing_backend_setting_fails_startup(settings) -> None:
     from django.apps import apps
     from django.core.exceptions import ImproperlyConfigured
 
-    del settings.QUICKSCALE_STORAGE_BACKEND
+    del settings.QS_STORAGE_BACKEND
 
-    with pytest.raises(ImproperlyConfigured, match="QUICKSCALE_STORAGE_BACKEND"):
+    with pytest.raises(ImproperlyConfigured, match="QS_STORAGE_BACKEND"):
         apps.get_app_config("quickscale_storage").ready()
 
 
@@ -96,7 +96,7 @@ def test_retired_private_media_setting_is_refused(settings, value) -> None:
 
 def test_missing_credentials_fail_check_migrate_and_runserver(settings) -> None:
     """The registered check fails check, migrate, and runserver alike."""
-    settings.QUICKSCALE_STORAGE_BACKEND = "s3"
+    settings.QS_STORAGE_BACKEND = "s3"
     settings.AWS_ACCESS_KEY_ID = "key-id"
     settings.AWS_SECRET_ACCESS_KEY = ""
 
@@ -106,3 +106,21 @@ def test_missing_credentials_fail_check_migrate_and_runserver(settings) -> None:
         migrate.Command().check()
     with pytest.raises(SystemCheckError, match="AWS_SECRET_ACCESS_KEY"):
         runserver.Command().check()
+
+
+def test_ready_refuses_every_declared_retired_setting(settings) -> None:
+    """Rule 6: every retired name the storage manifest declares fails startup."""
+    from django.apps import apps
+    from django.core.exceptions import ImproperlyConfigured
+
+    from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
+
+    retired_settings = load_module_manifest_with_fallback("storage").retired_settings
+
+    for retired_name in retired_settings:
+        setattr(settings, retired_name, "legacy")
+        try:
+            with pytest.raises(ImproperlyConfigured, match=retired_name):
+                apps.get_app_config("quickscale_storage").ready()
+        finally:
+            delattr(settings, retired_name)
