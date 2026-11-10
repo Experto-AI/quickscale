@@ -1044,6 +1044,9 @@ class TestSa90MappingDrivenGeneration:
         assert "frontend/src/quickscaleSeam.keys.ts" in react_map
         assert "frontend/src/quickscaleSeam.hooks.ts" in react_map
 
+        # Managed UI kit component classes (SA367)
+        assert "frontend/src/quickscaleUi.css" in react_map
+
         # Shared files should be present
         assert "Makefile" in react_map
 
@@ -1057,6 +1060,10 @@ class TestSa90MappingDrivenGeneration:
         """
         from quickscale_core.generator.ci_environment import (
             CI_ENVIRONMENT_RELATIVE_PATH,
+        )
+        from quickscale_core.generator.kit_styles import (
+            KIT_STYLES_RELATIVE_PATH,
+            render_kit_styles,
         )
         from quickscale_core.generator.operations_page import (
             OPERATIONS_PAGE_RELATIVE_PATH,
@@ -1084,6 +1091,7 @@ class TestSa90MappingDrivenGeneration:
         assert CI_ENVIRONMENT_RELATIVE_PATH in mapping
         assert OPERATIONS_PAGE_RELATIVE_PATH in mapping
         assert TAILWIND_SOURCES_RELATIVE_PATH in mapping
+        assert KIT_STYLES_RELATIVE_PATH in mapping
         assert DEFAULT_MANAGED_PROJECT_PATHS == (
             SEAM_DECLARATION_RELATIVE_PATH,
             SEAM_KEY_MANIFEST_RELATIVE_PATH,
@@ -1091,6 +1099,7 @@ class TestSa90MappingDrivenGeneration:
             CI_ENVIRONMENT_RELATIVE_PATH,
             OPERATIONS_PAGE_RELATIVE_PATH,
             TAILWIND_SOURCES_RELATIVE_PATH,
+            KIT_STYLES_RELATIVE_PATH,
         )
 
         gen = ProjectGenerator(theme="showcase_react")
@@ -1105,6 +1114,10 @@ class TestSa90MappingDrivenGeneration:
         assert emitted_hooks.read_text() == render_seam_hooks()
         emitted_sources = output / TAILWIND_SOURCES_RELATIVE_PATH
         assert emitted_sources.read_text() == render_tailwind_sources(None)
+        emitted_kit_styles = output / KIT_STYLES_RELATIVE_PATH
+        assert emitted_kit_styles.read_text() == render_kit_styles()
+        entry = (output / "frontend" / "src" / "index.css").read_text()
+        assert '@import "./quickscaleUi.css";' in entry
 
     def test_managed_tailwind_sources_list_selected_modules(
         self, tmp_path: Path

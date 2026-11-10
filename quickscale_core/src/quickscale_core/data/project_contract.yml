@@ -925,3 +925,22 @@ steps:
       - "Compare and adopt the current Dockerfile frontend-builder stage: install the frontend dependencies with WORKDIR `/app/frontend` (so Corepack reads the pinned `packageManager`), then `COPY . /app` the whole project context before `pnpm run build` so the managed `@source` paths for `templates/` and each embedded `modules/<name>/` exist in the image build. A stage that keeps `COPY frontend .` omits utilities written only in those templates from the deployed stylesheet."
       - "Convert every token consumer from `hsl(var(--token))` to `var(--token)` and every alpha use (`hsl(var(--token) / 0.12)`) to `color-mix(in oklab, var(--token) 12%, transparent)`: the theme shell in `templates/base.html` and each module stylesheet. Run `quickscale update` (or `quickscale apply` when modules are not embedded) so the embedded modules carry the converted stylesheets."
       - "Reduce `frontend/src/index.css` to `@import \"../design/tokens.css\";` followed by `@import \"./quickscaleSources.css\";`. The managed source list is regenerated from the embedded module set by `quickscale apply`/`update`, so Tailwind emits a utility written only in a project or embedded-module template; a project that keeps its earlier `index.css` keeps the previous hand-written module styles but does not scan template utilities."
+
+  - id: sa367-kit-component-classes
+    class: manual
+    content_check:
+      targets:
+        - path: "frontend/src/index.css"
+          contains: "quickscaleUi.css"
+        - path: "templates/base.html"
+          contains: "qs-shell-"
+        - path: "templates/social/link_tree.html"
+          contains: "qs-social-card"
+        - path: "templates/social/embeds.html"
+          contains: "qs-social-card"
+    minimum: "0.90.0"
+    title: "Adopt the managed QuickScale UI kit component classes"
+    adoption_steps:
+      - "Isolate the user-owned shell before importing the kit: compare and adopt the current templates/base.html and templates/social/{link_tree,embeds}.html classes, renaming qs-main to qs-shell-main, qs-messages to qs-shell-messages, qs-alert/qs-alert-* to qs-shell-alert/qs-shell-alert-* (including the dynamic message.tags suffix), qs-footer to qs-shell-footer, and the social fallback qs-card to qs-social-card, and update the matching inline selectors. Commit those edits."
+      - "Add `@import \"./quickscaleUi.css\";` to frontend/src/index.css after the quickscaleSources.css import and commit that edit; quickscale update refuses an uncommitted tree. Then run quickscale apply (or quickscale update when the project embeds modules) so frontend/src/quickscaleUi.css is written, hash-recorded, and this step is recorded."
+      - "Rebuild the frontend with pnpm build. The managed stylesheet carries the kit's @layer components classes stamped with the QuickScale version that rendered it; it is a managed file, so a local edit is reported as drift and do not hand-edit it. No template uses the kit classes yet: the shell keeps its qs-shell-* classes until the base-template migration in design-system step 4."

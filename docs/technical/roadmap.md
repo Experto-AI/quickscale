@@ -87,12 +87,11 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA367 | Kit component classes on the tokens | 1 | — | Required |
 | SA371 | Stem-agnostic convention guard harness (naming N1) | 3 | — | Required |
-| SA372 | Core, CLI, deploy and backups env-var rename | 3 | SA371, SA367 | Required |
+| SA372 | Core, CLI, deploy and backups env-var rename | 3 | SA371 | Required |
 | SA373 | Module settings env-var rename | 2 | SA371 | Required |
 | SA374 | Repo tooling env vars to make variables or `_QS_*` (naming N10) | 3 | SA371 | Required |
-| SA370 | Verify and document the combined release | 1 | SA367, SA371, SA372, SA373, SA374 | Required |
+| SA370 | Verify and document the combined release | 1 | SA371, SA372, SA373, SA374 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -101,10 +100,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          O                   P
-Track 1: ✓SA365 ─► SA367 ─► SA370 (release close)
+Track 1: ✓SA365 ─► ✓SA367 ─► SA370 (release close)
 Track 2:          SA373 (a) ─► (b) ─► (c) ──────┐
 Track 3: SA371 ─► SA374 ─► SA372 (a) ─► (b) ────┴─► SA372 (c)
-Next ready work: SA367 (Track 1) and SA371 (Track 3), in parallel
+Next ready work: SA371 (Track 3); SA367 delivered
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -118,15 +117,15 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓ SA365 → SA367 → SA370 | SA370 ← all tickets | SA372 | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
+| 1 | ✓ SA365 → ✓ SA367 → SA370 | SA370 ← all tickets | — | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
 | 2 | SA373 (a) → (b) → (c) | SA373 ← SA371 | SA372 (c) | Module packages, READMEs, `module.yml` env declarations |
-| 3 | SA371 → SA374 → SA372 (a) → (b) → (c) | SA372 (a) ← SA367; SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after SA367 |
+| 3 | SA371 → SA374 → SA372 (a) → (b) → (c) | SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after the theme |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA367 | yes: SA365 met | yes | kit classes emitted, managed file guarded and stamped | after review, serialized queue | — |
+| 1 | SA370 | no: waits on SA371–SA374 | yes | release gate green | after review, serialized queue | SA371, SA372, SA373, SA374 |
 | 2 | SA373 (a) | no: waits on SA371 | yes | module suites, conventions check | after review, serialized queue | SA371 |
 | 3 | SA371 | yes: no dependencies | yes | `make check-module-conventions`, `make check-gate-suites` | after review, serialized queue | — |
 
@@ -144,17 +143,17 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA365 ✓ | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | — | O |
-| SA367 | design system step 3: component classes | 2-full | 1 | — | P |
+| SA367 ✓ | design system step 3: component classes | 2-full | 1 | — | P |
 | SA371 | naming N1: stem-agnostic guards | 2-full | 3 | — | O |
-| SA372 (a) | ENV: core/CLI/deploy names, `RUNTIME_*` | 2-full | 3 | SA371, SA367 | P |
+| SA372 (a) | ENV: core/CLI/deploy names, `RUNTIME_*` | 2-full | 3 | SA371 | P |
 | SA372 (b) | ENV: backups/DR names, `QS_BACKUPS_DB_URL` merge | 2-full | 3 | SA372 (a) | P |
 | SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373, SA374 | P |
 | SA374 | naming N10: tooling env vars | 2-fast | 3 | SA371 | O |
 | SA373 (a–c) | ENV: module `QS_<MODULE>_*` settings | 2-full | 2 | SA371 | O–P |
-| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA367, SA371–SA374 | P |
+| SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA371–SA374 | P |
 
-SA367 consumes SA365's Tailwind 4 build and tokens. SA371's guards accept either stem, so both renames
-build on it. SA372 (a) edits generator env templates, so it follows SA367. SA374 frees the `QS_` namespace that tooling shares today. SA372 (c) turns enforcement on
+SA367 consumed SA365's Tailwind 4 build and tokens. SA371's guards accept either stem, so both renames
+build on it. SA372 (a) edits generator env templates, so it followed SA367. SA374 frees the `QS_` namespace that tooling shares today. SA372 (c) turns enforcement on
 only after every rename has landed. SA370 consumes all. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -197,23 +196,12 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA365 — Move the theme to Tailwind 4 with generated template scanning.**
 
-- [ ] **SA367 — Write the kit component classes. Tier 2-full.**
-  **Scope:** step 3 of the plan doc: one component class file in `@layer components` on the tokens,
-  from shadcn's `cva` strings (Basecoat MIT CSS may seed it), for the kit v1 set; states styled only
-  through Radix attribute selectors (`data-[state=open]:`, `aria-*`), following the SA363 widget
-  pattern. Rendered into the generated `frontend/` as a managed theme file with a version stamp,
-  under the managed-file hash guard. No template uses it yet.
-  **Files:** `quickscale_ui` CSS source, the theme emission code in `generator.py`, managed-file
-  registration, their tests.
-  **Acceptance:** a generated project builds and emits every class; the managed file is guarded and
-  stamped; vintage gate assessed.
-  **Dependencies:** none.
-  why → design system step 3
+- [x] **SA367 — Write the kit component classes.**
 
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA367, SA371, SA372, SA373, SA374. why → release closeout
+  **Dependencies:** SA371, SA372, SA373, SA374. why → release closeout
 
 ### Track 2 — Module service and model behavior
 
@@ -228,7 +216,7 @@ a finding closes after its last slice, not its first.
   **Files:** per slice, the modules' `settings`/`apps.py` readers, `module.yml`, READMEs, tests.
   **Acceptance:** `git grep 'QUICKSCALE_<MODULE>_'` for the slice's modules is empty; module integration
   suites and `make check-module-conventions` pass; a leftover old name is not read; vintage gate assessed.
-  **Dependencies:** SA371. Serialize with SA367 if a slice touches generator files.
+  **Dependencies:** SA371.
   **Sizing:** mechanical, many edit sites, no data change. why → naming ENV
 
 ### Track 3 — Lifecycle, DR and CLI contracts
@@ -266,7 +254,7 @@ a finding closes after its last slice, not its first.
   deploy posture and fresh generate+boot pass. (b) backups integration and a restore drill pass.
   (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only
   `DATABASE_URL` and history docs; `make check QUIET=1` passes; vintage gate assessed with adoption steps.
-  **Dependencies:** SA371; (a) after SA367; (c) after SA373 and SA374.
+  **Dependencies:** SA371; (c) after SA373 and SA374.
   **Sizing:** mechanical rename split by owner; the Railway update is an operator gate at release.
   why → naming ENV
 
@@ -285,7 +273,7 @@ in generated projects.
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
-| Templates-first design system | Step 4 needs SA367; later steps wait on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14). Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | SA367; batches D3–D5 |
+| Templates-first design system | Step 4 follows SA367; later steps wait on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14). Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | Step 4; batches D3–D5 |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), theme switching on existing projects, story ID. | design-system release; headless decision batch |
 | bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 

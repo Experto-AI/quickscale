@@ -66,7 +66,8 @@
       "v88-privileged-command": "Regenerated 2026-09-13 \u2014 the generated start.sh and production.py privileged-command contract now includes the one-shot migrate_billing_to_orgs command. Only these two generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
       "v88-runtime-role": "Regenerated 2026-09-14 \u2014 Dockerfile creates the django user with a home directory (useradd -m) so gunicorn's control socket can be written; start.sh gains a runtime-database-role step that creates or updates the restricted role from RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD with the superuser DATABASE_URL before migrating, renumbering its steps to eight; OPERATIONS.md documents that automatic path ahead of the manual role setup. Only these three generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
       "sa334-5": "Regenerated 2026-11-02 \u2014 generated production settings stop inventing noreply@/server@/admin@<project>.com error-mail addresses (SA334 slice 5): the email block remembers the sender a module projects onto DEFAULT_FROM_EMAIL and SERVER_EMAIL before installing Django's localhost fallbacks, DEFAULT_FROM_EMAIL and SERVER_EMAIL otherwise keep those localhost defaults, and ADMINS follows the configured sender or an explicit ADMIN_EMAIL and stays empty when neither exists. No module name or module setting appears in the template. 2 fixture hashes updated per variant: testproject/settings/production.py and pyproject.toml (the latter was stale from the 0.90.0 version bump on the base branch, which the parity check reports independently). All unrelated paths, hashes, and modes remain authoritative.",
-      "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants."
+      "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
+      "sa367": "Regenerated 2026-11-10 \u2014 added the managed frontend/src/quickscaleUi.css kit component-class stylesheet with its version stamp, imported it from frontend/src/index.css after the quickscaleSources list, and isolated the generated shell from the kit class names by renaming its own qs-main, qs-messages, qs-alert/qs-alert-* (including the dynamic message.tags suffix), and qs-footer classes to qs-shell-* and the social fallback card to qs-social-card (SA367). 5 fixture hashes updated per variant: frontend/src/index.css, the new frontend/src/quickscaleUi.css, templates/base.html, and the two templates/social pages. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -338,7 +339,7 @@
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "7130cdf1ceb329b38eff7d4ac7b31760d5df157d637ae3b980c5c54c8ef2c6e4"
+      "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
     },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
@@ -443,6 +444,10 @@
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
       "sha256": "6c51d401be3039431d93cad0ba49932dddec0486310d6c6dcfaa7477842e4a73"
+    },
+    "frontend/src/quickscaleUi.css": {
+      "mode": "644",
+      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -606,7 +611,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "dc40c1ce83634c52c49cb66b5b192b3256594664f480a90e4e167fb295480632"
+      "sha256": "2476e657c6df9920dc2fe6d9d8e0dc5107c4c360d1fdac1c2771e6da9b89ab8e"
     },
     "templates/index.html": {
       "mode": "644",
@@ -614,11 +619,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "4be388f31d187c7e473ead9cd73360aa4ce10f0ba538894038729abe462466c8"
+      "sha256": "f1bf7346fe7709a222b33394355ed4244fb96a074cd970cf158406592a4e6185"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "b067bd338285bc886586618ddfa417c990b30ad6e64a879f0f0994ae5a3e7f55"
+      "sha256": "77a1c577f8b23e19b7389e4568011087e45e2407d149ab86929a759b9f90d536"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -912,7 +917,7 @@
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "7130cdf1ceb329b38eff7d4ac7b31760d5df157d637ae3b980c5c54c8ef2c6e4"
+      "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
     },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
@@ -1017,6 +1022,10 @@
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
       "sha256": "6c51d401be3039431d93cad0ba49932dddec0486310d6c6dcfaa7477842e4a73"
+    },
+    "frontend/src/quickscaleUi.css": {
+      "mode": "644",
+      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1180,7 +1189,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "dc40c1ce83634c52c49cb66b5b192b3256594664f480a90e4e167fb295480632"
+      "sha256": "2476e657c6df9920dc2fe6d9d8e0dc5107c4c360d1fdac1c2771e6da9b89ab8e"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1188,11 +1197,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "4be388f31d187c7e473ead9cd73360aa4ce10f0ba538894038729abe462466c8"
+      "sha256": "f1bf7346fe7709a222b33394355ed4244fb96a074cd970cf158406592a4e6185"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "b067bd338285bc886586618ddfa417c990b30ad6e64a879f0f0994ae5a3e7f55"
+      "sha256": "77a1c577f8b23e19b7389e4568011087e45e2407d149ab86929a759b9f90d536"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1486,7 +1495,7 @@
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "7130cdf1ceb329b38eff7d4ac7b31760d5df157d637ae3b980c5c54c8ef2c6e4"
+      "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
     },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
@@ -1591,6 +1600,10 @@
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
       "sha256": "b0afb2af7b2612f503144706d52e9be50521653d7dd71cd58d61ad18dc94a91c"
+    },
+    "frontend/src/quickscaleUi.css": {
+      "mode": "644",
+      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1754,7 +1767,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "dc40c1ce83634c52c49cb66b5b192b3256594664f480a90e4e167fb295480632"
+      "sha256": "2476e657c6df9920dc2fe6d9d8e0dc5107c4c360d1fdac1c2771e6da9b89ab8e"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1762,11 +1775,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "4be388f31d187c7e473ead9cd73360aa4ce10f0ba538894038729abe462466c8"
+      "sha256": "f1bf7346fe7709a222b33394355ed4244fb96a074cd970cf158406592a4e6185"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "b067bd338285bc886586618ddfa417c990b30ad6e64a879f0f0994ae5a3e7f55"
+      "sha256": "77a1c577f8b23e19b7389e4568011087e45e2407d149ab86929a759b9f90d536"
     },
     "testproject/__init__.py": {
       "mode": "644",

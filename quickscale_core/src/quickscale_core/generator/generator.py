@@ -579,6 +579,11 @@ class ProjectGenerator:
             render_tailwind_sources,
         )
 
+        # The managed UI kit component classes (SA367) carry the kit's
+        # ``@layer components`` stylesheet, stamped with the rendering
+        # version; ``apply``/``update``/``remove`` regenerate the same bytes.
+        from quickscale_core.generator.kit_styles import render_kit_styles
+
         # The generated project's user-owned root files carry module-declared
         # managed regions (SA320); render the same content the CLI recomputes.
         from quickscale_core.generator.project_blocks import (
@@ -631,6 +636,9 @@ class ProjectGenerator:
             # Managed Tailwind 4 @source list (SA365): project templates, each
             # selected module's embedded folder, and project islands.
             "tailwind_sources": render_tailwind_sources(self.selected_modules),
+            # Managed UI kit component classes (SA367), stamped with the
+            # rendering version and guarded like every managed theme file.
+            "kit_styles": render_kit_styles(),
             # Managed regions in the user-owned Makefile, CI workflow, and
             # Compose file (SA320): each module's declared project blocks.
             "module_make": project_blocks.make,

@@ -26,6 +26,7 @@ Documentation = "https://github.com/Experto-AI/quickscale/tree/main/docs"
 packages = [{include = "quickscale_core", from = "src"}]
 include = [
     "src/quickscale_core/generator/templates/**/*",
+    "src/quickscale_core/generator/kit_styles.css",
     # The bundled manifests are build artifacts (SA280 (b)): they are
     # materialized from the module manifests and gitignored, so the wheel
     # build needs the explicit wheel/sdist format to keep Poetry's VCS-ignore

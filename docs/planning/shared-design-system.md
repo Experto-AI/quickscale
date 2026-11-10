@@ -86,8 +86,9 @@ What is already shared:
 What is duplicated:
 
 - **Layout and chrome.** `base.html.j2` rebuilds the header, main container, and alerts in an
-  inline `<style>` (`.qs-topbar`, `.qs-main`, `.qs-alert`; lines 28–103) instead of reusing the
-  SPA's components. Any change to the React header leaves the Django header behind.
+  inline `<style>` (`.qs-topbar*`, `.qs-shell-main`, `.qs-shell-alert*`, renamed from
+  `.qs-main`/`.qs-alert` when the kit stylesheet landed, SA367) instead of reusing the SPA's
+  components. Any change to the React header leaves the Django header behind.
 - **Components.** Module templates use their own classes (`.blog-nav`, `.listings-content`, …),
   not shadcn's Card, Button, Badge, or Pagination.
 - **Hand-written module CSS**, about 1,100 lines in total: `auth.css` 366, `billing.css` 399,

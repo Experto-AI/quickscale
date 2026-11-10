@@ -33,6 +33,51 @@ def read_css() -> str:
     return KIT_CSS.read_text(encoding="utf-8")
 
 
+def test_kit_stylesheet_covers_the_v1_component_set() -> None:
+    css = read_css()
+    for component in (
+        "alert",
+        "avatar",
+        "badge",
+        "breadcrumb",
+        "btn",
+        "card",
+        "checkbox",
+        "dialog",
+        "dropdown",
+        "empty",
+        "footer",
+        "header",
+        "input",
+        "label",
+        "loading",
+        "main",
+        "messages",
+        "pagination",
+        "radio",
+        "select",
+        "table",
+        "tabs",
+        "textarea",
+        "toast",
+    ):
+        assert f".qs-{component}" in css, f"kit stylesheet missing .qs-{component}"
+
+
+def test_kit_widget_states_use_radix_attributes() -> None:
+    css = read_css()
+    for selector in (
+        "[data-state='checked']",
+        "[data-state='active']",
+        "[data-state='inactive']",
+        "data-[state=selected]",
+        "[aria-checked='true']",
+        "[aria-current='page']",
+        "[aria-invalid='true']",
+    ):
+        assert selector in css, f"kit stylesheet missing {selector}"
+
+
 def test_kit_stylesheet_is_a_component_layer() -> None:
     css = read_css()
     assert "@layer components" in css
@@ -51,10 +96,10 @@ def test_kit_stylesheet_declares_no_raw_design_values() -> None:
 def test_kit_stylesheet_uses_radix_state_attributes() -> None:
     css = read_css()
     for selector in (
-        '[data-state="open"]',
-        '[data-state="closed"]',
+        "[data-state='open']",
+        "[data-state='closed']",
         "[data-highlighted]",
-        '[data-disabled="true"]',
+        "[data-disabled='true']",
     ):
         assert selector in css
 
@@ -104,12 +149,13 @@ def test_state_utilities_follow_the_shadcn_counterparts() -> None:
         assert token in badge_source, f"shadcn badge source changed: {token}"
         assert token in css, f"kit stylesheet missing {token}"
 
-    for token in (
+    for token_group in (
         "rounded-xl border bg-card text-card-foreground shadow",
         "flex flex-col space-y-1.5 p-6",
         "font-semibold leading-none tracking-tight",
         "text-sm text-muted-foreground",
         "p-6 pt-0",
     ):
-        assert token in card_source, f"shadcn card source changed: {token}"
-        assert token in css, f"kit stylesheet missing {token}"
+        for token in token_group.split():
+            assert token in card_source, f"shadcn card source changed: {token}"
+            assert token in css, f"kit stylesheet missing {token}"

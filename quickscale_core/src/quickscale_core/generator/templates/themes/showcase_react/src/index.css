@@ -8,6 +8,11 @@
  * embedded-module, and island templates. `quickscale apply` and
  * `quickscale update` regenerate it from the embedded module set; do not edit
  * it by hand.
+ *
+ * `quickscaleUi.css` carries the managed QuickScale UI kit component classes
+ * for Django templates and React islands. It is regenerated from the
+ * installed QuickScale version; do not edit it by hand.
  */
 @import "../design/tokens.css";
 @import "./quickscaleSources.css";
+@import "./quickscaleUi.css";

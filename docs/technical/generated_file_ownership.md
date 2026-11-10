@@ -204,6 +204,25 @@ recipient's copy and never writes donor content over it, and
 from the embedded module set under the managed-file hash guard, so a module
 that joins or leaves the project changes only this managed file.
 
+### Managed UI kit stylesheet
+
+``frontend/src/quickscaleUi.css`` is the generated project's managed QuickScale
+UI kit stylesheet: the ``@layer components`` component classes (``.qs-btn``,
+``.qs-card``, ``.qs-input`` and the rest of the kit v1 set) on the project
+design tokens, with each widget state expressed through Radix's attributes
+(``data-state``, ``aria-*``).  Its first line stamps the QuickScale version
+that rendered it.  The theme's user-owned ``frontend/src/index.css`` imports
+it once after the managed ``@source`` list so Tailwind compiles the classes;
+the generated shell keeps its own ``qs-shell-*`` classes, so no template uses
+the kit classes until the base-template migration in design-system step 4.
+It is classified as a recipient-managed protected root file
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copy and never writes donor content over it, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate it
+from the installed QuickScale version under the managed-file hash guard, so a
+local edit is reported as drift and a kit release changes only this managed
+file plus its import adoption step.
+
 ### Managed CI environment file
 
 ``.github/quickscale-ci-env`` is the generated project's managed CI
@@ -464,4 +483,7 @@ working.
 ``frontend/src/index.css`` (U7) stays user-owned, but since SA214 slice (d) it
 is also the design layer's consumer: the entry imports ``design/tokens.css``
 and the managed ``quickscaleSources.css`` source list. It remains a
-non-migration target; the layer above is where design values live.
+non-migration target; the layer above is where design values live. Since the
+UI kit emission it also imports the managed ``quickscaleUi.css`` component
+classes (SA367); a project that predates that emission adds the import as the
+``sa367-kit-component-classes`` adoption step.

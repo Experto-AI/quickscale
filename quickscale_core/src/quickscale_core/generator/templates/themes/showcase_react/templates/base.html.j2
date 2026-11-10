@@ -69,30 +69,30 @@
             background: var(--accent);
             text-decoration: none;
         }
-        .qs-main { max-width: 1120px; margin: 0 auto; padding: 2.5rem 1.5rem; }
-        .qs-messages { margin-bottom: 1.5rem; }
-        .qs-alert {
+        .qs-shell-main { max-width: 1120px; margin: 0 auto; padding: 2.5rem 1.5rem; }
+        .qs-shell-messages { margin-bottom: 1.5rem; }
+        .qs-shell-alert {
             padding: 0.75rem 1rem;
             border-radius: var(--radius);
             margin-bottom: 0.5rem;
             font-size: 0.875rem;
         }
-        .qs-alert-success, .qs-alert-info {
+        .qs-shell-alert-success, .qs-shell-alert-info {
             background: var(--secondary);
             color: var(--secondary-foreground);
             border: 1px solid var(--border);
         }
-        .qs-alert-error, .qs-alert-danger {
+        .qs-shell-alert-error, .qs-shell-alert-danger {
             background: color-mix(in oklab, var(--destructive) 12%, transparent);
             color: var(--destructive);
             border: 1px solid color-mix(in oklab, var(--destructive) 35%, transparent);
         }
-        .qs-alert-warning {
+        .qs-shell-alert-warning {
             background: var(--accent);
             color: var(--accent-foreground);
             border: 1px solid var(--border);
         }
-        .qs-footer {
+        .qs-shell-footer {
             text-align: center;
             padding: 1.5rem;
             color: var(--muted-foreground);
@@ -117,11 +117,11 @@
         </div>
     </nav>
 
-    <main class="qs-main">
+    <main class="qs-shell-main">
         {% if messages %}
-        <div class="qs-messages">
+        <div class="qs-shell-messages">
             {% for message in messages %}
-            <div class="qs-alert qs-alert-{{ message.tags }}">{{ message }}</div>
+            <div class="qs-shell-alert qs-shell-alert-{{ message.tags }}">{{ message }}</div>
             {% endfor %}
         </div>
         {% endif %}
@@ -129,7 +129,7 @@
         {% block content %}{% endblock %}
     </main>
 
-    <footer class="qs-footer">
+    <footer class="qs-shell-footer">
         &copy; {% now "Y" %} {%endraw%}{{ project_name }}{%raw%}. Built with QuickScale.
     </footer>
 

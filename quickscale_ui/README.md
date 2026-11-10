@@ -18,10 +18,15 @@ The kit has three layers, each built on the project design tokens:
 
 ## Current scope
 
-This package is the spike delivery for design-system milestone M0: button, badge, card and
-a dropdown. The result, evidence and per-widget effort estimate for the remaining kit are
-in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md). No generated project output uses the
-kit yet; steps 2–4 emit and wire it.
+The component classes now cover the kit v1 set — button, badge, card, alert, input, select,
+textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer, flash messages,
+table, empty state, loading indicator, toast, avatar and breadcrumb. They are emitted into a
+generated project as the managed, version-stamped `frontend/src/quickscaleUi.css` (SA367) and
+imported by the theme entry; no template uses them yet, because the generated shell keeps its
+own classes until the base-template migration. The template tags, partials and widgets remain
+the spike delivery for design-system milestone M0, and the remaining kit follows the same
+pattern in step 4. The result, evidence and
+per-widget effort estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 
 ## Tests
 
@@ -52,6 +57,6 @@ The page is served at `/` and uses the built assets in `spike/dist/`.
 
 ## Versioning
 
-`quickscale_ui` is versioned in lockstep with the other QuickScale packages. The kit's
-compatibility contract (`ui_contract`) and the managed-stylesheet version stamp arrive with
-the generated-theme emission in step 2/3.
+`quickscale_ui` is versioned in lockstep with the other QuickScale packages. The managed
+stylesheet carries the version stamp of the QuickScale release that rendered it; the
+compatibility contract (`ui_contract`) arrives with the kit partials in step 4.

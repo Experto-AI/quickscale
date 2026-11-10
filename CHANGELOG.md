@@ -31,6 +31,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     through `@tailwindcss/vite` with `oklch()` design tokens mapped through CSS `@theme`, and a
     managed `@source` list emits utilities written in project and embedded-module templates; an
     existing project adopts the design-layer and token changes as a manual contract step.
+  - **The UI kit ships component classes.** A fresh `showcase_react` project emits the
+    version-stamped managed `frontend/src/quickscaleUi.css` with the kit's `@layer components`
+    classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
+    the design tokens through Radix state attributes; the theme entry imports it, and the shell
+    keeps its own classes until the base-template migration uses the kit.
   - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update` and `remove` accept
     `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and
     upgrade automation run without keystrokes.

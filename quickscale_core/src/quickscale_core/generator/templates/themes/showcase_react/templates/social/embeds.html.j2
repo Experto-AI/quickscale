@@ -6,7 +6,7 @@
 
 {% block extra_css %}
 <style>
-    .qs-main {
+    .qs-shell-main {
         max-width: 1200px;
         padding-top: 1.75rem;
         padding-bottom: 2.5rem;
@@ -32,12 +32,12 @@
 {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QUICKSCALE_SOCIAL_ENABLED %}
 <div id="root" class="qs-social-react-shell"></div>
 <noscript>
-    <div class="qs-alert qs-alert-info">
+    <div class="qs-shell-alert qs-shell-alert-info">
         JavaScript is required to render the managed public embed gallery on this page.
     </div>
 </noscript>
 {% else %}
-<section class="qs-card">
+<section class="qs-social-card">
   <h1>Social module not active</h1>
   <p>
     This theme reserves <code>/social/embeds</code>, but the managed public embed gallery only
