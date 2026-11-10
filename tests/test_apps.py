@@ -1,8 +1,8 @@
 """Tests for notifications AppConfig startup behavior.
 
 Fail-hard notifications module settings: require explicit
-``QUICKSCALE_NOTIFICATIONS_ENABLED`` and
-``QUICKSCALE_NOTIFICATIONS_PROVIDER`` at startup instead of silently
+``QS_NOTIFICATIONS_ENABLED`` and
+``QS_NOTIFICATIONS_PROVIDER`` at startup instead of silently
 defaulting them.
 """
 
@@ -39,8 +39,8 @@ def test_app_config_ready_is_safe_to_call() -> None:
 @pytest.mark.parametrize(
     "setting_name",
     [
-        "QUICKSCALE_NOTIFICATIONS_ENABLED",
-        "QUICKSCALE_NOTIFICATIONS_SENDER_NAME",
+        "QS_NOTIFICATIONS_ENABLED",
+        "QS_NOTIFICATIONS_SENDER_NAME",
     ],
 )
 def test_ready_raises_when_required_notification_setting_missing(
@@ -56,8 +56,8 @@ def test_ready_raises_when_required_notification_setting_missing(
 @pytest.mark.parametrize(
     "setting_name",
     [
-        "QUICKSCALE_NOTIFICATIONS_ENABLED",
-        "QUICKSCALE_NOTIFICATIONS_SENDER_NAME",
+        "QS_NOTIFICATIONS_ENABLED",
+        "QS_NOTIFICATIONS_SENDER_NAME",
     ],
 )
 def test_snapshot_from_settings_reads_declared_settings_directly(
@@ -72,8 +72,8 @@ def test_snapshot_from_settings_reads_declared_settings_directly(
 
 
 def test_snapshot_from_settings_uses_explicit_runtime_values(settings: Any) -> None:
-    settings.QUICKSCALE_NOTIFICATIONS_ENABLED = False
-    settings.QUICKSCALE_NOTIFICATIONS_PROVIDER = "smtp"
+    settings.QS_NOTIFICATIONS_ENABLED = False
+    settings.QS_NOTIFICATIONS_PROVIDER = "smtp"
 
     snapshot = NotificationSettingsSnapshot.from_settings()
 
@@ -83,24 +83,24 @@ def test_snapshot_from_settings_uses_explicit_runtime_values(settings: Any) -> N
 
 def test_ready_raises_when_provider_missing(settings: Any) -> None:
     """The declared provider setting is enforced by the generic settings check."""
-    delattr(settings, "QUICKSCALE_NOTIFICATIONS_PROVIDER")
+    delattr(settings, "QS_NOTIFICATIONS_PROVIDER")
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_NOTIFICATIONS_PROVIDER",
+        match="QS_NOTIFICATIONS_PROVIDER",
     ):
         _build_config().ready()
 
 
 def test_vendor_secret_check_reports_empty_webhook_secret(settings: Any) -> None:
     """An enabled notifications runtime needs its webhook signing secret."""
-    settings.QUICKSCALE_NOTIFICATIONS_ENABLED = True
-    settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = ""
+    settings.QS_NOTIFICATIONS_ENABLED = True
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = ""
 
     messages = check_vendor_secrets()
 
     text = " ".join(message.msg for message in messages)
-    assert "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET" in text
+    assert "QS_NOTIFICATIONS_WEBHOOK_SECRET" in text
 
 
 @pytest.mark.parametrize(
@@ -116,8 +116,8 @@ def test_vendor_secret_check_reports_malformed_webhook_secret(
     settings: Any, secret: str
 ) -> None:
     """E003 refuses a secret the webhook endpoint's contract does not accept."""
-    settings.QUICKSCALE_NOTIFICATIONS_ENABLED = True
-    settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = secret
+    settings.QS_NOTIFICATIONS_ENABLED = True
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = secret
 
     messages = check_vendor_secrets()
 
@@ -127,8 +127,8 @@ def test_vendor_secret_check_reports_malformed_webhook_secret(
 
 def test_ready_refuses_unprefixed_webhook_secret(settings: Any) -> None:
     """The eager AppConfig.ready() pass refuses a valid-base64 unprefixed secret."""
-    settings.QUICKSCALE_NOTIFICATIONS_ENABLED = True
-    settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = "YWFhYWFhYWFhYWFhYWFhYQ=="
+    settings.QS_NOTIFICATIONS_ENABLED = True
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = "YWFhYWFhYWFhYWFhYWFhYQ=="
 
     with pytest.raises(ImproperlyConfigured, match="quickscale_notifications.E003"):
         _build_config().ready()
@@ -136,8 +136,8 @@ def test_ready_refuses_unprefixed_webhook_secret(settings: Any) -> None:
 
 def test_vendor_secret_check_accepts_svix_shaped_webhook_secret(settings: Any) -> None:
     """A `whsec_` secret whose remainder is non-empty base64 passes the check."""
-    settings.QUICKSCALE_NOTIFICATIONS_ENABLED = True
-    settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
+    settings.QS_NOTIFICATIONS_ENABLED = True
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
 
     assert check_vendor_secrets() == []
 
@@ -146,10 +146,10 @@ def test_vendor_secret_check_reports_empty_resend_key_for_live_backend(
     settings: Any,
 ) -> None:
     """Live Resend delivery needs the Resend API key."""
-    settings.QUICKSCALE_NOTIFICATIONS_ENABLED = True
+    settings.QS_NOTIFICATIONS_ENABLED = True
     settings.EMAIL_BACKEND = "anymail.backends.resend.EmailBackend"
-    settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_test"
-    settings.QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY = ""
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_test"
+    settings.QS_NOTIFICATIONS_RESEND_API_KEY = ""
 
     messages = check_vendor_secrets()
 
@@ -159,8 +159,8 @@ def test_vendor_secret_check_reports_empty_resend_key_for_live_backend(
 
 def test_vendor_secret_check_passes_when_disabled(settings: Any) -> None:
     """A disabled notifications runtime needs no vendor secrets."""
-    settings.QUICKSCALE_NOTIFICATIONS_ENABLED = False
-    settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = ""
+    settings.QS_NOTIFICATIONS_ENABLED = False
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = ""
 
     assert check_vendor_secrets() == []
 
@@ -172,11 +172,11 @@ def test_missing_setting_fails_check_migrate_and_runserver(settings: Any) -> Non
     from django.core.management.base import SystemCheckError
     from django.core.management.commands import migrate, runserver
 
-    delattr(settings, "QUICKSCALE_NOTIFICATIONS_ENABLED")
+    delattr(settings, "QS_NOTIFICATIONS_ENABLED")
 
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_NOTIFICATIONS_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_NOTIFICATIONS_ENABLED"):
         call_command("check")
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_NOTIFICATIONS_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_NOTIFICATIONS_ENABLED"):
         migrate.Command().check()
-    with pytest.raises(SystemCheckError, match="QUICKSCALE_NOTIFICATIONS_ENABLED"):
+    with pytest.raises(SystemCheckError, match="QS_NOTIFICATIONS_ENABLED"):
         runserver.Command().check()
