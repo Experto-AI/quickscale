@@ -90,8 +90,8 @@ scope, sizing, write ownership and acceptance.
 | SA372 | Core, CLI, deploy and backups env-var rename | 3 | — | Required |
 | SA373 | Module settings env-var rename | 2 | — | Required |
 | SA370 | Verify and document the combined release | 1 | SA372, SA373 | Required |
-| SA375 | M2: kit partials and variant sync | 1 | SA370 | Optional |
-| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | SA375 | Optional |
+| SA375 | M2: kit partials and variant sync | 1 | — | Optional |
+| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | SA370, SA375 | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
@@ -109,10 +109,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
-Track 1: SA370 ◄──────────────────┐  ─► SA375 ─► SA376 ─► SA377 ─► SA378 ─► SA379 ─► … ─► SA385
-Track 2: SA373 ✓ (a) ─► (b) ─► (c) ─┤        R: SA381 ─► SA383 ───────────────────────┘
-Track 3: SA372 (a) ─► (b) ─► (c) ─┘     Q: SA380 (after SA376) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA372 (a) (Track 3) and SA373 (b) (Track 2)
+Track 1: SA375 (a) ─► (b) ─► SA370 ◄┐ ─► SA376 ─► SA377 ─► SA378 ─► SA379 ─► … ─► SA385
+Track 2: SA373 ✓ (a) ─► (b) ─► (c) ┤        R: SA381 ─► SA383 ───────────────────────┘
+Track 3: SA372 (a) ─► (b) ─► (c) ──┘     Q: SA380 (after SA376) ─► R: SA382 ─► SA384 ─┘
+Next ready work: SA375 (a) (Track 1), SA373 (b) (Track 2) and SA372 (a) (Track 3), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -125,7 +125,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA370 → SA375 → SA376 → SA377 → SA378 → SA379 → SA385 | SA370 ← v0.90 tickets; SA385 ← SA383, SA384 | SA380–SA384 | Owns roadmap/CHANGELOG/audits at closeouts; M2: `quickscale_ui`, theme `base.html.j2`, settings templates |
+| 1 | SA375 (a) → (b) → SA370 → SA376 → SA377 → SA378 → SA379 → SA385 | SA370 ← v0.90 tickets; SA385 ← SA383, SA384 | SA380–SA384 | Owns roadmap/CHANGELOG/audits at closeouts; M2: `quickscale_ui`, theme `base.html.j2`, settings templates |
 | 2 | SA373 ✓ (a) → (b) → (c) → SA381 → SA383 | SA381 ← SA379, SA380 | SA372 (c), SA370, SA385 | Module packages, READMEs, `module.yml`; SA373 (a) also edits theme templates (`base.html.j2`, social) |
 | 3 | SA372 (a) → (b) → (c) → SA380 → SA382 → SA384 | SA372 (c) ← SA373; SA380 ← SA376; SA382 ← SA379 | SA370, SA381, SA385 | Generator env templates, CI, conventions scripts; merge after SA373 on shared generator templates. SA380 edits blog/listings sitemaps before SA381/SA382 |
 
@@ -133,7 +133,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA370 | no: waits on SA372, SA373 | yes | release gate green | after review, serialized queue | SA372, SA373 |
+| 1 | SA375 (a) | yes: no dependencies | yes | `quickscale_ui` suite, axe and keyboard checks | after review, serialized queue; yields to SA370 once SA372 and SA373 merge | — |
 | 2 | SA373 (b) | yes: SA373 (a) met | yes | module suites, conventions check | after review, serialized queue | — |
 | 3 | SA372 (a) | yes | yes | generated deploy posture and fresh generate+boot | after review, serialized queue | — |
 
@@ -155,8 +155,8 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373 | P |
 | SA373 (a–c) | ENV: module `QS_<MODULE>_*` settings | 2-full | 2 | — | P |
 | SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA372, SA373 | P |
-| SA375 (a–b) | design system step 4: partials, P7, P8 | 2-full | 1 | SA370 | Q |
-| SA376 | step 4: `base.html`, form renderer, icons | 2-full | 1 | SA375 | Q |
+| SA375 (a–b) | design system step 4: partials, P7, P8 | 2-full | 1 | — | P |
+| SA376 | step 4: `base.html`, form renderer, icons | 2-full | 1 | SA370, SA375 | Q |
 | SA377 | step 4: strict CSP (§ 4) | 2-full | 1 | SA376 | Q |
 | SA378 | step 4: htmx rulebook (§ 7) | 2-full | 1 | SA377 | Q |
 | SA379 | step 4: P10 detection | 2-full | 1 | SA378 | Q |
@@ -168,7 +168,8 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA385 | M2 closeout | 2-full | 1 | SA383, SA384 | R |
 
 SA372 (a) and (b) and SA373 own disjoint names. SA372 (c) turns enforcement on only after every
-rename has landed. SA370 consumes all v0.90 work. M2 starts from the closed release. SA376
+rename has landed. SA370 consumes all v0.90 work. SA375 writes only `quickscale_ui/`, which
+no rename touches, so it runs during v0.90; the rest of M2 starts from the closed release. SA376
 consumes SA375's partials. SA377 and SA378 both edit `base.html` and settings, so they serialize;
 SA379 checks what SA377 and SA378 emit. SA380 needs the new `base.html` for `qs_head`. Module steps
 need the partials, htmx rules and the JS-off URL list (SA379) and `qs_head` (SA380). SA381 → SA383
@@ -239,7 +240,8 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   `frontend/src/quickscaleUi.css` source, `quickscale_ui/tests/`.
   **Acceptance:** each partial renders with only kit classes; the sync test fails on a missing or
   extra variant and accepts a declared extra; widgets pass their APG keyboard pattern and axe AA.
-  **Dependencies:** SA370. **Sizing:** one repeated pattern; widgets split into (b).
+  **Dependencies:** none; runs beside v0.90. If it merges before SA370, the unused partials ship in
+  v0.90 with one CHANGELOG line. **Sizing:** one repeated pattern; widgets split into (b).
   why → design system step 4
 
 - [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
@@ -249,7 +251,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Files:** `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, generated settings template, `quickscale_ui/src/quickscale_ui/templates/django/forms/`,
   `quickscale_ui/src/quickscale_ui/icons/`, generator tests, `project_contract.yml`.
   **Acceptance:** fresh generate+boot; `{{ form }}` renders styled; an existing project gets a
-  manual adoption step that keeps its edits. **Dependencies:** SA375.
+  manual adoption step that keeps its edits. **Dependencies:** SA370, SA375.
   **Sizing:** user-owned file transition, isolated from CSP and htmx. why → design system step 4
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
