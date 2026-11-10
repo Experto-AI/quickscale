@@ -97,14 +97,14 @@ class TestAssembleWiringSpec:
         """Settings are populated from derived_settings in the resolver result."""
         result = _make_result(
             derived_settings={
-                "QUICKSCALE_ANALYTICS_ENABLED": True,
-                "QUICKSCALE_ANALYTICS_PROVIDER": "posthog",
+                "QS_ANALYTICS_ENABLED": True,
+                "QS_ANALYTICS_PROVIDER": "posthog",
             }
         )
         spec = assemble_wiring_spec(result)
         assert spec.settings == {
-            "QUICKSCALE_ANALYTICS_ENABLED": True,
-            "QUICKSCALE_ANALYTICS_PROVIDER": "posthog",
+            "QS_ANALYTICS_ENABLED": True,
+            "QS_ANALYTICS_PROVIDER": "posthog",
         }
 
     def test_url_includes_copied_from_result(self) -> None:

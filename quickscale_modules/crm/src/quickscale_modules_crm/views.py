@@ -161,51 +161,51 @@ class CRMApiEnabledMixin:
     def initial(self, request: Request, *args: Any, **kwargs: Any) -> None:
         # Rule 3: the startup check has validated the declared value, so the
         # view reads it directly (and is never reached while it is missing).
-        if not settings.QUICKSCALE_CRM_API_ENABLED:
+        if not settings.QS_CRM_API_ENABLED:
             raise Http404
         APIView.initial(self, request, *args, **kwargs)
 
 
 class ContactPagination(PlainListPagination):
-    """Contact page size driven by QUICKSCALE_CRM_CONTACTS_PER_PAGE."""
+    """Contact page size driven by QS_CRM_CONTACTS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_CONTACTS_PER_PAGE"
+    page_size_setting = "QS_CRM_CONTACTS_PER_PAGE"
 
 
 class DealPagination(PlainListPagination):
-    """Deal page size driven by QUICKSCALE_CRM_DEALS_PER_PAGE."""
+    """Deal page size driven by QS_CRM_DEALS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_DEALS_PER_PAGE"
+    page_size_setting = "QS_CRM_DEALS_PER_PAGE"
 
 
 class TagPagination(PlainListPagination):
-    """Tag page size driven by QUICKSCALE_CRM_TAGS_PER_PAGE."""
+    """Tag page size driven by QS_CRM_TAGS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_TAGS_PER_PAGE"
+    page_size_setting = "QS_CRM_TAGS_PER_PAGE"
 
 
 class CompanyPagination(PlainListPagination):
-    """Company page size driven by QUICKSCALE_CRM_COMPANIES_PER_PAGE."""
+    """Company page size driven by QS_CRM_COMPANIES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_COMPANIES_PER_PAGE"
+    page_size_setting = "QS_CRM_COMPANIES_PER_PAGE"
 
 
 class StagePagination(PlainListPagination):
-    """Stage page size driven by QUICKSCALE_CRM_STAGES_PER_PAGE."""
+    """Stage page size driven by QS_CRM_STAGES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_STAGES_PER_PAGE"
+    page_size_setting = "QS_CRM_STAGES_PER_PAGE"
 
 
 class ContactNotePagination(PlainListPagination):
-    """Contact note page size driven by QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE."""
+    """Contact note page size driven by QS_CRM_CONTACT_NOTES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE"
+    page_size_setting = "QS_CRM_CONTACT_NOTES_PER_PAGE"
 
 
 class DealNotePagination(PlainListPagination):
-    """Deal note page size driven by QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE."""
+    """Deal note page size driven by QS_CRM_DEAL_NOTES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE"
+    page_size_setting = "QS_CRM_DEAL_NOTES_PER_PAGE"
 
 
 class CRMModelViewSet(CRMApiEnabledMixin, viewsets.ModelViewSet):

@@ -21,17 +21,17 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_FORMS_ENABLED` | Mount the module's pages and APIs. Off keeps the app and its data installed, serves none of its URLs, and stops the scheduled retention command. |
-| `submissions_per_page` | integer | `25` | `QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE` | Number of submissions shown per page in the admin submissions API. |
-| `per_page` | integer | `25` | `QUICKSCALE_FORMS_PER_PAGE` | Number of forms per page in the admin form list API. |
-| `spam_protection_enabled` | boolean | `true` | `QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED` | Enable honeypot spam protection globally for forms that also keep their per-form flag enabled. |
-| `rate_limit` | string | `5/hour` | `QUICKSCALE_FORMS_RATE_LIMIT` | Throttle rate for form submissions, per IP. Format: `<count>/<period>`. |
-| `retention_days` | integer | `365` | `QUICKSCALE_FORMS_RETENTION_DAYS` | Default days assigned to newly created forms before anonymization (`0` = keep forever); existing forms keep their stored value. |
-| `api_enabled` | boolean | `true` | `QUICKSCALE_FORMS_API_ENABLED` | Enable REST API endpoints for organization submission management. |
+| `enabled` | boolean | `true` | `QS_FORMS_ENABLED` | Mount the module's pages and APIs. Off keeps the app and its data installed, serves none of its URLs, and stops the scheduled retention command. |
+| `submissions_per_page` | integer | `25` | `QS_FORMS_SUBMISSIONS_PER_PAGE` | Number of submissions shown per page in the admin submissions API. |
+| `per_page` | integer | `25` | `QS_FORMS_PER_PAGE` | Number of forms per page in the admin form list API. |
+| `spam_protection_enabled` | boolean | `true` | `QS_FORMS_SPAM_PROTECTION_ENABLED` | Enable honeypot spam protection globally for forms that also keep their per-form flag enabled. |
+| `rate_limit` | string | `5/hour` | `QS_FORMS_RATE_LIMIT` | Throttle rate for form submissions, per IP. Format: `<count>/<period>`. |
+| `retention_days` | integer | `365` | `QS_FORMS_RETENTION_DAYS` | Default days assigned to newly created forms before anonymization (`0` = keep forever); existing forms keep their stored value. |
+| `api_enabled` | boolean | `true` | `QS_FORMS_API_ENABLED` | Enable REST API endpoints for organization submission management. |
 
 A manual installation must set these settings explicitly; generated projects have them rendered
 by `quickscale apply`. The public schema and submit endpoints stay available regardless of
-`QUICKSCALE_FORMS_API_ENABLED`.
+`QS_FORMS_API_ENABLED`.
 
 ## Public surface
 
@@ -72,11 +72,11 @@ export rules; views validate the request shape and render its results.
 
 ### Spam protection
 
-When both the global `QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED` setting and a form's `spam_protection_enabled`
+When both the global `QS_FORMS_SPAM_PROTECTION_ENABLED` setting and a form's `spam_protection_enabled`
 flag are true, the public schema includes a honeypot field (`_hp_name`) and submission
 handling treats a populated value as spam while still returning success — preventing bot
 enumeration. If either switch is off, `_hp_name` is ignored. Rate limiting
-(the scoped throttle with `QUICKSCALE_FORMS_RATE_LIMIT`, keyed by client IP)
+(the scoped throttle with `QS_FORMS_RATE_LIMIT`, keyed by client IP)
 adds a second layer of protection.
 
 ### Email notifications
@@ -105,7 +105,7 @@ export) require the `viewer` role and writes (`PATCH`) require the `member` role
 | Organization member | None | Fail-closed: `TenantMiddleware` redirects to `/orgs/` before view execution (302). A non-superuser view-unit call without org context is refused by the permission (`403`). No data is leaked. |
 | Anonymous | N/A | Denied (`403 Forbidden`). |
 
-The `QUICKSCALE_FORMS_API_ENABLED` setting is checked on every admin request before any role-specific
+The `QS_FORMS_API_ENABLED` setting is checked on every admin request before any role-specific
 logic — a disabled API returns 404 for every caller.
 
 ## URLs
@@ -144,12 +144,12 @@ quickscale apply
 
 A manual installation adds `rest_framework`, `django_filters`, `quickscale_modules_analytics`
 and `quickscale_modules_notifications` (forms requires both), and `quickscale_modules_forms` to
-`INSTALLED_APPS`, defines their declared settings (including `QUICKSCALE_FORMS_*`,
-`QUICKSCALE_ANALYTICS_*`, and `QS_NOTIFICATIONS_*`), mounts the module's
+`INSTALLED_APPS`, defines their declared settings (including `QS_FORMS_*`,
+`QS_ANALYTICS_*`, and `QS_NOTIFICATIONS_*`), mounts the module's
 URLs, composes `REST_FRAMEWORK` through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler and core's
 default throttle classes) with the `quickscale_forms_submit` rate from
-`QUICKSCALE_FORMS_RATE_LIMIT` contributed under `DEFAULT_THROTTLE_RATES`, and runs
+`QS_FORMS_RATE_LIMIT` contributed under `DEFAULT_THROTTLE_RATES`, and runs
 `python manage.py migrate`. A fresh
 `migrate` on a clean database creates the four built-in presets as part of the initial data
 migration — no separate seed step is needed on first install. Run
@@ -158,7 +158,7 @@ deleted or to recover presets in an older database that was not created by the c
 migration.
 
 New `Form` rows created after migrations complete — including those created by a manual
-`quickscale_forms_seed_presets` run — inherit `QUICKSCALE_FORMS_RETENTION_DAYS` when
+`quickscale_forms_seed_presets` run — inherit `QS_FORMS_RETENTION_DAYS` when
 `data_retention_days` is omitted. Fresh-install preset rows created by the initial seed
 migration hardcode the historical 365-day default and do not inherit the runtime setting.
 Existing forms always keep their stored per-row retention window regardless of how they were

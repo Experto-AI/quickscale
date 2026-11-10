@@ -854,7 +854,7 @@ class TestPlanApplyEnforcement:
     def test_null_value_fails_with_the_setting_name(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config("  analytics:\n    enabled: null\n"))
-        assert "QUICKSCALE_ANALYTICS_ENABLED" in str(exc_info.value)
+        assert "QS_ANALYTICS_ENABLED" in str(exc_info.value)
 
     def test_supplied_type_is_checked_before_canonicalization(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:

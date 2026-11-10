@@ -55,7 +55,7 @@ class TestLocalBackendReport:
 
         with override_settings(
             MEDIA_ROOT=str(tmp_path),
-            QUICKSCALE_STORAGE_BACKEND="local",
+            QS_STORAGE_BACKEND="local",
         ):
             report = _run_json()
 
@@ -78,7 +78,7 @@ class TestLocalBackendReport:
 
         with override_settings(
             MEDIA_ROOT=str(tmp_path),
-            QUICKSCALE_STORAGE_BACKEND="local",
+            QS_STORAGE_BACKEND="local",
         ):
             output = StringIO()
             call_command(
@@ -103,7 +103,7 @@ class TestLocalBackendReport:
 
         with override_settings(
             MEDIA_ROOT=str(tmp_path),
-            QUICKSCALE_STORAGE_BACKEND="local",
+            QS_STORAGE_BACKEND="local",
         ):
             report = _run_json()
 
@@ -126,7 +126,7 @@ class TestLocalBackendReport:
 
         with override_settings(
             MEDIA_ROOT=str(tmp_path),
-            QUICKSCALE_STORAGE_BACKEND="local",
+            QS_STORAGE_BACKEND="local",
         ):
             report = _run_json()
 
@@ -140,7 +140,7 @@ class TestLocalBackendReport:
         with (
             override_settings(
                 MEDIA_ROOT="",
-                QUICKSCALE_STORAGE_BACKEND="local",
+                QS_STORAGE_BACKEND="local",
             ),
             pytest.raises(CommandError, match="MEDIA_ROOT"),
         ):
@@ -181,7 +181,7 @@ class TestS3BackendReport:
                 return_value=entries,
             ),
             override_settings(
-                QUICKSCALE_STORAGE_BACKEND="s3",
+                QS_STORAGE_BACKEND="s3",
                 AWS_STORAGE_BUCKET_NAME="media-bucket",
             ),
         ):
@@ -271,7 +271,7 @@ class TestOperatorReadScope:
 
         with override_settings(
             MEDIA_ROOT=str(tmp_path),
-            QUICKSCALE_STORAGE_BACKEND="local",
+            QS_STORAGE_BACKEND="local",
         ):
             report = _run_json()
 
@@ -309,7 +309,7 @@ class TestOperatorReadScope:
 
         with override_settings(
             MEDIA_ROOT=str(tmp_path),
-            QUICKSCALE_STORAGE_BACKEND="local",
+            QS_STORAGE_BACKEND="local",
         ):
             with pytest.raises(CommandError, match="switched off"):
                 _run_json()

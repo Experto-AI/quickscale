@@ -41,7 +41,7 @@ When a project adopts a project-owned extension app, it is the canonical place f
 Project-owned glue for a module lives in this app. However, QuickScale does not require every module or milestone to generate or depend on it.
 
 Analytics is the current example of the narrower service-style contract:
-- QuickScale owns flat `QUICKSCALE_ANALYTICS_*` settings and analytics service APIs
+- QuickScale owns flat `QS_ANALYTICS_*` settings and analytics service APIs
 - forms integration imports the required analytics service directly and asks `is_enabled()` rather than using generated extension-app glue
 - social click tracking is limited to QuickScale-owned generated public pages/templates
 - existing user-owned frontend files adopt additional analytics wiring manually
@@ -706,7 +706,7 @@ SA170's final ordered serial and concurrent campaigns passed against retained pr
 closed; their final and retained-partial evidence is archived in [CHANGELOG.md](../../CHANGELOG.md).
 
 **5. Template Integration (showcase_react theme):**
-- [ ] The seam's producer (the `quickscale_seam` runtime tag) renders from the discovered module set, so the module's `window.__QUICKSCALE__` flag (installed and `QUICKSCALE_<MODULE>_ENABLED`) needs no hand-written line; its theme-visible path, API base, and document routes come from the seam tables section 4 lists (Module Conventions rules 31 and 37)
+- [ ] The seam's producer (the `quickscale_seam` runtime tag) renders from the discovered module set, so the module's `window.__QUICKSCALE__` flag (installed and its manifest-declared enabled setting) needs no hand-written line; its theme-visible path, API base, and document routes come from the seam tables section 4 lists (Module Conventions rules 31 and 37)
 - [ ] A module with a React surface adds its page and any presentation entry in the theme; its `modules` flag, path, API base, and document keys are generated into the managed seam declaration and key manifest from the seam tables and the shipped set, so the type and the validator's key list need no hand edit ([frontend.md § Module frontend surfaces](frontend.md#module-frontend-surfaces)). The API resource subpaths and payload types its page consumes are declared in the manifest's `frontend_resources` section and rendered into the managed `frontend/src/quickscaleSeam.hooks.ts`; a `{parameter}` path segment renders a typed builder, and the page imports the declarations instead of restating them (SA320).
 - [ ] A module that contributes to the generated project's user-owned root files declares it in `project_blocks` (Make targets and test environment, CI environment/steps/jobs, or Compose credential pass-through); core renders each declaration into its managed region and names no module (Module Conventions rule 37). A module with an admin shortcut ships `templates/admin/<app_label>/quickscale_shortcut.html`; the generated admin templates call the generic `quickscale_admin` tag.
 

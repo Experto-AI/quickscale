@@ -82,7 +82,7 @@ def test_optional_absolute_urls_keep_blank_and_schemeless_spellings(
 @pytest.mark.parametrize(
     ("module", "option", "setting"),
     [
-        ("storage", "public_base_url", "QUICKSCALE_STORAGE_PUBLIC_BASE_URL"),
+        ("storage", "public_base_url", "QS_STORAGE_PUBLIC_BASE_URL"),
         ("storage", "endpoint_url", "AWS_S3_ENDPOINT_URL"),
         ("backups", "remote_endpoint_url", "QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL"),
     ],

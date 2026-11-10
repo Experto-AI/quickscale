@@ -66,7 +66,7 @@ class FormsAdminApiMixin:
     def initial(self, request: Request, *args: Any, **kwargs: Any) -> None:
         # Rule 3: the startup check has validated the declared value, so the
         # view reads it directly (and is never reached while it is missing).
-        if not settings.QUICKSCALE_FORMS_API_ENABLED:
+        if not settings.QS_FORMS_API_ENABLED:
             raise Http404
         APIView.initial(self, request, *args, **kwargs)
 
@@ -74,13 +74,13 @@ class FormsAdminApiMixin:
 class FormsSubmissionPagination(PlainListPagination):
     """Paginate admin submission lists without changing their list response shape."""
 
-    page_size_setting = "QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"
+    page_size_setting = "QS_FORMS_SUBMISSIONS_PER_PAGE"
 
 
 class FormListPagination(PlainListPagination):
     """Paginate the admin form list without changing its list response shape."""
 
-    page_size_setting = "QUICKSCALE_FORMS_PER_PAGE"
+    page_size_setting = "QS_FORMS_PER_PAGE"
 
 
 class FormSchemaAPIView(RetrieveAPIView):

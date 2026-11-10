@@ -35,12 +35,12 @@ from ._bootstrap import DEFAULT_STAGE_BLUEPRINT, ensure_org_default_stages
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_CRM_ENABLED``.
+    """Return whether the module is enabled by ``QS_CRM_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_CRM_ENABLED)
+    return bool(settings.QS_CRM_ENABLED)
 
 
 __all__ = [

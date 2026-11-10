@@ -264,7 +264,7 @@ class TestPostDetailView:
     ):
         """Post detail should render helper-backed public URLs instead of direct `.url`."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
 
         image = Image.new("RGB", (800, 450), color="purple")
         image_path = tmp_path / "featured-cdn.png"

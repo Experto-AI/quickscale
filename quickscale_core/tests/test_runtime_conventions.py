@@ -1125,37 +1125,37 @@ class TestRequireScheduledModuleEnabled:
     def test_scheduled_run_refuses_while_the_module_is_off(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=False)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=False)
 
         with pytest.raises(CommandError) as excinfo:
             conventions.require_scheduled_module_enabled(
-                "scheduled", module_name="demo"
+                "scheduled", module_name="forms"
             )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_DEMO_ENABLED" in message
+        assert "QS_FORMS_ENABLED" in message
         assert "scheduled runs do not run" in message
 
     def test_scheduled_run_passes_while_the_module_is_on(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=True)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=True)
 
-        conventions.require_scheduled_module_enabled("scheduled", module_name="demo")
+        conventions.require_scheduled_module_enabled("scheduled", module_name="forms")
 
     def test_manual_run_passes_while_the_module_is_off(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=False)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=False)
 
-        conventions.require_scheduled_module_enabled("manual", module_name="demo")
+        conventions.require_scheduled_module_enabled("manual", module_name="forms")
 
     def test_admin_run_passes_while_the_module_is_off(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=False)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=False)
 
-        conventions.require_scheduled_module_enabled("admin", module_name="demo")
+        conventions.require_scheduled_module_enabled("admin", module_name="forms")
 
     def test_control_missing_enabled_setting_refuses_a_scheduled_run(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1163,15 +1163,15 @@ class TestRequireScheduledModuleEnabled:
         """A setting the module never supplied fails closed, never open."""
         self._fake_settings(monkeypatch)
 
-        with pytest.raises(CommandError, match="QUICKSCALE_DEMO_ENABLED is False"):
+        with pytest.raises(CommandError, match="QS_FORMS_ENABLED is False"):
             conventions.require_scheduled_module_enabled(
-                "scheduled", module_name="demo"
+                "scheduled", module_name="forms"
             )
 
     def test_control_empty_module_name_fails_loudly(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=True)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=True)
 
         with pytest.raises(ValueError, match="non-empty module name"):
             conventions.require_scheduled_module_enabled("scheduled", module_name="")

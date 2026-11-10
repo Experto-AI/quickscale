@@ -84,7 +84,11 @@ class TestSeamInventory:
         assert module_enabled_setting("billing") == "QS_BILLING_ENABLED"
         assert module_enabled_setting("social") == "QS_SOCIAL_ENABLED"
         assert module_enabled_setting("notifications") == "QS_NOTIFICATIONS_ENABLED"
-        assert module_enabled_setting("crm") == "QUICKSCALE_CRM_ENABLED"
+        assert module_enabled_setting("crm") == "QS_CRM_ENABLED"
+        assert module_enabled_setting("analytics") == "QS_ANALYTICS_ENABLED"
+        assert module_enabled_setting("forms") == "QS_FORMS_ENABLED"
+        assert module_enabled_setting("storage") == "QS_STORAGE_ENABLED"
+        assert module_enabled_setting("backups") == "QUICKSCALE_BACKUPS_ENABLED"
 
     def test_seam_path_names_are_the_theme_surfaces(self) -> None:
         assert seam_path_names() == ("blog", "listings", "crm", "social", "analytics")
@@ -106,7 +110,7 @@ class TestSeamResolution:
             INSTALLED_APPS=["quickscale_modules_auth", "quickscale_modules_crm"],
             QUICKSCALE_AUTH_ENABLED=True,
             # Installed but switched off: the flag must be false.
-            QUICKSCALE_CRM_ENABLED=False,
+            QS_CRM_ENABLED=False,
         )
 
         flags = seam_module_flags(settings_obj)
@@ -136,9 +140,9 @@ class TestSeamResolution:
             ],
             QUICKSCALE_BLOG_ENABLED=True,
             QUICKSCALE_LISTINGS_ENABLED=True,
-            QUICKSCALE_CRM_ENABLED=True,
+            QS_CRM_ENABLED=True,
             QS_SOCIAL_ENABLED=True,
-            QUICKSCALE_ANALYTICS_ENABLED=True,
+            QS_ANALYTICS_ENABLED=True,
             QS_SOCIAL_LINK_TREE_ENABLED=True,
         )
         reverse = _RecordingReverse(
@@ -172,7 +176,7 @@ class TestSeamResolution:
     def test_disabled_and_absent_paths_fall_back_home(self) -> None:
         settings_obj = _settings(
             INSTALLED_APPS=["quickscale_modules_crm"],
-            QUICKSCALE_CRM_ENABLED=False,
+            QS_CRM_ENABLED=False,
         )
         reverse = _RecordingReverse({"home": "/"})
 
@@ -196,7 +200,7 @@ class TestSeamResolution:
             ],
             QUICKSCALE_BLOG_ENABLED=True,
             QUICKSCALE_LISTINGS_ENABLED=True,
-            QUICKSCALE_CRM_ENABLED=True,
+            QS_CRM_ENABLED=True,
             QUICKSCALE_BLOG_RSS_ENABLED=True,
         )
         reverse = _RecordingReverse(
@@ -363,8 +367,8 @@ class TestSeamApiBaseResolution:
             ],
             QUICKSCALE_ORGS_ENABLED=True,
             QS_BILLING_ENABLED=True,
-            QUICKSCALE_CRM_ENABLED=True,
-            QUICKSCALE_FORMS_ENABLED=True,
+            QS_CRM_ENABLED=True,
+            QS_FORMS_ENABLED=True,
         )
         reverse = _RecordingReverse(
             {
@@ -812,13 +816,13 @@ class TestSeamTemplateTags:
             "QUICKSCALE_BLOG_ENABLED",
             "QUICKSCALE_BLOG_RSS_ENABLED",
             "QUICKSCALE_LISTINGS_ENABLED",
-            "QUICKSCALE_CRM_ENABLED",
+            "QS_CRM_ENABLED",
             "QS_SOCIAL_ENABLED",
-            "QUICKSCALE_ANALYTICS_ENABLED",
+            "QS_ANALYTICS_ENABLED",
             "QS_SOCIAL_LINK_TREE_ENABLED",
             "QUICKSCALE_ORGS_ENABLED",
             "QS_BILLING_ENABLED",
-            "QUICKSCALE_FORMS_ENABLED",
+            "QS_FORMS_ENABLED",
         ):
             monkeypatch.setattr(django_settings, name, True, raising=False)
         monkeypatch.setattr(

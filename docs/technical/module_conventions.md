@@ -656,7 +656,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   discovered module set (rule 37) and the live settings, so `modules` carries a key for every
   shipped module, as the seam validator requires through the generated key manifest
   (`frontend/src/quickscaleSeam.keys.ts`, SA276). A key is `true` only when the module is installed
-  and its `QUICKSCALE_<MODULE>_ENABLED` is on (rule 1). A `modulePaths` entry is resolved from the
+  and its manifest-declared enabled setting is on (rule 1). A `modulePaths` entry is resolved from the
   module's URL names when it is installed, never written as a literal (rule 7), and no
   hand-written per-module line or `INSTALLED_APPS` test lives in `index.html.j2` (the two public
   social pages keep their installed-and-enabled hydration guards). The seam itself is unchanged

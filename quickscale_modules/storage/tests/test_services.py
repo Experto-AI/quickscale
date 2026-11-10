@@ -114,7 +114,7 @@ class TestBuildPublicMediaUrl:
 
     def test_uses_the_declared_public_base_url(self) -> None:
         with override_settings(
-            QUICKSCALE_STORAGE_PUBLIC_BASE_URL="https://cdn.example.com/media",
+            QS_STORAGE_PUBLIC_BASE_URL="https://cdn.example.com/media",
             MEDIA_URL="/media/",
         ):
             assert (
@@ -124,7 +124,7 @@ class TestBuildPublicMediaUrl:
 
     def test_falls_back_to_media_url_without_a_public_base(self) -> None:
         with override_settings(
-            QUICKSCALE_STORAGE_PUBLIC_BASE_URL="",
+            QS_STORAGE_PUBLIC_BASE_URL="",
             MEDIA_URL="/media/",
         ):
             assert (
@@ -134,7 +134,7 @@ class TestBuildPublicMediaUrl:
 
     def test_absolute_reference_is_returned_unchanged(self) -> None:
         with override_settings(
-            QUICKSCALE_STORAGE_PUBLIC_BASE_URL="https://cdn.example.com/media",
+            QS_STORAGE_PUBLIC_BASE_URL="https://cdn.example.com/media",
             MEDIA_URL="/media/",
         ):
             absolute = "https://other.example.com/hero.png"
@@ -142,7 +142,7 @@ class TestBuildPublicMediaUrl:
 
     def test_blank_reference_is_empty(self) -> None:
         with override_settings(
-            QUICKSCALE_STORAGE_PUBLIC_BASE_URL="",
+            QS_STORAGE_PUBLIC_BASE_URL="",
             MEDIA_URL="/media/",
         ):
             assert services.build_public_media_url("") == ""
@@ -185,9 +185,7 @@ class TestServiceErrors:
         self,
     ) -> None:
         with pytest.raises(services.StorageError) as error:
-            services.list_s3_compatible_media_inventory(
-                {"QUICKSCALE_STORAGE_BACKEND": "local"}
-            )
+            services.list_s3_compatible_media_inventory({"QS_STORAGE_BACKEND": "local"})
 
         assert "s3-compatible" in str(error.value)
 
@@ -206,7 +204,7 @@ class TestServiceErrors:
                 raise provider_error
 
         settings_map = {
-            "QUICKSCALE_STORAGE_BACKEND": "s3",
+            "QS_STORAGE_BACKEND": "s3",
             "AWS_STORAGE_BUCKET_NAME": "bucket",
             "AWS_S3_ENDPOINT_URL": "",
             "AWS_S3_REGION_NAME": "",
@@ -250,10 +248,10 @@ class TestServiceErrors:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_STORAGE_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_STORAGE_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_STORAGE_ENABLED`` both ways."""
+    with override_settings(QS_STORAGE_ENABLED=True):
         assert services.is_enabled() is True
-    with override_settings(QUICKSCALE_STORAGE_ENABLED=False):
+    with override_settings(QS_STORAGE_ENABLED=False):
         assert services.is_enabled() is False
 
 

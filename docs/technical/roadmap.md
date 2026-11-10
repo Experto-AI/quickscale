@@ -110,9 +110,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: SA370 ◄──────────────────┐  ─► SA375 ─► SA376 ─► SA377 ─► SA378 ─► SA379 ─► … ─► SA385
-Track 2: SA373 ✓ (a) ─► (b) ─► (c) ─┤        R: SA381 ─► SA383 ───────────────────────┘
+Track 2: SA373 ✓ (a) ─► ✓ (b) ─► (c) ─┤      R: SA381 ─► SA383 ───────────────────────┘
 Track 3: SA372 (a) ─► (b) ─► (c) ─┘     Q: SA380 (after SA376) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA372 (a) (Track 3) and SA373 (b) (Track 2)
+Next ready work: SA372 (a) (Track 3) and SA373 (c) (Track 2)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -126,7 +126,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA370 → SA375 → SA376 → SA377 → SA378 → SA379 → SA385 | SA370 ← v0.90 tickets; SA385 ← SA383, SA384 | SA380–SA384 | Owns roadmap/CHANGELOG/audits at closeouts; M2: `quickscale_ui`, theme `base.html.j2`, settings templates |
-| 2 | SA373 ✓ (a) → (b) → (c) → SA381 → SA383 | SA381 ← SA379, SA380 | SA372 (c), SA370, SA385 | Module packages, READMEs, `module.yml`; SA373 (a) also edits theme templates (`base.html.j2`, social) |
+| 2 | SA373 ✓ (a) → ✓ (b) → (c) → SA381 → SA383 | SA381 ← SA379, SA380 | SA372 (c), SA370, SA385 | Module packages, READMEs, `module.yml`; SA373 (a) also edits theme templates (`base.html.j2`, social) |
 | 3 | SA372 (a) → (b) → (c) → SA380 → SA382 → SA384 | SA372 (c) ← SA373; SA380 ← SA376; SA382 ← SA379 | SA370, SA381, SA385 | Generator env templates, CI, conventions scripts; merge after SA373 on shared generator templates. SA380 edits blog/listings sitemaps before SA381/SA382 |
 
 **Track states.**
@@ -134,7 +134,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA370 | no: waits on SA372, SA373 | yes | release gate green | after review, serialized queue | SA372, SA373 |
-| 2 | SA373 (b) | yes: SA373 (a) met | yes | module suites, conventions check | after review, serialized queue | — |
+| 2 | SA373 (c) | yes: SA373 (b) met | yes | module suites, conventions check | after review, serialized queue | — |
 | 3 | SA372 (a) | yes | yes | generated deploy posture and fresh generate+boot | after review, serialized queue | — |
 
 Column meanings:
@@ -336,7 +336,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 - [ ] **SA373 — Rename module settings to `QS_<MODULE>_*`. Tier 2-full; Track 2.**
   **Scope:** every `QUICKSCALE_<MODULE>_*` setting and env var outside backups becomes `QS_<MODULE>_*`
   (ENV rules 1–3), with readers, `module.yml` declarations, generated `.env` examples, docs and test
-  fixtures in the same slice; no fallback read. Slices: (a) ✓ billing, social, notifications; (b) analytics,
+  fixtures in the same slice; no fallback read. Slices: (a) ✓ billing, social, notifications; (b) ✓ analytics,
   storage, crm, forms; (c) blog, listings, orgs, auth and the demo/test fixtures. Packages and labels
   keep their names (N2–N8).
   **Files:** per slice, the modules' `settings`/`apps.py` readers, `module.yml`, READMEs, tests.

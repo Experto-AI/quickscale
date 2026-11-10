@@ -25,7 +25,7 @@ def test_deletion_services_returns_storage_even_when_switched_off(
     from quickscale_modules_listings import _storage
     import quickscale_modules_storage.services as storage_services
 
-    settings.QUICKSCALE_STORAGE_ENABLED = False
+    settings.QS_STORAGE_ENABLED = False
 
     assert _storage.storage_services() is None
     assert _storage.deletion_services() is storage_services

@@ -108,15 +108,14 @@ def _normalize_backend(raw_backend: str | None) -> str:
     falling back to ``local``.
     """
     if not raw_backend or not raw_backend.strip():
-        raise ImproperlyConfigured("QUICKSCALE_STORAGE_BACKEND setting is required.")
+        raise ImproperlyConfigured("QS_STORAGE_BACKEND setting is required.")
     backend = raw_backend.strip().lower()
     if backend in {"filesystem", "file", "local"}:
         return "local"
     if backend in {"s3", "r2"}:
         return backend
     raise ImproperlyConfigured(
-        "QUICKSCALE_STORAGE_BACKEND must be one of 'local', 's3', or 'r2', "
-        f"got {raw_backend!r}"
+        f"QS_STORAGE_BACKEND must be one of 'local', 's3', or 'r2', got {raw_backend!r}"
     )
 
 
@@ -145,7 +144,7 @@ def select_storage_backend(
     value raises ``ImproperlyConfigured``.  In a running project the module's
     startup check has already refused both states.
     """
-    raw_backend = _setting(settings_obj, "QUICKSCALE_STORAGE_BACKEND")
+    raw_backend = _setting(settings_obj, "QS_STORAGE_BACKEND")
     backend = _normalize_backend(str(raw_backend))
 
     if backend == "local":
