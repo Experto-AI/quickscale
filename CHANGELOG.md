@@ -166,6 +166,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **CRM lists batch their related reads.** Company, stage, contact and deal lists keep their
     declared relation plan, annotate same-organization counts and deal-owner membership, and read
     tags from the scoped prefetch cache, so a page's query count stays flat as it grows to 50 rows.
+  - **CRM writes run through module services.** CRM API writes, the organization-scoped rules
+    behind its validation and display fields, and its bulk deal transitions live in
+    `quickscale_modules_crm.services`, so serializers keep only input validation and output
+    shaping.
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.
