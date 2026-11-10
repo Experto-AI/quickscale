@@ -9,8 +9,9 @@ The kit has three layers, each built on the project design tokens:
    `@layer components`. Classes are named `qs-<component>[-<variant>]` and carry shadcn's
    look. The stylesheet declares no colours or radii of its own.
 2. **Template tags and partials** — the `qs_ui` tag library renders the partials under
-   `templates/qs_ui/`. Templates never write kit class names directly; a tag validates the
-   variant and size and fails loudly on a typo.
+   `templates/qs_ui/`, and the form renderer templates under `templates/django/forms/` render
+   Django forms on the same classes. Templates never write kit class names directly; a tag
+   validates the variant and size and fails loudly on a typo.
 3. **Widget behavior** — Alpine components in `static/quickscale_ui/js/qs-ui.js`, written
    for the `@alpinejs/csp` build. State is expressed through Radix's attributes
    (`data-state`, `data-highlighted`, `data-disabled`, `aria-*`), never kit-specific state
@@ -22,8 +23,8 @@ The component classes cover the kit v1 set — button, badge, card, alert, input
 textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer, flash messages,
 table, empty state, loading indicator, toast, avatar and breadcrumb. They are emitted into a
 generated project as the managed, version-stamped `frontend/src/quickscaleUi.css` (SA367) and
-imported by the theme entry; no template uses them yet, because the generated shell keeps its
-own classes until the base-template migration.
+imported by the theme entry. The form renderer templates and the `qs_ui` partials use them; the
+generated shell keeps its own classes until the base-template migration.
 
 The `qs_ui` tag library renders the kit v1 set. The static components cover button, badge, card,
 alert, input, select, textarea, checkbox, radio, pagination, header, footer and the
@@ -36,6 +37,7 @@ and per-widget effort estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-
 
 ```django
 {% load qs_ui %}
+{% qs_icon "check" size=16 %}
 {% qs_alert variant="info" %}{% qs_alert_title %}Notice{% endqs_alert_title %}{% endqs_alert %}
 {% qs_label for_id="id_email" %}Email{% endqs_label %}
 {% qs_input id="id_email" name="email" type="email" %}
@@ -125,6 +127,41 @@ QS_UI_EXTRA_VARIANTS = {"button": ["brand"]}
 check, set `QS_UI_PROJECT_CSS` to its own stylesheet path; the check reads that layer together with
 the kit stylesheet, so an extra variant must appear in both the declaration and the project CSS,
 and an undeclared project selector fails loudly.
+
+## Forms
+
+Point Django's form renderer at the kit and every form rendered through Django's form API comes
+out on the kit classes:
+
+```python
+FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"
+```
+
+`{{ form }}` and `{{ form.as_p }}` render labels, help text, errors, text inputs, password and
+email inputs, textareas, selects, checkboxes, radio groups and file inputs with the kit classes.
+The renderer owns its template engine: it resolves the kit templates first and Django's built-in
+templates second, so it needs no project `TEMPLATES` configuration. Allauth's login and signup
+forms render through the same path because allauth renders its fields with `as_p`.
+
+A field widget keeps a caller-supplied `class` after the kit class (for example
+`forms.TextInput(attrs={"class": "tracking-wide"})` renders `class="qs-input tracking-wide"`).
+Hidden inputs render without a kit control. `{{ field }}` alone renders just the widget and keeps
+the same classes.
+
+## Icons
+
+`{% qs_icon %}` inlines a vendored Lucide SVG on `currentColor`:
+
+```django
+{% qs_icon "check" %}
+{% qs_icon "user" size=20 label="Account" %}
+```
+
+`size` sets the width and height (24 by default) and `stroke_width` the line weight (2 by
+default). Without `label` the icon is decorative and hidden from assistive technology; with it
+the icon is a named image. An unknown name raises a template error; the set is the icons the
+starter theme imports from `lucide-react`, vendored under `src/quickscale_ui/icons/` from
+`lucide-static` 0.563.0.
 
 
 ## Tests

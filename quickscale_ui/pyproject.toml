@@ -27,6 +27,7 @@ packages = [{include = "quickscale_ui", from = "src"}]
 include = [
     "src/quickscale_ui/templates/**/*",
     "src/quickscale_ui/static/**/*",
+    "src/quickscale_ui/icons/**/*",
 ]
 
 [tool.poetry.dependencies]

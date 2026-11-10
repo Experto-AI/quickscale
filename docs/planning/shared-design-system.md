@@ -360,8 +360,20 @@ Rendering per request keeps content fresh; caching keeps it cheap.
 
 **Pages are cache-safe from day one; caching ships off.** The release
 renders every page fresh. `base.html` and module templates follow the cache-safe rule
-(cross-cutting rules above), so caching can later be turned on by one setting without template
-changes. When it is on:
+(cross-cutting rules above), so caching can later be turned on without template
+changes. When it is on (round 13):
+
+- **Two switches, both required.** A project setting turns public caching on (off by default),
+  and a view must also be marked public with the shared helper's decorator or mixin. An unmarked
+  view never gets public cache headers. The helper sends `private, no-store` whenever the request
+  has an authenticated user or the response sets a cookie, whatever the view says. A page with a
+  CSRF-token form (login, signup, contact) cannot be marked public: it stays uncached or loads the
+  form with htmx after the page. `/orgs/<slug>/` paths and the app area are never cached. A test
+  fetches each step 5 public URL with caching on: anonymous gets the expected header and no
+  `Set-Cookie`; logged in gets `private`.
+- **Lifetime:** `max-age=300, stale-while-revalidate=86400`, so an edit takes up to 5 minutes to
+  reach cached visitors. Projects that need instant edits purge their CDN themselves; purge is not
+  built in until a module needs it.
 
 - **Only anonymous visitors get cached pages.** A response is cacheable only when the request
   has no authenticated session and no pending messages, is not an htmx request (round 12), and
@@ -692,7 +704,7 @@ less shared.
 | Area | What the base covers | What's missing |
 |---|---|---|
 | UI kit | Own kit, Tailwind 4, kit React components in islands | Kit partials, widgets and their variant sync test are built; the kit React components follow, with the per-widget estimate in [ui-kit-spike.md](ui-kit-spike.md) |
-| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off | Cache lifetimes; when to turn it on |
+| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off; lifetimes and the two-switch opt-in decided (round 13) | Built when a project turns it on; CDN purge waits for a module that needs it |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |
 | API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Thin-adapter rule enforced in step 9; ninja decided with `headless` |
@@ -716,7 +728,7 @@ less shared.
 
 ### Decision log
 
-Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
 round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
@@ -775,6 +787,12 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 12 | No `qs_slot`: modules document header markup the project adds by hand (P9) | Below, "Extension model" |
 | 12 | Server HTML is the page: public content, links and filter/pagination URLs in server HTML; no widget fallbacks; JS failures detected in CI and production (P10) | Below |
 | 12 | htmx rulebook text final: seven rules (submit, messages, 401/403, 422, errors, fragments, URLs) | Below |
+| 13 | Test migration: one parity table per screen, filled in the commit that deletes the old test (P11) | Below, "Test migration" |
+| 13 | `islands:` is a list of `{tag, entry}`; strict validation; props from `data-*` or a JSON child (P12) | Below, "Islands manifest" |
+| 13 | Island budget: shared vendor chunk plus about 50 KB gzip per island through size-limit, warn then block (P13) | Below, "Island budget" |
+| 13 | Drift snapshots: Chromium in the pinned Playwright Docker image, 0.1% tolerance (P14) | Below, "Drift snapshots" |
+| 13 | Performance: blocking asset rule and query cap; Web Vitals and TTFB start as warnings (P15) | Below, "Performance budgets" |
+| 13 | Caching: off by default; on needs the project setting and a per-view public marker; `max-age=300`, `stale-while-revalidate=86400` | Section 4, "Caching" |
 
 Decisions not described elsewhere:
 
@@ -884,6 +902,54 @@ Decisions not described elsewhere:
   package version that rendered it; `quickscale check` fails when the stamp differs from the
   installed package, so a stale CSS file never goes unnoticed.
 
+- **Test migration (round 13, P11).** Before an `e2e/` scenario or Vitest page test is deleted,
+  the same commit adds a row to that screen's parity table: old test → the Django view test or
+  Playwright test that covers the same behavior. The tables together are the M4 exit evidence and
+  are deleted when M4 closes; no separate tracking document. Django view tests (pytest +
+  pytest-django) replace the ~21 Vitest page tests: status codes, template used, context, rendered
+  content, form errors, and login and org access. Template tag tests check the kit's tag and CSS
+  rules. Playwright keeps its config and the `make ci-e2e` lane, used only where a browser is
+  needed: Alpine behavior, keyboard, axe, visual drift (step 14), and the JS-off and Back-button
+  checks (step 5). Vitest stays only for islands. Moved scenarios find elements by role, label and
+  text, never React test ids; today only `home.spec.ts.j2` already does.
+- **Islands manifest (round 13, P12).** `islands:` is a list of `{tag, entry}`, for example
+  `{tag: qs-billing-plan-picker, entry: islands/plan_picker.tsx}`. `quickscale check` enforces: a
+  valid custom-element name starting with `qs-<module>-`; `entry` resolves to a file inside the
+  module; each tag is unique across all installed modules (checked at generation); unknown keys are
+  an error, so a new field needs a deliberate schema change. Props come from the element's
+  `data-*` attributes or a `<script type="application/json">` child, read by the shared mount
+  helper; the manifest carries no per-island options.
+- **Island budget (round 13, P13).** React and React DOM go in one shared vendor chunk, loaded
+  once per page, with its own budget of about 50 KB gzip. Each island gets about 50 KB gzip on top.
+  size-limit runs in CI over the islands the P12 manifest declares. It warns until the first two
+  real islands ship; then each limit becomes the island's measured size plus about 20%, capped
+  at 50 KB, and raising a limit takes a reviewed config change with a one-line reason. Public
+  pages without islands request no island bundle, checked by the step 5 JS-off and public-page
+  Playwright checks.
+- **Drift snapshots (round 13, P14).** The official Playwright Docker image, pinned to the
+  `@playwright/test` version; the two are bumped together in one commit that also regenerates the
+  reference screenshots. Local kit fonts load before each capture (`document.fonts.ready`);
+  animations are off (`animations: "disabled"`, `reducedMotion: "reduce"`); the viewport and device
+  scale factor are fixed; light and dark mode are both captured. Tolerance starts at
+  `maxDiffPixelRatio: 0.001`, is tuned once after the first real run, and is recorded with a
+  one-line reason; loosening it later needs the same. `make ui-snapshots-update` is the only way to
+  update references (the Docker image with `--update-snapshots`); host screenshots are never
+  committed, and CI fails when a committed reference differs from what the pinned image produces.
+  References are PNGs in git, reviewed in the PR diff; on failure CI uploads Playwright's HTML
+  report. Keyboard, axe and behavior tests may also run in Firefox and WebKit when cheap;
+  screenshot comparison is Chromium only.
+- **Performance budgets (round 13, P15).** (1) Asset rule, blocking from day one: a Playwright
+  test loads each public page from the step 5 list and records every script and stylesheet. A page
+  without islands may load only htmx, the Alpine CSP build, the kit script, and the kit and project
+  CSS; anything else fails (island or vendor chunks, third-party scripts, a stray dev bundle).
+  (2) Query cap, blocking: a pytest check per public page caps SQL queries with
+  `django_assert_max_num_queries`. (3) Lighthouse CI on the same pages, median of 3 runs, as
+  warnings: LCP ≤ 2.5 s, CLS ≤ 0.1, Total Blocking Time ≤ 200 ms as the lab stand-in for INP (the
+  real INP target applies to field data), TTFB ≤ 800 ms. CLS blocks once the step 14 pages are
+  stable; LCP and TBT block only if they prove stable on the CI runner, with budgets set from
+  measured medians plus headroom, never looser than the "good" thresholds. FCP and Speed Index are
+  reported, not budgeted.
+
 ### Open
 
 Every open item below carries a **proposed** answer (written 2026-11-07, round 10 candidates).
@@ -891,40 +957,18 @@ A proposal is not a decision: it moves to the decision log only when approved, a
 alternatives then move to section 9. "Needed by" is the latest step that can start without it.
 
 **Decide now:** P1–P5 decided in round 10, text corrections P16–P21 in round 11, P6–P10 and the
-htmx rulebook in round 12 (decision log).
-
-**Needed by step 11 (SPA retirement)**
-
-- **P11. Test migration.** A parity list: every `e2e/` scenario and Vitest page test maps to a
-  named Django view test or Playwright test before it is deleted; the list is M4 exit evidence.
-  No coverage percentage.
-
-**Needed by step 12 (islands)**
-
-- **P12.** `islands:` schema: a list of `{tag, entry}`; `tag` must start with `qs-<module>-`,
-  `entry` must exist under `modules/<name>/`. Nothing more until a module needs it.
-- **P13.** Island bundle budget: React and shared code in one vendor chunk; about 50 KB gzip per
-  island on top; CI warns first, blocks once the first real islands set a baseline.
-
-**Needed by step 14 (drift guard)**
-
-- **P14.** Snapshots in Chromium only, run in Docker for stable fonts; pixel tolerance about
-  0.1%, tuned on the first run.
-- **P15.** Performance budgets: Core Web Vitals "good" thresholds; a public page without islands
-  loads only htmx, the Alpine CSP build, and the kit script.
+htmx rulebook in round 12, P11–P15 and cache lifetimes in round 13 (decision log).
 
 **Later or elsewhere**
 
 - Effort estimate for the release and for SPA retirement: after the spike (step 1).
-- Cache lifetimes and when to turn caching on. Proposed default when on: `max-age=300`,
-  `stale-while-revalidate=86400`.
 - Emails: whether they need MJML. When to lift the single-language limit.
 - bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
   partials as a project-level app (belongs in bap-web planning).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
-  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09) and SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, 2026-11-10);
-  steps 11–14 get IDs as batches D3–D5 close.
+  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, 2026-11-10);
+  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 can now get IDs.
 
 ## 8. Module contract changes
 
@@ -1050,6 +1094,12 @@ becomes a hard requirement.
 | Free or override-only project variants | Tags accept any variant string; or projects override the partial to add a variant | A typo renders an unstyled component; whole-partial overrides go stale (round 12, P8) |
 | `qs_slot` header slots | `header_actions` slot, or a broader set (`footer`, `user_menu`, `body_end`) | A permanent contract for few users; modules document markup instead, like nav (round 12, P9) |
 | No-JS fallbacks, or a guideline | Every widget works without JS (public or everywhere); or progressive enhancement as an unchecked guideline | Per-widget fallback cost for little benefit; an unchecked guideline drifts. Detection instead (round 12, P10) |
+| Test coverage percentage, or free rewrite | A coverage target for the SPA test move; or rewrite tests with no mapping | A percentage can't show which behavior was lost; a free rewrite loses behaviors silently (round 13, P11) |
+| Rich or implicit `islands:` | Props schema, lazy loading and dependencies in the manifest; or islands found by folder convention | Guesses at needs no module has; a folder convention states no intent and finds collisions late (round 13, P12) |
+| Fixed or no island budget | A hard limit before any island exists; or no budget | Blocks the first islands on an arbitrary figure; with none, pages grow heavier unnoticed (round 13, P13) |
+| Three-browser or hosted snapshots | Snapshots in Chromium, Firefox and WebKit; or Chromatic/Percy | Triple the references and runtime, and Linux WebKit isn't Safari; a hosted service costs money, needs an account and Storybook or uploads (round 13, P14) |
+| Asset rule only, or no performance budget | Only the asset list; or nothing | Misses slow responses and layout shift; with nothing, public pages get heavier unnoticed (round 13, P15) |
+| Caching on by default, or none built in | Public caching on by default; or every project builds its own | One view missing `private` serves one user's page to another; per-project rebuilds get the guardrails wrong (round 13) |
 | htmx variants | `HX-Location` after submit; `HX-Trigger` + JS toasts; 200 for invalid forms; redirect to login on 403; `_partials`/`?fragment=` URLs | Rulebook rules 1–7 (round 12) |
 
 ### Record: UI kit comparison (our own kit chosen)

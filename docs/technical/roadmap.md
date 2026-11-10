@@ -37,11 +37,9 @@ references identify source findings, not evidence that their proposed checks hav
     incompatible transition.
   - **No Tier 3 is queued.** Ticket umbrellas with multiple slices are not executable tasks; dispatch
     one listed slice at a time. Tests, docs and generated output belong to the behavior they deliver.
-- **Risk stop rule.** Splitting cannot lower a named high risk by itself. Discovery precedes mutation
-  if the failure boundary is uncertain. Each slice must establish contained consequences, a reversible
-  change and credible verification before editing. A newly established serious data-loss,
-  authorization or uncertain disruptive-transition risk stops that slice for further decomposition;
-  never relabel it Tier 2 or execute a Tier 3 remainder.
+- **Risk stop rule.** If discovery finds a serious data-loss, authorization or irreversible-transition
+  risk, stop that mutation and split out bounded evidence or compatible work before rescheduling.
+  Never relabel a high-risk change to fit this roadmap.
 - **Never authorized by a ticket:** blind destructive conversion, rewriting frozen migration history,
   live purge/replay cutover, automatic history backfill, generic orphan deletion, or deletion of the
   only recoverable copy of data. Cleanup may delete only what it can prove it owns.
@@ -49,8 +47,7 @@ references identify source findings, not evidence that their proposed checks hav
   that share a production file run one after the other, even on different tracks.
 - **Execution model.** Each task goes to an AI session that starts from a cold context. Sessions
   measure state instead of trusting this file. The human approves operator gates only: every push,
-  tag push, Railway change, restore, deletion and PyPI upload. The queue authorizes implementation
-  planning; production operations keep their existing gates.
+  tag push, Railway change, restore, deletion and PyPI upload.
 - **Closeout.** Run the owning change/task gates in [validation policy](validation_policy.md#validation-tiers)
   during work; generator/contract changes also satisfy its release/E2E triggers. Run the release gate
   (`make ci` or `make ci-e2e`, then `make release-gate`) once at release close, and on any task that
@@ -107,62 +104,68 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
-Track 1: SA376 (a) ─► SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 ─► SA378 (b) ─► SA379 ─► … ─► SA385
+Track 1: ✓SA376 (a) ─► SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─────────────────────┤      R: SA381 ─► SA383 ───────────────────────┘
-Track 3: ✓SA372 (a) ─► SA372 (b) ─► (c) ──┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA376 (a) (Track 1) and SA372 (b) (Track 3), in parallel; Track 2 waits on SA379, SA380
+Track 3: ✓SA372 (a) ─► SA372 (b) ─► (c) ────┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
+Next ready work: SA372 (b) (Track 3); SA378 (a) in progress (Track 1)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
 Waves are a preferred capacity schedule, not a global barrier. If a task blocks, skip its dependents
 and continue with ready independent work on that track. Mark landed tasks with ✓.
 
-SA372 (a) delivered the core/CLI/deploy rename; SA372 (b) is next. SA372 (a) and (b) own
-disjoint names; the module rename (SA373) is complete. SA372 (c) turns enforcement on only after
-every rename has landed. SA370 consumes all
-v0.90 work. SA375 wrote only `quickscale_ui/`, which no rename touches, so it ran during v0.90;
-SA376 (a) and SA378 (a) do the same, and the rest of M2 starts from the closed release. SA376 consumes
-SA375's partials. SA378 (a) follows SA376 (a) only to keep one delivery on Track 1. SA377 and
-SA378 (b) both edit `base.html` and settings, so they serialize; SA379 checks what SA377 and SA378
-emit. SA380 needs the new `base.html` for `qs_head`. Module steps need the partials, htmx rules and
+### Track board
+
+**Track queues.**
+
+| Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
+|---|---|---|---|---|
+| 1 | SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380–SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) |
+| 2 | SA381 → SA383 | SA381 ← SA379, SA380 | — | Blog and auth templates; no shared production files with SA372 (b) after SA373 closed |
+| 3 | SA372 (b) → (c) → SA380 → SA382 → SA384 | SA380 ← SA376 (b); SA382 ← SA379 | SA370, SA381 | Core/CLI/deploy/backups env, conventions checker, CI; starts from the merged SA373 tree |
+
+**Track states.**
+
+| Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
+|---|---|---|---|---|---|---|
+| 1 | SA378 (a) | in progress | — | `quickscale_ui` tests | after review, serialized queue | — |
+| 2 | SA381 | no: waits on SA379, SA380 | yes | blog integration suite | after review, serialized queue | SA379, SA380 |
+| 3 | SA372 (b) | yes: SA373 (c) merged | yes | backups integration, restore drill | after review, serialized queue | — |
+
+SA372 (a) and (b) own disjoint names; the module rename (SA373) is complete, so SA372 (b) starts from
+the merged tree. SA372 (c) turns enforcement on after every rename. SA370 consumes all
+v0.90 work. SA376 (a) and SA378 (a) write only `quickscale_ui/`, which no rename touches; the rest of M2
+starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
+serialize; SA379 checks what they emit. SA380 needs the new `base.html` for `qs_head`. Module steps need the partials, htmx rules and
 the JS-off URL list (SA379) and `qs_head` (SA380). SA381 → SA383 and SA382 → SA384 serialize per
 track only for capacity. SA385 consumes M2. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
-- Track 1 owns: release closeouts (SA370, SA385); M2 `quickscale_ui`, theme base templates and
-  generated settings (SA376–SA379).
-- Track 2 owns: M2 blog and auth templates (SA381, SA383).
-- Track 3 owns: `scripts/module_conventions/`, `module_conventions.md`, core/CLI/deploy env reads,
-  generator env templates, CI workflows and the backups module (SA372); M2 SEO head, sitemaps,
-  listings and the remaining module templates (SA380, SA382, SA384).
+- Track 1 owns: closeouts (SA370, SA385); `quickscale_ui`, theme base templates, generated settings (SA376–SA379).
+- Track 2 owns: blog and auth templates (SA381, SA383).
+- Track 3 owns: conventions checker, core/CLI/deploy/backups env, CI workflows (SA372); SEO head, listings, other modules (SA380, SA382, SA384).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
-  `module_conventions.md`, `migration_upgrade_path.md`, `.github/workflows/`, convention/gate tests and
-  generated-project locks. Shared documentation, contract-vintage and release bookkeeping serialize at
-  merge even when implementation files are disjoint. The closeout task SA370 owns shared guides,
-  CHANGELOG, audit status, this roadmap and generated docs.
-- Parallel work requires disjoint write ownership and isolated mutable resources. PostgreSQL/browser/
-  Docker checks use distinct databases, Compose projects and ports, or serialize the resource.
-  Docker-heavy work follows the [execution policy](validation_policy.md#candidate-review-and-integration).
-  Run shared integration and release checks after the join.
+  `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
+  serialize at merge. SA370 owns shared guides, CHANGELOG, audit status, this roadmap and generated docs.
+- Parallel work requires disjoint write ownership and isolated databases, Compose projects and ports
+  ([execution policy](validation_policy.md#candidate-review-and-integration)). Run shared checks after the join.
 
 ### Resuming a track
 
 Before using this file's next-task state, check the branch, its divergence from `v90`, staged and
-untracked changes, and any merge in progress. Preserve existing work: commit an explicit reviewed file
-list as a labeled WIP checkpoint; never `git add .`, auto-drop a stash or reset/checkout destructively.
+untracked changes and any merge in progress. Preserve work: checkpoint an explicit file list; never
+`git add .`, drop a stash or reset destructively.
 Merge `v90` into the track checkout and resolve there. Recheck prerequisites and write ownership, run
 the roadmap consistency suite and the task's focused checks. Merge only the reviewed delivery through
 the serialized queue, then update the track states.
 
 ## Work
 
-Paths are starting points, not permission for unbounded changes. Each implementation plan names its
-exact tests before mutation. The acceptance checks below are required future evidence, not recorded
-passes. Every task includes its regression tests, relevant guards, user/operator guidance, audit
-reconciliation and one CHANGELOG line on delivery. Close a task with `[x]` and collapse it to its title;
-a finding closes after its last slice, not its first.
+Paths are starting points, not permission for unbounded changes. Every task includes its regression
+tests, relevant guards, user/operator guidance, audit reconciliation and one CHANGELOG line on delivery.
+Close a task with `[x]`, collapse it to its title; a finding closes after its last slice, not its first.
 
 ### Track 1 — Generated frontend, guidance and org API
 
@@ -185,7 +188,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [x] **SA375 — Build the kit partials.**
 
 - [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
-  **Scope:** (a) library only, no generated file: `FORM_RENDERER` field templates on the partials
+  **Scope:** (a) ✓ library only, no generated file: `FORM_RENDERER` field templates on the partials
   (allauth included) and `{% qs_icon %}` with Lucide SVGs vendored from `lucide-static`.
   (b) `base.html` with named blocks and project-owned nav, no module slots, header/main/alert
   partials instead of the inline `<style>`; the generated settings set `FORM_RENDERER`. SPA pages
@@ -199,14 +202,15 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Sizing:** user-owned file transition, isolated from CSP and htmx. why → design system step 4
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
-  **Scope:** the § 4 strict CSP, the `@alpinejs/csp` build, and the kit script that copies the CSRF
-  cookie into htmx's `X-CSRFToken`. Discovery first lists every inline script and style on
-  generated pages, the SPA shell included; one it cannot remove stops the slice.
+  **Scope:** (a) list every inline script and style on generated pages and the SPA shell, remove
+  them, ship the `@alpinejs/csp` build and the CSRF-cookie → `X-CSRFToken` kit script, and send the
+  § 4 policy as `Content-Security-Policy-Report-Only`; one inline it cannot remove stops the slice.
+  (b) switch the header to enforcing, with the adoption step.
   **Files:** generated settings template, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
   theme `package.json`, CSP tests.
-  **Acceptance:** generated pages, the SPA shell and admin load with zero CSP violations; an injected
-  inline script is blocked; an htmx POST passes CSRF. **Dependencies:** SA376.
-  **Sizing:** behavior change across every page, so alone. why → design system step 4
+  **Acceptance:** (a) generated pages, SPA shell and admin report zero violations; an htmx POST passes
+  CSRF. (b) an injected inline script is blocked. **Dependencies:** SA376; (b) after (a).
+  **Sizing:** (b) is the risky all-page transition, alone. why → design system step 4
 
 - [ ] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
   **Scope:** § 7 rules on `django-htmx`. (a) library only: response helpers, messages and
@@ -293,16 +297,13 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 - [x] **SA374 — Move repo tooling env vars off `QS_`.**
 
 - [ ] **SA372 — Rename core, CLI, deploy and backups env vars. Tier 2-full; Track 3.**
-  **Scope:** ENV rules 1–4, no fallback reads. (a) ✓ delivered: core/CLI/deploy `QUICKSCALE_*` and
-  `RUNTIME_*` names, matching constants and CI references renamed to `QS_*`, with the per-environment
-  Railway re-set list in `docs/deployment/railway.md` and a new contract adoption step. (b) `QUICKSCALE_BACKUPS_*` →
+  **Scope:** ENV rules 1–4, no fallback reads. (a) ✓ core/CLI/deploy. (b) `QUICKSCALE_BACKUPS_*` →
   `QS_BACKUPS_*`; `QS_BACKUP_DATABASE_URL` and `QUICKSCALE_BACKUP_DATABASE_URL` merge into
   `QS_BACKUPS_DB_URL` with a fail-hard read; `_SNAPSHOT_DATABASE_DIRECTORY_NAME`. (c) the conventions
   checker enforces rules 1–4 with `DATABASE_URL` as the only exception, rejects a `_QS_` read in
   shipped `src/` and a `QS_` read in tooling, plus accept/reject controls.
   **Files:** as listed per slice; their tests and docs.
-  **Acceptance:** (a) ✓ per-environment Railway re-set list shipped; generated deploy posture and
-  fresh generate+boot pass. (b) backups integration and a restore drill pass.
+  **Acceptance:** (b) backups integration and a restore drill pass.
   (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only
   `DATABASE_URL` and history docs; `make check QUIET=1` passes; vintage gate assessed with adoption steps.
   **Dependencies:** (c) after (b).
@@ -324,7 +325,7 @@ in generated projects.
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
-| Templates-first design system | Steps 4–8 and 10 are M2 (SA375–SA385); later steps wait on decision batches D3 (P11, before step 11), D4 (P12–P13, before step 12) and D5 (P14–P15, before step 14). Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | Step 4; batches D3–D5 |
+| Templates-first design system | Steps 4–8 and 10 are M2 (SA375–SA385). Steps 11–14 (SPA retirement, islands, dark mode, drift guard) are decided and wait for ticketing after M2. Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | M2 (SA385) |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), theme switching on existing projects, story ID. | design-system release; headless decision batch |
 | bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 

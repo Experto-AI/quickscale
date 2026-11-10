@@ -52,6 +52,7 @@ def test_kit_stylesheet_covers_the_v1_component_set() -> None:
         "dialog",
         "dropdown",
         "empty",
+        "field",
         "footer",
         "header",
         "input",

@@ -1,0 +1,1 @@
+{% if errors %}<div class="qs-alert qs-alert-error" role="alert"{% if errors.field_id %} id="{{ errors.field_id }}_error"{% endif %}>{% for error in errors %}<p class="qs-alert-description">{{ error }}</p>{% endfor %}</div>{% endif %}
