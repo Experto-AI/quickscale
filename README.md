@@ -49,6 +49,10 @@ Models: `Tag`, `Company`, `Contact`, `Stage`, `Deal`, `ContactNote`, and `DealNo
   the company is derived from the contact.
 - `ContactNote` and `DealNote` attach notes to contacts or deals with `created_by` tracking.
 
+The module's `services.py` is the service surface behind the API: it owns CRM writes, the
+organization-scoped rules behind validation and display fields, and the bulk deal transitions;
+the serializers validate input and render its results.
+
 Terminal won/lost stages are managed internally through hidden stage semantics. Stage CRUD
 stays editable through the admin and API, and the bulk `mark-won` / `mark-lost` actions
 recreate canonical terminal rows if older data snapshots no longer have a semantic terminal
