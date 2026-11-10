@@ -16,10 +16,13 @@ from scripts.module_conventions.core import (
 )
 
 # Rule 35's one listed exception: orgs' RLS boot guard reads core's runtime-role
-# variables before settings load.
+# variables before settings load.  Both spellings stay listed until the env-var
+# rename slice lands (SA372).
 CORE_RUNTIME_ROLE_ENV_VARS = (
     "QUICKSCALE_ALLOW_BYPASSRLS",
     "QUICKSCALE_PRIVILEGED_COMMAND",
+    "QS_ALLOW_BYPASSRLS",
+    "QS_PRIVILEGED_COMMAND",
 )
 
 

@@ -70,7 +70,7 @@ def rule_22_analytics_events(corpus: Corpus) -> list[str]:
     ``capture_`` helper, ``capture_event``, and exports it from
     ``services.__all__``; no module source reads or names the session
     credential; every other module's ``capture_event`` call names an event
-    whose string carries the calling module's ``quickscale_<module>_`` stem
+    whose string carries the calling module's ``quickscale_<module>_`` or ``qs_<module>_`` stem
     (``$pageview`` excepted).
     """
     return [

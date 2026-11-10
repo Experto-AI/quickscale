@@ -15,6 +15,8 @@ from scripts.module_conventions.core import (
     _attribute_chain,
     _call_func_name,
     _literal,
+    module_packages,
+    module_stems,
 )
 
 # Rule 44's forbidden spelling: an ``OrganizationMembership`` query outside
@@ -25,9 +27,15 @@ from scripts.module_conventions.core import (
 # that part is a review rule.
 RULE_44_MEMBERSHIP_MODEL = "OrganizationMembership"
 
-RULE_44_MEMBERSHIP_APP = "quickscale_orgs"
+#: Both accepted orgs spellings, until the package and label rename slices
+#: (N2/N3) land.  The singular constants stay exported as the current form.
+RULE_44_MEMBERSHIP_APPS = module_stems("orgs")
 
-RULE_44_MEMBERSHIP_SOURCE = "quickscale_modules_orgs.models"
+RULE_44_MEMBERSHIP_SOURCES = tuple(f"{package}.models" for package in module_packages("orgs"))
+
+RULE_44_MEMBERSHIP_APP = RULE_44_MEMBERSHIP_APPS[0]
+
+RULE_44_MEMBERSHIP_SOURCE = RULE_44_MEMBERSHIP_SOURCES[0]
 
 RULE_44_QUERY_METHODS = frozenset(
     {
@@ -48,12 +56,12 @@ RULE_44_QUERY_METHODS = frozenset(
 )
 
 
-#: The orgs source a qualified membership path roots in, and the two module
-#: paths an alias may name: the package and its models module.
-_RULE_44_SOURCE_PARTS = tuple(RULE_44_MEMBERSHIP_SOURCE.split("."))
+#: The orgs source each qualified membership path roots in, and the two module
+#: paths an alias may name: each accepted package and its models module.
+_RULE_44_SOURCE_PARTS = tuple(tuple(source.split(".")) for source in RULE_44_MEMBERSHIP_SOURCES)
 
 _RULE_44_ALIAS_PATHS: frozenset[tuple[str, ...]] = frozenset(
-    {(_RULE_44_SOURCE_PARTS[0],), _RULE_44_SOURCE_PARTS}
+    path for parts in _RULE_44_SOURCE_PARTS for path in ((parts[0],), parts)
 )
 
 
@@ -151,9 +159,11 @@ def _rule_44_names_membership_model(call: ast.Call) -> bool:
     for value in strings:
         app_label, separator, dotted_model = value.rpartition(".")
         if separator:
-            if app_label == RULE_44_MEMBERSHIP_APP and dotted_model.casefold() == model_name:
+            if app_label in RULE_44_MEMBERSHIP_APPS and dotted_model.casefold() == model_name:
                 return True
-        elif value.casefold() == model_name and RULE_44_MEMBERSHIP_APP in strings:
+        elif value.casefold() == model_name and any(
+            app in strings for app in RULE_44_MEMBERSHIP_APPS
+        ):
             return True
     return False
 
@@ -171,8 +181,10 @@ def _rule_44_qualified_membership(
     paths = aliases.get(chain[0])
     if not paths:
         return False
-    prefix = (*_RULE_44_SOURCE_PARTS, RULE_44_MEMBERSHIP_MODEL)
-    return any((*path, *chain[1:])[: len(prefix)] == prefix for path in paths)
+    prefixes = [(*parts, RULE_44_MEMBERSHIP_MODEL) for parts in _RULE_44_SOURCE_PARTS]
+    return any(
+        any((*path, *chain[1:])[: len(prefix)] == prefix for prefix in prefixes) for path in paths
+    )
 
 
 def _rule_44_membership_receiver(node: ast.expr, environment: _Rule44Environment) -> bool:

@@ -15,7 +15,7 @@ import shlex
 import tomllib
 from collections.abc import Mapping
 
-from scripts.module_conventions.core import MODULE_IMPORT_PREFIX, Module
+from scripts.module_conventions.core import Module, module_packages
 
 # Rule 18's one pyproject template (SA293 (c)).  Every module's
 # ``pyproject.toml`` carries these tables in this order, and every shared value
@@ -99,6 +99,12 @@ PYPROJECT_TEMPLATE_MARKERS = (
     "isolation: cross-tenant isolation tests (roadmap Finding 14 / F11 rollout)",
 )
 
+#: The same block after the core env-var rename (SA372) reaches the pyprojects.
+PYPROJECT_RENAMED_MARKERS = tuple(
+    marker.replace("QUICKSCALE_ALLOW_BYPASSRLS", "QS_ALLOW_BYPASSRLS")
+    for marker in PYPROJECT_TEMPLATE_MARKERS
+)
+
 
 def _coverage_targets(addopts: str) -> list[str | None]:
     """
@@ -137,29 +143,29 @@ def _coverage_target_violations(module_name: str, ini_options: Mapping[str, obje
     Rule 18: ``--cov`` names the module's import package.
 
     Coherence proposal 18's rule: ``--cov`` names the package
-    (``quickscale_modules_<name>``), never a ``src/`` path, so a module's own
+    (``quickscale_modules_<name>`` or ``qs_<name>``), never a ``src/`` path, so a module's own
     test run measures the package under the name it is imported by.  A
     targetless ``--cov``, which pytest-cov treats as unrestricted, is refused
     with the same weight as a wrong one.
     """
     addopts = ini_options.get("addopts")
     targets = _coverage_targets(addopts) if isinstance(addopts, str) else []
-    expected = f"{MODULE_IMPORT_PREFIX}{module_name}"
+    expected = module_packages(module_name)
     if not targets:
         return [f"rule 18: {module_name}: pyproject addopts declares no --cov target"]
     findings: list[str] = []
     for target in targets:
-        if target == expected:
+        if target in expected:
             continue
         if target is None:
             findings.append(
                 f"rule 18: {module_name}: pyproject --cov takes no target; "
-                f"name the import package {expected!r}"
+                f"name the import package {expected[0]!r}"
             )
         else:
             findings.append(
                 f"rule 18: {module_name}: pyproject --cov target {target!r} does not name "
-                f"the import package {expected!r}"
+                f"the import package {expected[0]!r}"
             )
     return findings
 
@@ -269,10 +275,19 @@ def _template_project_violations(module: Module, project: Mapping[str, object]) 
 
 def _template_poetry_violations(module: Module, poetry: Mapping[str, object]) -> list[str]:
     """Rule 18: the [tool.poetry] table's include, keys, and groups."""
-    include = f"{MODULE_IMPORT_PREFIX}{module.name}"
+    includes = module_packages(module.name)
+    include = includes[0]
     packages = poetry.get("packages")
     findings: list[str] = []
-    if packages != [{"include": include, "from": "src"}]:
+    valid_packages = (
+        isinstance(packages, list)
+        and len(packages) == 1
+        and isinstance(packages[0], Mapping)
+        and packages[0].get("from") == "src"
+        and packages[0].get("include") in includes
+        and set(packages[0]) == {"include", "from"}
+    )
+    if not valid_packages:
         findings.append(
             f"rule 18: {module.name}: pyproject [tool.poetry] packages is {packages!r}; "
             f"the template's is a single 'src' include of {include!r}"
@@ -340,7 +355,8 @@ def _template_pytest_violations(module: Module, table: Mapping[str, object]) -> 
     path = "tool.pytest.ini_options"
     findings = _template_value_violations(module.name, path, table, PYPROJECT_TEMPLATE_PYTEST)
     markers = table.get("markers")
-    if markers != list(PYPROJECT_TEMPLATE_MARKERS):
+    accepted_markers = (list(PYPROJECT_TEMPLATE_MARKERS), list(PYPROJECT_RENAMED_MARKERS))
+    if markers not in accepted_markers:
         findings.append(
             f"rule 18: {module.name}: pyproject [{path}] markers are {markers!r}; "
             f"the template's are {list(PYPROJECT_TEMPLATE_MARKERS)!r}"

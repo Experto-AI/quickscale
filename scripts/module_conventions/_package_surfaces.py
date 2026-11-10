@@ -98,6 +98,9 @@ def _private_member_accesses(tree: ast.Module, module_name: str) -> list[tuple[i
         if chain[0].startswith(MODULE_IMPORT_PREFIX) and len(chain[0]) > len(MODULE_IMPORT_PREFIX):
             other = chain[0][len(MODULE_IMPORT_PREFIX) :]
             after = chain[1:]
+        elif chain[0].startswith("qs_") and len(chain[0]) > len("qs_"):
+            other = chain[0][len("qs_") :]
+            after = chain[1:]
         elif chain[0] == "quickscale_modules" and len(chain) > 1:
             other = chain[1]
             after = chain[2:]

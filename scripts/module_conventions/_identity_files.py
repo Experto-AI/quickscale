@@ -10,12 +10,16 @@ from __future__ import annotations
 
 import ast
 
-from scripts.module_conventions.core import Module, _import_package_parts, _parse
+from scripts.module_conventions.core import (
+    Module,
+    _import_package_parts,
+    _parse,
+    package_prefix,
+)
 
 
 def _facade_targets(module: Module) -> set[str]:
     """Private top-level modules imported by a public sibling (its facade)."""
-    package = f"quickscale_modules_{module.name}"
     targets: set[str] = set()
     for entry, source in module.files.items():
         if entry.startswith("_") or not entry.endswith(".py") or "/" in entry:
@@ -31,7 +35,8 @@ def _facade_targets(module: Module) -> set[str]:
                     targets.add(parts[1])
             elif isinstance(node, ast.Import):
                 for alias in node.names:
-                    if not alias.name.startswith(f"{package}."):
+                    package = package_prefix(alias.name, module.name)
+                    if package is None or alias.name == package:
                         continue
                     rest = alias.name[len(package) + 1 :]
                     if "." not in rest and rest.startswith("_"):

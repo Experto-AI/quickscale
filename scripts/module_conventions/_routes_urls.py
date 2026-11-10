@@ -24,6 +24,7 @@ from scripts.module_conventions.core import (
     _parse,
     _string_assignments,
     _wiring_projection,
+    module_packages,
 )
 
 #: Adapter keywords and assignment targets whose values must come only from
@@ -130,7 +131,8 @@ def _urls_route_name_violations(module_name: str, tree: ast.Module) -> list[str]
 def _module_url_violations(module: Module) -> list[str]:
     """Return rule 7's manifest, adapter, and route-name violations for one module."""
     violations: list[str] = []
-    package = f"quickscale_modules_{module.name}"
+    packages = module_packages(module.name)
+    targets = {f"{package}.urls" for package in packages}
     includes = _wiring_projection(module.manifest, "url_includes")
     own = [
         entry
@@ -138,7 +140,7 @@ def _module_url_violations(module: Module) -> list[str]:
         if isinstance(entry, list)
         and len(entry) == 2
         and isinstance(entry[1], str)
-        and entry[1] == f"{package}.urls"
+        and entry[1] in targets
     ]
     for entry in includes:
         if not isinstance(entry, list) or len(entry) != 2:
@@ -151,7 +153,7 @@ def _module_url_violations(module: Module) -> list[str]:
             )
     if "urls.py" in module.files and not own:
         violations.append(
-            f"rule 7: {module.name}: manifest url_includes does not mount {package}.urls"
+            f"rule 7: {module.name}: manifest url_includes does not mount {packages[0]}.urls"
         )
     adapter = module.files.get("adapter.py", "")
     if adapter:

@@ -16,7 +16,13 @@ from scripts.module_conventions._routes_view_index import (
     _view_class_index,
 )
 from scripts.module_conventions._webhooks_routes import _as_view_target
-from scripts.module_conventions.core import Module, _call_func_name, _literal, _parse
+from scripts.module_conventions.core import (
+    Module,
+    _call_func_name,
+    _literal,
+    _parse,
+    module_packages,
+)
 
 #: Rule 9's one session authentication class (SA262), shipped in the
 #: ``quickscale_core.runtime`` facade.  A module-defined subclass or a direct
@@ -323,23 +329,30 @@ def _sibling_paginator_imports(
 
     Resolves relative imports (``from ._pagination import DemoPagination``) and
     the module's own absolute package imports
-    (``from quickscale_modules_<name>._pagination import ...``) against the
-    per-file classifications.
+    (``from quickscale_modules_<name>._pagination import ...`` or
+    ``from qs_<name>._pagination``) against the per-file classifications.
     """
     imports: dict[str, str] = {}
-    package_stem = f"quickscale_modules_{module_name}"
+    packages = module_packages(module_name)
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom):
             continue
         target_rel: str | None = None
         if node.level == 1 and node.module:
             target_rel = f"{node.module.replace('.', '/')}.py"
-        elif node.module and (
-            node.module == package_stem or node.module.startswith(f"{package_stem}.")
-        ):
-            remainder = node.module[len(package_stem) :].lstrip(".")
-            if remainder:
-                target_rel = f"{remainder.replace('.', '/')}.py"
+        elif node.module:
+            package = next(
+                (
+                    candidate
+                    for candidate in packages
+                    if node.module == candidate or node.module.startswith(f"{candidate}.")
+                ),
+                None,
+            )
+            if package is not None:
+                remainder = node.module[len(package) :].lstrip(".")
+                if remainder:
+                    target_rel = f"{remainder.replace('.', '/')}.py"
         if target_rel is None:
             continue
         target_classes = classifications.get(target_rel)

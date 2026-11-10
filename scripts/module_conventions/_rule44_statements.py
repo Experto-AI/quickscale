@@ -18,7 +18,7 @@ from scripts.module_conventions._rule44_expressions import (
 from scripts.module_conventions._rule44_names import (
     _RULE_44_ALIAS_PATHS,
     RULE_44_MEMBERSHIP_MODEL,
-    RULE_44_MEMBERSHIP_SOURCE,
+    RULE_44_MEMBERSHIP_SOURCES,
     _Rule44DeferredBodies,
     _Rule44Environment,
     _Rule44Scope,
@@ -334,7 +334,7 @@ def _rule_44_scan_import(
         name = alias.asname or alias.name
         membership = (
             not statement.level
-            and statement.module == RULE_44_MEMBERSHIP_SOURCE
+            and statement.module in RULE_44_MEMBERSHIP_SOURCES
             and alias.name == RULE_44_MEMBERSHIP_MODEL
         )
         path = (*source, alias.name) if source else ()

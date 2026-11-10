@@ -18,6 +18,9 @@ from scripts.module_conventions.core import (
     _meta_class,
     _model_classes,
     _parse,
+    _string_assignments,
+    module_packages,
+    module_stems,
 )
 
 
@@ -85,7 +88,12 @@ def _app_label(apps_text: str | None, module_name: str) -> str:
             value = node.value
             if isinstance(value, ast.Constant) and isinstance(value.value, str):
                 return value.value
-    return f"quickscale_{module_name}"
+    if apps_text:
+        package = _string_assignments(_parse(apps_text)).get("name")
+        for accepted_package, stem in zip(module_packages(module_name), module_stems(module_name)):
+            if package == accepted_package:
+                return stem
+    return module_stems(module_name)[0]
 
 
 def _meta_flag(node: ast.ClassDef, name: str) -> bool:
@@ -264,7 +272,7 @@ def _boundary_table_coverage(text: str) -> set[str]:
             for value in sql.values:
                 if isinstance(value, ast.FormattedValue) and isinstance(value.value, ast.Name):
                     covered.update(bindings.get(value.value.id, set()))
-        covered.update(re.findall(r"quickscale_[a-z0-9_]+", rendered))
+        covered.update(re.findall(r"(?:quickscale|qs)_[a-z0-9_]+", rendered))
     return covered
 
 

@@ -36,6 +36,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
     the design tokens through Radix state attributes; the theme entry imports it, and the shell
     keeps its own classes until the base-template migration uses the kit.
+  - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
+    accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
+    so the naming migration lands one slice at a time without breaking a gate.
   - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update` and `remove` accept
     `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and
     upgrade automation run without keystrokes.

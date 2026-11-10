@@ -14,15 +14,16 @@ dependencies, and defines its read-only admin surface. A conformance test enforc
 
 **Why:** without module ↔ module rules each module invented its own naming, settings reader and coupling (an `auth ↔ orgs` cycle, cross-module settings reads, undeclared settings, duplicated defaults).
 
+**Migration note.** The naming migration release renames every `quickscale_<module>` form in these rules to `qs_<module>`, the Python package `quickscale_modules_<module>` (and package-qualified tooling such as mypy sections) to `qs_<module>`, and `QUICKSCALE_` to `QS_`; the conformance check accepts both until each rename slice lands. The forms below are the current tree's.
+
 **1. Settings names.**
-- ✅ Every first-party setting is `QUICKSCALE_<MODULE>_<NAME>`, `<MODULE>` being the module name in
-  upper case (`QUICKSCALE_BLOG_POSTS_PER_PAGE`, `QUICKSCALE_ORGS_MODE`).
+- ✅ Every first-party setting is `QS_<MODULE>_<NAME>` (the env-var rename target; the conformance check also accepts the current `QUICKSCALE_<MODULE>_<NAME>` until it lands, per [naming-conventions.md](../planning/naming-conventions.md)), `<MODULE>` being the module name in upper case (`QS_BLOG_POSTS_PER_PAGE`, `QS_ORGS_MODE`).
 - ✅ A setting read by Django or a third-party library keeps the name that library reads; the
   exceptions are listed, not implied: auth's `ACCOUNT_ALLOW_REGISTRATION`,
   `ACCOUNT_EMAIL_VERIFICATION`, `SESSION_COOKIE_AGE`; storage's `MEDIA_URL` and django-storages
   `AWS_*`. Adding one needs a decision edit.
 - ✅ The manifest option key equals the setting suffix in lower case and never repeats the module
-  name (`QUICKSCALE_CRM_API_ENABLED` ↔ `api_enabled`).
+  name (`QS_CRM_API_ENABLED` ↔ `api_enabled`).
 - ✅ Standard suffixes, each with a fixed type:
 
   | Suffix | Meaning | Type |
@@ -36,8 +37,8 @@ dependencies, and defines its read-only admin surface. A conformance test enforc
   | `_ENV_VAR` | the *name* of an environment variable holding a secret, never the secret (rule 35); the mapped option also projects the suffix-stripped secret setting through the generic `__QS_ENV__` boundary | string |
 
   Booleans that describe behavior rather than switch a feature keep a descriptive name
-  (`QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG`).
-- ✅ Every module has `QUICKSCALE_<MODULE>_ENABLED`. Off keeps the module's apps, middleware,
+  (`QS_ANALYTICS_EXCLUDE_DEBUG`).
+- ✅ Every module has `QS_<MODULE>_ENABLED` (the current `QUICKSCALE_<MODULE>_ENABLED` is accepted until the env-var rename slice lands). Off keeps the module's apps, middleware,
   settings, admin, and template tags installed; the adapter drops only its public `url_includes`
   and `spa_routes`, and a webhook endpoint stays mounted and answers 404 (rule 26). The module's
   `.env.example` block is kept while off. A scheduled command refuses only a run marked
@@ -48,9 +49,9 @@ dependencies, and defines its read-only admin surface. A conformance test enforc
   adapter off and on, with a control case proving it rejects a dropping adapter.
 - ✅ Vendor credentials default to the vendor's variable name (`STRIPE_SECRET_KEY`,
   `RESEND_API_KEY`, `AWS_ACCESS_KEY_ID`); secrets QuickScale itself defines use
-  `QUICKSCALE_<MODULE>_<NAME>`. Listed exception: backups' private-remote credentials default
-  to `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` and
-  `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY`, because that remote is backups' own private
+  `QS_<MODULE>_<NAME>`. Listed exception: backups' private-remote credentials default
+  to `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` and
+  `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY`, because that remote is backups' own private
   artifact store and its credentials stay distinct from storage's media credentials and from
   the ambient `AWS_*` provider chain.
   Enforcement binds each known vendor default to its owning module and option;
@@ -574,9 +575,7 @@ public surface is `services.py` (rule 4).
   classification is not statically checkable, so the clause stays a review rule.
 
 **25. Constraint and index names.**
-- ✅ Every `UniqueConstraint`, `CheckConstraint`, and `Index` sets `name`. A constraint is
-  `quickscale_<module>_<lowercased model class name>_<purpose>` (at most 63 characters), where the
-  purpose names the constrained fields (`organization`, never `org`) and a uniqueness constraint
+- ✅ Every `UniqueConstraint`, `CheckConstraint`, and `Index` sets `name`. A constraint is `qs_<module>_<lowercased model class name>_<purpose>` (at most 63 characters; the current `quickscale_<module>_…` spelling is accepted until that rename lands), where the purpose names the constrained fields (`organization`, never `org`) and a uniqueness constraint
   ends `_unique`; an index is
   `qs_<module>_<model>_<field>_idx`, abbreviated to fit Django's 30-character limit. PostgreSQL
   index and unique-constraint names are one namespace per schema, shared with the project.
@@ -712,17 +711,17 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `adapter.py` fails harness rule 12); a table created by `RunSQL` (blog's
   throttle-counter table goes with its hand-written limiter, rule 9).
 
-**33. Shared-namespace stems.** (The migration release renames them to `qs_` / `QS_`, per [naming-conventions.md](../planning/naming-conventions.md).)
+**33. Shared-namespace stems.** (Target: `qs_<module>` / `QS_<MODULE>_`, per [naming-conventions.md](../planning/naming-conventions.md); the conformance check accepts the current `quickscale_<module>` / `QUICKSCALE_<MODULE>_` spelling until the rename slices land.)
 - ✅ Every name a module places in a namespace shared with the project or other modules carries the
-  `quickscale_<module>` stem, and rule 2's table lists the namespace: labels, URL namespaces,
+  `qs_<module>` stem, and rule 2's table lists the namespace: labels, URL namespaces,
   template folders, commands, cache keys, session keys, constraints, reverse accessors on
   another module's models (rule 14), analytics events (rule 22), throttle scopes (rule 32),
   removal-obligation names, database functions, and advisory-lock keys. Settings and
   QuickScale-defined environment variables take rule 1's
-  upper-case form, `QUICKSCALE_<MODULE>_`. Exceptions: names another program fixes (PostHog's
+  upper-case form, `QS_<MODULE>_`. Exceptions: names another program fixes (PostHog's
   `$pageview`, the `account/` and `admin/` template folders), index names, which Django limits to
   30 characters (`qs_<module>_…`, rule 25), and names core owns (its runtime-role variables
-  `QUICKSCALE_ALLOW_BYPASSRLS` and `QUICKSCALE_PRIVILEGED_COMMAND`).
+  `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND`).
 - ✅ A new shared namespace joins rule 2's table by a decision edit.
 
 **34. References by name.**

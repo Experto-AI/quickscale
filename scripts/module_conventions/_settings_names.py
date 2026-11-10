@@ -16,7 +16,17 @@ from scripts.module_conventions.core import (
     SETTING_NAME_EXCEPTIONS,
     VENDOR_CREDENTIAL_DEFAULTS,
     Module,
+    accepted_prefix,
 )
+
+
+def _migration_name(name: str) -> str | None:
+    """Return the ``qs`` spelling a current ``QUICKSCALE_`` name migrates to."""
+    prefix = "QUICKSCALE_"
+    if not name.startswith(prefix):
+        return None
+    return f"QS_{name[len(prefix) :]}"
+
 
 # Rule 1's fixed suffix types; every standard suffix carries the type in this
 # table.  A descriptive boolean (analytics' exclude_debug) is not a suffix.
@@ -46,7 +56,7 @@ def _settings_options(module: Module) -> dict[str, Any]:
 
 
 def _enabled_switch_violations(
-    module_name: str, prefix: str, options: Mapping[str, Any]
+    module_name: str, prefixes: tuple[str, str], options: Mapping[str, Any]
 ) -> list[str]:
     """Rule 1's enabled-switch clause: declared as the boolean ``<PREFIX>ENABLED``."""
     enabled = options.get("enabled")
@@ -57,10 +67,11 @@ def _enabled_switch_violations(
         violations.append(
             f"rule 1: {module_name}: enabled type is {enabled.get('type')!r}, expected boolean"
         )
-    if enabled.get("django_setting") != f"{prefix}ENABLED":
+    expected = tuple(f"{prefix}ENABLED" for prefix in prefixes)
+    if enabled.get("django_setting") not in expected:
         violations.append(
             f"rule 1: {module_name}: enabled setting is "
-            f"{enabled.get('django_setting')!r}, expected {prefix}ENABLED"
+            f"{enabled.get('django_setting')!r}, expected {expected[0]}"
         )
     return violations
 
@@ -69,16 +80,16 @@ def _option_name_violations(
     module_name: str,
     key: str,
     option: Mapping[str, Any],
-    prefix: str,
+    prefixes: tuple[str, str],
     approved: Mapping[str, Mapping[str, str]],
     credential_options: set[str],
 ) -> list[str]:
     """Rule 1's per-option clauses: stem, fixed suffix type, env-var default."""
     violations: list[str] = []
-    _setting_stem_violations(module_name, key, option, prefix, violations)
+    _setting_stem_violations(module_name, key, option, prefixes, violations)
     _suffix_type_violations(module_name, key, option, violations)
     _env_var_default_violations(
-        module_name, key, option, prefix, approved, credential_options, violations
+        module_name, key, option, prefixes, approved, credential_options, violations
     )
     return violations
 
@@ -87,16 +98,17 @@ def _setting_stem_violations(
     module_name: str,
     key: str,
     option: Mapping[str, Any],
-    prefix: str,
+    prefixes: tuple[str, str],
     violations: list[str],
 ) -> None:
     """Rule 1: a first-party setting carries the module stem, exceptions excepted."""
     setting = option.get("django_setting")
-    if isinstance(setting, str) and setting.startswith("QUICKSCALE_"):
+    if isinstance(setting, str) and accepted_prefix(setting, ("QUICKSCALE_", "QS_")) is not None:
         exception = SETTING_NAME_EXCEPTIONS.get(module_name, {}).get(key)
-        if exception is None and not setting.startswith(prefix):
+        if exception is None and accepted_prefix(setting, prefixes) is None:
             violations.append(
-                f"rule 1: {module_name}: option {key!r} setting {setting} lacks the {prefix} stem"
+                f"rule 1: {module_name}: option {key!r} setting {setting} "
+                f"lacks the {prefixes[0]} stem"
             )
 
 
@@ -121,7 +133,7 @@ def _env_var_default_violations(
     module_name: str,
     key: str,
     option: Mapping[str, Any],
-    prefix: str,
+    prefixes: tuple[str, str],
     approved: Mapping[str, Mapping[str, str]],
     credential_options: set[str],
     violations: list[str],
@@ -137,7 +149,7 @@ def _env_var_default_violations(
         )
     elif key in approved:
         expected = approved[key]["default"]
-        if default != expected:
+        if default != expected and default != _migration_name(expected):
             violations.append(
                 f"rule 1: {module_name}: option {key!r} default {default} is "
                 f"authorized as {expected}; update the recorded exception to "
@@ -145,10 +157,11 @@ def _env_var_default_violations(
             )
     elif key in VENDOR_CREDENTIAL_DEFAULTS.get(module_name, {}):
         _check_vendor_default(module_name, key, default, violations)
-    elif default.startswith("QUICKSCALE_"):
-        if not default.startswith(prefix):
+    elif accepted_prefix(default, ("QUICKSCALE_", "QS_")) is not None:
+        if accepted_prefix(default, prefixes) is None:
             violations.append(
-                f"rule 1: {module_name}: option {key!r} default {default} lacks the {prefix} stem"
+                f"rule 1: {module_name}: option {key!r} default {default} "
+                f"lacks the {prefixes[0]} stem"
             )
     elif key in credential_options:
         _check_vendor_default(module_name, key, default, violations)

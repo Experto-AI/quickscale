@@ -192,7 +192,8 @@ EXACT_FINDINGS = (
     ("no_manifests", "No source manifests found under {root}/quickscale_modules"),
     (
         "missing_package",
-        "Module package missing: quickscale_modules/demo/src/quickscale_modules_demo",
+        "Module package missing: quickscale_modules/demo/src/quickscale_modules_demo "
+        "or quickscale_modules/demo/src/qs_demo",
     ),
     (
         "name_mismatch",
