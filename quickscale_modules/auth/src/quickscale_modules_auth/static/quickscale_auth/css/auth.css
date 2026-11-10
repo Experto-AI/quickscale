@@ -19,7 +19,7 @@
 
 .auth-header h1,
 .auth-form-container h2 {
-    color: hsl(var(--foreground));
+    color: var(--foreground);
     font-weight: 600;
 }
 
@@ -32,11 +32,11 @@
     width: 100%;
     max-width: 30rem;
     padding: 2.5rem;
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 0.5rem);
-    background: hsl(var(--card));
-    color: hsl(var(--card-foreground));
-    box-shadow: 0 1.5rem 3.75rem hsl(var(--foreground) / 0.1);
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: 0 1.5rem 3.75rem color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 .auth-form-container h2 {
@@ -48,7 +48,7 @@
 .auth-subtitle,
 .form-text,
 .auth-links p {
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
 }
 
 .auth-subtitle {
@@ -67,7 +67,7 @@
 .form-group label {
     display: block;
     margin-bottom: 0.5rem;
-    color: hsl(var(--foreground));
+    color: var(--foreground);
     font-size: 0.9rem;
     font-weight: 600;
 }
@@ -77,10 +77,10 @@
 .form-group textarea {
     width: 100%;
     padding: 0.75rem;
-    border: 1px solid hsl(var(--input));
+    border: 1px solid var(--input);
     border-radius: var(--radius);
-    background: hsl(var(--background));
-    color: hsl(var(--foreground));
+    background: var(--background);
+    color: var(--foreground);
     transition: border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -88,24 +88,24 @@
 .form-group select:focus,
 .form-group textarea:focus {
     outline: none;
-    border-color: hsl(var(--ring));
-    box-shadow: 0 0 0 3px hsl(var(--ring) / 0.18);
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 18%, transparent);
 }
 
 .form-group.has-error input:not([type="checkbox"]):not([type="radio"]) {
-    border-color: hsl(var(--destructive));
+    border-color: var(--destructive);
 }
 
 .form-group input[type="checkbox"],
 .form-group input[type="radio"] {
     width: 1rem;
     height: 1rem;
-    accent-color: hsl(var(--primary));
+    accent-color: var(--primary);
 }
 
 .error-message,
 .form-errors .error {
-    color: hsl(var(--destructive));
+    color: var(--destructive);
 }
 
 .error-message,
@@ -122,9 +122,9 @@
 .form-errors {
     margin-bottom: 1rem;
     padding: 1rem;
-    border: 1px solid hsl(var(--destructive) / 0.35);
+    border: 1px solid color-mix(in oklab, var(--destructive) 35%, transparent);
     border-radius: var(--radius);
-    background: hsl(var(--destructive) / 0.1);
+    background: color-mix(in oklab, var(--destructive) 10%, transparent);
 }
 
 .form-errors .error {
@@ -149,18 +149,18 @@
 }
 
 .btn-primary {
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
+    background: var(--primary);
+    color: var(--primary-foreground);
 }
 
 .btn-secondary {
-    background: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
+    background: var(--secondary);
+    color: var(--secondary-foreground);
 }
 
 .btn-danger {
-    background: hsl(var(--destructive));
-    color: hsl(var(--destructive-foreground));
+    background: var(--destructive);
+    color: var(--destructive-foreground);
 }
 
 .btn:hover {
@@ -176,7 +176,7 @@
 .auth-links {
     margin-top: 2rem;
     padding-top: 1.5rem;
-    border-top: 1px solid hsl(var(--border));
+    border-top: 1px solid var(--border);
     text-align: center;
 }
 
@@ -185,7 +185,7 @@
 }
 
 .auth-links a {
-    color: hsl(var(--primary));
+    color: var(--primary);
     font-weight: 500;
 }
 
@@ -195,17 +195,17 @@
     grid-template-columns: minmax(0, 1.05fr) minmax(320px, 480px);
     gap: 2rem;
     align-items: center;
-    color: hsl(var(--foreground));
+    color: var(--foreground);
 }
 
 .auth-login__intro {
     display: grid;
     gap: 1rem;
     padding: clamp(1.5rem, 3vw, 2.5rem);
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 1rem);
-    background: hsl(var(--secondary));
-    box-shadow: 0 1.5rem 3.75rem hsl(var(--foreground) / 0.1);
+    background: var(--secondary);
+    box-shadow: 0 1.5rem 3.75rem color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 .auth-login__eyebrow {
@@ -215,8 +215,8 @@
     margin: 0;
     padding: 0.55rem 0.9rem;
     border-radius: 999px;
-    background: hsl(var(--primary) / 0.12);
-    color: hsl(var(--primary));
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    color: var(--primary);
     font-size: 0.82rem;
     font-weight: 700;
     letter-spacing: 0.14em;
@@ -231,7 +231,7 @@
 
 .auth-login__copy {
     max-width: 36rem;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 1.05rem;
     line-height: 1.7;
 }
@@ -250,7 +250,7 @@
 .auth-form-container--login .form-group input:not([type="checkbox"]):not([type="radio"]) {
     padding: 0.85rem 1rem;
     border-radius: 999px;
-    background: hsl(var(--muted));
+    background: var(--muted);
 }
 
 .password-strength {
@@ -259,20 +259,20 @@
 }
 
 .password-strength--weak {
-    color: hsl(var(--destructive));
+    color: var(--destructive);
 }
 
 .password-strength--moderate {
-    color: hsl(var(--accent-foreground));
+    color: var(--accent-foreground);
 }
 
 .password-strength--strong {
-    color: hsl(var(--primary));
+    color: var(--primary);
 }
 
 .account-delete-confirmation {
     margin: 2rem 0;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     text-align: center;
 }
 
@@ -294,35 +294,35 @@
 .warning {
     margin-bottom: 1rem;
     padding: 1rem;
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: var(--radius);
 }
 
 .alert-success,
 .alert-info,
 .warning {
-    background: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
+    background: var(--secondary);
+    color: var(--secondary-foreground);
 }
 
 .alert-error,
 .alert-danger {
-    border-color: hsl(var(--destructive) / 0.35);
-    background: hsl(var(--destructive) / 0.1);
-    color: hsl(var(--destructive));
+    border-color: color-mix(in oklab, var(--destructive) 35%, transparent);
+    background: color-mix(in oklab, var(--destructive) 10%, transparent);
+    color: var(--destructive);
 }
 
 .alert-warning {
-    background: hsl(var(--accent));
-    color: hsl(var(--accent-foreground));
+    background: var(--accent);
+    color: var(--accent-foreground);
 }
 
 .profile-info {
     margin: 2rem 0;
     padding: 1.5rem;
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: hsl(var(--muted));
+    background: var(--muted);
 }
 
 .profile-info p {
@@ -335,7 +335,7 @@
 
 .profile-info strong {
     min-width: 120px;
-    color: hsl(var(--foreground));
+    color: var(--foreground);
     font-weight: 600;
 }
 

@@ -17,6 +17,7 @@ import yaml
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
+from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
 from quickscale_core.generator.project_blocks import (
     REGION_MARKERS_PRESENT,
     REGIONS,
@@ -69,13 +70,15 @@ _PYCACHE_DIRECTORY = "__pycache__"
 # hooks render from the shipped module set and manifests (SA276, SA320); the
 # CI environment file renders from each installed module's declared CI
 # placeholders and the operations page from each installed module's declared
-# operations text (SA286).
+# operations text (SA286).  The Tailwind source list renders from the embedded
+# module set (SA365).
 DEFAULT_MANAGED_PROJECT_PATHS: tuple[str, ...] = (
     SEAM_DECLARATION_RELATIVE_PATH,
     SEAM_KEY_MANIFEST_RELATIVE_PATH,
     SEAM_HOOKS_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
+    TAILWIND_SOURCES_RELATIVE_PATH,
 )
 
 

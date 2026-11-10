@@ -3713,7 +3713,10 @@ class TestLoadProjectContractVintage:
             "sa201-throttling",
             "sa206-runtime-settings-facade",
         ]
-        assert all(step.minimum == "0.89.0" for step in declaration.steps)
+        assert all(step.minimum in {"0.89.0", "0.90.0"} for step in declaration.steps)
+        assert {step.id: step for step in declaration.steps}[
+            "sa365-tailwind4-theme"
+        ].minimum == "0.90.0"
         assert all(step.title for step in declaration.steps)
         assert all(step.manual_adoption_steps for step in declaration.steps)
         assert all(

@@ -244,9 +244,11 @@ class TestReactThemeUserWorkflow:
         # TypeScript configuration
         assert (frontend / "tsconfig.json").exists()
 
-        # Styling
-        assert (frontend / "tailwind.config.js").exists()
-        assert (frontend / "postcss.config.js").exists()
+        # Styling: Tailwind 4 compiles through the Vite plugin (SA365)
+        assert not (frontend / "tailwind.config.js").exists()
+        assert not (frontend / "postcss.config.js").exists()
+        assert (frontend / "design" / "tokens.css").exists()
+        assert (frontend / "src" / "quickscaleSources.css").exists()
 
         # shadcn/ui configuration
         assert (frontend / "components.json").exists()

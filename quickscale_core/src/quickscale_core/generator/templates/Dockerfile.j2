@@ -4,10 +4,11 @@
 # Stage 0: Frontend Builder (Conditional)
 {% if theme == 'showcase_react' %}
 FROM node:24.22.1-slim as frontend-builder
-WORKDIR /app/frontend
+WORKDIR /app
 RUN corepack enable
 # Copy dependency files
-COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
+WORKDIR /app/frontend
 # Install dependencies with retry logic for network resilience.
 # Retry up to 3 times to handle transient registry.npmjs.org slowness/timeouts,
 # mirroring the Python dependency step below. pnpm's own fetch timeout/retries
@@ -38,8 +39,11 @@ RUN echo "📦 Installing frontend dependencies..." && \
         fi; \
     done && \
     echo "✅ Frontend dependencies installed"
-# Copy source code and build
-COPY frontend .
+# Copy the whole project context: Tailwind's managed @source list points at
+# templates/ and each embedded modules/<name>/ folder, which sit beside
+# frontend/ at the project root.  The .dockerignore keeps build artifacts,
+# secrets, and dependency trees out of this context.
+COPY . /app
 RUN pnpm run build
 {% endif %}
 

@@ -17,7 +17,7 @@ Fresh `showcase_react` generations also include dormant PostHog starter support 
 - **React 19** - UI library
 - **TypeScript** - Type safety
 - **Vite** - Build tool and dev server
-- **Tailwind CSS** - Utility-first CSS
+- **Tailwind CSS 4** - Utility-first CSS built through the `@tailwindcss/vite` plugin
 - **shadcn/ui** - Component library
 - **React Router** - Client-side routing
 - **TanStack Query** - Server state management
@@ -104,6 +104,8 @@ This outputs the built files to `../static/frontend/` for Django to serve.
 
 ```
 frontend/
+├── design/              # Project-owned Tailwind 4 entry, tokens, fonts, brand
+│   └── tokens.css
 ├── public/              # Static assets
 ├── src/
 │   ├── components/
@@ -116,13 +118,18 @@ frontend/
 │   ├── stores/          # Zustand stores
 │   ├── test/            # Test utilities and setup
 │   ├── App.tsx          # Main app component
-│   └── main.tsx         # Entry point
+│   ├── index.css        # Imports the design layer and the generated source list
+│   ├── main.tsx         # Entry point
+│   └── quickscaleSources.css  # Managed Tailwind @source list
 ├── index.html           # HTML template
 ├── package.json
-├── tailwind.config.js
 ├── tsconfig.json
 └── vite.config.ts
 ```
+
+`src/quickscaleSources.css` is generated from the embedded module set: it tells Tailwind 4 to
+scan `templates/`, every `modules/<name>/` folder, and `src/islands/`. `quickscale apply` and
+`quickscale update` regenerate it; do not edit it by hand.
 
 The generated Django project also includes `templates/social/link_tree.html` and
 `templates/social/embeds.html`, which keep those public routes under Django ownership while

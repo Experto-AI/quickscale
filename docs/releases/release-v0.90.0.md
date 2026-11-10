@@ -4,9 +4,9 @@
 
 ## Summary
 
-The generated `showcase_react` starter resolves patched versions of `zod`, `undici`,
-`postcss-selector-parser`, and `minimatch`, and its form schema uses the zod 4 API; a freshly
-generated project's full and production dependency audits report no known vulnerabilities. The
+The generated `showcase_react` starter resolves patched versions of `zod`, `undici`, and
+`minimatch`, and its form schema uses the zod 4 API; a freshly generated project's full and
+production dependency audits report no known vulnerabilities. The
 release also consolidates the post-0.89 maintenance pass: generated-project contract steps verify
 and record themselves, uploaded media is owner-scoped and an organization purge deletes its owned
 objects, backup capture refuses to run while migrations are pending, an interrupted apply resumes
@@ -21,8 +21,8 @@ a missing marker pair or a modified region body as drift.
 ## Highlights
 
 - **Patched React theme dependencies.** A fresh `showcase_react` project resolves zod 4.6.7,
-  undici 8.12.x, postcss-selector-parser 6.1.5, and minimatch 11.0.x, with no known
-  vulnerabilities in the full or production audit.
+  undici 8.12.x, and minimatch 11.0.x, with no known vulnerabilities in the full or production
+  audit.
 - **Untouched optional form fields submit.** A generated React form accepts a blank optional email,
   URL, minimum-length or regex field instead of blocking the submission, while required blanks and
   invalid non-empty values still fail.
@@ -68,6 +68,10 @@ a missing marker pair or a modified region body as drift.
   bulk deletes keep the public payload current.
 
 ## Breaking changes
+
+- **The website-migration tool refuses a pre-Tailwind-4 design.** A donor generated before this
+  release must adopt the `sa365-tailwind4-theme` contract step before migrating; the tool names
+  that step and mutates nothing. Automatic donor-design conversion is a later milestone.
 
 - **Update's continue prompt defaults to yes.** Pressing Enter at `quickscale update`'s
   "Continue with update?" prompt proceeds, and a declined prompt now exits nonzero like the other
@@ -116,37 +120,49 @@ a missing marker pair or a modified region body as drift.
 
 ## Upgrade steps
 
-1. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
+1. Adopt the Tailwind 4 design-layer contract first (the project contract step
+   `sa365-tailwind4-theme`): convert `frontend/design/tokens.css` to the CSS entry with `oklch()`
+   tokens and `@theme inline`, remove `frontend/design/tailwind.preset.js`,
+   `frontend/tailwind.config.js`, and `frontend/postcss.config.js`, upgrade `tailwindcss` to 4,
+   add `@tailwindcss/vite` to `frontend/package.json` and `frontend/vite.config.ts`, and make
+   `frontend/src/index.css` import `../design/tokens.css` and the managed
+   `./quickscaleSources.css`. The step also adopts the current Dockerfile frontend-builder stage,
+   which copies the project root into the image so Tailwind sees `templates/` and embedded
+   `modules/<name>/`, and lists the shell and module-stylesheet token conversions. The
+   website-migration tool refuses a donor whose frontend design source predates Tailwind 4 and
+   names this step; adopt it before migrating. Automatic donor-design conversion is a later
+   milestone.
+2. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
    `frontend/pnpm-lock.yaml`, and `frontend/src/components/forms/FormRenderer.tsx` together. The
-   workspace override resolves `minimatch` 11; the lock resolves the patched `zod`, `undici`, and
-   `postcss-selector-parser` versions; and the form schema uses the zod 4 API.
-2. Run `pnpm install --frozen-lockfile` and rebuild the frontend with `pnpm build`.
-3. Compare and adopt the current `settings/production.py` email block. The block remembers the
+   workspace override resolves `minimatch` 11; the lock resolves the patched `zod` and `undici`
+   versions; and the form schema uses the zod 4 API.
+3. Run `pnpm install --frozen-lockfile` and rebuild the frontend with `pnpm build`.
+4. Compare and adopt the current `settings/production.py` email block. The block remembers the
    sender a module projects onto `DEFAULT_FROM_EMAIL` before installing Django's localhost
    fallbacks, and `ADMINS` uses that sender or an explicit `ADMIN_EMAIL`, staying empty when
    neither exists.
-4. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
+5. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
    `update`, and `remove`; unattended removal continues to use `--force`.
-5. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
+6. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
    optional field submits its empty string while required blanks and invalid non-empty values still
    fail, then rebuild the frontend with `pnpm build`.
-6. Compare and adopt the current `frontend/src/components/orgs/OrgSwitcher.tsx`,
+7. Compare and adopt the current `frontend/src/components/orgs/OrgSwitcher.tsx`,
    `frontend/src/pages/orgs/OrgListPage.tsx`, and `frontend/src/hooks/useModules.ts` to remove the
    ordinary workspace selector and route workspace opening through the orgs module's
    `/orgs/<slug>/select/` document path; update the embedded orgs module so the route exists.
-7. Update the embedded orgs module and adopt the current `frontend/src/hooks/useApi.ts`,
+8. Update the embedded orgs module and adopt the current `frontend/src/hooks/useApi.ts`,
    `frontend/src/hooks/useOrgs.ts`, `frontend/src/pages/orgs/OrgListPage.tsx`, and
    `frontend/src/components/orgs/OrgSwitcher.tsx` together: the API returns one bare page and the
    hook follows pages until the empty page. Replace user-owned imports of the removed
    `OrgListResponse` type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`.
-8. If an interrupted `quickscale apply` from an earlier version exists, review `quickscale.yml` and
+9. If an interrupted `quickscale apply` from an earlier version exists, review `quickscale.yml` and
    re-run with `--discard-recovery` to start a fresh apply; the old recovery ledger is refused
    rather than resumed.
-9. Migrate a project before capturing a backup: a capture with a pending migration now refuses
+10. Migrate a project before capturing a backup: a capture with a pending migration now refuses
    instead of recording a schema identity it did not capture.
-10. Update automation that invokes `quickscale push` or `quickscale deploy railway` and treats every
+11. Update automation that invokes `quickscale push` or `quickscale deploy railway` and treats every
     exit as success: a declined terminal prompt now exits nonzero, while a completed no-op still
     exits zero.
-11. Update automation that invokes `quickscale_billing_reconcile_checkouts`: a provider lookup
+12. Update automation that invokes `quickscale_billing_reconcile_checkouts`: a provider lookup
     failure or malformed response exits nonzero after the retained progress and summary, while a
     live or pending reservation and a successful dry run remain successful outcomes.

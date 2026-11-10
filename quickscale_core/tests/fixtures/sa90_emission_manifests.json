@@ -65,7 +65,8 @@
       "v88-dockerfile-start-sh": "Regenerated 2026-09-14 \u2014 Dockerfile CMD now runs ./start.sh instead of gunicorn directly, because Railway did not apply railway.json startCommand to a newly created service and the app booted without creating the runtime role or migrating. Only Dockerfile changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
       "v88-privileged-command": "Regenerated 2026-09-13 \u2014 the generated start.sh and production.py privileged-command contract now includes the one-shot migrate_billing_to_orgs command. Only these two generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
       "v88-runtime-role": "Regenerated 2026-09-14 \u2014 Dockerfile creates the django user with a home directory (useradd -m) so gunicorn's control socket can be written; start.sh gains a runtime-database-role step that creates or updates the restricted role from RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD with the superuser DATABASE_URL before migrating, renumbering its steps to eight; OPERATIONS.md documents that automatic path ahead of the manual role setup. Only these three generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
-      "sa334-5": "Regenerated 2026-11-02 \u2014 generated production settings stop inventing noreply@/server@/admin@<project>.com error-mail addresses (SA334 slice 5): the email block remembers the sender a module projects onto DEFAULT_FROM_EMAIL and SERVER_EMAIL before installing Django's localhost fallbacks, DEFAULT_FROM_EMAIL and SERVER_EMAIL otherwise keep those localhost defaults, and ADMINS follows the configured sender or an explicit ADMIN_EMAIL and stays empty when neither exists. No module name or module setting appears in the template. 2 fixture hashes updated per variant: testproject/settings/production.py and pyproject.toml (the latter was stale from the 0.90.0 version bump on the base branch, which the parity check reports independently). All unrelated paths, hashes, and modes remain authoritative."
+      "sa334-5": "Regenerated 2026-11-02 \u2014 generated production settings stop inventing noreply@/server@/admin@<project>.com error-mail addresses (SA334 slice 5): the email block remembers the sender a module projects onto DEFAULT_FROM_EMAIL and SERVER_EMAIL before installing Django's localhost fallbacks, DEFAULT_FROM_EMAIL and SERVER_EMAIL otherwise keep those localhost defaults, and ADMINS follows the configured sender or an explicit ADMIN_EMAIL and stays empty when neither exists. No module name or module setting appears in the template. 2 fixture hashes updated per variant: testproject/settings/production.py and pyproject.toml (the latter was stale from the 0.90.0 version bump on the base branch, which the parity check reports independently). All unrelated paths, hashes, and modes remain authoritative.",
+      "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -107,7 +108,8 @@
     "sa333": "Regenerated 2026-11-02 \u2014 the showcase_react lock refreshes zod 4.6.7, undici 8.12.3, postcss-selector-parser 6.1.5, and minimatch 11.0.3 through the workspace override, and the form schema ports to the zod 4 API. 4 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml, frontend/pnpm-workspace.yaml, and frontend/src/components/forms/FormRenderer.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa353": "Regenerated 2026-11-06 \u2014 the React form schema permits an untouched non-required field to submit as the empty string while non-empty values keep their typed/length/regex validation (SA353). 2 fixture hashes updated per variant: frontend/src/components/forms/FormRenderer.tsx and frontend/src/test/formFields.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa348c": "Regenerated 2026-11-06 \u2014 SA348 (c) removes the ordinary SaaS workspace selector and member-account create action, and opens workspaces through the orgs module document selection route before flat content. 5 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useModules.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa349": "Regenerated 2026-11-06 \u2014 the organization list API returns one bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE instead of the organizations envelope, and the generated theme follows pages until the empty page (SA349). 10 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/quickscaleSeam.hooks.ts, frontend/src/test/App.test.tsx, frontend/src/test/AppRoutes.test.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx, frontend/src/test/useOrgs.test.tsx. All unrelated paths, hashes, and modes remain authoritative."
+    "sa349": "Regenerated 2026-11-06 \u2014 the organization list API returns one bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE instead of the organizations envelope, and the generated theme follows pages until the empty page (SA349). 10 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/quickscaleSeam.hooks.ts, frontend/src/test/App.test.tsx, frontend/src/test/AppRoutes.test.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx, frontend/src/test/useOrgs.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants."
   },
   "react_default": {
     ".dockerignore": {
@@ -144,7 +146,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "feab570cb8e7a56720cc6f74e31eb7a8e80c029de02f4d35008e85bef7181723"
+      "sha256": "a6054d16d7042943bffd5206dd904ba71a655901ae23b194cbeb948a7fa38fa7"
     },
     "Makefile": {
       "mode": "644",
@@ -172,11 +174,11 @@
     },
     "frontend/.prettierrc": {
       "mode": "644",
-      "sha256": "a95f967be8df69f743af8ed207ca4fd5b0a8b55578efedea05e0a12ce3d2a5d0"
+      "sha256": "bc122be18a4ef3ef7fbd855265fc7eaf1b0b0f0011399854807a457912f8910a"
     },
     "frontend/components.json": {
       "mode": "644",
-      "sha256": "9766ddc53e447165b4e8f8ae98883f4bfc5119501f84ab38bea8f4b216051f65"
+      "sha256": "40ae7e0306e52e38bf99373f31512e2a5ad29615c95f537677db1d339174de63"
     },
     "frontend/design/brand/README.md": {
       "mode": "644",
@@ -186,13 +188,9 @@
       "mode": "644",
       "sha256": "c88b54694d8a1cf63ff9133eb5d3566a1ef8fbe02ac4666c7b9f4a4ab610a3ec"
     },
-    "frontend/design/tailwind.preset.js": {
-      "mode": "644",
-      "sha256": "cb5c72ff6daa003c5c72900ab072c1af7d000b96303dc4f684bad5f87b5c6774"
-    },
     "frontend/design/tokens.css": {
       "mode": "644",
-      "sha256": "c3a2108ff50fcd8f53ae2121389bbdb21ed44fe754d0932d039692a3675dfa70"
+      "sha256": "5518c1d0c5b7fea2613fc520e8a60b87032a0860d9aff2f056f669436ec342b2"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
@@ -208,7 +206,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "1b6adba23f5b63f3fcfe5454520f0c4f889d40d4da19a05b7fb915c882d7f66e"
+      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -216,15 +214,11 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "a19054741a005064f192a2b15c67218f60d77d1cf85b8f0bd4f41a340f70bd55"
+      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
       "sha256": "56b78810336cf5f5fc4fa928f09f220974d1e302a658d55235df133650156f75"
-    },
-    "frontend/postcss.config.js": {
-      "mode": "644",
-      "sha256": "190c877db466995bf1482f4a16abd06e04a89ede3119341e2a86ff96e1737b27"
     },
     "frontend/public/favicon.svg": {
       "mode": "644",
@@ -344,7 +338,7 @@
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "7b1756ef2c94f8fd0f31c5ac5cc8bf9e1ea5239e4d06c18cab03d7b178132cdb"
+      "sha256": "7130cdf1ceb329b38eff7d4ac7b31760d5df157d637ae3b980c5c54c8ef2c6e4"
     },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
@@ -445,6 +439,10 @@
     "frontend/src/quickscaleSeam.keys.ts": {
       "mode": "644",
       "sha256": "ebb0e14b0e3eb04b2a55eb1c2ab964831dcb83907ddcc19da7fcbae82a4dec7a"
+    },
+    "frontend/src/quickscaleSources.css": {
+      "mode": "644",
+      "sha256": "6c51d401be3039431d93cad0ba49932dddec0486310d6c6dcfaa7477842e4a73"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -550,17 +548,13 @@
       "mode": "644",
       "sha256": "ce69993800ff581ee24bca8cf09315cf46a3075de8bf78e653e4afcee3096ee3"
     },
-    "frontend/tailwind.config.js": {
-      "mode": "644",
-      "sha256": "8c32c768c45b68a1f2df1cb9c3a69b70cc78487533a40ac9419b92b6b2113fc8"
-    },
     "frontend/tsconfig.json": {
       "mode": "644",
       "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "f658677187822a51078f405f690a313a83900ffc654ad062e2be1763e176c82e"
+      "sha256": "a5be35b323b92be81547ee67510dd660416add0e3b9ea49a4098597e312c0cd7"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -612,7 +606,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "5b87ddfd198975510794c60cea2944064f6acaa654f0ef8191b071e19429f5c1"
+      "sha256": "dc40c1ce83634c52c49cb66b5b192b3256594664f480a90e4e167fb295480632"
     },
     "templates/index.html": {
       "mode": "644",
@@ -726,7 +720,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "feab570cb8e7a56720cc6f74e31eb7a8e80c029de02f4d35008e85bef7181723"
+      "sha256": "a6054d16d7042943bffd5206dd904ba71a655901ae23b194cbeb948a7fa38fa7"
     },
     "Makefile": {
       "mode": "644",
@@ -754,11 +748,11 @@
     },
     "frontend/.prettierrc": {
       "mode": "644",
-      "sha256": "a95f967be8df69f743af8ed207ca4fd5b0a8b55578efedea05e0a12ce3d2a5d0"
+      "sha256": "bc122be18a4ef3ef7fbd855265fc7eaf1b0b0f0011399854807a457912f8910a"
     },
     "frontend/components.json": {
       "mode": "644",
-      "sha256": "9766ddc53e447165b4e8f8ae98883f4bfc5119501f84ab38bea8f4b216051f65"
+      "sha256": "40ae7e0306e52e38bf99373f31512e2a5ad29615c95f537677db1d339174de63"
     },
     "frontend/design/brand/README.md": {
       "mode": "644",
@@ -768,13 +762,9 @@
       "mode": "644",
       "sha256": "c88b54694d8a1cf63ff9133eb5d3566a1ef8fbe02ac4666c7b9f4a4ab610a3ec"
     },
-    "frontend/design/tailwind.preset.js": {
-      "mode": "644",
-      "sha256": "cb5c72ff6daa003c5c72900ab072c1af7d000b96303dc4f684bad5f87b5c6774"
-    },
     "frontend/design/tokens.css": {
       "mode": "644",
-      "sha256": "c3a2108ff50fcd8f53ae2121389bbdb21ed44fe754d0932d039692a3675dfa70"
+      "sha256": "5518c1d0c5b7fea2613fc520e8a60b87032a0860d9aff2f056f669436ec342b2"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
@@ -790,7 +780,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "1b6adba23f5b63f3fcfe5454520f0c4f889d40d4da19a05b7fb915c882d7f66e"
+      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -798,15 +788,11 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "a19054741a005064f192a2b15c67218f60d77d1cf85b8f0bd4f41a340f70bd55"
+      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
       "sha256": "56b78810336cf5f5fc4fa928f09f220974d1e302a658d55235df133650156f75"
-    },
-    "frontend/postcss.config.js": {
-      "mode": "644",
-      "sha256": "190c877db466995bf1482f4a16abd06e04a89ede3119341e2a86ff96e1737b27"
     },
     "frontend/public/favicon.svg": {
       "mode": "644",
@@ -926,7 +912,7 @@
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "7b1756ef2c94f8fd0f31c5ac5cc8bf9e1ea5239e4d06c18cab03d7b178132cdb"
+      "sha256": "7130cdf1ceb329b38eff7d4ac7b31760d5df157d637ae3b980c5c54c8ef2c6e4"
     },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
@@ -1027,6 +1013,10 @@
     "frontend/src/quickscaleSeam.keys.ts": {
       "mode": "644",
       "sha256": "ebb0e14b0e3eb04b2a55eb1c2ab964831dcb83907ddcc19da7fcbae82a4dec7a"
+    },
+    "frontend/src/quickscaleSources.css": {
+      "mode": "644",
+      "sha256": "6c51d401be3039431d93cad0ba49932dddec0486310d6c6dcfaa7477842e4a73"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1132,17 +1122,13 @@
       "mode": "644",
       "sha256": "ce69993800ff581ee24bca8cf09315cf46a3075de8bf78e653e4afcee3096ee3"
     },
-    "frontend/tailwind.config.js": {
-      "mode": "644",
-      "sha256": "8c32c768c45b68a1f2df1cb9c3a69b70cc78487533a40ac9419b92b6b2113fc8"
-    },
     "frontend/tsconfig.json": {
       "mode": "644",
       "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "f658677187822a51078f405f690a313a83900ffc654ad062e2be1763e176c82e"
+      "sha256": "a5be35b323b92be81547ee67510dd660416add0e3b9ea49a4098597e312c0cd7"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -1194,7 +1180,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "5b87ddfd198975510794c60cea2944064f6acaa654f0ef8191b071e19429f5c1"
+      "sha256": "dc40c1ce83634c52c49cb66b5b192b3256594664f480a90e4e167fb295480632"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1308,7 +1294,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "feab570cb8e7a56720cc6f74e31eb7a8e80c029de02f4d35008e85bef7181723"
+      "sha256": "a6054d16d7042943bffd5206dd904ba71a655901ae23b194cbeb948a7fa38fa7"
     },
     "Makefile": {
       "mode": "644",
@@ -1336,11 +1322,11 @@
     },
     "frontend/.prettierrc": {
       "mode": "644",
-      "sha256": "a95f967be8df69f743af8ed207ca4fd5b0a8b55578efedea05e0a12ce3d2a5d0"
+      "sha256": "bc122be18a4ef3ef7fbd855265fc7eaf1b0b0f0011399854807a457912f8910a"
     },
     "frontend/components.json": {
       "mode": "644",
-      "sha256": "9766ddc53e447165b4e8f8ae98883f4bfc5119501f84ab38bea8f4b216051f65"
+      "sha256": "40ae7e0306e52e38bf99373f31512e2a5ad29615c95f537677db1d339174de63"
     },
     "frontend/design/brand/README.md": {
       "mode": "644",
@@ -1350,13 +1336,9 @@
       "mode": "644",
       "sha256": "c88b54694d8a1cf63ff9133eb5d3566a1ef8fbe02ac4666c7b9f4a4ab610a3ec"
     },
-    "frontend/design/tailwind.preset.js": {
-      "mode": "644",
-      "sha256": "cb5c72ff6daa003c5c72900ab072c1af7d000b96303dc4f684bad5f87b5c6774"
-    },
     "frontend/design/tokens.css": {
       "mode": "644",
-      "sha256": "c3a2108ff50fcd8f53ae2121389bbdb21ed44fe754d0932d039692a3675dfa70"
+      "sha256": "5518c1d0c5b7fea2613fc520e8a60b87032a0860d9aff2f056f669436ec342b2"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
@@ -1372,7 +1354,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "1b6adba23f5b63f3fcfe5454520f0c4f889d40d4da19a05b7fb915c882d7f66e"
+      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -1380,15 +1362,11 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "a19054741a005064f192a2b15c67218f60d77d1cf85b8f0bd4f41a340f70bd55"
+      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
       "sha256": "56b78810336cf5f5fc4fa928f09f220974d1e302a658d55235df133650156f75"
-    },
-    "frontend/postcss.config.js": {
-      "mode": "644",
-      "sha256": "190c877db466995bf1482f4a16abd06e04a89ede3119341e2a86ff96e1737b27"
     },
     "frontend/public/favicon.svg": {
       "mode": "644",
@@ -1508,7 +1486,7 @@
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "7b1756ef2c94f8fd0f31c5ac5cc8bf9e1ea5239e4d06c18cab03d7b178132cdb"
+      "sha256": "7130cdf1ceb329b38eff7d4ac7b31760d5df157d637ae3b980c5c54c8ef2c6e4"
     },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
@@ -1609,6 +1587,10 @@
     "frontend/src/quickscaleSeam.keys.ts": {
       "mode": "644",
       "sha256": "ebb0e14b0e3eb04b2a55eb1c2ab964831dcb83907ddcc19da7fcbae82a4dec7a"
+    },
+    "frontend/src/quickscaleSources.css": {
+      "mode": "644",
+      "sha256": "b0afb2af7b2612f503144706d52e9be50521653d7dd71cd58d61ad18dc94a91c"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1714,17 +1696,13 @@
       "mode": "644",
       "sha256": "ce69993800ff581ee24bca8cf09315cf46a3075de8bf78e653e4afcee3096ee3"
     },
-    "frontend/tailwind.config.js": {
-      "mode": "644",
-      "sha256": "8c32c768c45b68a1f2df1cb9c3a69b70cc78487533a40ac9419b92b6b2113fc8"
-    },
     "frontend/tsconfig.json": {
       "mode": "644",
       "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "f658677187822a51078f405f690a313a83900ffc654ad062e2be1763e176c82e"
+      "sha256": "a5be35b323b92be81547ee67510dd660416add0e3b9ea49a4098597e312c0cd7"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -1776,7 +1754,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "5b87ddfd198975510794c60cea2944064f6acaa654f0ef8191b071e19429f5c1"
+      "sha256": "dc40c1ce83634c52c49cb66b5b192b3256594664f480a90e4e167fb295480632"
     },
     "templates/index.html": {
       "mode": "644",

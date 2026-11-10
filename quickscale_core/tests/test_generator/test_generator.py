@@ -1032,9 +1032,9 @@ class TestSa90MappingDrivenGeneration:
         assert "frontend/src/main.tsx" in react_map
         assert "frontend/package.json" in react_map
 
-        # Project-owned design layer (SA214 slice d)
+        # Project-owned design layer (SA214 slice d, Tailwind 4 in SA365)
         assert "frontend/design/tokens.css" in react_map
-        assert "frontend/design/tailwind.preset.js" in react_map
+        assert "frontend/design/tailwind.preset.js" not in react_map
         assert "frontend/design/fonts/README.md" in react_map
         assert "frontend/design/brand/README.md" in react_map
 
@@ -1061,6 +1061,10 @@ class TestSa90MappingDrivenGeneration:
         from quickscale_core.generator.operations_page import (
             OPERATIONS_PAGE_RELATIVE_PATH,
         )
+        from quickscale_core.generator.tailwind_sources import (
+            TAILWIND_SOURCES_RELATIVE_PATH,
+            render_tailwind_sources,
+        )
         from quickscale_core.project_state_hashes import DEFAULT_MANAGED_PROJECT_PATHS
         from quickscale_core.runtime.seam import (
             SEAM_DECLARATION_RELATIVE_PATH,
@@ -1079,12 +1083,14 @@ class TestSa90MappingDrivenGeneration:
         assert SEAM_HOOKS_RELATIVE_PATH in mapping
         assert CI_ENVIRONMENT_RELATIVE_PATH in mapping
         assert OPERATIONS_PAGE_RELATIVE_PATH in mapping
+        assert TAILWIND_SOURCES_RELATIVE_PATH in mapping
         assert DEFAULT_MANAGED_PROJECT_PATHS == (
             SEAM_DECLARATION_RELATIVE_PATH,
             SEAM_KEY_MANIFEST_RELATIVE_PATH,
             SEAM_HOOKS_RELATIVE_PATH,
             CI_ENVIRONMENT_RELATIVE_PATH,
             OPERATIONS_PAGE_RELATIVE_PATH,
+            TAILWIND_SOURCES_RELATIVE_PATH,
         )
 
         gen = ProjectGenerator(theme="showcase_react")
@@ -1097,6 +1103,29 @@ class TestSa90MappingDrivenGeneration:
         assert emitted_manifest.read_text() == render_seam_key_manifest()
         emitted_hooks = output / SEAM_HOOKS_RELATIVE_PATH
         assert emitted_hooks.read_text() == render_seam_hooks()
+        emitted_sources = output / TAILWIND_SOURCES_RELATIVE_PATH
+        assert emitted_sources.read_text() == render_tailwind_sources(None)
+
+    def test_managed_tailwind_sources_list_selected_modules(
+        self, tmp_path: Path
+    ) -> None:
+        """The managed ``@source`` list names the selected embedded modules (SA365)."""
+        from quickscale_core.generator.tailwind_sources import (
+            TAILWIND_SOURCES_RELATIVE_PATH,
+            render_tailwind_sources,
+        )
+
+        gen = ProjectGenerator(
+            theme="showcase_react", selected_modules=["crm", "blog", "blog"]
+        )
+        output = tmp_path / "tailwind_sources"
+        gen.generate("validname", output)
+
+        emitted = (output / TAILWIND_SOURCES_RELATIVE_PATH).read_text()
+        assert emitted == render_tailwind_sources(["blog", "crm"])
+        assert '@source "../../modules/blog";' in emitted
+        assert '@source "../../modules/crm";' in emitted
+        assert emitted.count('@source "../../modules/') == 2
 
     def test_managed_ci_environment_file_is_emitted_verbatim(
         self, tmp_path: Path

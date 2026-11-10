@@ -83,10 +83,9 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA364 | Move crm, forms and orgs logic into services | 2 | — | Required |
-| SA365 | Tailwind 4, `oklch()` tokens and generated template scanning | 1 | — | Required |
-| SA367 | Kit component classes on the tokens | 1 | SA365 | Required |
+| SA367 | Kit component classes on the tokens | 1 | — | Required |
 | SA369 | Decompose the `qs` naming migration into contained slices | 3 | — | Required |
-| SA370 | Verify and document the combined release | 1 | SA364, SA365, SA367, SA369 | Required |
+| SA370 | Verify and document the combined release | 1 | SA364, SA367, SA369 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -95,10 +94,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          N                O                   P
-Track 1: ✓SA363 ─► SA365 ─► SA367 ─► SA370 (release close)
+Track 1: ✓SA363 ─► ✓SA365 ─► SA367 ─► SA370 (release close)
 Track 2: SA364 (a) ✓ ─► SA364 (b) ─► SA364 (c)
 Track 3:                  SA369
-Next ready work: SA365 (Track 1), SA364 (b) (Track 2) and SA369 (Track 3), in parallel
+Next ready work: SA367 (Track 1), SA364 (b) (Track 2) and SA369 (Track 3), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -112,7 +111,7 @@ Mark landed tasks with ✓.
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓ SA363 → SA365 → SA367 → SA370 | SA370 ← all tickets | — | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
+| 1 | ✓ SA363 → ✓ SA365 → SA367 → SA370 | SA370 ← all tickets | — | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
 | 2 | ✓ SA364 (a) → (b) → (c) | — | — | crm, forms, orgs module services, views and serializers |
 | 3 | SA369 | — | SA370 | Writes only its slice plan |
 
@@ -120,7 +119,7 @@ Mark landed tasks with ✓.
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA365 | yes: SA363 met | yes | Tailwind 4 build, `@source` scanning and converted tokens verified | after review, serialized queue | — |
+| 1 | SA367 | yes: SA365 met | yes | kit classes emitted, managed file guarded and stamped | after review, serialized queue | — |
 | 2 | SA364 (b) | yes: SA364 (a) complete | yes | module and API tests unchanged | after review, serialized queue | — |
 | 3 | SA369 | yes: SA363 met | yes | reviewed slice plan | — | — |
 
@@ -141,13 +140,13 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA364 (a) | binding rule gap: crm serializers hold logic | 2-full | 2 | — | N |
 | SA364 (b) | binding rule gap: forms views hold logic | 2-full | 2 | SA364 (a) | O |
 | SA364 (c) | binding rule gap: orgs views hold logic | 2-full | 2 | SA364 (b) | P |
-| SA365 | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | — | O |
+| SA365 ✓ | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | — | O |
 | SA367 | design system step 3: component classes | 2-full | 1 | SA365 | P |
 | SA369 | design system step 0: naming migration decomposition | 2-full | 3 | — | O |
 | SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA364, SA365, SA367, SA369 | P |
 
-SA364 (services) is independent of the kit chain. SA363 (closed) set the widget pattern SA365 and SA367
-build on; decision batches D1 (P1–P5, P16–P21) and D2 (P6–P10, htmx rulebook) are recorded in the plan doc. SA369 can
+SA364 (services) is independent of the kit chain. SA365 (closed) supplies the Tailwind 4 build SA367
+builds on; decision batches D1 (P1–P5, P16–P21) and D2 (P6–P10, htmx rulebook) are recorded in the plan doc. SA369 can
 start now that the spike met its exit bar. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -187,18 +186,7 @@ a finding closes after its last slice, not its first.
 
 - [x] **SA363 — Spike the own UI kit widgets against shadcn.**
 
-- [ ] **SA365 — Move the theme to Tailwind 4 with generated template scanning. Tier 2-full.**
-  **Scope:** step 2 of the plan doc: `tailwind.preset.js` becomes CSS `@theme`; `tokens.css` values
-  convert from HSL triplets to `oklch()` mapped through `@theme inline`; the generator writes an
-  `@source` list for project `templates/`, each embedded `modules/<name>/` and `src/islands/`
-  (embedded modules only, proposal P2). The SPA keeps building unchanged.
-  **Files:** `themes/showcase_react/` package, preset, tokens, CSS entry and Vite config templates;
-  the generator code that renders them.
-  **Acceptance:** a generated project builds with Tailwind 4; a utility written only in a project or
-  embedded-module template is emitted; the SPA renders with the converted tokens; vintage gate
-  assessed, with adoption guidance for existing projects (`frontend/design/` is project-owned).
-  **Dependencies:** none.
-  why → design system step 2
+- [x] **SA365 — Move the theme to Tailwind 4 with generated template scanning.**
 
 - [ ] **SA367 — Write the kit component classes. Tier 2-full.**
   **Scope:** step 3 of the plan doc: one component class file in `@layer components` on the tokens,

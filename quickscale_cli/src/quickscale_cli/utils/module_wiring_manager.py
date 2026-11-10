@@ -33,6 +33,10 @@ from quickscale_core.generator.project_blocks import (
     render_project_block_content,
     sync_project_block_regions,
 )
+from quickscale_core.generator.tailwind_sources import (
+    TAILWIND_SOURCES_RELATIVE_PATH,
+    render_tailwind_sources,
+)
 from quickscale_core.manifest.entry_point import (
     MANAGED_ADAPTER_ORIGINS,
     MANIFEST_ADAPTER_REGISTRY,
@@ -357,6 +361,20 @@ def _write_operations_page(project_path: Path, content: str) -> None:
     target_path.write_text(content)
 
 
+def _write_tailwind_sources(project_path: Path, module_names: list[str]) -> None:
+    """Write the managed Tailwind 4 ``@source`` list (SA365).
+
+    The list names the project's ``templates/``, every embedded
+    ``modules/<name>/`` folder, and ``src/islands/`` so Tailwind emits a
+    utility written only in a Django template.  Apply, embed, update, and
+    remove all regenerate it from the embedded module set alongside the
+    managed wiring files.
+    """
+    target_path = project_path / TAILWIND_SOURCES_RELATIVE_PATH
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(render_tailwind_sources(module_names))
+
+
 def _write_wiring_files(
     project_path: Path,
     package_name: str,
@@ -373,6 +391,7 @@ def _write_wiring_files(
     try:
         write_managed_wiring(package_dir, specs)
         _write_seam_files(project_path)
+        _write_tailwind_sources(project_path, sorted(specs))
         _write_ci_environment(project_path, ci_entries)
         _seed_local_environment(project_path, ci_entries)
         _write_operations_page(project_path, operations_page)

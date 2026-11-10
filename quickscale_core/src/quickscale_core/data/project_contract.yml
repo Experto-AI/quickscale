@@ -383,6 +383,9 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current showcase_react CrmPage.tsx copy and the CRM dashboard template: the workspace text and the dashboard link describe organization-role access (viewers read, members write) instead of a staff-only dashboard; Django admin remains staff-gated."
 
+  # Historical arrangement.  A current adopter applies this step first when
+  # it is outstanding, then `sa365-tailwind4-theme`, which replaces the
+  # preset/config arrangement with the Tailwind 4 CSS entry.
   - id: sa214-design-layer
     class: manual
     content_check:
@@ -902,3 +905,23 @@ steps:
     title: "Adopt the purge-authority restore preflight"
     adoption_steps:
       - "Update the QuickScale dependency to this release: a destructive database restore or a media sync reads the independent `.quickscale/backups/purge-authority/` journal, its legacy records, and the live organization tombstones before the first destructive step, and refuses a recovery point at or before a completed purge, a pending or provisional intent, an unreadable or missing authority, or a live purge record with no independent history; a media sync also requires a durable file-effects completion before the recovery point, the first capture creates the store only when no recovery point is retained, so a lost store stays a refusal, and a pending attempt superseded by a later terminal is reconciled by it; the refusal names the affected `org/<organization-hex>/` prefixes and discovered `DELETE_FILE` obligations and runs no replay. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a project that restores a snapshot captured before a completed purge now receives a refusal instead of resurrecting the purged rows or media."
+
+  - id: sa365-tailwind4-theme
+    class: manual
+    content_check:
+      targets:
+        - path: "frontend/src/index.css"
+          contains: "quickscaleSources.css"
+        - path: "frontend/package.json"
+          contains: "\"@tailwindcss/vite\""
+        - path: "frontend/design/tokens.css"
+          contains: "@theme inline"
+        - path: "frontend/vite.config.ts"
+          contains: "tailwindcss()"
+    minimum: "0.90.0"
+    title: "Adopt the Tailwind 4 theme and generated template scanning"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/design/tokens.css: it is the Tailwind 4 entry (`@import \"tailwindcss\";`, the `@theme inline` mapping, and `oklch()` `:root`/`.dark` custom properties). Remove `frontend/design/tailwind.preset.js`, `frontend/tailwind.config.js`, and `frontend/postcss.config.js`; upgrade `frontend/package.json`'s `tailwindcss` dependency to `^4.3.5`, add `@tailwindcss/vite`, and add its plugin to `frontend/vite.config.ts`; then run `pnpm install` and `pnpm build`."
+      - "Compare and adopt the current Dockerfile frontend-builder stage: install the frontend dependencies with WORKDIR `/app/frontend` (so Corepack reads the pinned `packageManager`), then `COPY . /app` the whole project context before `pnpm run build` so the managed `@source` paths for `templates/` and each embedded `modules/<name>/` exist in the image build. A stage that keeps `COPY frontend .` omits utilities written only in those templates from the deployed stylesheet."
+      - "Convert every token consumer from `hsl(var(--token))` to `var(--token)` and every alpha use (`hsl(var(--token) / 0.12)`) to `color-mix(in oklab, var(--token) 12%, transparent)`: the theme shell in `templates/base.html` and each module stylesheet. Run `quickscale update` (or `quickscale apply` when modules are not embedded) so the embedded modules carry the converted stylesheets."
+      - "Reduce `frontend/src/index.css` to `@import \"../design/tokens.css\";` followed by `@import \"./quickscaleSources.css\";`. The managed source list is regenerated from the embedded module set by `quickscale apply`/`update`, so Tailwind emits a utility written only in a project or embedded-module template; a project that keeps its earlier `index.css` keeps the previous hand-written module styles but does not scan template utilities."

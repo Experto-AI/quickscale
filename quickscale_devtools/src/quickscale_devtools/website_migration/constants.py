@@ -2,6 +2,7 @@
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
+from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
 from quickscale_core.runtime.seam import (
     SEAM_DECLARATION_RELATIVE_PATH,
     SEAM_HOOKS_RELATIVE_PATH,
@@ -183,15 +184,16 @@ FRESH_FIRST_PROTECTED_PACKAGE_FILES = (
 
 # Recipient-managed files the fresh-first path preserves without donor
 # overwrite.  ``railway.json`` carries deploy configuration; the theme's
-# managed seam declaration, key manifest, and module hooks, plus the managed
-# CI environment file and operations page, are regenerated in the recipient
-# by ``quickscale apply``/``quickscale update``, so donor content never
-# belongs over them.
+# managed seam declaration, key manifest, and module hooks, the managed
+# Tailwind source list, the managed CI environment file, and the operations
+# page are regenerated in the recipient by ``quickscale apply``/
+# ``quickscale update``, so donor content never belongs over them.
 FRESH_FIRST_PROTECTED_ROOT_FILES = (
     "railway.json",
     SEAM_DECLARATION_RELATIVE_PATH,
     SEAM_KEY_MANIFEST_RELATIVE_PATH,
     SEAM_HOOKS_RELATIVE_PATH,
+    TAILWIND_SOURCES_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
 )
@@ -310,13 +312,12 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "tests/test_tenant_isolation.py",
     # ---- Frontend root configs (user-owned after generation) ----
     # Generated once, user-editable, and not migration targets.  The
-    # frontend build configs (vite, tsconfig, eslint, postcss) are kept
-    # exactly as the fresh scaffold emitted them.  The design layer is listed
-    # below with its own never-overwritten guarantee.
+    # frontend build configs (vite, tsconfig, eslint) are kept exactly as the
+    # fresh scaffold emitted them.  The design layer is listed below with its
+    # own never-overwritten guarantee.
     "frontend/vite.config.ts",
     "frontend/tsconfig.json",
     "frontend/eslint.config.js",
-    "frontend/postcss.config.js",
     "frontend/pnpm-workspace.yaml",
     "frontend/pnpm-lock.yaml",
     "frontend/.prettierignore",
@@ -324,11 +325,10 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/vitest.config.ts",
     "frontend/playwright.config.ts",
     "frontend/components.json",
-    "frontend/tailwind.config.js",
     "frontend/index.html",
     "frontend/public/favicon.svg",
     # ---- Project-owned design layer (never overwritten) ----
-    # One folder holding the tokens stylesheet, the Tailwind preset, fonts,
+    # One folder holding the Tailwind 4 entry and token stylesheet, fonts,
     # and brand assets.  No upgrade or ``quickscale apply`` ever replaces or
     # merges these files; the website-migration tool copies the donor's design
     # into them once, and the project edits them freely afterwards.

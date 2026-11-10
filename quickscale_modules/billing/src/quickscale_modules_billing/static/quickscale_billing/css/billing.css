@@ -8,7 +8,7 @@
 }
 
 .billing-content {
-    color: hsl(var(--foreground));
+    color: var(--foreground);
 }
 
 .billing-content a {
@@ -31,11 +31,11 @@
 .billing-pricing__group,
 .billing-pricing__empty-state,
 .billing-content .status-card {
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 0.75rem);
-    background: hsl(var(--card));
-    color: hsl(var(--card-foreground));
-    box-shadow: 0 1.5rem 3.75rem hsl(var(--foreground) / 0.1);
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: 0 1.5rem 3.75rem color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 .billing-pricing__hero {
@@ -43,13 +43,13 @@
     gap: 1rem;
     padding: clamp(1.5rem, 3vw, 2.5rem);
     margin-bottom: 2rem;
-    background: hsl(var(--secondary));
+    background: var(--secondary);
 }
 
 .billing-pricing__eyebrow,
 .billing-content .eyebrow {
     margin: 0;
-    color: hsl(var(--primary));
+    color: var(--primary);
     font-size: 0.82rem;
     font-weight: 700;
     letter-spacing: 0.14em;
@@ -76,7 +76,7 @@
 .billing-content .transaction-description,
 .billing-content .status-card p {
     margin: 0;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     line-height: 1.65;
 }
 
@@ -93,8 +93,8 @@
     width: fit-content;
     padding: 0.55rem 0.9rem;
     border-radius: 999px;
-    background: hsl(var(--primary) / 0.12);
-    color: hsl(var(--primary));
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    color: var(--primary);
     font-weight: 600;
 }
 
@@ -145,9 +145,9 @@
     display: grid;
     gap: 0.85rem;
     padding: 1.35rem;
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 0.25rem);
-    background: hsl(var(--background));
+    background: var(--background);
 }
 
 .billing-pricing__card h3 {
@@ -192,14 +192,14 @@
 
 .billing-content .billing-pricing__button--primary,
 .billing-content .button-primary {
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
+    background: var(--primary);
+    color: var(--primary-foreground);
 }
 
 .billing-content .button-secondary {
-    border-color: hsl(var(--border));
-    background: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
+    border-color: var(--border);
+    background: var(--secondary);
+    color: var(--secondary-foreground);
 }
 
 .billing-pricing__button:hover,
@@ -213,15 +213,15 @@
 .billing-pricing__footer {
     margin-top: 1.75rem;
     padding: 1.2rem 1.35rem;
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 0.25rem);
-    background: hsl(var(--muted));
+    background: var(--muted);
 }
 
 .billing-pricing__footer a,
 .billing-content .inline-link,
 .billing-content .balance-caption {
-    color: hsl(var(--primary));
+    color: var(--primary);
     font-weight: 700;
 }
 
@@ -262,8 +262,8 @@
 .billing-content .status-badge-trialing,
 .billing-content .type-plan,
 .billing-content .type-purchase {
-    background: hsl(var(--primary) / 0.12);
-    color: hsl(var(--primary));
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    color: var(--primary);
 }
 
 .billing-content .status-badge-past_due,
@@ -271,25 +271,25 @@
 .billing-content .status-badge-paused,
 .billing-content .type-usage,
 .billing-content .type-adjustment {
-    background: hsl(var(--accent));
-    color: hsl(var(--accent-foreground));
+    background: var(--accent);
+    color: var(--accent-foreground);
 }
 
 .billing-content .status-badge-canceled,
 .billing-content .status-badge-incomplete,
 .billing-content .status-badge-incomplete_expired,
 .billing-content .type-refund {
-    background: hsl(var(--destructive) / 0.12);
-    color: hsl(var(--destructive));
+    background: color-mix(in oklab, var(--destructive) 12%, transparent);
+    color: var(--destructive);
 }
 
 .billing-content .status-badge-none {
-    background: hsl(var(--muted));
-    color: hsl(var(--muted-foreground));
+    background: var(--muted);
+    color: var(--muted-foreground);
 }
 
 .billing-content .detail-label {
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 0.8rem;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -314,14 +314,14 @@
 .billing-content th,
 .billing-content td {
     padding: 0.95rem 0.85rem;
-    border-top: 1px solid hsl(var(--border));
+    border-top: 1px solid var(--border);
     text-align: left;
     vertical-align: top;
 }
 
 .billing-content th {
     border-top: none;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 0.8rem;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -335,7 +335,7 @@
 }
 
 .billing-content .empty-row {
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     text-align: center;
 }
 
@@ -358,15 +358,15 @@
     height: 4rem;
     margin-bottom: 1rem;
     border-radius: 999px;
-    background: hsl(var(--primary) / 0.12);
-    color: hsl(var(--primary));
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    color: var(--primary);
     font-weight: 800;
 }
 
 .billing-content [data-subscription-status="cancel"] .status-icon,
 .billing-content [data-purchase-status="cancel"] .status-icon {
-    background: hsl(var(--accent));
-    color: hsl(var(--accent-foreground));
+    background: var(--accent);
+    color: var(--accent-foreground);
 }
 
 .billing-content .status-card h1 {

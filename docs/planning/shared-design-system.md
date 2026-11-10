@@ -63,7 +63,7 @@ that every component exists only once as code.
 - Everything else was open, including the router and the component library.
 
 Theme facts that matter (from `themes/showcase_react/package.json.j2`): `react-router-dom` 7 in
-library (SPA) mode, `tailwindcss` 3.4, Vite 8. Python is 3.14.
+library (SPA) mode, `tailwindcss` 4.3 through `@tailwindcss/vite`, Vite 8. Python is 3.14.
 
 ## 3. Current state
 
@@ -71,7 +71,7 @@ What is already shared:
 
 - `themes/showcase_react/templates/base.html.j2:24-26` loads the SPA's compiled `index.css`, so
   the design tokens (`--background`, `--primary`, `--card`, `--radius`, …) from
-  `design/tokens.css` and `design/tailwind.preset.js` reach Django pages.
+  `design/tokens.css` reach Django pages.
 - Module CSS uses those variables (e.g. `blog.css` uses `var(--radius)`).
 - **Head and crawler summary (SA241 Decision 2).** For the public listing catalog and detail
   pages, Django already fills the SPA document's title, description, canonical, Open Graph, and a
@@ -92,9 +92,9 @@ What is duplicated:
   not shadcn's Card, Button, Badge, or Pagination.
 - **Hand-written module CSS**, about 1,100 lines in total: `auth.css` 366, `billing.css` 399,
   `crm.css` 115, `listings.css` 113, `blog.css` 109.
-- **Tailwind cannot be used in templates.** `tailwind.config.js` scans only `./index.html` and
-  `./src/**/*.{js,ts,jsx,tsx}`, so any Tailwind class written in a Django template is purged from
-  `index.css`. That pushes templates toward hand-written CSS.
+- **Tailwind in templates (resolved by step 2, SA365).** The theme now builds with Tailwind 4,
+  and the managed `frontend/src/quickscaleSources.css` lists `templates/`, each embedded
+  `modules/<name>/`, and `src/islands/`, so a utility written in a Django template is emitted.
 
 Root cause: shadcn components exist **only as React code**, and templates have no shared
 component layer of their own. Django templates can share the tokens but not the components.
@@ -639,7 +639,9 @@ then 15 after the release (round 11).
     check in `scripts/module_conventions/` against module CSS, direct kit class names in module
     templates, and a missing `ui_contract` declaration (section 8).
 15. **Downstream adoption.** experto-ai-web first (smallest), then bap-web (search, gallery, then
-    the contact questionnaire), including their logged-in screens.
+    the contact questionnaire), including their logged-in screens. The website-migration tool
+    refuses a donor design source that predates Tailwind 4 until the donor adopts step 2;
+    converting donor designs automatically belongs to this step.
 
 ## 6. Status: what the base solves
 

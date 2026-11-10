@@ -247,9 +247,10 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
         "runtime-role-contract",
     } <= set(steps)
     for step in steps.values():
-        assert step.minimum == "0.89.0"
+        assert step.minimum in {"0.89.0", "0.90.0"}
         assert step.title
         assert step.manual_adoption_steps
+    assert steps["sa365-tailwind4-theme"].minimum == "0.90.0"
 
     runtime_role = " ".join(steps["runtime-role-contract"].manual_adoption_steps)
     assert "settings/production.py" in runtime_role
@@ -482,7 +483,7 @@ def test_update_records_adoption_after_module_mutations(
     assert all("update-journal.yml" in line for line in observed["orgs"].splitlines())
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
     status_after = subprocess.run(
         ["git", "status", "--porcelain"],
@@ -704,7 +705,7 @@ def test_update_confirm_contract_adoption_records_and_proceeds(
     assert update_module.call_count == 1
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -738,7 +739,7 @@ def test_executed_apply_records_adoption_under_its_own_lock(
     assert execute_locked.call_count == 1
     reloaded = ProjectStateManager(tmp_path).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -827,9 +828,9 @@ def test_record_contract_adoption_is_idempotent(tmp_path: Path) -> None:
     recorded = record_contract_adoption(state, project)
     recorded_again = record_contract_adoption(state, project)
 
-    assert recorded == "0.89.0"
-    assert recorded_again == "0.89.0"
-    assert state.project.project_contract == "0.89.0"
+    assert recorded == "0.90.0"
+    assert recorded_again == "0.90.0"
+    assert state.project.project_contract == "0.90.0"
     assert state.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -1106,7 +1107,7 @@ def test_record_contract_adoption_keeps_consolidated_state_authoritative(
 
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
     assert reloaded.managed_files == {}
 
 
@@ -1413,7 +1414,7 @@ def test_apply_confirm_contract_adoption_regenerates_then_records_without_config
     regenerate.assert_called_once_with(context, ["orgs"])
     reloaded = ProjectStateManager(tmp_path).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -2200,7 +2201,7 @@ def test_plain_apply_records_all_verified_steps_without_a_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
 
 
 def _manual_pair() -> tuple[ProjectContractStep, ProjectContractStep]:
@@ -2538,7 +2539,7 @@ def test_apply_adopts_managed_steps_without_a_confirmation_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
     assert reloaded.managed_regions
     assert detect_managed_region_drift(project, reloaded.managed_regions) == []
     assert "Recorded generated-project contract steps" in result.output
@@ -2704,7 +2705,7 @@ def test_update_records_mechanical_adoption_without_a_confirmation_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
-    assert reloaded.project.project_contract == "0.89.0"
+    assert reloaded.project.project_contract == "0.90.0"
 
 
 def test_region_step_without_markers_stays_blocking(tmp_path: Path) -> None:

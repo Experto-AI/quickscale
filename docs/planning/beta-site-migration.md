@@ -39,8 +39,10 @@ releases — `>=0.88.0,<0.91.0` at 0.90.0. The declaration lives in
 `quickscale_devtools/src/quickscale_devtools/website_migration/source_versions.py`, and
 `make check-website-migration-smoke` generates a donor at every declared release and runs a
 fresh-first execution against a current recipient: older releases from their release tags, the
-running release from the checked-out generator. Projects older than the window, such as
-`bap-web`, use the prompt-driven port instead. Each release bump extends the declaration, drops
+running release from the checked-out generator. A donor whose design source predates Tailwind 4
+is generated and then refused before mutation with the design-layer adoption step; adopt that
+step in the donor before migrating. Projects older than the window, such as `bap-web`, use the
+prompt-driven port instead. Each release bump extends the declaration, drops
 the oldest minor, and lets the smoke gate prove the new release before it ships.
 
 ## Working documents

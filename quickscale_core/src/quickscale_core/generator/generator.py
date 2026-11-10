@@ -572,6 +572,13 @@ class ProjectGenerator:
             render_operations_page,
         )
 
+        # The managed Tailwind source list (SA365) names the project and
+        # embedded-module template roots; ``apply``/``update``/``remove``
+        # regenerate the same content from the embedded module set.
+        from quickscale_core.generator.tailwind_sources import (
+            render_tailwind_sources,
+        )
+
         # The generated project's user-owned root files carry module-declared
         # managed regions (SA320); render the same content the CLI recomputes.
         from quickscale_core.generator.project_blocks import (
@@ -621,6 +628,9 @@ class ProjectGenerator:
             # Managed operations page (SA286): the module-owned operations
             # text the user-owned OPERATIONS.md links once.
             "operations_page": render_operations_page(self.selected_modules),
+            # Managed Tailwind 4 @source list (SA365): project templates, each
+            # selected module's embedded folder, and project islands.
+            "tailwind_sources": render_tailwind_sources(self.selected_modules),
             # Managed regions in the user-owned Makefile, CI workflow, and
             # Compose file (SA320): each module's declared project blocks.
             "module_make": project_blocks.make,

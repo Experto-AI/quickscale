@@ -267,14 +267,19 @@ def _write_project(
     )
 
     # The project-owned design layer every current-release showcase_react
-    # project carries (SA214 slice d). Markers keep donor and recipient
-    # versions distinguishable so copy assertions see the port.
+    # project carries. Markers keep donor and recipient versions
+    # distinguishable so copy assertions see the port.
     design_root = root / "frontend" / "design"
     (design_root / "fonts").mkdir(parents=True, exist_ok=True)
     (design_root / "brand").mkdir(parents=True, exist_ok=True)
     (design_root / "tokens.css").write_text(
-        f"/* {marker}-design-tokens {slug} */\n:root {{ --primary: 240 5.9% 10%; }}\n"
+        f"/* {marker}-design-tokens {slug} */\n"
+        '@import "tailwindcss";\n'
+        "@theme inline { --color-primary: var(--primary); }\n"
+        ":root { --primary: oklch(0.21 0.006 285.884); }\n"
     )
+    # A donor may carry extra design-layer files; the Tailwind 4 entry is what
+    # the migration validates, and the port still copies the rest.
     (design_root / "tailwind.preset.js").write_text(
         f"// {marker}-design-preset {slug}\nexport default {{}};\n"
     )

@@ -407,6 +407,37 @@ def _legacy_config_module_references(config_text: str) -> tuple[str, ...]:
     return _relative_module_references(config_text)
 
 
+#: Markers that identify a Tailwind 4 design entry.  The generated theme's
+#: ``frontend/design/tokens.css`` carries both; a Tailwind 3 entry carries the
+#: old ``@tailwind`` directives and an HSL-triplet ``:root`` block.
+_TAILWIND4_DESIGN_MARKERS = ('@import "tailwindcss"', "@theme")
+
+
+def _layer_entry_is_tailwind4(donor_path: Path) -> bool:
+    """Return whether the donor's design-layer entry is a Tailwind 4 stylesheet.
+
+    A donor with no design-layer entry has nothing incompatible to port (only
+    fonts/brand assets, or no design source at all), so it is not a blocker.
+    """
+    entry = donor_path / DESIGN_LAYER_RELATIVE_DIR / "tokens.css"
+    if not entry.is_file():
+        return True
+    try:
+        text = entry.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return False
+    return any(marker in text for marker in _TAILWIND4_DESIGN_MARKERS)
+
+
+def _tailwind4_adoption_failure() -> str:
+    """Return the preflight blocker for a pre-Tailwind-4 donor design."""
+    return (
+        "the donor's frontend design source predates Tailwind 4; adopt the "
+        "Tailwind 4 design-layer contract step `sa365-tailwind4-theme` before "
+        "migrating. Automatic donor-design conversion is not part of this tool yet"
+    )
+
+
 def _donor_design_failures(
     donor_path: Path, emission_paths: frozenset[str]
 ) -> tuple[str, ...]:
@@ -466,6 +497,8 @@ def _donor_design_failures(
                         label=relative,
                     )
                 )
+        if not _layer_entry_is_tailwind4(donor_path):
+            failures.append(_tailwind4_adoption_failure())
         return tuple(dict.fromkeys(failures))
 
     legacy_stylesheet = donor_path / _LEGACY_STYLESHEET_SOURCE
@@ -504,6 +537,7 @@ def _donor_design_failures(
                 "the legacy Tailwind config loads relative modules that relocation "
                 "to the design layer cannot preserve: " + ", ".join(module_references)
             )
+    failures.append(_tailwind4_adoption_failure())
     return tuple(dict.fromkeys(failures))
 
 

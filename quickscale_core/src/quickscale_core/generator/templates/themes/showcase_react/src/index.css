@@ -1,7 +1,13 @@
 /*
  * React entry stylesheet. The project's design values and Tailwind directives
- * live in the never-overwritten design layer; Vite inlines this import in
+ * live in the never-overwritten design layer; Vite inlines these imports in
  * development and in the production build, so the Django-rendered shell that
  * loads this file resolves the same tokens.
+ *
+ * `quickscaleSources.css` carries the generated `@source` list for project,
+ * embedded-module, and island templates. `quickscale apply` and
+ * `quickscale update` regenerate it from the embedded module set; do not edit
+ * it by hand.
  */
 @import "../design/tokens.css";
+@import "./quickscaleSources.css";

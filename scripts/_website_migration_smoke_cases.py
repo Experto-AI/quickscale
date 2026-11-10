@@ -27,6 +27,7 @@ from _website_migration_smoke_support import (
     _text_paths_containing,
 )
 
+import quickscale_core
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_devtools.website_migration.source_versions import (
     validate_supported_source_versions,
@@ -219,7 +220,14 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
 
 
 def _case_supported_source_versions(root: Path, environment: dict[str, str], spy_log: Path) -> None:
-    """Generate a donor at every declared source version and migrate it."""
+    """
+    Prove each declared source version: current succeeds, older adopts first.
+
+    The website-migration port requires a Tailwind 4 design entry.  Donors from
+    releases before SA365 carry a Tailwind 3 entry, so the tool must refuse them
+    before mutation with the contract step that upgrades the donor.  The
+    running release is generated from the current generator and executes.
+    """
     for version in validate_supported_source_versions():
         case_root = root / version.replace(".", "-")
         spy_log.write_text("")
@@ -227,6 +235,35 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
         recipient = _generate_project(case_root / "recipient", "beta-target")
         donor_before = _snapshot_tree(donor)
         recipient_before = _snapshot_tree(recipient)
+        label = f"source-{version}"
+
+        if version != quickscale_core.__version__:
+            report, _stdout = _run_migration(
+                donor=donor,
+                recipient=recipient,
+                report_path=case_root / "report.json",
+                environment=environment,
+                expected_exit=1,
+            )
+            _require(
+                report["status"] == "blocked",
+                f"{label} did not refuse a pre-Tailwind-4 donor design",
+            )
+            _require(
+                any(
+                    "predates Tailwind 4" in blocker and "sa365-tailwind4-theme" in blocker
+                    for blocker in report["blockers"]
+                ),
+                f"{label} blocker did not name the Tailwind 4 adoption step: {report['blockers']}",
+            )
+            _assert_non_mutating_run(
+                donor=donor,
+                recipient=recipient,
+                before_donor=donor_before,
+                before_recipient=recipient_before,
+                spy_log=spy_log,
+            )
+            continue
 
         report, _stdout = _run_migration(
             donor=donor,
@@ -234,7 +271,6 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
             report_path=case_root / "report.json",
             environment=environment,
         )
-        label = f"source-{version}"
         _assert_successful_execution(
             report,
             donor=donor,

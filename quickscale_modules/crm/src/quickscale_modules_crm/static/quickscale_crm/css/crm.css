@@ -9,15 +9,15 @@
 .crm-nav {
     margin-bottom: 1.5rem;
     padding-bottom: 0.75rem;
-    border-bottom: 1px solid hsl(var(--border));
+    border-bottom: 1px solid var(--border);
 }
 
 .crm-nav a {
     display: inline-flex;
     padding: 0.5rem 0.75rem;
     border-radius: var(--radius);
-    background: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
+    background: var(--secondary);
+    color: var(--secondary-foreground);
     font-weight: 600;
 }
 
@@ -40,13 +40,13 @@
 }
 
 .crm-content .card {
-    background: hsl(var(--card));
-    color: hsl(var(--card-foreground));
-    border: 1px solid hsl(var(--border));
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 0.25rem);
     padding: 1.5rem;
     margin-bottom: 1rem;
-    box-shadow: 0 0.75rem 2rem hsl(var(--foreground) / 0.06);
+    box-shadow: 0 0.75rem 2rem color-mix(in oklab, var(--foreground) 6%, transparent);
 }
 
 .crm-content .stats-grid {
@@ -62,12 +62,12 @@
 
 .crm-content .stat-card h3 {
     font-size: 2rem;
-    color: hsl(var(--primary));
+    color: var(--primary);
     margin-bottom: 0.25rem;
 }
 
 .crm-content .stat-card p {
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     margin-bottom: 0;
 }
 
@@ -96,11 +96,11 @@
 .crm-content td {
     padding: 0.75rem;
     text-align: left;
-    border-bottom: 1px solid hsl(var(--border));
+    border-bottom: 1px solid var(--border);
 }
 
 .crm-content th {
-    background: hsl(var(--muted));
+    background: var(--muted);
     font-weight: 600;
 }
 

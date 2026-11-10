@@ -6193,14 +6193,13 @@ class TestManagedDesignLayerApplyRegression:
 
         design_root = output_path / "frontend" / "design"
         tokens = design_root / "tokens.css"
-        preset = design_root / "tailwind.preset.js"
 
         tokens.write_text(
             tokens.read_text().replace(
-                "--primary: 240 5.9% 10%;", "--primary: 12 76% 61%;"
+                "--primary: oklch(0.21 0.006 285.884);",
+                "--primary: oklch(0.5 0.1 30);",
             )
         )
-        preset.write_text(preset.read_text() + "\n// user-owned preset marker\n")
         (design_root / "fonts" / "Brand.woff2").write_bytes(b"user-owned-font")
         (design_root / "brand" / "logo.svg").write_text("<svg>user logo</svg>\n")
 

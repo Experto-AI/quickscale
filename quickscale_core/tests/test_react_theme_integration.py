@@ -40,8 +40,8 @@ class TestReactThemeGeneration:
         assert (frontend_path / "pnpm-workspace.yaml").exists()
         assert (frontend_path / "vite.config.ts").exists()
         assert (frontend_path / "tsconfig.json").exists()
-        assert (frontend_path / "tailwind.config.js").exists()
-        assert (frontend_path / "postcss.config.js").exists()
+        assert not (frontend_path / "tailwind.config.js").exists()
+        assert not (frontend_path / "postcss.config.js").exists()
         assert (frontend_path / "components.json").exists()
         assert (frontend_path / ".prettierrc").exists()
 
@@ -50,9 +50,9 @@ class TestReactThemeGeneration:
         assert (frontend_path / "src" / "App.tsx").exists()
         assert (frontend_path / "src" / "index.css").exists()
 
-        # Project-owned design layer (SA214 slice d)
+        # Project-owned design layer (SA214 slice d, Tailwind 4 in SA365)
         assert (frontend_path / "design" / "tokens.css").exists()
-        assert (frontend_path / "design" / "tailwind.preset.js").exists()
+        assert not (frontend_path / "design" / "tailwind.preset.js").exists()
         assert (frontend_path / "design" / "fonts").is_dir()
         assert (frontend_path / "design" / "brand").is_dir()
         assert (frontend_path / "src" / "posthog-js.d.ts").exists()
@@ -255,6 +255,55 @@ class TestReactThemeGeneration:
         assert "analytics" in vite_config
         assert "'/_quickscale'" in vite_config
         assert "'/social'" in vite_config
+
+        # Tailwind 4 compiles through the Vite plugin (SA365)
+        assert "@tailwindcss/vite" in vite_config
+        assert "tailwindcss()" in vite_config
+
+    def test_react_theme_tailwind4_design_layer(self, tmp_path):
+        """The design layer is the Tailwind 4 entry with oklch tokens (SA365)."""
+        generator = ProjectGenerator(
+            theme="showcase_react", selected_modules=["blog", "crm"]
+        )
+        project_name = "react_tailwind4_test"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        frontend = output_path / "frontend"
+        tokens = (frontend / "design" / "tokens.css").read_text()
+        entry = (frontend / "src" / "index.css").read_text()
+        shell = (output_path / "templates" / "base.html").read_text()
+        sources = (frontend / "src" / "quickscaleSources.css").read_text()
+        package = json.loads((frontend / "package.json").read_text())
+
+        assert '@import "tailwindcss";' in tokens
+        assert "@theme inline" in tokens
+        assert "--color-background: var(--background);" in tokens
+        assert "oklch(" in tokens
+        assert "hsl(var(" not in tokens
+        assert "@custom-variant dark" in tokens
+        assert not (frontend / "design" / "tailwind.preset.js").exists()
+        assert not (frontend / "tailwind.config.js").exists()
+
+        assert '@import "../design/tokens.css";' in entry
+        assert '@import "./quickscaleSources.css";' in entry
+
+        assert '@source "../../templates";' in sources
+        assert '@source "../../modules/blog";' in sources
+        assert '@source "../../modules/crm";' in sources
+        assert '@source "./islands";' in sources
+
+        dev_deps = package["devDependencies"]
+        assert dev_deps["tailwindcss"].startswith("^4.")
+        assert dev_deps["@tailwindcss/vite"].startswith("^4.")
+        assert "tailwindcss-animate" in dev_deps
+        assert "autoprefixer" not in dev_deps
+        assert "postcss" not in dev_deps
+
+        assert "hsl(var(" not in shell
+        assert "color: var(--foreground);" in shell
+        assert "color-mix(in oklab, var(--destructive)" in shell
 
     def test_react_theme_tsconfig_correct(self, tmp_path):
         """TypeScript config should have correct settings"""

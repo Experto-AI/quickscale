@@ -25,9 +25,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies and consolidates the post-0.89 fixes across contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
-    undici 8.12.3, postcss-selector-parser 6.1.5 and minimatch 11.0.3, and the form schema uses
-    the zod 4 API; a fresh `showcase_react` project reports no known vulnerabilities from
-    `pnpm audit`.
+    undici 8.12.3 and minimatch 11.0.3, and the form schema uses the zod 4 API; a fresh
+    `showcase_react` project reports no known vulnerabilities from `pnpm audit`.
+  - **The generated theme builds with Tailwind 4.** A fresh `showcase_react` project compiles
+    through `@tailwindcss/vite` with `oklch()` design tokens mapped through CSS `@theme`, and a
+    managed `@source` list emits utilities written in project and embedded-module templates; an
+    existing project adopts the design-layer and token changes as a manual contract step.
   - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update` and `remove` accept
     `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and
     upgrade automation run without keystrokes.
@@ -47,8 +50,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
   - **The website-migration smoke gate proves the 0.90.0 line.** Its declared source window moves to
-    `>=0.88.0,<0.91.0`, so the gate exercises donors from 0.88.0 and 0.89.0 against the current
-    generator.
+    `>=0.88.0,<0.91.0`: the 0.90.0 donor migrates, while 0.88.0 and 0.89.0 donors are refused
+    before mutation with the Tailwind 4 adoption step because their design source predates it.
   - **The generated-project automation gate runs in the publish preflight.** The publish workflow
     provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
     test, migrate, and healthcheck commands before building or publishing, and the local make

@@ -155,8 +155,9 @@ def main() -> int:
             )
             _case_supported_source_versions(root / "source-versions", environment, spy_log)
             print(
-                "    ✅ every declared source version generated and migrated "
-                "with its prompt version"
+                "    ✅ every declared source version generated; the current "
+                "release migrated, pre-Tailwind-4 donors refused with adoption "
+                "guidance"
             )
             print("  🔍 iterate regeneration and execution")
             _case_iterate(root / "iterate", environment, spy_log)

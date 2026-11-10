@@ -115,16 +115,18 @@ and asserts every emitted file is classified.
 
 10. **The project-owned design layer is never overwritten.** The
     ``showcase_react`` theme ships ``frontend/design/`` as one folder holding
-    the tokens stylesheet, the Tailwind preset, fonts, and brand assets
+    the Tailwind 4 entry and token stylesheet, fonts, and brand assets
     (``INTENTIONALLY_UNMANAGED`` directory entry). No QuickScale upgrade or
     ``quickscale apply`` run replaces or merges its files. The website-migration
     tool ports the donor's design into it once (the ``port-donor-design``
     step): every file of a donor that carries its own design layer, or the
     legacy ``frontend/src/index.css`` and ``frontend/tailwind.config.js``
-    sources for a donor generated before the layer existed. The React entry
-    ``frontend/src/index.css`` imports the layer, and the Django-rendered
-    shell resolves the same tokens through that entry, so React and Django
-    share one design source.
+    sources for a donor generated before the layer existed. A donor whose
+    design entry predates Tailwind 4 is refused before mutation with the
+    ``sa365-tailwind4-theme`` adoption step; the tool does not convert a
+    Tailwind 3 design. The React entry ``frontend/src/index.css`` imports the
+    layer, and the Django-rendered shell resolves the same tokens through that
+    entry, so React and Django share one design source.
 
 11. **Project-owned app migrations: model state is regenerated, operations the
     autodetector cannot reproduce are carried.** The fresh-first migration
@@ -187,6 +189,20 @@ hand-edit the files because the next apply that regenerates the managed files
 overwrites them (a plain no-delta apply regenerates them whenever a managed,
 region, informational, or verified manual contract step is pending, or a
 present managed region's body drifted, with no confirmation flag).
+
+### Managed Tailwind source list
+
+``frontend/src/quickscaleSources.css`` is the generated project's managed
+Tailwind 4 ``@source`` list.  It names the project's ``templates/``, every
+embedded ``modules/<name>/`` folder, and ``src/islands/`` so a utility written
+only in a Django template is emitted; the theme's user-owned
+``frontend/src/index.css`` imports it once.  It is classified as a
+recipient-managed protected root file
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copy and never writes donor content over it, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate it
+from the embedded module set under the managed-file hash guard, so a module
+that joins or leaves the project changes only this managed file.
 
 ### Managed CI environment file
 
@@ -317,11 +333,11 @@ reconciles only its generated project-name docstrings.
 
 ### Category U6 — Frontend build settings (user-owned after generation)
 ``frontend/vite.config.ts``, ``frontend/tsconfig.json``,
-``frontend/eslint.config.js``, ``frontend/postcss.config.js``,
+``frontend/eslint.config.js``,
 ``frontend/pnpm-workspace.yaml``, ``frontend/pnpm-lock.yaml``,
 ``frontend/.prettierignore``, ``frontend/.prettierrc``,
 ``frontend/vitest.config.ts``, ``frontend/playwright.config.ts``,
-``frontend/components.json``, ``frontend/tailwind.config.js``,
+``frontend/components.json``,
 ``frontend/index.html``.
 Rationale: Generated once, user-editable, and not migration targets — the
 workflow keeps the recipient's copies exactly as generated. The generated
@@ -428,15 +444,16 @@ identity-reconciled on the fresh scaffold; the rest, including
 
 ### Category U13 — Project-owned design layer (never overwritten)
 ``frontend/design/`` — the directory entry covers every file the layer ships or
-later holds: ``tokens.css`` (the design-token stylesheet and Tailwind entry the
-React host imports), ``tailwind.preset.js`` (consumed by
-``frontend/tailwind.config.js`` through ``presets``), ``fonts/`` (project-owned
-webfonts), and ``brand/`` (project-owned brand assets imported by components or
-the stylesheet).
+later holds: ``tokens.css`` (the Tailwind 4 entry, the ``@theme inline``
+mapping, and the ``oklch()`` design-token stylesheet the React host imports),
+``fonts/`` (project-owned webfonts), and ``brand/`` (project-owned brand assets
+imported by components or the stylesheet).
 Rationale: One folder the project owns outright. No QuickScale upgrade or
 ``quickscale apply`` run replaces or merges its files; the website-migration tool
-copies the donor's design into it once during migration (SA214 slice d), and
-every edit afterwards belongs to the project. ``frontend/src/index.css``
+copies the donor's design into it once during migration (SA214 slice d) when the
+donor carries a Tailwind 4 entry, refusing a pre-Tailwind-4 design with the
+``sa365-tailwind4-theme`` adoption step, and every edit afterwards belongs to
+the project. ``frontend/src/index.css``
 remains the React entry that imports the layer, and the Django-rendered shell
 resolves the same tokens through that entry (or its production build). The
 served favicon stays at ``frontend/public/favicon.svg`` instead of moving into
@@ -444,8 +461,7 @@ served favicon stays at ``frontend/public/favicon.svg`` instead of moving into
 working.
 
 ### Category U6/U7 update (design consumer files)
-``frontend/tailwind.config.js`` (U6) and ``frontend/src/index.css`` (U7) stay
-user-owned, but since SA214 slice (d) they are also the design layer's
-consumers: the config consumes ``design/tailwind.preset.js`` and the entry
-imports ``design/tokens.css``. They remain non-migration targets; the layer
-above is where design values live.
+``frontend/src/index.css`` (U7) stays user-owned, but since SA214 slice (d) it
+is also the design layer's consumer: the entry imports ``design/tokens.css``
+and the managed ``quickscaleSources.css`` source list. It remains a
+non-migration target; the layer above is where design values live.

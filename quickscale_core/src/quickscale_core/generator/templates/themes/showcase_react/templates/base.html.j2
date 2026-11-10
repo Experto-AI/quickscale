@@ -30,16 +30,16 @@
         body {
             font-family: ui-sans-serif, system-ui, sans-serif;
             line-height: 1.6;
-            color: hsl(var(--foreground));
-            background: hsl(var(--background));
+            color: var(--foreground);
+            background: var(--background);
             min-height: 100vh;
         }
         button, input, select, textarea { font: inherit; }
-        a { color: hsl(var(--primary)); text-decoration: none; }
+        a { color: var(--primary); text-decoration: none; }
         a:hover { text-decoration: underline; }
         .qs-topbar {
-            background: hsl(var(--card));
-            border-bottom: 1px solid hsl(var(--border));
+            background: var(--card);
+            border-bottom: 1px solid var(--border);
             padding: 0.75rem 1.5rem;
             display: flex;
             align-items: center;
@@ -50,7 +50,7 @@
         .qs-topbar-brand {
             font-weight: 600;
             font-size: 1.125rem;
-            color: hsl(var(--foreground));
+            color: var(--foreground);
         }
         .qs-topbar-nav {
             display: flex;
@@ -60,13 +60,13 @@
         }
         .qs-topbar-link {
             font-size: 0.875rem;
-            color: hsl(var(--muted-foreground));
+            color: var(--muted-foreground);
             padding: 0.4rem 0.75rem;
             border-radius: var(--radius);
         }
         .qs-topbar-link:hover {
-            color: hsl(var(--accent-foreground));
-            background: hsl(var(--accent));
+            color: var(--accent-foreground);
+            background: var(--accent);
             text-decoration: none;
         }
         .qs-main { max-width: 1120px; margin: 0 auto; padding: 2.5rem 1.5rem; }
@@ -78,26 +78,26 @@
             font-size: 0.875rem;
         }
         .qs-alert-success, .qs-alert-info {
-            background: hsl(var(--secondary));
-            color: hsl(var(--secondary-foreground));
-            border: 1px solid hsl(var(--border));
+            background: var(--secondary);
+            color: var(--secondary-foreground);
+            border: 1px solid var(--border);
         }
         .qs-alert-error, .qs-alert-danger {
-            background: hsl(var(--destructive) / 0.12);
-            color: hsl(var(--destructive));
-            border: 1px solid hsl(var(--destructive) / 0.35);
+            background: color-mix(in oklab, var(--destructive) 12%, transparent);
+            color: var(--destructive);
+            border: 1px solid color-mix(in oklab, var(--destructive) 35%, transparent);
         }
         .qs-alert-warning {
-            background: hsl(var(--accent));
-            color: hsl(var(--accent-foreground));
-            border: 1px solid hsl(var(--border));
+            background: var(--accent);
+            color: var(--accent-foreground);
+            border: 1px solid var(--border);
         }
         .qs-footer {
             text-align: center;
             padding: 1.5rem;
-            color: hsl(var(--muted-foreground));
+            color: var(--muted-foreground);
             font-size: 0.8rem;
-            border-top: 1px solid hsl(var(--border));
+            border-top: 1px solid var(--border);
             margin-top: 3rem;
         }
     </style>

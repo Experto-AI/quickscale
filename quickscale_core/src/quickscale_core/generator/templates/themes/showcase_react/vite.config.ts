@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import { isIP, type Socket } from 'node:net'
 import path from 'path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 
 function quickscaleManualChunks(id: string): string | undefined {
@@ -147,7 +148,7 @@ export default defineConfig(({ mode }) => {
   const frontendAllowedHosts = [frontendOrigin.hostname]
 
   return {
-    plugins: [quickscaleExactHostPlugin(frontendOrigin), react()],
+    plugins: [quickscaleExactHostPlugin(frontendOrigin), tailwindcss(), react()],
     base: '/static/frontend/',
     resolve: {
       alias: {

@@ -241,7 +241,8 @@ def test_module_template_tag_libraries_carry_the_stem(module_name: str) -> None:
 def test_module_stylesheets_use_shared_tokens(stylesheet: Path) -> None:
     content = stylesheet.read_text()
 
-    assert "hsl(var(--" in content
+    assert "var(--" in content
+    assert "hsl(var(" not in content
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", content)
     assert not re.search(r"\brgba?\(", content)
 
@@ -253,7 +254,7 @@ def test_billing_primary_cta_foreground_wins_the_anchor_cascade() -> None:
     token_source = (ROOT / THEME_TOKEN_SOURCE).read_text()
 
     assert ".billing-content .billing-pricing__button--primary" in billing_styles
-    assert "color: hsl(var(--primary-foreground));" in billing_styles
+    assert "color: var(--primary-foreground);" in billing_styles
     assert token_source.count("--primary-foreground:") >= 2
 
 
@@ -340,7 +341,8 @@ def test_generated_shell_loads_the_react_token_source() -> None:
     assert "frontend/assets/index.css" in shell
     assert "settings.QUICKSCALE_FRONTEND_ORIGIN" in shell
     assert "{% if settings.DEBUG %}" in shell
-    assert "hsl(var(--foreground))" in shell
+    assert "color: var(--foreground);" in shell
+    assert "color-mix(in oklab, var(--destructive)" in shell
     assert 'localStorage.getItem("theme-storage")' in shell
     assert "classList.add(theme)" in shell
     assert "--primary:" not in shell
@@ -357,15 +359,23 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
     ).read_text()
 
     assert (generated_project_path / "frontend" / "src" / "index.css").is_file()
+    assert (
+        generated_project_path / "frontend" / "src" / "quickscaleSources.css"
+    ).is_file()
     generated_design = generated_project_path / "frontend" / "design"
     assert (generated_design / "tokens.css").is_file()
-    assert (generated_design / "tailwind.preset.js").is_file()
+    assert not (generated_design / "tailwind.preset.js").exists()
     assert (generated_design / "fonts").is_dir()
     assert (generated_design / "brand").is_dir()
     assert (
         '@import "../design/tokens.css"'
         in (generated_project_path / "frontend" / "src" / "index.css").read_text()
     )
+    assert (
+        '@import "./quickscaleSources.css"'
+        in (generated_project_path / "frontend" / "src" / "index.css").read_text()
+    )
+    assert "tailwindcss()" in vite_config
     assert "{% if settings.DEBUG %}" in shell
     live_token_href = (
         "{{ settings.QUICKSCALE_FRONTEND_ORIGIN|default:'http://localhost:5173' }}"

@@ -27,7 +27,13 @@ from quickscale_devtools.website_migration import (
 )
 
 SLUG = "design-site"
-CUSTOM_TOKEN = "--primary: 12 76% 61%;"
+CUSTOM_TOKEN = "--primary: oklch(0.5 0.1 30);"
+LEGACY_STYLESHEET = (
+    "@tailwind base;\n"
+    "@tailwind components;\n"
+    "@tailwind utilities;\n\n"
+    ":root {\n  --primary: 200 50% 40%;\n}\n"
+)
 
 
 def _write_project_config(project: Path, slug: str) -> None:
@@ -100,10 +106,10 @@ def test_fresh_first_ports_the_donor_design_layer(
 
     donor_tokens = donor / "frontend" / "design" / "tokens.css"
     donor_tokens.write_text(
-        donor_tokens.read_text().replace("--primary: 240 5.9% 10%;", CUSTOM_TOKEN)
+        donor_tokens.read_text().replace(
+            "--primary: oklch(0.21 0.006 285.884);", CUSTOM_TOKEN
+        )
     )
-    donor_preset = donor / "frontend" / "design" / "tailwind.preset.js"
-    donor_preset.write_text(donor_preset.read_text() + "\n// donor preset marker\n")
     donor_font = donor / "frontend" / "design" / "fonts" / "Brand.woff2"
     donor_font.write_bytes(b"donor-brand-font")
     donor_logo = donor / "frontend" / "design" / "brand" / "logo.svg"
@@ -120,9 +126,6 @@ def test_fresh_first_ports_the_donor_design_layer(
     assert report.status == "ready", report.blockers
     assert "port-donor-design" in [step.step for step in report.completed_steps]
     assert recipient_tokens.read_text() == donor_tokens.read_text()
-    assert (recipient / "frontend" / "design" / "tailwind.preset.js").read_text() == (
-        donor_preset.read_text()
-    )
     assert (
         recipient / "frontend" / "design" / "fonts" / "Brand.woff2"
     ).read_bytes() == (b"donor-brand-font")
@@ -134,47 +137,37 @@ def test_fresh_first_ports_the_donor_design_layer(
     assert donor_font.read_bytes() == b"donor-brand-font"
 
 
-def test_fresh_first_ports_legacy_design_sources(
+def test_fresh_first_blocks_legacy_design_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     donor = _generate_project(tmp_path / "donor-root", SLUG)
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
 
     donor_design = donor / "frontend" / "design"
-    legacy_stylesheet = (
-        (donor_design / "tokens.css")
-        .read_text()
-        .replace("--primary: 240 5.9% 10%;", "--primary: 200 50% 40%;")
-    )
-    legacy_config = (donor_design / "tailwind.preset.js").read_text()
+    legacy_stylesheet = LEGACY_STYLESHEET
+    legacy_config = "export default {\n  content: ['./index.html'],\n}\n"
     shutil.rmtree(donor_design)
     (donor / "frontend" / "src" / "index.css").write_text(legacy_stylesheet)
     (donor / "frontend" / "tailwind.config.js").write_text(
-        legacy_config + "\n// donor legacy config\n"
+        legacy_config + "// donor legacy config\n"
     )
+    recipient_tokens = recipient / "frontend" / "design" / "tokens.css"
+    recipient_tokens_before = recipient_tokens.read_text()
 
     _install_subprocess_stub(monkeypatch)
     report = run_website_migration(
         WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
     )
 
-    assert report.status == "ready", report.blockers
-    assert (
-        recipient / "frontend" / "design" / "tokens.css"
-    ).read_text() == legacy_stylesheet
-    assert (
-        (recipient / "frontend" / "design" / "tailwind.preset.js")
-        .read_text()
-        .endswith("// donor legacy config\n")
+    assert report.status == "blocked"
+    assert any(
+        "predates Tailwind 4" in blocker and "sa365-tailwind4-theme" in blocker
+        for blocker in report.blockers
     )
-    # Layer files the legacy sources do not replace survive the port.
-    assert (recipient / "frontend" / "design" / "fonts" / "README.md").is_file()
-    assert (recipient / "frontend" / "design" / "brand" / "README.md").is_file()
-    # The React entry stays the importer rather than the donor's stylesheet.
-    assert (
-        '@import "../design/tokens.css"'
-        in (recipient / "frontend" / "src" / "index.css").read_text()
-    )
+    # A refused donor mutates nothing; the recipient keeps its Tailwind 4 design.
+    assert recipient_tokens.read_text() == recipient_tokens_before
+    assert not (recipient / "frontend" / "design" / "tailwind.preset.js").exists()
+    assert not (donor / "frontend" / "design").exists()
 
 
 def test_plan_lists_the_design_port_action(tmp_path: Path) -> None:
@@ -222,7 +215,6 @@ def test_plan_keeps_the_fresh_design_when_the_donor_has_none(tmp_path: Path) -> 
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
     shutil.rmtree(donor / "frontend" / "design")
     (donor / "frontend" / "src" / "index.css").unlink()
-    (donor / "frontend" / "tailwind.config.js").unlink()
 
     report = plan_website_migration(
         WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
@@ -298,32 +290,37 @@ def test_plan_blocks_when_a_recipient_design_subdirectory_is_a_symlink(
     )
 
 
-def test_legacy_stylesheet_relative_references_are_rebased(
+def test_legacy_stylesheet_reference_rebasing_is_unit_covered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A refused legacy donor never reaches the port; the rebase stays unit-tested."""
     donor = _generate_project(tmp_path / "donor-root", SLUG)
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
 
     donor_design = donor / "frontend" / "design"
-    stylesheet = (
-        (donor_design / "tokens.css")
-        .read_text()
-        .replace("--primary: 240 5.9% 10%;", "--primary: 200 50% 40%;")
-    )
+    stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
-    assets = donor / "frontend" / "src" / "assets"
-    assets.mkdir(parents=True)
-    (assets / "Brand.woff2").write_bytes(b"donor-font")
-    (assets / "Icon.svg").write_text("<svg>donor-icon</svg>\n")
-    (assets / "extra.css").write_text("/* donor partial */\n")
-    components = donor / "frontend" / "src" / "components" / "custom"
-    components.mkdir(parents=True)
-    (components / "panel.css").write_text(".panel { color: red; }\n")
-    (donor / "frontend" / "src" / "index.css").write_text(
+    (donor / "frontend" / "src" / "index.css").write_text(stylesheet)
+    (donor / "frontend" / "tailwind.config.js").write_text(
+        "// donor legacy config\nexport default {};\n"
+    )
+    recipient_tokens = recipient / "frontend" / "design" / "tokens.css"
+    recipient_tokens_before = recipient_tokens.read_text()
+
+    _install_subprocess_stub(monkeypatch)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert recipient_tokens.read_text() == recipient_tokens_before
+
+    from quickscale_devtools.website_migration import design_layer
+
+    rebased = design_layer._relocate_legacy_stylesheet(
         '@import "./assets/extra.css";\n'
-        '@import "./components/custom/panel.css";\n'
         + stylesheet
-        + '\n@font-face { font-family: "Brand"; src: url("./assets/Brand.woff2") format("woff2"); }\n'
+        + '\n@font-face { src: url("./assets/Brand.woff2"); }\n'
         + ".hero { background-image: url(assets/Hero.png); }\n"
         + '.icon { background: url("./assets/Icon.svg?v=3"); }\n'
         + '.parentref { background: url("../src/assets/Icon.svg"); }\n'
@@ -331,31 +328,15 @@ def test_legacy_stylesheet_relative_references_are_rebased(
         + '.inline { background: url("data:image/png;base64,AAAA"); }\n'
         + '.shared { background: url("../shared/z.png"); }\n'
     )
-    (donor / "frontend" / "tailwind.config.js").write_text(
-        "// donor legacy config\nexport default {};\n"
-    )
-
-    _install_subprocess_stub(monkeypatch)
-    report = run_website_migration(
-        WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
-    )
-
-    assert report.status == "ready", report.blockers
-    tokens = (recipient / "frontend" / "design" / "tokens.css").read_text()
-    assert '@import "../src/assets/extra.css";' in tokens
-    assert '@import "../src/components/custom/panel.css";' in tokens
-    assert 'url("../src/assets/Brand.woff2")' in tokens
-    assert "url(../src/assets/Hero.png)" in tokens
-    assert 'url("../src/assets/Icon.svg?v=3")' in tokens
-    assert 'url("../src/assets/Icon.svg")' in tokens
-    assert 'url("/static/absolute.png")' in tokens
-    assert 'url("data:image/png;base64,AAAA")' in tokens
-    assert 'url("../shared/z.png")' in tokens
-    assert 'url("./assets/' not in tokens
-    assert (recipient / "frontend" / "src" / "assets" / "extra.css").is_file()
-    assert (
-        recipient / "frontend" / "src" / "components" / "custom" / "panel.css"
-    ).is_file()
+    assert '@import "../src/assets/extra.css";' in rebased
+    assert 'url("../src/assets/Brand.woff2")' in rebased
+    assert "url(../src/assets/Hero.png)" in rebased
+    assert 'url("../src/assets/Icon.svg?v=3")' in rebased
+    assert 'url("../src/assets/Icon.svg")' in rebased
+    assert 'url("/static/absolute.png")' in rebased
+    assert 'url("data:image/png;base64,AAAA")' in rebased
+    assert 'url("../shared/z.png")' in rebased
+    assert 'url("./assets/' not in rebased
 
 
 def test_plan_blocks_when_the_legacy_stylesheet_references_an_uncarried_file(
@@ -370,7 +351,7 @@ def test_plan_blocks_when_the_legacy_stylesheet_references_an_uncarried_file(
     donor = _generate_project(tmp_path / "donor-root", SLUG)
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
     donor_design = donor / "frontend" / "design"
-    stylesheet = (donor_design / "tokens.css").read_text()
+    stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
     (donor / "frontend" / "src" / "extra.css").write_text("/* donor partial */\n")
     (donor / "frontend" / "src" / "index.css").write_text(
@@ -403,7 +384,7 @@ def test_plan_blocks_when_a_query_suffixed_reference_target_is_uncarried(
     donor = _generate_project(tmp_path / "donor-root", SLUG)
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
     donor_design = donor / "frontend" / "design"
-    stylesheet = (donor_design / "tokens.css").read_text()
+    stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
     (donor / "frontend" / "src" / "extra.css").write_text("/* donor partial */\n")
     (donor / "frontend" / "src" / "index.css").write_text(
@@ -437,7 +418,7 @@ def test_plan_blocks_when_a_flat_component_file_reference_is_uncarried(
     donor = _generate_project(tmp_path / "donor-root", SLUG)
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
     donor_design = donor / "frontend" / "design"
-    stylesheet = (donor_design / "tokens.css").read_text()
+    stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
     (donor / "frontend" / "src" / "components" / "custom.css").write_text(
         ".custom { color: red; }\n"
@@ -529,7 +510,7 @@ def test_plan_blocks_when_a_reference_escapes_a_copied_directory(
     donor = _generate_project(tmp_path / "donor-root", SLUG)
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
     donor_design = donor / "frontend" / "design"
-    stylesheet = (donor_design / "tokens.css").read_text()
+    stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
     (donor / "frontend" / "src" / "extra.css").write_text("/* donor partial */\n")
     (donor / "frontend" / "src" / "index.css").write_text(
@@ -610,7 +591,7 @@ def test_iterate_blocks_before_replacing_the_recipient_on_a_bad_design_source(
     marker.write_text("previous recipient\n")
 
     donor_design = donor / "frontend" / "design"
-    stylesheet = (donor_design / "tokens.css").read_text()
+    stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
     (donor / "frontend" / "src" / "extra.css").write_text("/* donor partial */\n")
     (donor / "frontend" / "src" / "index.css").write_text(
@@ -713,10 +694,8 @@ def test_extensionless_module_import_of_a_carried_target_is_allowed(
     assets = donor / "frontend" / "src" / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     (assets / "colors.json").write_text('{"primary": "red"}\n')
-    donor_preset = donor / "frontend" / "design" / "tailwind.preset.js"
-    donor_preset.write_text(
-        'import colors from "../src/assets/colors";\n' + donor_preset.read_text()
-    )
+    donor_design_module = donor / "frontend" / "design" / "colors.js"
+    donor_design_module.write_text('import colors from "../src/assets/colors";\n')
 
     report = plan_website_migration(
         WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
@@ -771,10 +750,8 @@ def test_iterate_blocks_before_regeneration_when_a_layer_module_import_is_uncarr
     marker.write_text("previous recipient\n")
 
     (donor / "frontend" / "src" / "colors.js").write_text("export default {};\n")
-    donor_preset = donor / "frontend" / "design" / "tailwind.preset.js"
-    donor_preset.write_text(
-        'import colors from "../src/colors.js";\n' + donor_preset.read_text()
-    )
+    donor_design_module = donor / "frontend" / "design" / "colors.js"
+    donor_design_module.write_text('import colors from "../src/colors.js";\n')
 
     def fail_run(*args: object, **kwargs: object) -> None:
         raise AssertionError("a blocked donor must not reach staged apply")
@@ -802,10 +779,8 @@ def test_design_layer_module_import_of_a_carried_dependency_is_allowed(
     assets = donor / "frontend" / "src" / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     (assets / "colors.js").write_text("export default {};\n")
-    donor_preset = donor / "frontend" / "design" / "tailwind.preset.js"
-    donor_preset.write_text(
-        'import colors from "../src/assets/colors.js";\n' + donor_preset.read_text()
-    )
+    donor_design_module = donor / "frontend" / "design" / "colors.js"
+    donor_design_module.write_text('import colors from "../src/assets/colors.js";\n')
 
     report = plan_website_migration(
         WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
@@ -824,7 +799,7 @@ def test_iterate_blocks_before_regeneration_on_a_transitive_stylesheet_dependenc
     marker.write_text("previous recipient\n")
 
     donor_design = donor / "frontend" / "design"
-    stylesheet = (donor_design / "tokens.css").read_text()
+    stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
     assets = donor / "frontend" / "src" / "assets"
     assets.mkdir(parents=True, exist_ok=True)

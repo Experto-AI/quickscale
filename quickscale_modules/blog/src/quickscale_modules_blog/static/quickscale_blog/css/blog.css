@@ -18,7 +18,7 @@
 .blog-markdown-content code {
     font-family: monospace;
     border-radius: calc(var(--radius) - 0.125rem);
-    background: hsl(var(--muted));
+    background: var(--muted);
 }
 
 .blog-markdown-content pre {
@@ -33,15 +33,15 @@
 .blog-nav {
     margin-bottom: 1.5rem;
     padding-bottom: 0.75rem;
-    border-bottom: 1px solid hsl(var(--border));
+    border-bottom: 1px solid var(--border);
 }
 
 .blog-nav a {
     display: inline-flex;
     padding: 0.5rem 0.75rem;
     border-radius: var(--radius);
-    background: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
+    background: var(--secondary);
+    color: var(--secondary-foreground);
     font-weight: 600;
 }
 
@@ -84,11 +84,11 @@
 .blog-content article + article {
     margin-top: 2rem;
     padding-top: 2rem;
-    border-top: 1px solid hsl(var(--border));
+    border-top: 1px solid var(--border);
 }
 
 .blog-content article > footer {
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 0.875rem;
 }
 
@@ -101,9 +101,9 @@
 
 .blog-content article {
     padding: 1.5rem;
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 0.25rem);
-    background: hsl(var(--card));
-    color: hsl(var(--card-foreground));
-    box-shadow: 0 0.75rem 2rem hsl(var(--foreground) / 0.06);
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: 0 0.75rem 2rem color-mix(in oklab, var(--foreground) 6%, transparent);
 }
