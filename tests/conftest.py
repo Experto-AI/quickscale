@@ -32,7 +32,7 @@ from quickscale_modules_notifications.services import ensure_default_settings
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tests.settings")
 os.environ.setdefault("RESEND_API_KEY", "test-resend-api-key")
 os.environ.setdefault(
-    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+    "QS_NOTIFICATIONS_WEBHOOK_SECRET",
     "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
 )
 django.setup()
