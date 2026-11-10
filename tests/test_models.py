@@ -42,7 +42,7 @@ def test_social_link_save_detects_provider_and_normalizes_url(org_context) -> No
 @django_db
 def test_social_link_rejects_provider_outside_runtime_allowlist(org_context) -> None:
     """Stored social links must obey the current settings-managed provider allowlist."""
-    with override_settings(QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST=["youtube"]):
+    with override_settings(QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube"]):
         with pytest.raises(ValidationError) as exc_info:
             SocialLink.objects.create(
                 title="QuickScale on LinkedIn",
