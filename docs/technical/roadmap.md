@@ -90,7 +90,7 @@ scope, sizing, write ownership and acceptance.
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | — | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
-| SA380 | M2: SEO head, sitemaps, real 404s | 3 | SA376 | Optional |
+| SA380 | M2: SEO head, sitemaps, real 404s | 2 | SA376 | Optional |
 | SA381 | M2: blog on kit partials | 2 | SA379, SA380 | Optional |
 | SA382 | M2: listings on kit partials | 3 | SA379, SA380 | Optional |
 | SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
@@ -105,9 +105,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
-Track 2: ✓SA373 ─────────────────────┤      R: SA381 ─► SA383 ───────────────────────┘
-Track 3: ✓SA372 (a) ─► SA372 (b) ─► (c) ────┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA372 (b) (Track 3); Track 1 waits on SA372 for SA370
+Track 2: ✓SA373 ─► SA380 (a) ─► (b) ──┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
+Track 3: ✓SA372 (a) ─► SA372 (b) ─► (c) ────┘     R: SA382 ─► SA384 ─────────────────────────┘
+Next ready work: SA380 (a) (Track 2); SA372 (b) (Track 3) in progress; Track 1 waits on SA372 for SA370
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,31 +120,32 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380–SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) |
-| 2 | SA381 → SA383 | SA381 ← SA379, SA380 | — | Blog and auth templates; no shared production files with SA372 (b) after SA373 closed |
-| 3 | SA372 (b) → (c) → SA380 → SA382 → SA384 | SA380 ← SA376 (b); SA382 ← SA379 | SA370, SA381 | Core/CLI/deploy/backups env, conventions checker, CI; starts from the merged SA373 tree |
+| 1 | ✓SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380 (c), SA381, SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c); `qs_ui.py`: SA380 (a) merges before SA376 (b) |
+| 2 | SA380 (a) → (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382 | `qs_ui.py` with Track 1; listings views with SA382 (SA380 first) |
+| 3 | SA372 (b) → (c) → SA382 → SA384 | SA382 ← SA379, SA380 | SA370 | Core/CLI/deploy/backups env, conventions checker, CI |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA370 (waits on SA372) | no: waits on SA372 | — | — | after review, serialized queue | SA372 |
-| 2 | SA381 | no: waits on SA379, SA380 | yes | blog integration suite | after review, serialized queue | SA379, SA380 |
-| 3 | SA372 (b) | yes: SA373 (c) merged | yes | backups integration, restore drill | after review, serialized queue | — |
+| 2 | SA380 (a) | yes: SA376 (a) merged | yes | `quickscale_ui`, blog and listings tests | after review, serialized queue | — |
+| 3 | SA372 (b) | in progress | — | backups integration, restore drill | after review, serialized queue | — |
 
 SA372 (a) and (b) own disjoint names; the module rename (SA373) is complete, so SA372 (b) starts from
 the merged tree. SA372 (c) turns enforcement on after every rename. SA370 consumes all
 v0.90 work. SA376 (a) and SA378 (a) write only `quickscale_ui/`, which no rename touches; the rest of M2
 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
-serialize; SA379 checks what they emit. SA380 needs the new `base.html` for `qs_head`. Module steps need the partials, htmx rules and
+serialize; SA379 checks what they emit. SA380 (a) and (b) are library, module and CLI code that no rename or Track 1 slice edits; (c) needs the
+new `base.html` for `qs_head`. Module steps need the partials, htmx rules and
 the JS-off URL list (SA379) and `qs_head` (SA380). SA381 → SA383 and SA382 → SA384 serialize per
 track only for capacity. SA385 consumes M2. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: closeouts (SA370, SA385); `quickscale_ui`, theme base templates, generated settings (SA376–SA379).
-- Track 2 owns: blog and auth templates (SA381, SA383).
-- Track 3 owns: conventions checker, core/CLI/deploy/backups env, CI workflows (SA372); SEO head, listings, other modules (SA380, SA382, SA384).
+- Track 2 owns: SEO head, sitemaps, URL routing check (SA380); blog and auth templates (SA381, SA383).
+- Track 3 owns: conventions checker, core/CLI/deploy/backups env, CI workflows (SA372); listings, other modules (SA382, SA384).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -232,16 +233,18 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   fresh project; release gate green (CI touched). **Dependencies:** SA378.
   **Sizing:** CI infrastructure, so release gate. why → design system step 4
 
-- [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 3.**
-  **Scope:** (a) `qs_head` with the `seo` context (title, description, Open Graph, canonical, JSON-LD),
-  `noindex` and canonical on filtered views, blog `sitemap.xml` next to listings. (b) The SPA catch-all
-  narrows to the declared shell routes, so an unmatched URL returns 404; unpublished objects 404/410,
-  renamed slugs 301. (c) `quickscale check` fails on overlapping module URL prefixes.
+- [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
+  **Scope:** (a) library and modules, no generated file: `qs_head` with the `seo` context (title,
+  description, Open Graph, canonical, JSON-LD), `noindex` and canonical on filtered views, blog
+  `sitemap.xml` next to listings. (b) `quickscale check` fails on overlapping module URL prefixes.
+  (c) `base.html` renders `qs_head`; the SPA catch-all narrows to the declared shell routes, so an
+  unmatched URL returns 404; unpublished objects 404/410, renamed slugs 301.
   **Files:** `quickscale_ui/src/quickscale_ui/templatetags/`, blog/listings `sitemaps.py` and views, generated `urls.py` template,
   `quickscale_cli` check, tests.
-  **Acceptance:** (a) head fields per route; (b) every shell route still serves the SPA and a random URL
-  returns 404; (c) overlap rejected, disjoint accepted. **Dependencies:** SA376.
-  **Sizing:** (b) changes routing for every page, so it is its own slice. why → design system step 5
+  **Acceptance:** (a) head fields per route under the kit test settings; (b) overlap rejected, disjoint
+  accepted; (c) every shell route still serves the SPA and a random URL returns 404.
+  **Dependencies:** (a), (b) none; (c) SA376 (b).
+  **Sizing:** (c) changes routing for every page, so it is its own slice. why → design system step 5
 
 #### Milestone M2 — module templates (steps 6–8, 10)
 
