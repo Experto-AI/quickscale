@@ -156,7 +156,7 @@ def test_saas_org_create_falls_back_when_billing_is_switched_off(
     client, settings
 ) -> None:
     settings.QUICKSCALE_ORGS_MODE = "saas"
-    settings.QUICKSCALE_BILLING_ENABLED = False
+    settings.QS_BILLING_ENABLED = False
     user = get_user_model().objects.create_user(
         username="off-builder",
         email="off-builder@example.com",
@@ -176,7 +176,7 @@ def test_org_api_create_returns_null_pricing_url_when_switched_off(
     client, settings
 ) -> None:
     settings.QUICKSCALE_ORGS_MODE = "saas"
-    settings.QUICKSCALE_BILLING_ENABLED = False
+    settings.QS_BILLING_ENABLED = False
     user = get_user_model().objects.create_user(
         username="api-off-builder",
         email="api-off-builder@example.com",
