@@ -35,7 +35,7 @@ for path in (SRC_ROOT, MODULE_ROOT):
 # NOBYPASSRLS is the default. Tests that need BYPASSRLS privilege
 # (migration DDL) must be explicitly marked with @pytest.mark.bypass_rls.
 # The shared collection hook deselects bypass_rls-marked tests unless the env var
-# is exactly 1. Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include them.
+# is exactly 1. Set QS_ALLOW_BYPASSRLS=1 in the shell to include them.
 # This runs before django.setup() below — use a NOBYPASSRLS DB role.
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tests.settings")
