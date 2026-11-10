@@ -1,0 +1,57 @@
+# quickscale-ui
+
+The QuickScale UI kit: the templates-first component layer shared by Django templates and
+React islands.
+
+The kit has three layers, each built on the project design tokens:
+
+1. **Component classes** — `static/quickscale_ui/css/quickscale_ui.css`, in
+   `@layer components`. Classes are named `qs-<component>[-<variant>]` and carry shadcn's
+   look. The stylesheet declares no colours or radii of its own.
+2. **Template tags and partials** — the `qs_ui` tag library renders the partials under
+   `templates/qs_ui/`. Templates never write kit class names directly; a tag validates the
+   variant and size and fails loudly on a typo.
+3. **Widget behavior** — Alpine components in `static/quickscale_ui/js/qs-ui.js`, written
+   for the `@alpinejs/csp` build. State is expressed through Radix's attributes
+   (`data-state`, `data-highlighted`, `data-disabled`, `aria-*`), never kit-specific state
+   classes.
+
+## Current scope
+
+This package is the spike delivery for design-system milestone M0: button, badge, card and
+a dropdown. The result, evidence and per-widget effort estimate for the remaining kit are
+in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md). No generated project output uses the
+kit yet; steps 2–4 emit and wire it.
+
+## Tests
+
+The default suite needs only Python:
+
+```bash
+poetry run pytest quickscale_ui/tests -q
+```
+
+The browser suite renders the comparison page and proves the keyboard pattern, axe at
+WCAG 2.2 AA, and computed-style parity with shadcn. Build the scratch assets first:
+
+```bash
+cd quickscale_ui/spike
+npm install
+npm run build
+cd ../..
+poetry run pytest quickscale_ui/tests -m browser -q
+```
+
+To view the comparison page manually:
+
+```bash
+PYTHONPATH=quickscale_ui/src:quickscale_ui poetry run python -m django runserver --settings=spike.settings
+```
+
+The page is served at `/` and uses the built assets in `spike/dist/`.
+
+## Versioning
+
+`quickscale_ui` is versioned in lockstep with the other QuickScale packages. The kit's
+compatibility contract (`ui_contract`) and the managed-stylesheet version stamp arrive with
+the generated-theme emission in step 2/3.

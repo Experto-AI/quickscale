@@ -1,0 +1,23 @@
+{
+  "name": "quickscale-ui-spike",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Scratch Tailwind 4 setup for the QuickScale UI kit spike",
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "scripts": {
+    "build": "npm run build:css && npm run build:js",
+    "build:css": "tailwindcss -i ./src/spike.css -o ./dist/spike.css --minify",
+    "build:js": "esbuild ./src/kit.js --bundle --format=iife --target=es2022 --outfile=./dist/kit.js --minify"
+  },
+  "devDependencies": {
+    "@alpinejs/csp": "3.17.5",
+    "@alpinejs/focus": "3.17.5",
+    "@tailwindcss/cli": "4.3.5",
+    "axe-core": "4.14.0",
+    "esbuild": "0.25.12",
+    "tailwindcss": "4.3.5"
+  }
+}

@@ -550,7 +550,8 @@ then 15 after the release (round 11).
    state classes (round 9). **Exit bar:** each widget passes its WAI-ARIA Authoring Practices
    keyboard pattern and axe at WCAG 2.2 AA (round 10), and its states are styled by the same selectors as the shadcn
    counterpart. Outcome: the widget pattern every other widget copies, and an effort estimate per
-   remaining widget.
+   remaining widget. The 2026-11-10 spike met this bar; the result, evidence and the
+   per-widget estimate are in [ui-kit-spike.md](ui-kit-spike.md).
 2. **CSS build and template scanning.** Add the project `templates/`, each embedded
    `modules/<name>/` folder, and `src/islands/` to Tailwind 4's `@source` list, written by the
    generator from the module list (relative paths; embedded modules are not pip packages).
@@ -687,7 +688,7 @@ less shared.
 
 | Area | What the base covers | What's missing |
 |---|---|---|
-| UI kit | Own kit, Tailwind 4, kit React components in islands | Widget spike (step 1) not run |
+| UI kit | Own kit, Tailwind 4, kit React components in islands | Spike run 2026-11-10 (button, card, badge, dropdown); remaining kit and per-widget estimate in [ui-kit-spike.md](ui-kit-spike.md) |
 | Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off | Cache lifetimes; when to turn it on |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |

@@ -74,8 +74,8 @@ Actions CI, Ruff hooks, Poetry, and Railway deployment automation. Full layout:
 | Code quality gate (`make quality`) | [quality_tools.md](./docs/technical/quality_tools.md) |
 
 Package READMEs ([quickscale](./quickscale/README.md), [quickscale_cli](./quickscale_cli/README.md),
-[quickscale_core](./quickscale_core/README.md)) are informational; this README and decisions.md win
-on any difference.
+[quickscale_core](./quickscale_core/README.md), [quickscale_ui](./quickscale_ui/README.md)) are
+informational; this README and decisions.md win on any difference.
 
 ## Packages
 
@@ -85,6 +85,7 @@ on any difference.
 | `quickscale_cli` | the `quickscale` command |
 | `quickscale_core` | generator, templates, shared runtime (`dr_engine`, settings facade) |
 | `quickscale_devtools` | maintainer tooling; never shipped into generated projects |
+| `quickscale_ui` | templates-first UI kit: component classes, `qs_ui` tags and Alpine widgets |
 | `quickscale_modules/<name>` | one first-party module; Python package `quickscale_modules_<name>`, Django app label `quickscale_<name>` |
 
 ## License

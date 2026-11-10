@@ -19,8 +19,8 @@ them as findings, and the migration release removes them.
 ## The QuickScale UI kit {#ui-kit}
 
 **Decision (2026-11-07):** QuickScale writes and owns its UI kit, `quickscale_ui`: a package in
-this monorepo (distribution name `quickscale-ui`; Django app label and template tag library
-`quickscale_ui` until the migration release, `qs_ui` from it, per
+this monorepo (distribution name `quickscale-ui`, Django app label `quickscale_ui`; template tag
+library `qs_ui` and tags `qs_<component>`, per
 [naming-conventions.md](../planning/naming-conventions.md)). Modules that render templates depend on it.
 
 - ✅ The kit is three layers on the design tokens in `design/tokens.css`: component classes

@@ -1,0 +1,18 @@
+/*
+ * Scratch Tailwind 4 entry for the UI kit spike.
+ *
+ * It proves the component classes compile against the design tokens and that
+ * a template's utilities are scanned.  It is deliberately outside the
+ * generated theme: the spike does not change generated output.
+ */
+@import "tailwindcss";
+@import "./tokens.css";
+@import "../../src/quickscale_ui/static/quickscale_ui/css/quickscale_ui.css";
+
+@source "../templates";
+
+@layer base {
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}

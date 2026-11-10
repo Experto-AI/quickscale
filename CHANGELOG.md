@@ -204,6 +204,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Backup tools receive the password exactly.** `pg_dump` and `pg_restore` receive the
     configured PostgreSQL password byte-for-byte, so a role password whose leading or trailing
     characters are whitespace authenticates instead of being silently altered.
+  - **The UI kit spike ships its widget pattern.** `quickscale_ui` provides button, badge and card
+    component classes with `qs_ui` template tags, plus an Alpine dropdown that follows the WAI-ARIA
+    menu-button pattern and passes axe at WCAG 2.2 AA on a scratch Tailwind 4 setup.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

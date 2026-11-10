@@ -1,0 +1,150 @@
+/*
+ * QuickScale UI kit component classes.
+ *
+ * This file is the component layer of the design system: named classes on the
+ * project design tokens, carrying the strings shadcn keeps in cva() today.
+ * It is compiled by Tailwind 4; kit templates use these classes only, never
+ * utilities, so the build never scans the installed kit package.
+ *
+ * States are expressed through the attributes Radix sets (data-state,
+ * data-highlighted, data-disabled, aria-*).  A kit widget never invents a
+ * state class (.qs-open, .is-active, ...).
+ *
+ * The stylesheet deliberately declares no colours or radii of its own: every
+ * value comes from the project tokens.
+ */
+
+@layer components {
+  .qs-btn {
+    @apply inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0;
+  }
+
+  .qs-btn-primary {
+    @apply bg-primary text-primary-foreground shadow hover:bg-primary/90;
+  }
+
+  .qs-btn-secondary {
+    @apply bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80;
+  }
+
+  .qs-btn-destructive {
+    @apply bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90;
+  }
+
+  .qs-btn-outline {
+    @apply border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground;
+  }
+
+  .qs-btn-ghost {
+    @apply hover:bg-accent hover:text-accent-foreground;
+  }
+
+  .qs-btn-link {
+    @apply text-primary underline-offset-4 hover:underline;
+  }
+
+  .qs-btn-sm {
+    @apply h-8 rounded-md px-3 py-0 text-xs;
+  }
+
+  .qs-btn-lg {
+    @apply h-10 rounded-md px-8 py-0;
+  }
+
+  .qs-btn-icon {
+    @apply h-9 w-9 p-0;
+  }
+
+  .qs-badge {
+    @apply inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2;
+  }
+
+  .qs-badge-primary {
+    @apply border-transparent bg-primary text-primary-foreground shadow hover:bg-primary/80;
+  }
+
+  .qs-badge-secondary {
+    @apply border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80;
+  }
+
+  .qs-badge-destructive {
+    @apply border-transparent bg-destructive text-destructive-foreground shadow hover:bg-destructive/80;
+  }
+
+  .qs-badge-outline {
+    @apply text-foreground;
+  }
+
+  .qs-card {
+    @apply rounded-xl border bg-card text-card-foreground shadow;
+  }
+
+  .qs-card-header {
+    @apply flex flex-col space-y-1.5 p-6;
+  }
+
+  .qs-card-title {
+    @apply font-semibold leading-none tracking-tight;
+  }
+
+  .qs-card-description {
+    @apply text-sm text-muted-foreground;
+  }
+
+  .qs-card-content {
+    @apply p-6 pt-0;
+  }
+
+  .qs-card-footer {
+    @apply flex items-center p-6 pt-0;
+  }
+
+  .qs-dropdown {
+    @apply relative inline-block text-left;
+  }
+
+  .qs-dropdown-trigger {
+    @apply relative;
+  }
+
+  .qs-dropdown-chevron {
+    @apply transition-transform;
+  }
+
+  .qs-dropdown-trigger[data-state="open"] .qs-dropdown-chevron {
+    @apply rotate-180;
+  }
+
+  .qs-dropdown-content {
+    @apply absolute z-50 mt-1 min-w-40 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md;
+  }
+
+  .qs-dropdown-content-start {
+    @apply left-0;
+  }
+
+  .qs-dropdown-content-end {
+    @apply right-0;
+  }
+
+  .qs-dropdown-content[data-state="closed"] {
+    @apply opacity-0;
+  }
+
+  .qs-dropdown-content[data-state="open"] {
+    @apply opacity-100;
+  }
+
+  .qs-dropdown-item {
+    @apply flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors;
+  }
+
+  .qs-dropdown-item:focus,
+  .qs-dropdown-item[data-highlighted] {
+    @apply bg-accent text-accent-foreground;
+  }
+
+  .qs-dropdown-item[data-disabled="true"] {
+    @apply pointer-events-none opacity-50;
+  }
+}

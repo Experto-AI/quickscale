@@ -20,6 +20,7 @@ quickscale/
 ├── quickscale/
 ├── quickscale_cli/
 ├── quickscale_core/
+├── quickscale_ui/
 └── quickscale_modules/
     ├── README.md
     ├── analytics/
@@ -36,6 +37,9 @@ quickscale/
 
 Notes:
 - Starter-theme assets live under `quickscale_core/generator/templates/themes/`.
+- `quickscale_ui/` is the UI kit: component classes, `qs_ui` template tags and Alpine widgets.
+  The spike delivery is not emitted into generated projects yet; the generator wiring lands in
+  design-system steps 2–4.
 - `quickscale_modules/` is the first-party module workspace used by maintainers.
 - Package-local READMEs describe local responsibilities, but root docs remain authoritative.
 
@@ -65,6 +69,7 @@ Use this pattern only when you are intentionally maintaining shared code across 
 |---|---|---|
 | Core | `quickscale_core` | `quickscale_core` |
 | CLI | `quickscale_cli` | n/a |
+| UI kit | `quickscale_ui` | `quickscale_ui` |
 | Orgs Module | `quickscale_modules_orgs` | `quickscale_modules_orgs` |
 | Auth Module | `quickscale_modules.auth` | `quickscale_modules_auth` |
 | Listings Module | `quickscale_modules.listings` | `quickscale_modules_listings` |

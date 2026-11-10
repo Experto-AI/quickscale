@@ -1,0 +1,67 @@
+[project]
+name = "quickscale-ui"
+version = "0.90.0"
+description = "QuickScale UI kit: component classes, template tags and Alpine widgets"
+requires-python = ">=3.14,<3.15"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{name = "Experto AI", email = "victor@experto.ai"}]
+keywords = ["django", "quickscale", "ui-kit", "tailwind"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Framework :: Django",
+    "Framework :: Django :: 6.0",
+]
+dynamic = ["dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/Experto-AI/quickscale"
+Repository = "https://github.com/Experto-AI/quickscale"
+Documentation = "https://github.com/Experto-AI/quickscale/tree/main/docs"
+
+[tool.poetry]
+packages = [{include = "quickscale_ui", from = "src"}]
+include = [
+    "src/quickscale_ui/templates/**/*",
+    "src/quickscale_ui/static/**/*",
+]
+
+[tool.poetry.dependencies]
+python = ">=3.14,<3.15"
+Django = ">=6.0.8,<6.1.0"
+
+[tool.poetry.group.dev.dependencies]
+# Dev dependencies are centralized in the root pyproject.toml.
+# Run package tests from the repository root with:
+#   poetry run pytest quickscale_ui/tests -q
+# Browser tests need the scratch assets built first; see spike/README.md.
+
+[build-system]
+requires = ["poetry-core>=2.0,<3.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+target-version = "py314"
+
+# Keep the same explicit default set as the other first-party packages.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.settings"
+pythonpath = [".", "src"]
+python_files = ["test_*.py"]
+testpaths = ["tests"]
+addopts = "-q -m 'not browser'"
+markers = [
+    "browser: requires built spike assets and a Playwright Chromium install",
+]
+
+[tool.django-stubs]
+django_settings_module = "tests.settings"

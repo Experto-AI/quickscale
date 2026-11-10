@@ -1,0 +1,147 @@
+{% load qs_ui static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuickScale UI kit spike — kit against shadcn</title>
+  {% if spike_assets %}
+  <link rel="stylesheet" href="{% static 'spike/spike.css' %}">
+  <script src="{% static 'spike/kit.js' %}" defer></script>
+  {% endif %}
+</head>
+<body class="min-h-screen bg-background p-8 text-foreground">
+  <main class="mx-auto max-w-6xl space-y-10">
+    <header class="space-y-2">
+      <h1 class="text-3xl font-bold tracking-tight">QuickScale UI kit spike</h1>
+      <p class="max-w-3xl text-sm text-muted-foreground">
+        The left column renders the <code>qs_ui</code> tags. The right column
+        renders shadcn's own class strings (the value shadcn's
+        <code>cva()</code> produces) so the same tokens, shapes and state
+        selectors can be compared. This page is a spike artifact, not generated
+        project output.
+      </p>
+    </header>
+
+    <section aria-labelledby="buttons-heading" class="space-y-4">
+      <h2 id="buttons-heading" class="text-xl font-semibold">Buttons</h2>
+      <div class="grid gap-6 md:grid-cols-2">
+        <div class="space-y-3 rounded-lg border p-4" data-spike-kit="buttons">
+          <h3 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">qs_ui</h3>
+          <div class="flex flex-wrap items-center gap-3" data-spike-kit="button-primary">
+            {% qs_button variant="primary" %}Primary{% endqs_button %}
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            {% qs_button variant="secondary" %}Secondary{% endqs_button %}
+            {% qs_button variant="destructive" %}Destructive{% endqs_button %}
+            {% qs_button variant="outline" %}Outline{% endqs_button %}
+            {% qs_button variant="ghost" %}Ghost{% endqs_button %}
+            {% qs_button variant="link" %}Link{% endqs_button %}
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            {% qs_button variant="primary" size="sm" %}Small{% endqs_button %}
+            {% qs_button variant="primary" size="lg" %}Large{% endqs_button %}
+            {% qs_button variant="primary" disabled=True %}Disabled{% endqs_button %}
+            {% qs_button variant="outline" href="#buttons-heading" %}Link button{% endqs_button %}
+          </div>
+        </div>
+        <div class="space-y-3 rounded-lg border p-4" data-spike-reference="buttons">
+          <h3 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">shadcn</h3>
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" data-spike-reference="button-primary" data-variant="primary" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-9 px-4 py-2">Primary</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" data-variant="secondary" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80 h-9 px-4 py-2">Secondary</button>
+            <button type="button" data-variant="destructive" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 h-9 px-4 py-2">Destructive</button>
+            <button type="button" data-variant="outline" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground h-9 px-4 py-2">Outline</button>
+            <button type="button" data-variant="ghost" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground h-9 px-4 py-2">Ghost</button>
+            <button type="button" data-variant="link" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring text-primary underline-offset-4 hover:underline h-9 px-4 py-2">Link</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-8 rounded-md px-3 text-xs">Small</button>
+            <button type="button" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-10 rounded-md px-8">Large</button>
+            <button type="button" disabled class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-9 px-4 py-2">Disabled</button>
+            <a href="#buttons-heading" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground h-9 px-4 py-2">Link button</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="cards-heading" class="space-y-4">
+      <h2 id="cards-heading" class="text-xl font-semibold">Cards</h2>
+      <div class="grid gap-6 md:grid-cols-2">
+        <div data-spike-kit="card">
+          {% qs_card %}
+            {% qs_card_header %}
+              {% qs_card_title %}Quarterly report{% endqs_card_title %}
+              {% qs_card_description %}Revenue is up 18% from the previous quarter.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}The card body carries the main content.{% endqs_card_content %}
+            {% qs_card_footer %}{% qs_button size="sm" %}Open{% endqs_button %}{% endqs_card_footer %}
+          {% endqs_card %}
+        </div>
+        <div data-spike-reference="card">
+          <div class="rounded-xl border bg-card text-card-foreground shadow">
+            <div class="flex flex-col space-y-1.5 p-6">
+              <div class="font-semibold leading-none tracking-tight">Quarterly report</div>
+              <div class="text-sm text-muted-foreground">Revenue is up 18% from the previous quarter.</div>
+            </div>
+            <div class="p-6 pt-0">The card body carries the main content.</div>
+            <div class="flex items-center p-6 pt-0">
+              <button type="button" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-8 rounded-md px-3 text-xs">Open</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="badges-heading" class="space-y-4">
+      <h2 id="badges-heading" class="text-xl font-semibold">Badges</h2>
+      <div class="grid gap-6 md:grid-cols-2">
+        <div class="flex flex-wrap items-center gap-3 rounded-lg border p-4" data-spike-kit="badges">
+          {% qs_badge %}Primary{% endqs_badge %}
+          {% qs_badge variant="secondary" %}Secondary{% endqs_badge %}
+          {% qs_badge variant="destructive" %}Destructive{% endqs_badge %}
+          {% qs_badge variant="outline" %}Outline{% endqs_badge %}
+        </div>
+        <div class="flex flex-wrap items-center gap-3 rounded-lg border p-4" data-spike-reference="badges">
+          <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-primary text-primary-foreground shadow hover:bg-primary/80">Primary</span>
+          <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80">Secondary</span>
+          <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-destructive text-destructive-foreground shadow hover:bg-destructive/80">Destructive</span>
+          <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-foreground">Outline</span>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="dropdown-heading" class="space-y-4">
+      <h2 id="dropdown-heading" class="text-xl font-semibold">Dropdown</h2>
+      <p class="max-w-3xl text-sm text-muted-foreground">
+        The left widget is Alpine on the <code>@alpinejs/csp</code> build. The
+        right panel is shadcn's open-state markup. Both use
+        <code>data-state</code>, <code>aria-expanded</code> and
+        <code>data-highlighted</code>; no kit-specific state class exists.
+      </p>
+      <div class="grid gap-6 md:grid-cols-2">
+        <div class="rounded-lg border p-4" data-spike-kit="dropdown">
+          {% qs_dropdown id="spike-dropdown" label="Open menu" %}
+            {% qs_dropdown_item %}Profile{% endqs_dropdown_item %}
+            {% qs_dropdown_item %}Billing{% endqs_dropdown_item %}
+            {% qs_dropdown_item href="#dropdown-heading" %}Documentation{% endqs_dropdown_item %}
+            {% qs_dropdown_item disabled=True %}Invite only{% endqs_dropdown_item %}
+          {% endqs_dropdown %}
+        </div>
+        <div class="rounded-lg border p-4" data-spike-reference="dropdown">
+          <div class="relative inline-block text-left">
+            <button type="button" id="shadcn-dropdown-trigger" data-state="open" aria-expanded="true" aria-haspopup="menu" aria-controls="shadcn-dropdown-menu" class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground h-9 px-4 py-2">Open menu <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div id="shadcn-dropdown-menu" role="menu" aria-labelledby="shadcn-dropdown-trigger" data-state="open" class="absolute z-50 mt-1 min-w-40 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:opacity-100 data-[state=closed]:opacity-0">
+              <button type="button" role="menuitem" tabindex="-1" class="flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground">Profile</button>
+              <button type="button" role="menuitem" tabindex="-1" class="flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground">Billing</button>
+              <a role="menuitem" tabindex="-1" href="#dropdown-heading" class="flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground">Documentation</a>
+              <button type="button" role="menuitem" tabindex="-1" aria-disabled="true" data-disabled="true" class="flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50">Invite only</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
