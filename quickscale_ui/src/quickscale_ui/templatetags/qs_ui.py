@@ -19,7 +19,7 @@ from __future__ import annotations
 import itertools
 import re
 import shlex
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from html import escape
@@ -1469,19 +1469,26 @@ def _message_variant(tags: Sequence[str]) -> str:
 
 
 @register.inclusion_tag("qs_ui/messages.html", takes_context=True)
-def qs_messages(context: Context) -> dict[str, list[dict[str, str]]]:
+def qs_messages(context: Context) -> dict[str, object]:
     """Render Django's pending messages into the ``#qs-messages`` region.
 
     The region is always present, empty or not, so an htmx out-of-band swap can
     replace it.  Individual alerts suppress their own role because the region
-    announces once.
+    announces once.  ``oob`` adds the out-of-band attribute the middleware
+    uses for its response attachment.
     """
-    pending = context.get("messages") or ()
-    rendered = [
+    return {
+        "messages": serialize_messages(context.get("messages") or ()),
+        "oob": bool(context.get("qs_messages_oob", False)),
+    }
+
+
+def serialize_messages(messages: Iterable[Any]) -> list[dict[str, str]]:
+    """Map Django messages to the alert-variant payload the region renders."""
+    return [
         {
             "variant": _message_variant(str(getattr(message, "tags", "")).split()),
             "text": str(message),
         }
-        for message in pending
+        for message in messages
     ]
-    return {"messages": rendered}

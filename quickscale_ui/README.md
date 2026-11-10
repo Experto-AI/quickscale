@@ -163,6 +163,35 @@ the icon is a named image. An unknown name raises a template error; the set is t
 starter theme imports from `lucide-react`, vendored under `src/quickscale_ui/icons/` from
 `lucide-static` 0.563.0.
 
+## htmx
+
+The kit implements the design-system htmx rulebook on `django-htmx`. Add
+`django_htmx.middleware.HtmxMiddleware` and `quickscale_ui.middleware.QuickScaleHtmxMiddleware`
+to `MIDDLEWARE`, in that order and after the messages middleware. The kit middleware swaps
+pending messages out-of-band into `#qs-messages`, turns a login redirect on an htmx request
+into `HX-Redirect` with `?next=` from `HX-Current-URL`, and turns a 403 into `HX-Reswap: none`
+plus an out-of-band permission message. A login redirect without `HX-Current-URL` is refused
+with 400 rather than guessing a target, and a bodyless response keeps its messages for the next
+page.
+
+```python
+from quickscale_ui.htmx import fragment_response, htmx_redirect, invalid_form_response
+
+def page(request):
+    return fragment_response(request, "app/page.html", partial="results", context={...})
+
+def save(request):
+    ...
+    return htmx_redirect("/app/page/")
+
+def invalid(request):
+    return invalid_form_response(request, "app/page.html", partial="form", context={...})
+```
+
+A fragment URL passes `parent_url=...`: a non-htmx request then redirects to the page that owns
+the fragment, and a history-restore request gets the full page. `static/quickscale_ui/js/qs-htmx.js`
+sets htmx's `responseHandling` table, and `quickscale_ui.testing.htmx_request` sends the headers
+a browser's htmx sends from tests.
 
 ## Tests
 

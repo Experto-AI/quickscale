@@ -566,6 +566,22 @@ Django = ">=5.2"
 drf = ["djangorestframework"]
 
 [[package]]
+name = "django-htmx"
+version = "1.29.0"
+description = "Extensions for using Django with htmx."
+optional = false
+python-versions = ">=3.10"
+groups = ["dev"]
+files = [
+    {file = "django_htmx-1.29.0-py3-none-any.whl", hash = "sha256:0ec5be1645ed71e6787bd75e0250624f00274ac3bb1730f07b6629a95688929b"},
+    {file = "django_htmx-1.29.0.tar.gz", hash = "sha256:337dfa35b8da13fd68bf968f2b9cc9a4144a4e71f06c204d7ff10f7343988102"},
+]
+
+[package.dependencies]
+asgiref = ">=3.6"
+django = ">=5.2"
+
+[[package]]
 name = "django-markdownx"
 version = "4.0.11"
 description = "A comprehensive Markdown editor built for Django."
@@ -2262,7 +2278,7 @@ url = "quickscale_modules/social"
 
 [[package]]
 name = "quickscale-module-storage"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale storage infrastructure module with local/S3-compatible helpers"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2602,4 +2618,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.15"
-content-hash = "dff14aacbe531e09a4e546b1c66eb8900ab85c398d780062d9203b9b076ad29c"
+content-hash = "b9eb55ae8cea45f54164dc7c445ecb3baf154b9eb9aa00f0c68e867419598dd5"

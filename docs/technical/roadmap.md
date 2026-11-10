@@ -104,10 +104,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
-Track 1: ✓SA376 (a) ─► SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
+Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─────────────────────┤      R: SA381 ─► SA383 ───────────────────────┘
 Track 3: ✓SA372 (a) ─► SA372 (b) ─► (c) ────┘     Q: SA380 (after SA376 (b)) ─► R: SA382 ─► SA384 ─┘
-Next ready work: SA372 (b) (Track 3); SA378 (a) in progress (Track 1)
+Next ready work: SA372 (b) (Track 3); Track 1 waits on SA372 for SA370
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,7 +120,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380–SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) |
+| 1 | ✓SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380–SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) |
 | 2 | SA381 → SA383 | SA381 ← SA379, SA380 | — | Blog and auth templates; no shared production files with SA372 (b) after SA373 closed |
 | 3 | SA372 (b) → (c) → SA380 → SA382 → SA384 | SA380 ← SA376 (b); SA382 ← SA379 | SA370, SA381 | Core/CLI/deploy/backups env, conventions checker, CI; starts from the merged SA373 tree |
 
@@ -128,7 +128,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA378 (a) | in progress | — | `quickscale_ui` tests | after review, serialized queue | — |
+| 1 | SA370 (waits on SA372) | no: waits on SA372 | — | — | after review, serialized queue | SA372 |
 | 2 | SA381 | no: waits on SA379, SA380 | yes | blog integration suite | after review, serialized queue | SA379, SA380 |
 | 3 | SA372 (b) | yes: SA373 (c) merged | yes | backups integration, restore drill | after review, serialized queue | — |
 
@@ -213,7 +213,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Sizing:** (b) is the risky all-page transition, alone. why → design system step 4
 
 - [ ] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
-  **Scope:** § 7 rules on `django-htmx`. (a) library only: response helpers, messages and
+  **Scope:** § 7 rules on `django-htmx`. (a) ✓ library only: response helpers, messages and
   login-redirect middleware, fragment-URL redirect, `responseHandling` config in the kit script, one
   test helper, tested under `quickscale_ui/tests/settings.py`. (b) generated projects add the
   middleware and `django-htmx`, and `base.html` gets the `#qs-messages` out-of-band region.

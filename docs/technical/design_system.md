@@ -175,8 +175,9 @@ HTML is the page".
 - ❌ A silent no-op on an htmx error.
 - ✅ htmx responses use the `quickscale_ui` helpers on `django-htmx`: `HX-Redirect` after a
   completing submit; fragments for inline actions; messages out-of-band into `#qs-messages` via
-  middleware, held back on an `HX-Redirect`; a login redirect on an htmx request becomes
-  `HX-Redirect` to login with `?next=` from `HX-Current-URL`; 403 sends `HX-Reswap: none` and an
+  middleware, held back on an `HX-Redirect` or a bodyless response; a login redirect on an htmx
+  request becomes `HX-Redirect` to login with `?next=` from `HX-Current-URL`, refused when that
+  header is missing; 403 sends `HX-Reswap: none` and an
   out-of-band permission message; invalid forms re-render with 422; 5xx replaces the body; other
   4xx show the visible error message.
 - ✅ Same-page fragments use the page URL and a `{% partialdef %}`; shared or lazy fragments get
