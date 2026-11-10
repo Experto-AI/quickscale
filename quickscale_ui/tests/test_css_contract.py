@@ -76,6 +76,8 @@ def test_kit_widget_states_use_radix_attributes() -> None:
         "[data-state='checked']",
         "[data-state='active']",
         "[data-state='inactive']",
+        "[data-state='loaded']",
+        "[data-state='fallback']",
         "data-[state=selected]",
         "[aria-checked='true']",
         "[aria-current='page']",
@@ -307,6 +309,24 @@ def test_native_choice_controls_style_the_checked_state() -> None:
         ".qs-pagination-link[aria-disabled='true']",
     ):
         assert selector in css, f"kit stylesheet missing {selector}"
+
+
+def test_widget_surfaces_style_the_toast_htmx_and_avatar_states() -> None:
+    css = read_css()
+    for selector in (
+        ".qs-toast-region",
+        ".qs-toast[hidden]",
+        ".htmx-indicator",
+        ".htmx-request .htmx-indicator",
+        ".qs-avatar[data-state='loaded'] .qs-avatar-fallback",
+        ".qs-avatar[data-state='fallback'] .qs-avatar-image",
+    ):
+        assert selector in css, f"kit stylesheet missing {selector}"
+
+    toast_rule = re.search(r"\.qs-toast \{(.*?)\}", css, re.DOTALL)
+    assert toast_rule is not None
+    assert "bg-background" in toast_rule.group(1)
+    assert "text-foreground" in toast_rule.group(1)
 
 
 def test_state_utilities_follow_the_shadcn_counterparts() -> None:

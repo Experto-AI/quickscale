@@ -290,6 +290,10 @@
     @apply fixed inset-0 z-50 m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border bg-background p-6 text-foreground shadow-lg backdrop:bg-foreground/50;
   }
 
+  .qs-dialog-trigger {
+    @apply relative;
+  }
+
   .qs-dialog[open],
   .qs-dialog[data-state='open'] {
     @apply flex flex-col gap-4;
@@ -330,7 +334,7 @@
   }
 
   .qs-tabs-trigger {
-    @apply inline-flex items-center justify-center rounded-md px-3 py-1 text-sm font-medium whitespace-nowrap transition-all focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center rounded-md px-3 py-1 text-sm font-medium whitespace-nowrap text-foreground transition-all focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50;
   }
 
   .qs-tabs-trigger[data-state='active'] {
@@ -477,10 +481,28 @@
     @apply h-4 w-4 animate-spin;
   }
 
+  /*
+   * htmx toggles .htmx-request on the requesting element and reveals its
+   * .htmx-indicator descendants; the kit's loading partial opts in with
+   * `htmx=True` instead of carrying a second behavior class everywhere.
+   */
+  .htmx-indicator {
+    @apply opacity-0 transition-opacity;
+  }
+
+  .htmx-request .htmx-indicator,
+  .htmx-request.htmx-indicator {
+    @apply opacity-100;
+  }
+
   /* Toast. */
 
+  .qs-toast-region {
+    @apply pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4 sm:items-end;
+  }
+
   .qs-toast {
-    @apply pointer-events-auto relative flex w-full items-center justify-between gap-4 overflow-hidden rounded-md border p-4 pr-6 shadow-lg transition-all;
+    @apply pointer-events-auto relative flex w-full items-center justify-between gap-4 overflow-hidden rounded-md border bg-background p-4 pr-6 text-foreground shadow-lg transition-all;
   }
 
   .qs-toast[data-state='open'] {
@@ -489,6 +511,10 @@
 
   .qs-toast[data-state='closed'] {
     @apply animate-out fade-out-80;
+  }
+
+  .qs-toast[hidden] {
+    @apply hidden;
   }
 
   .qs-toast-title {
@@ -518,7 +544,15 @@
   }
 
   .qs-avatar-fallback {
-    @apply flex h-full w-full items-center justify-center rounded-full bg-muted text-sm font-medium text-muted-foreground;
+    @apply flex h-full w-full items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground;
+  }
+
+  .qs-avatar[data-state='loaded'] .qs-avatar-fallback {
+    @apply hidden;
+  }
+
+  .qs-avatar[data-state='fallback'] .qs-avatar-image {
+    @apply hidden;
   }
 
   /* Breadcrumb. */

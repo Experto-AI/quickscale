@@ -42,6 +42,61 @@
       {% qs_pagination_ellipsis %}
       {% qs_pagination_link href="?page=9" %}9{% endqs_pagination_link %}
     {% endqs_pagination %}
+    {% qs_dialog id="invite-dialog" trigger="Invite teammate" title="Invite a teammate" description="They receive an email with a sign-in link." %}
+      {% qs_dialog_body %}<p>Choose the role this teammate starts with.</p>{% endqs_dialog_body %}
+      {% qs_dialog_footer %}
+        {% qs_button variant="outline" %}Cancel{% endqs_button %}
+        {% qs_button %}Send invite{% endqs_button %}
+      {% endqs_dialog_footer %}
+    {% endqs_dialog %}
+    {% qs_tabs id="account-tabs" %}
+      {% qs_tabs_list label="Account" %}
+        {% qs_tabs_trigger for_id="account-tabs" target="profile" selected=True %}Profile{% endqs_tabs_trigger %}
+        {% qs_tabs_trigger for_id="account-tabs" target="billing" %}Billing{% endqs_tabs_trigger %}
+        {% qs_tabs_trigger for_id="account-tabs" target="security" %}Security{% endqs_tabs_trigger %}
+      {% endqs_tabs_list %}
+      {% qs_tabs_content for_id="account-tabs" target="profile" selected=True %}<p>Profile panel.</p>{% endqs_tabs_content %}
+      {% qs_tabs_content for_id="account-tabs" target="billing" %}<p>Billing panel.</p>{% endqs_tabs_content %}
+      {% qs_tabs_content for_id="account-tabs" target="security" %}<p>Security panel.</p>{% endqs_tabs_content %}
+    {% endqs_tabs %}
+    {% qs_toast_region %}
+      {% qs_toast id="toast-saved" title="Saved" description="Your changes are live." duration=0 %}{% endqs_toast %}
+      {% qs_toast id="toast-auto" title="Auto-dismiss" description="This toast closes itself." duration=3000 %}{% endqs_toast %}
+    {% endqs_toast_region %}
+    {% qs_table caption="Invoices" %}
+      {% qs_table_header %}
+        {% qs_table_row %}
+          {% qs_table_head %}Invoice{% endqs_table_head %}
+          {% qs_table_head %}Status{% endqs_table_head %}
+        {% endqs_table_row %}
+      {% endqs_table_header %}
+      {% qs_table_body %}
+        {% qs_table_row selected=True %}
+          {% qs_table_cell %}INV-1{% endqs_table_cell %}
+          {% qs_table_cell %}Paid{% endqs_table_cell %}
+        {% endqs_table_row %}
+        {% qs_table_row %}
+          {% qs_table_cell %}INV-2{% endqs_table_cell %}
+          {% qs_table_cell %}Open{% endqs_table_cell %}
+        {% endqs_table_row %}
+      {% endqs_table_body %}
+    {% endqs_table %}
+    {% qs_empty %}
+      {% qs_empty_icon %}<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>{% endqs_empty_icon %}
+      {% qs_empty_title %}No projects yet{% endqs_empty_title %}
+      {% qs_empty_description %}Create a project to get started.{% endqs_empty_description %}
+      {% qs_empty_actions %}{% qs_button size="sm" %}New project{% endqs_button %}{% endqs_empty_actions %}
+    {% endqs_empty %}
+    {% qs_loading %}
+    {% qs_avatar src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Crect width='36' height='36' fill='%233b82f6'/%3E%3C/svg%3E" alt="Ada Lovelace" initials="AL" %}
+    {% qs_avatar src="missing-avatar.png" alt="Grace Hopper" initials="GH" %}
+    {% qs_breadcrumb %}
+      {% qs_breadcrumb_link href="/" %}Home{% endqs_breadcrumb_link %}
+      {% qs_breadcrumb_separator %}
+      {% qs_breadcrumb_link href="/settings" %}Settings{% endqs_breadcrumb_link %}
+      {% qs_breadcrumb_separator %}
+      {% qs_breadcrumb_page %}Profile{% endqs_breadcrumb_page %}
+    {% endqs_breadcrumb %}
   {% endqs_main %}
   {% qs_footer %}QuickScale{% endqs_footer %}
 </body>

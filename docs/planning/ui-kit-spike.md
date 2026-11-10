@@ -28,6 +28,10 @@ The tag API is `{% qs_button %}`, `{% qs_badge %}`, `{% qs_card %}` with nested
 are validated and fail loudly. Variant names map shadcn's `default` to the kit's `primary`;
 the other names are shadcn's.
 
+The rest of the kit — dialog, tabs, toast, table, empty state, loading indicator, avatar and
+breadcrumb — followed on the same pattern in SA375 (b); their tags, partials and Alpine
+components ship in `quickscale_ui`, and no generated page uses them yet.
+
 The dropdown follows the WAI-ARIA menu button pattern:
 
 | Key | Result |
