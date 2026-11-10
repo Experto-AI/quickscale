@@ -152,11 +152,15 @@ class ContentCheckTarget:
         contains: Text the target must contain.  ``{package}`` is
             substituted from the project's Python package like the path.
         sha256: Hex SHA-256 digest the target must match.
+        optional: A target a project is not required to carry, such as a
+            user-owned page only fresh generations emit.  A present target is
+            still checked; only its absence proves nothing to migrate.
     """
 
     path: str
     contains: str | None = None
     sha256: str | None = None
+    optional: bool = False
 
 
 @dataclass(frozen=True)

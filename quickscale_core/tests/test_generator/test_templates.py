@@ -1424,7 +1424,7 @@ class TestProductionReadyFeatures:
 
         assert "globals().update(MODULE_SETTINGS)" in output
         assert "ANYMAIL" not in output
-        assert "QUICKSCALE_NOTIFICATIONS_" not in output
+        assert "QS_NOTIFICATIONS_" not in output
 
     def test_base_settings_allow_unmanaged_email_backend_when_notifications_disabled(
         self,
@@ -3332,9 +3332,9 @@ class TestDevOpsTemplateLoading:
             "POSTHOG_API_KEY",
             "STRIPE_PUBLISHABLE_KEY",
             "STRIPE_SECRET_KEY",
-            "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+            "QS_BILLING_WEBHOOK_SECRET",
             "RESEND_API_KEY",
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+            "QS_NOTIFICATIONS_WEBHOOK_SECRET",
             "ph_test_ci",
             "pk_test_ci",
             "sk_test_ci",
@@ -4303,9 +4303,9 @@ class TestDockerComposeContent:
         for variable in (
             "STRIPE_PUBLISHABLE_KEY",
             "STRIPE_SECRET_KEY",
-            "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+            "QS_BILLING_WEBHOOK_SECRET",
             "RESEND_API_KEY",
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+            "QS_NOTIFICATIONS_WEBHOOK_SECRET",
             "POSTHOG_API_KEY",
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",

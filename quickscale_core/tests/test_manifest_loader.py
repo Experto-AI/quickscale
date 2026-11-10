@@ -2465,13 +2465,13 @@ derivation:
   option_derivations:
     enabled:
       derived_settings:
-        - setting_key: QUICKSCALE_ANALYTICS_ENABLED
+        - setting_key: QS_ANALYTICS_ENABLED
           derivation_type: direct
           expression:
             option: enabled
     provider:
       derived_settings:
-        - setting_key: QUICKSCALE_ANALYTICS_PROVIDER
+        - setting_key: QS_ANALYTICS_PROVIDER
           derivation_type: direct
           expression:
             option: provider
@@ -2486,7 +2486,7 @@ derivation:
         assert len(manifest.option_derivations["enabled"]["derived_settings"]) == 1
         assert (
             manifest.option_derivations["enabled"]["derived_settings"][0]["setting_key"]
-            == "QUICKSCALE_ANALYTICS_ENABLED"
+            == "QS_ANALYTICS_ENABLED"
         )
         assert len(manifest.option_derivations["provider"]["normalization_rules"]) == 1
         assert len(manifest.wiring_projections) == 1
@@ -3864,6 +3864,13 @@ class TestLoadProjectContractVintage:
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      targets:\n        - contains: y\n",
                 r"targets\[0\]\.path",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          contains: y\n          optional: 'yes'\n",
+                "optional",
             ),
             (
                 "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"

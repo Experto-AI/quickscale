@@ -501,9 +501,9 @@ def test_plan_list_view_is_public_and_returns_only_active_recurring_plans(
 
 
 @pytest.mark.django_db
-@override_settings(QUICKSCALE_BILLING_PLANS_PER_PAGE=1)
+@override_settings(QS_BILLING_PLANS_PER_PAGE=1)
 def test_plan_list_view_reads_plans_per_page_setting(client: Client) -> None:
-    """PlanListView pages by QUICKSCALE_BILLING_PLANS_PER_PAGE (rule 9)."""
+    """PlanListView pages by QS_BILLING_PLANS_PER_PAGE (rule 9)."""
     _create_recurring_plan(
         slug="starter-monthly",
         price_id="price_starter_monthly",
@@ -733,10 +733,8 @@ def test_billing_config_view_returns_publishable_key_without_secret_key(
     monkeypatch: pytest.MonkeyPatch,
     settings,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_PUBLISHABLE_KEY", "pk_test_phase_6a"
-    )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "sk_test_phase_6a")
+    monkeypatch.setattr(settings, "QS_BILLING_PUBLISHABLE_KEY", "pk_test_phase_6a")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "sk_test_phase_6a")
 
     request = RequestFactory().get("/billing/api/config/")
     request.user = user
@@ -763,12 +761,12 @@ def test_billing_config_view_returns_500_for_missing_or_blank_publishable_key(
     publishable_key_value: str | None,
     organization,
 ) -> None:
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "sk_test_phase_6a")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "sk_test_phase_6a")
     if publishable_key_value is None:
-        monkeypatch.setattr(settings, "QUICKSCALE_BILLING_PUBLISHABLE_KEY", "")
+        monkeypatch.setattr(settings, "QS_BILLING_PUBLISHABLE_KEY", "")
     else:
         monkeypatch.setattr(
-            settings, "QUICKSCALE_BILLING_PUBLISHABLE_KEY", publishable_key_value
+            settings, "QS_BILLING_PUBLISHABLE_KEY", publishable_key_value
         )
 
     request = RequestFactory().get("/billing/api/config/")
@@ -1170,7 +1168,7 @@ def test_credit_transactions_view_uses_fixed_page_size_without_client_override(
 
 
 @pytest.mark.django_db
-@override_settings(QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE=2)
+@override_settings(QS_BILLING_TRANSACTIONS_PER_PAGE=2)
 def test_credit_transactions_view_reads_transactions_per_page_setting(
     client: Client,
     user,
@@ -1178,7 +1176,7 @@ def test_credit_transactions_view_reads_transactions_per_page_setting(
     org_context,
     mock_org_resolution,
 ) -> None:
-    """The ledger list pages by QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE."""
+    """The ledger list pages by QS_BILLING_TRANSACTIONS_PER_PAGE."""
     for index in range(5):
         _create_credit_transaction(
             user=user,

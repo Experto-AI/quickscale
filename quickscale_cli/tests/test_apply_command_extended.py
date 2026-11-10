@@ -3665,7 +3665,7 @@ class TestBillingEnvExampleSync:
         assert "# QuickScale Billing (managed)" in block
         assert "STRIPE_PUBLISHABLE_KEY=" in block
         assert "STRIPE_SECRET_KEY=" in block
-        assert "QUICKSCALE_BILLING_WEBHOOK_SECRET=" in block
+        assert "QS_BILLING_WEBHOOK_SECRET=" in block
         assert "# Billing currency from quickscale.yml: usd" in block
 
     def test_sync_billing_env_example_appends_normalized_managed_block(self, tmp_path):
@@ -6091,7 +6091,7 @@ class TestManagedSocialApplyRegression:
             output_path / project_name / "quickscale_managed" / "social_views.py"
         ).read_text()
 
-        assert "QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE" in managed_settings
+        assert "QS_SOCIAL_EMBEDS_PER_PAGE" in managed_settings
         assert "build_social_link_tree_payload" in managed_social_views
         assert "build_social_embeds_payload" in managed_social_views
 
@@ -6169,8 +6169,8 @@ class TestManagedAnalyticsApplyRegression:
             output_path / project_name / "settings" / "modules.py"
         ).read_text()
 
-        assert "QUICKSCALE_ANALYTICS_ENABLED" in managed_settings
-        assert "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR" in managed_settings
+        assert "QS_ANALYTICS_ENABLED" in managed_settings
+        assert "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR" in managed_settings
 
 
 class TestManagedDesignLayerApplyRegression:

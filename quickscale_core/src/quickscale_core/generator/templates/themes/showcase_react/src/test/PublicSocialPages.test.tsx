@@ -258,7 +258,7 @@ describe('public social pages', () => {
       provider_allowlist: ['facebook', 'instagram'],
       embed_provider_allowlist: ['youtube', 'tiktok'],
       error:
-        'QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST must include TikTok or YouTube when embeds are enabled',
+        'QS_SOCIAL_PROVIDER_ALLOWLIST must include TikTok or YouTube when embeds are enabled',
       cache_ttl_seconds: 300,
       embeds_per_page: 12,
       total_embeds: 0,

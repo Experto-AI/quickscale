@@ -47,10 +47,10 @@ def check_billing_settings(
         messages.append(
             Error(
                 "Billing is enabled but the applied Stripe secret key setting "
-                "QUICKSCALE_BILLING_SECRET_KEY is empty (it renders the "
+                "QS_BILLING_SECRET_KEY is empty (it renders the "
                 f"environment variable {snapshot.secret_key_env_var!r} named "
-                "by QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR). Set the key or set "
-                "QUICKSCALE_BILLING_ENABLED=False.",
+                "by QS_BILLING_SECRET_KEY_ENV_VAR). Set the key or set "
+                "QS_BILLING_ENABLED=False.",
                 id="quickscale_billing.E002",
             )
         )
@@ -58,11 +58,11 @@ def check_billing_settings(
         messages.append(
             Error(
                 "Billing is enabled but the applied Stripe webhook signing "
-                "secret setting QUICKSCALE_BILLING_WEBHOOK_SECRET is empty (it "
+                "secret setting QS_BILLING_WEBHOOK_SECRET is empty (it "
                 f"renders the environment variable "
                 f"{snapshot.webhook_secret_env_var!r} named by "
-                "QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR). Set the secret or "
-                "set QUICKSCALE_BILLING_ENABLED=False.",
+                "QS_BILLING_WEBHOOK_SECRET_ENV_VAR). Set the secret or "
+                "set QS_BILLING_ENABLED=False.",
                 id="quickscale_billing.E003",
             )
         )

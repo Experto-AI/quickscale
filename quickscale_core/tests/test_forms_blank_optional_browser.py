@@ -208,7 +208,7 @@ def test_untouched_optional_fields_submit_from_the_browser(
     vendor_environment = {
         "QS_ALLOW_BYPASSRLS": "1",
         "POSTHOG_API_KEY": "ph_test_blank_optional",
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
     }
     previous_environment = {key: os.environ.get(key) for key in vendor_environment}
     os.environ.update(vendor_environment)

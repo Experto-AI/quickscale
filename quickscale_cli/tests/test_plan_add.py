@@ -114,7 +114,7 @@ docker:
 
             assert result.exit_code != 0
             # The manifest-declared check fails the config at load time.
-            assert "QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL" in result.output
+            assert "QS_NOTIFICATIONS_SENDER_EMAIL" in result.output
             assert "must not be one of: noreply@example.com" in result.output
             with open("quickscale.yml") as f:
                 assert f.read() == original_content

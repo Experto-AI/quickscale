@@ -67,7 +67,9 @@
       "v88-runtime-role": "Regenerated 2026-09-14 \u2014 Dockerfile creates the django user with a home directory (useradd -m) so gunicorn's control socket can be written; start.sh gains a runtime-database-role step that creates or updates the restricted role from RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD with the superuser DATABASE_URL before migrating, renumbering its steps to eight; OPERATIONS.md documents that automatic path ahead of the manual role setup. Only these three generated paths changed in react_default, react_empty, and react_selected; all unrelated paths, hashes, and modes remain authoritative.",
       "sa334-5": "Regenerated 2026-11-02 \u2014 generated production settings stop inventing noreply@/server@/admin@<project>.com error-mail addresses (SA334 slice 5): the email block remembers the sender a module projects onto DEFAULT_FROM_EMAIL and SERVER_EMAIL before installing Django's localhost fallbacks, DEFAULT_FROM_EMAIL and SERVER_EMAIL otherwise keep those localhost defaults, and ADMINS follows the configured sender or an explicit ADMIN_EMAIL and stays empty when neither exists. No module name or module setting appears in the template. 2 fixture hashes updated per variant: testproject/settings/production.py and pyproject.toml (the latter was stale from the 0.90.0 version bump on the base branch, which the parity check reports independently). All unrelated paths, hashes, and modes remain authoritative.",
       "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
-      "sa367": "Regenerated 2026-11-10 \u2014 added the managed frontend/src/quickscaleUi.css kit component-class stylesheet with its version stamp, imported it from frontend/src/index.css after the quickscaleSources list, and isolated the generated shell from the kit class names by renaming its own qs-main, qs-messages, qs-alert/qs-alert-* (including the dynamic message.tags suffix), and qs-footer classes to qs-shell-* and the social fallback card to qs-social-card (SA367). 5 fixture hashes updated per variant: frontend/src/index.css, the new frontend/src/quickscaleUi.css, templates/base.html, and the two templates/social pages. All unrelated paths, hashes, and modes remain authoritative."
+      "sa367": "Regenerated 2026-11-10 \u2014 added the managed frontend/src/quickscaleUi.css kit component-class stylesheet with its version stamp, imported it from frontend/src/index.css after the quickscaleSources list, and isolated the generated shell from the kit class names by renaming its own qs-main, qs-messages, qs-alert/qs-alert-* (including the dynamic message.tags suffix), and qs-footer classes to qs-shell-* and the social fallback card to qs-social-card (SA367). 5 fixture hashes updated per variant: frontend/src/index.css, the new frontend/src/quickscaleUi.css, templates/base.html, and the two templates/social pages. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa373a": "Regenerated 2026-11-10 \u2014 billing, social, and notifications settings and environment variables renamed to QS_<MODULE>_* (SA373 slice a). react_default re-hashed .github/quickscale-ci-env, docker-compose.yml, quickscale-operations.md, templates/base.html, templates/social/embeds.html, templates/social/link_tree.html, and frontend/src/test/PublicSocialPages.test.tsx; react_empty and react_selected re-hashed the same templates and test because their module blocks are empty or unchanged. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa375a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the native checkbox and radio control states used by the kit partials, the pagination disabled state, and the alert description contrast fix on the secondary and accent surfaces (SA375 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -111,7 +113,7 @@
     "sa348c": "Regenerated 2026-11-06 \u2014 SA348 (c) removes the ordinary SaaS workspace selector and member-account create action, and opens workspaces through the orgs module document selection route before flat content. 5 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useModules.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa349": "Regenerated 2026-11-06 \u2014 the organization list API returns one bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE instead of the organizations envelope, and the generated theme follows pages until the empty page (SA349). 10 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/quickscaleSeam.hooks.ts, frontend/src/test/App.test.tsx, frontend/src/test/AppRoutes.test.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx, frontend/src/test/useOrgs.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
-    "sa372a": "Regenerated 2026-11-10 \u2014 core, CLI and deploy environment variables move to the QS_ namespace (SA372a): RUNTIME_DATABASE_URL/RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_URL/QS_RUNTIME_DB_ROLE/QS_RUNTIME_DB_PASSWORD, and QUICKSCALE_PRIVILEGED_COMMAND, QUICKSCALE_NON_DB_COMMAND, QUICKSCALE_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA, QUICKSCALE_SKIP_MODULE_CHECKS, QUICKSCALE_REQUIRE_TENANT_ISOLATION, QUICKSCALE_FRONTEND_* and QUICKSCALE_RESOURCE_PREFIX/BACKEND_IMAGE/IMAGE_CONTRACT become their QS_ forms. All three variants; module settings and backup names are unchanged.",
+    "sa372a": "Regenerated 2026-11-10 on the merged v0.90 tree \u2014 core, CLI and deploy environment variables move to the QS_ namespace (SA372a): RUNTIME_DATABASE_URL/RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_URL/QS_RUNTIME_DB_ROLE/QS_RUNTIME_DB_PASSWORD, and the core command-mode, bypass, media, module-check, isolation, frontend and image/resource names become their QS_ forms. The core-rename paths are: .env.example, .github/workflows/ci.yml, Dockerfile, Makefile, OPERATIONS.md, README.md, docker-compose.yml, frontend/src/test/viteAssetRouting.test.ts, frontend/vite.config.ts, manage.py, predeploy.sh, start.sh, templates/base.html, templates/index.html, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py. Module-setting hashes from SA373 are regenerated on the same merged tree; all unrelated paths, hashes and modes remain authoritative.",
     "sa372a-changed-paths": [
       ".env.example",
       ".github/workflows/ci.yml",
@@ -153,7 +155,7 @@
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
-      "sha256": "a131c83dc09a088bacf352d9c7a7194f2cb5c7c48c42df90e4917089e50d4387"
+      "sha256": "2a84f9615c5395bc1cdf43615f7c05ee7b75ada5f274abedfe407cf1a832854c"
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
@@ -189,7 +191,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "b34610afe0c5f2e71c9697b2505bcf0b2fda43f6333072664f8f61f9da6d33b6"
+      "sha256": "ee5a184a29120d1f27a9f799a64e783cc3baefe97939ddf3c31a1a39d78122f5"
     },
     "frontend/.prettierignore": {
       "mode": "644",
@@ -469,7 +471,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
+      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -493,7 +495,7 @@
     },
     "frontend/src/test/PublicSocialPages.test.tsx": {
       "mode": "644",
-      "sha256": "9352107e2ad2415d4dcae6301479723ef297b0c2271afb5a202773c8fcf2ed33"
+      "sha256": "93ba31284661d897e583a77b8bad681dcda0d4075d1fd5f53f651664dbdccbff"
     },
     "frontend/src/test/RootDispatch.test.tsx": {
       "mode": "644",
@@ -601,7 +603,7 @@
     },
     "quickscale-operations.md": {
       "mode": "644",
-      "sha256": "ae594592dfa4dfed170b21d12439000b86deb75243ccf1c9fe3e6373495da6f3"
+      "sha256": "4e2f911499ea825f6958cf1bc9ccedbee197b6c2c875db8ab5c9492b39b2e57d"
     },
     "railway.json": {
       "mode": "644",
@@ -633,7 +635,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0e07be5694f428139c006cfa68f55ff45319b74dd49b2e7c0a40ec93691546e0"
+      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
     },
     "templates/index.html": {
       "mode": "644",
@@ -641,11 +643,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "f1bf7346fe7709a222b33394355ed4244fb96a074cd970cf158406592a4e6185"
+      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "77a1c577f8b23e19b7389e4568011087e45e2407d149ab86929a759b9f90d536"
+      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1047,7 +1049,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
+      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1071,7 +1073,7 @@
     },
     "frontend/src/test/PublicSocialPages.test.tsx": {
       "mode": "644",
-      "sha256": "9352107e2ad2415d4dcae6301479723ef297b0c2271afb5a202773c8fcf2ed33"
+      "sha256": "93ba31284661d897e583a77b8bad681dcda0d4075d1fd5f53f651664dbdccbff"
     },
     "frontend/src/test/RootDispatch.test.tsx": {
       "mode": "644",
@@ -1211,7 +1213,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0e07be5694f428139c006cfa68f55ff45319b74dd49b2e7c0a40ec93691546e0"
+      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1219,11 +1221,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "f1bf7346fe7709a222b33394355ed4244fb96a074cd970cf158406592a4e6185"
+      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "77a1c577f8b23e19b7389e4568011087e45e2407d149ab86929a759b9f90d536"
+      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1625,7 +1627,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "7ca918c5c51af3884605bd7ffa2e75feacebcb832882d65f65eb00239915e882"
+      "sha256": "03e639b7a1d312e4d0f8f9adb209e2ee30d1b0e840813838f842358008df0103"
     },
     "frontend/src/renderQuickScaleRoot.tsx": {
       "mode": "644",
@@ -1649,7 +1651,7 @@
     },
     "frontend/src/test/PublicSocialPages.test.tsx": {
       "mode": "644",
-      "sha256": "9352107e2ad2415d4dcae6301479723ef297b0c2271afb5a202773c8fcf2ed33"
+      "sha256": "93ba31284661d897e583a77b8bad681dcda0d4075d1fd5f53f651664dbdccbff"
     },
     "frontend/src/test/RootDispatch.test.tsx": {
       "mode": "644",
@@ -1789,7 +1791,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0e07be5694f428139c006cfa68f55ff45319b74dd49b2e7c0a40ec93691546e0"
+      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1797,11 +1799,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "f1bf7346fe7709a222b33394355ed4244fb96a074cd970cf158406592a4e6185"
+      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "77a1c577f8b23e19b7389e4568011087e45e2407d149ab86929a759b9f90d536"
+      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
     },
     "testproject/__init__.py": {
       "mode": "644",

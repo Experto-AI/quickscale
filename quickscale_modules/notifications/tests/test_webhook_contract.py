@@ -82,7 +82,7 @@ def test_whsec_prefix_only_secret_rejects_empty_key(monkeypatch) -> None:
         lambda: float(SVIX_DOCUMENTED_TIMESTAMP),
     )
 
-    with override_settings(QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET="whsec_"):
+    with override_settings(QS_NOTIFICATIONS_WEBHOOK_SECRET="whsec_"):
         with pytest.raises(
             NotificationWebhookSignatureError, match="not a valid Svix signing secret"
         ):
@@ -113,9 +113,7 @@ def test_svix_documented_vector_passes_verification(monkeypatch) -> None:
         lambda: float(SVIX_DOCUMENTED_TIMESTAMP),
     )
 
-    with override_settings(
-        QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET
-    ):
+    with override_settings(QS_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET):
         with pytest.raises(NotificationWebhookError, match="missing type"):
             ingest_webhook_event(
                 body=SVIX_DOCUMENTED_BODY,
@@ -133,9 +131,7 @@ def test_svix_rotated_vector_passes_verification(monkeypatch) -> None:
         lambda: float(SVIX_DOCUMENTED_TIMESTAMP),
     )
 
-    with override_settings(
-        QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET
-    ):
+    with override_settings(QS_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET):
         with pytest.raises(NotificationWebhookError, match="missing type"):
             ingest_webhook_event(
                 body=SVIX_DOCUMENTED_BODY,
@@ -153,9 +149,7 @@ def test_svix_documented_vector_rejects_tampered_body(monkeypatch) -> None:
         lambda: float(SVIX_DOCUMENTED_TIMESTAMP),
     )
 
-    with override_settings(
-        QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET
-    ):
+    with override_settings(QS_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET):
         with pytest.raises(NotificationWebhookSignatureError, match="invalid"):
             ingest_webhook_event(
                 body=SVIX_DOCUMENTED_BODY + b" ",
@@ -168,9 +162,7 @@ def test_svix_documented_vector_rejects_tampered_body(monkeypatch) -> None:
 @pytest.mark.django_db
 def test_svix_documented_vector_rejects_stale_timestamp() -> None:
     """The documented vector is outside the TTL window at the real clock."""
-    with override_settings(
-        QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET
-    ):
+    with override_settings(QS_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET):
         with pytest.raises(NotificationWebhookSignatureError, match="expired"):
             ingest_webhook_event(
                 body=SVIX_DOCUMENTED_BODY,
@@ -188,9 +180,7 @@ def test_svix_documented_vector_rejects_non_v1_candidate(monkeypatch) -> None:
         lambda: float(SVIX_DOCUMENTED_TIMESTAMP),
     )
 
-    with override_settings(
-        QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET
-    ):
+    with override_settings(QS_NOTIFICATIONS_WEBHOOK_SECRET=SVIX_DOCUMENTED_SECRET):
         with pytest.raises(NotificationWebhookSignatureError, match="invalid"):
             ingest_webhook_event(
                 body=SVIX_DOCUMENTED_BODY,
@@ -209,7 +199,7 @@ def test_resend_documented_delivery_event_reconciles(delivery_for_webhook) -> No
     body = json.dumps(RESEND_DOCUMENTED_PAYLOAD).encode("utf-8")
     headers = build_webhook_signature_headers(
         body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id="msg_resend_delivered_1",
         timestamp=int(time.time()),
     )

@@ -83,9 +83,9 @@ def check_vendor_secrets(
             Error(
                 "Notifications is enabled but the webhook signing secret "
                 f"environment variable {snapshot.webhook_secret_env_var!r} "
-                "named by QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR "
+                "named by QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR "
                 f"{webhook_problem}. Set the secret or set "
-                "QUICKSCALE_NOTIFICATIONS_ENABLED=False.",
+                "QS_NOTIFICATIONS_ENABLED=False.",
                 id="quickscale_notifications.E003",
             )
         )
@@ -95,7 +95,7 @@ def check_vendor_secrets(
                 "Notifications is enabled with the live Resend email backend "
                 "but the Resend API key environment variable "
                 f"{snapshot.resend_api_key_env_var!r} named by "
-                "QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR is empty. "
+                "QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR is empty. "
                 "Set the key or change EMAIL_BACKEND.",
                 id="quickscale_notifications.E004",
             )

@@ -309,18 +309,18 @@ steps:
     minimum: "0.89.0"
     title: "Adopt per-module enabled awareness in the React module flags"
     adoption_steps:
-      - "Compare and manually adopt the current templates/index.html: the blog, crm, forms, and listings entries in window.__QUICKSCALE__.modules are true only while the module is installed and its QUICKSCALE_<MODULE>_ENABLED setting is on, so a module switched off in quickscale.yml leaves the shell navigation instead of linking to URLs apply no longer mounts."
-      - "Run `quickscale apply` for a project whose settings/modules.py predates the enabled option: the managed file then carries QUICKSCALE_<MODULE>_ENABLED for each of the four modules and its urls.py drops the mounts of any module switched off."
+      - "Compare and manually adopt the current templates/index.html: the blog, crm, forms, and listings entries in window.__QUICKSCALE__.modules are true only while the module is installed and its manifest-declared enabled setting is on, so a module switched off in quickscale.yml leaves the shell navigation instead of linking to URLs apply no longer mounts."
+      - "Run `quickscale apply` for a project whose settings/modules.py predates the enabled option: the managed file then carries each module's current manifest-declared enabled setting and its urls.py drops the mounts of any module switched off."
   - id: sa219-foundation-enabled-flags
     class: manual
     content_check:
       path: "templates/base.html"
-      contains: "settings.QUICKSCALE_SOCIAL_ENABLED"
+      contains: "settings.QS_SOCIAL_ENABLED"
     minimum: "0.89.0"
     title: "Adopt enabled awareness for the foundation modules and the remaining React flags"
     adoption_steps:
-      - "Compare and manually adopt the current templates/index.html, templates/social/link_tree.html, templates/social/embeds.html, and templates/base.html: the auth, storage, backups, notifications, analytics, billing, and social entries in window.__QUICKSCALE__.modules are true only while the module is installed and its QUICKSCALE_<MODULE>_ENABLED setting is on (social no longer keys off its link-tree/embeds feature pair), both public social pages hydrate only while the social module is installed and enabled, and the shared navigation hides its Social and Embeds links in the same state, so a module switched off in quickscale.yml leaves the shell navigation instead of linking to URLs apply no longer mounts."
-      - "Run `quickscale apply` for a project whose settings/modules.py predates the enabled option: the managed file then carries QUICKSCALE_AUTH_ENABLED, QUICKSCALE_BACKUPS_ENABLED, QUICKSCALE_ORGS_ENABLED, QUICKSCALE_SOCIAL_ENABLED, and QUICKSCALE_STORAGE_ENABLED, its urls.py drops the mounts of any switched-off module (auth's accounts/ mounts, orgs' orgs/ mount in either mode, social's managed /social mount), the backups scheduled create/prune runs refuse while off, and apply refuses to switch off a module another installed module requires."
+      - "Compare and manually adopt the current templates/index.html, templates/social/link_tree.html, templates/social/embeds.html, and templates/base.html: the auth, storage, backups, notifications, analytics, billing, and social entries in window.__QUICKSCALE__.modules are true only while the module is installed and its manifest-declared enabled setting is on (social no longer keys off its link-tree/embeds feature pair), both public social pages hydrate only while the social module is installed and enabled, and the shared navigation hides its Social and Embeds links in the same state, so a module switched off in quickscale.yml leaves the shell navigation instead of linking to URLs apply no longer mounts."
+      - "Run `quickscale apply` for a project whose settings/modules.py predates the enabled option: the managed file then carries each installed module's current manifest-declared enabled setting, its urls.py drops the mounts of any switched-off module (auth's accounts/ mounts, orgs' orgs/ mount in either mode, social's managed /social mount), the backups scheduled create/prune runs refuse while off, and apply refuses to switch off a module another installed module requires."
   - id: sa217-schema-import-exposure
     class: manual
     content_check:
@@ -365,7 +365,7 @@ steps:
     class: manual
     content_check:
       path: "{package}/settings/modules.py"
-      contains: "QUICKSCALE_BILLING_SECRET_KEY"
+      contains: "QS_BILLING_SECRET_KEY"
       requires_modules: [billing]
     minimum: "0.89.0"
     title: "Adopt the projected Stripe secret settings billing reads at runtime"
@@ -983,3 +983,74 @@ steps:
       - "Rename every core, CLI and deploy variable in the project's user-owned files: RUNTIME_DATABASE_URL becomes QS_RUNTIME_DB_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, QUICKSCALE_PRIVILEGED_COMMAND becomes QS_PRIVILEGED_COMMAND, QUICKSCALE_NON_DB_COMMAND becomes QS_NON_DB_COMMAND, QUICKSCALE_ALLOW_BYPASSRLS becomes QS_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA becomes QS_ALLOW_LOCAL_MEDIA, QUICKSCALE_SKIP_MODULE_CHECKS becomes QS_SKIP_MODULE_CHECKS, QUICKSCALE_REQUIRE_TENANT_ISOLATION becomes QS_REQUIRE_TENANT_ISOLATION, QUICKSCALE_FRONTEND_HOST_PORT and QUICKSCALE_FRONTEND_ORIGIN become QS_FRONTEND_HOST_PORT and QS_FRONTEND_ORIGIN, and QUICKSCALE_RESOURCE_PREFIX, QUICKSCALE_BACKEND_IMAGE, QUICKSCALE_BACKEND_IMAGE_DIGEST and QUICKSCALE_IMAGE_CONTRACT become QS_RESOURCE_PREFIX, QS_BACKEND_IMAGE, QS_BACKEND_IMAGE_DIGEST and QS_IMAGE_CONTRACT. Update .env, .env.example, start.sh, predeploy.sh, Dockerfile, docker-compose.yml, settings/base.py, settings/local.py, settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py, the Makefile, .github/workflows/ci.yml, templates/base.html, templates/index.html and frontend/vite.config.ts. There is no fallback read: a deployment that keeps an old name fails closed, and the CLI deploy refuses a service that still carries only the old runtime-role variables instead of rotating the live role password."
       - "Before deploying the renamed image, re-set the Railway variables on every deployed environment: for bap-web and experto-ai-web, copy the existing RUNTIME_DATABASE_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD values to QS_RUNTIME_DB_URL, QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, then delete the old names; do the same for any QUICKSCALE_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA, QUICKSCALE_DEBUG or QUICKSCALE_ENVIRONMENT a service sets. The values do not change. Module settings (QUICKSCALE_<MODULE>_*) and backup names (QUICKSCALE_BACKUPS_*) are re-set by their own later slices and stay as they are in this step."
       - "Run `quickscale apply` (or `quickscale update` when modules are embedded) to regenerate managed regions and record this step once every target above carries the new name; rebuild the frontend with `pnpm build` if the project uses the React theme."
+  - id: sa373-module-qs-settings
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+        - path: "templates/social/link_tree.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+        - path: "templates/social/embeds.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+    minimum: "0.90.0"
+    title: "Adopt the QS_ module setting names"
+    adoption_steps:
+      - "Before regenerating, inspect `quickscale.yml`: a project created with the previous defaults persists `modules.billing.webhook_secret_env_var: QUICKSCALE_BILLING_WEBHOOK_SECRET` and `modules.notifications.webhook_secret_env_var: QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET`. Change each old default to `QS_BILLING_WEBHOOK_SECRET` / `QS_NOTIFICATIONS_WEBHOOK_SECRET`; keep a genuinely custom variable name unchanged. The manifests now reject the two old default values, so `quickscale plan`/`apply` refuse them instead of rendering a read of the retired variable."
+      - "Update the embedded analytics, billing, crm, forms, notifications, social, and storage modules (`quickscale update`, or `quickscale apply` when the modules are not embedded) and run the command against a clean tree: the manifests now declare `QS_ANALYTICS_*`, `QS_BILLING_*`, `QS_CRM_*`, `QS_FORMS_*`, `QS_NOTIFICATIONS_*`, `QS_SOCIAL_*`, and `QS_STORAGE_*`, so `settings/modules.py` carries the new names and each module's generic settings check refuses a leftover old setting with `quickscale_settings.E004`."
+      - "Compare and manually adopt the current templates/base.html and, when the project carries the fresh-generation public social pages, templates/social/link_tree.html and templates/social/embeds.html: every module setting read is now `settings.QS_SOCIAL_*` (`QS_SOCIAL_ENABLED`, `QS_SOCIAL_LINK_TREE_ENABLED`, `QS_SOCIAL_EMBEDS_ENABLED`, and the projected path settings), so a project that keeps the old attribute names renders no Social navigation and no public social page. Rebuild the frontend after the edit."
+      - "Rename the deployment environment variables in Railway, Compose, and any local `.env`: `QUICKSCALE_BILLING_*` to `QS_BILLING_*` and `QUICKSCALE_NOTIFICATIONS_*` to `QS_NOTIFICATIONS_*`. The `webhook_secret_env_var` default is now `QS_BILLING_WEBHOOK_SECRET`/`QS_NOTIFICATIONS_WEBHOOK_SECRET`, so a deployment left on the old key names boots an enabled module with empty secrets; re-set each credential under the new name."
+      - "Remove every `QUICKSCALE_ANALYTICS_*`, `QUICKSCALE_BILLING_*`, `QUICKSCALE_CRM_*`, `QUICKSCALE_FORMS_*`, `QUICKSCALE_NOTIFICATIONS_*`, `QUICKSCALE_SOCIAL_*`, and `QUICKSCALE_STORAGE_*` setting from the project's settings; the manifest no longer reads it and the generic settings check refuses it as retired. Re-run `quickscale apply` or `quickscale update` to record this step."
+
+  - id: sa373b-scheduled-enabled-setting
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the manifest-declared enabled setting in scheduled commands"
+    adoption_steps:
+      - "No project file edit is required: the shared scheduled-command refusal now resolves each module's manifest-declared enabled setting, so a renamed module's scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. Update the embedded modules (`quickscale update`, or `quickscale apply` when the modules are not embedded) before the first scheduled run after upgrading."
+
+  - id: sa373a-merged-theme-settings
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "qs-shell-"
+        - path: "templates/base.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+        - path: "templates/social/link_tree.html"
+          contains: "qs-social-card"
+          optional: true
+        - path: "templates/social/link_tree.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+        - path: "templates/social/embeds.html"
+          contains: "qs-social-card"
+          optional: true
+        - path: "templates/social/embeds.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+          optional: true
+    minimum: "0.90.0"
+    title: "Adopt the combined kit and QS_ theme state"
+    adoption_steps:
+      - "Adopt both parent steps, `sa367-kit-component-classes` and `sa373-module-qs-settings`: the theme shell now carries the kit's `qs-shell-*` classes together with the `settings.QS_SOCIAL_*` reads, and the public social pages carry `qs-social-card` together with the new setting names. A project that applies only one of the two changes fails this combined check."
+
+  - id: sa372a-sa373-merged-env-names
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "settings.QS_FRONTEND_ORIGIN"
+        - path: "templates/base.html"
+          contains: "settings.QS_SOCIAL_ENABLED"
+        - path: "{package}/settings/production.py"
+          contains: "config(\"QS_RUNTIME_DB_URL\""
+        - path: "{package}/settings/base.py"
+          contains: "QS_RUNTIME_DB_ROLE = config("
+        - path: "tests/conftest.py"
+          contains: "QS_REQUIRE_TENANT_ISOLATION"
+    minimum: "0.90.0"
+    title: "Adopt the combined QS_ core and module environment-variable names"
+    adoption_steps:
+      - "Adopt both the `sa372a-env-var-rename` and `sa373-module-qs-settings` steps: the generated theme reads `QS_FRONTEND_*` and `QS_SOCIAL_*`, and the settings read `QS_RUNTIME_DB_*` and `QS_REQUIRE_TENANT_ISOLATION`. A project that carries only one of the two renames fails the other step's content checks; this combined step records the state where both are present."

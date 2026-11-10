@@ -3962,11 +3962,11 @@ def test_project_ci_test_environment_reads_the_managed_file(tmp_path: Path) -> N
         "# the managed file carries NAME=value lines\n"
         "\n"
         "POSTHOG_API_KEY=ph_test_ci\n"
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==\n"
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==\n"
     )
     assert project_ci_test_environment(recipient) == {
         "POSTHOG_API_KEY": "ph_test_ci",
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
     }
 
     # A job-level declaration still wins on a name both sources carry.
@@ -3977,7 +3977,7 @@ def test_project_ci_test_environment_reads_the_managed_file(tmp_path: Path) -> N
     )
     assert project_ci_test_environment(recipient) == {
         "POSTHOG_API_KEY": "job_value",
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
     }
 
     # A missing or unreadable managed file declares nothing and is not an error.
@@ -4037,7 +4037,7 @@ def test_verification_environment_inherits_the_projects_declarations(
         "jobs:\n"
         "  test:\n"
         "    env:\n"
-        "      QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET: whsec_test_ci\n"
+        "      QS_NOTIFICATIONS_WEBHOOK_SECRET: whsec_test_ci\n"
         "      POSTHOG_API_KEY: ph_test_ci\n"
     )
     runtime_url = "postgresql://quickscale_runtime:pw@localhost:5432/beta_site"
@@ -4061,13 +4061,13 @@ def test_verification_environment_inherits_the_projects_declarations(
     by_command = {command: env for command, env in env_calls}
     pytest_env = by_command[("poetry", "run", "pytest")]
     assert pytest_env is not None
-    assert pytest_env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
+    assert pytest_env["QS_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
     assert pytest_env["QS_RUNTIME_DB_URL"] == runtime_url
     # An operator-provided value always wins over the CI placeholder.
     assert pytest_env["POSTHOG_API_KEY"] == "operator-real-key"
     compose_env = by_command[_compose_argv(recipient, "up", "-d", "db", override=True)]
     assert compose_env is not None
-    assert compose_env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
+    assert compose_env["QS_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
     assert compose_env["QS_RUNTIME_DB_URL"] == runtime_url
     assert compose_env["POSTHOG_API_KEY"] == "operator-real-key"
 

@@ -2521,12 +2521,8 @@ class TestGeneratedProjectRuntimeSmoke:
         _write_postgres_test_settings(project_path, project_name, postgres_url)
         _allow_bypass_rls = os.environ.get("QS_ALLOW_BYPASSRLS")
         os.environ["QS_ALLOW_BYPASSRLS"] = "1"
-        _notifications_secret = os.environ.get(
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
-        )
-        os.environ["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] = (
-            "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-        )
+        _notifications_secret = os.environ.get("QS_NOTIFICATIONS_WEBHOOK_SECRET")
+        os.environ["QS_NOTIFICATIONS_WEBHOOK_SECRET"] = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
         try:
             _run_migrations(project_path, project_name)
 
@@ -2551,11 +2547,9 @@ class TestGeneratedProjectRuntimeSmoke:
             else:
                 os.environ.pop("QS_ALLOW_BYPASSRLS", None)
             if _notifications_secret is not None:
-                os.environ["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] = (
-                    _notifications_secret
-                )
+                os.environ["QS_NOTIFICATIONS_WEBHOOK_SECRET"] = _notifications_secret
             else:
-                os.environ.pop("QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET", None)
+                os.environ.pop("QS_NOTIFICATIONS_WEBHOOK_SECRET", None)
 
     @pytest.mark.e2e
     def test_generated_project_boots_through_start_sh_and_serves_healthcheck(
@@ -2866,10 +2860,8 @@ class TestGeneratedProjectRuntimeSmoke:
             vendor_secret_environment = {
                 "POSTHOG_API_KEY": "ph_test_all_modules",
                 "STRIPE_SECRET_KEY": "sk_test_all_modules",
-                "QUICKSCALE_BILLING_WEBHOOK_SECRET": "whsec_test_all_modules",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_BILLING_WEBHOOK_SECRET": "whsec_test_all_modules",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
             }
             migrate_environment = _standalone_generated_env(
                 {
@@ -3180,9 +3172,7 @@ class TestGeneratedProjectRuntimeSmoke:
                 "DATABASE_URL": postgres_url,
                 "QS_RUNTIME_DB_URL": "",
                 "QS_ALLOW_BYPASSRLS": "1",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
             }
         )
@@ -3316,9 +3306,7 @@ class TestGeneratedProjectRuntimeSmoke:
                 "DATABASE_URL": postgres_url,
                 "QS_RUNTIME_DB_URL": "",
                 "QS_PRIVILEGED_COMMAND": "createcachetable",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
             }
         )
@@ -3463,9 +3451,7 @@ class TestGeneratedProjectRuntimeSmoke:
                 "SECRET_KEY": "qs-sa160-production-csrf-test-secret-not-for-real-use",
                 "DATABASE_URL": postgres_url,
                 "QS_RUNTIME_DB_URL": "",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
                 # This station proves the production CSRF flow; it deliberately
                 # serves a test deployment with container-local media.

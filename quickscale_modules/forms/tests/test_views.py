@@ -84,7 +84,7 @@ class TestFormSchemaAPIView:
         field_names = [field["name"] for field in response.data["fields"]]
         assert "_hp_name" in field_names
 
-    @override_settings(QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED=False)
+    @override_settings(QS_FORMS_SPAM_PROTECTION_ENABLED=False)
     def test_omits_honeypot_marker_when_global_spam_protection_disabled(
         self, api_client, form, form_field
     ):
@@ -319,7 +319,7 @@ class TestFormSubmitAPIView:
             )
         assert submission.is_spam is True
 
-    @override_settings(QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED=False)
+    @override_settings(QS_FORMS_SPAM_PROTECTION_ENABLED=False)
     def test_honeypot_is_ignored_when_global_spam_protection_disabled(
         self, api_client, form, form_field, email_field
     ):
@@ -437,7 +437,7 @@ class TestFormSubmitAPIView:
         assert submission.is_spam is True
         assert stored.value == ""
 
-    @override_settings(QUICKSCALE_ANALYTICS_ENABLED=True)
+    @override_settings(QS_ANALYTICS_ENABLED=True)
     def test_submission_captures_analytics_when_available(
         self,
         api_client,
@@ -485,7 +485,7 @@ class TestFormSubmitAPIView:
             },
         )
 
-    @override_settings(QUICKSCALE_ANALYTICS_ENABLED=False)
+    @override_settings(QS_ANALYTICS_ENABLED=False)
     def test_submission_skips_analytics_when_disabled_but_installed_and_env_present(
         self,
         api_client,
@@ -555,7 +555,7 @@ class TestFormSubmitAPIView:
         with org_scope(form.organization):
             assert FormSubmission.all_objects.filter(form=form).count() == 1
 
-    @override_settings(QUICKSCALE_ANALYTICS_ENABLED=True)
+    @override_settings(QS_ANALYTICS_ENABLED=True)
     def test_submission_stays_non_blocking_when_analytics_capture_fails(
         self,
         api_client,
@@ -636,7 +636,7 @@ class TestFormSubmitAPIView:
                 value="Alice",
             ).exists()
 
-    @override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False)
+    @override_settings(QS_NOTIFICATIONS_ENABLED=False)
     def test_submission_persists_when_notifications_disabled(
         self,
         api_client,
@@ -672,7 +672,7 @@ class TestFormSubmitAPIView:
         data = {"full_name": "Alice", "email": "alice@example.com"}
         scope_rates = {"quickscale_forms_submit": "2/minute"}
 
-        # The forms wiring contributes the rate from QUICKSCALE_FORMS_RATE_LIMIT; DRF
+        # The forms wiring contributes the rate from QS_FORMS_RATE_LIMIT; DRF
         # binds DEFAULT_THROTTLE_RATES onto the throttle class at import time,
         # so the test applies both bindings itself.  A wholesale REST_FRAMEWORK
         # override replaces the module settings' exception handler, so the
@@ -728,11 +728,11 @@ class TestAdminFormListAPIView:
         assert len(response.data) >= 1
         assert "submission_count" in response.data[0]
 
-    @override_settings(QUICKSCALE_FORMS_PER_PAGE=1)
+    @override_settings(QS_FORMS_PER_PAGE=1)
     def test_admin_form_list_respects_forms_per_page_setting(
         self, superuser_client, form
     ):
-        """The admin form list pages by QUICKSCALE_FORMS_PER_PAGE (rule 9)."""
+        """The admin form list pages by QS_FORMS_PER_PAGE (rule 9)."""
         from quickscale_modules_forms.models import Form
         from quickscale_modules_orgs.current_org import org_scope
 
@@ -1134,7 +1134,7 @@ class TestAdminFormListAPIView:
             f"Expected Location: /orgs/, got {response['Location']}"
         )
 
-    @override_settings(QUICKSCALE_FORMS_API_ENABLED=False)
+    @override_settings(QS_FORMS_API_ENABLED=False)
     def test_returns_404_when_admin_api_disabled(self, superuser_client, form):
         """Disabling the submissions API should hide the staff admin endpoints."""
         url = reverse("quickscale_forms:admin_form_list")
@@ -1177,9 +1177,9 @@ class TestAdminSubmissionListAPIView:
         response = superuser_client.get(url, {"status": "pending"})
         assert response.status_code == 200
 
-    @override_settings(QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE=1)
+    @override_settings(QS_FORMS_SUBMISSIONS_PER_PAGE=1)
     def test_respects_forms_per_page_setting(self, superuser_client, form, submission):
-        """The admin submission list should page according to QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE."""
+        """The admin submission list should page according to QS_FORMS_SUBMISSIONS_PER_PAGE."""
         from quickscale_modules_orgs.current_org import org_scope
 
         with org_scope(form.organization):

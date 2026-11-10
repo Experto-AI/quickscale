@@ -41,7 +41,7 @@ This module is the one implementation of the cross-module conventions:
   refusal (its implementation lives in the private ``_scheduled_off`` sibling,
   re-exported here).  A command whose ``--trigger`` option exists calls it
   before any other work; the helper refuses a ``scheduled`` run while the
-  module's ``QUICKSCALE_<MODULE>_ENABLED`` setting is false, so every module
+  module's manifest-declared enabled setting is false, so every module
   spells the refusal once and the refusal is testable where it lives.
 
 The module also defines the records a module declares through the

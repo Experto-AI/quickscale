@@ -108,7 +108,7 @@ def test_analytics_dashboard_returns_200_for_viewer(client) -> None:
 
 
 @pytest.mark.django_db
-@override_settings(QUICKSCALE_ANALYTICS_ENABLED=False)
+@override_settings(QS_ANALYTICS_ENABLED=False)
 def test_analytics_dashboard_reports_disabled(client) -> None:
     """The analytics dashboard indicates when analytics is disabled."""
     user, organization = _viewer_user("analytics-viewer-disabled")

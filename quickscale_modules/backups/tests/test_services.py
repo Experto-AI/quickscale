@@ -575,7 +575,7 @@ class TestBackupLifecycle:
             assert stat.S_IMODE((snapshot_root / sidecar_name).stat().st_mode) == 0o600
 
     @override_settings(
-        QUICKSCALE_STORAGE_BACKEND="s3",
+        QS_STORAGE_BACKEND="s3",
         AWS_STORAGE_BUCKET_NAME="media-bucket",
         AWS_S3_ENDPOINT_URL="https://objects.example.invalid",
         AWS_S3_REGION_NAME="auto",
@@ -3343,7 +3343,7 @@ class TestBackupServiceHelpers:
 
         def failing_select(_settings_obj: object) -> object:
             raise ImproperlyConfigured(
-                "QUICKSCALE_STORAGE_BACKEND must be set when storage module is installed"
+                "QS_STORAGE_BACKEND must be set when storage module is installed"
             )
 
         def loaded_helpers() -> object:
@@ -3362,7 +3362,7 @@ class TestBackupServiceHelpers:
         )
 
         assert manifest["status"] == "unsupported"
-        assert "QUICKSCALE_STORAGE_BACKEND" in manifest["reason"]
+        assert "QS_STORAGE_BACKEND" in manifest["reason"]
         assert manifest["error_type"] == "ImproperlyConfigured"
         assert manifest["inventory"] == []
 

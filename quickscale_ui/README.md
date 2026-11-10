@@ -18,15 +18,65 @@ The kit has three layers, each built on the project design tokens:
 
 ## Current scope
 
-The component classes now cover the kit v1 set — button, badge, card, alert, input, select,
+The component classes cover the kit v1 set — button, badge, card, alert, input, select,
 textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer, flash messages,
 table, empty state, loading indicator, toast, avatar and breadcrumb. They are emitted into a
 generated project as the managed, version-stamped `frontend/src/quickscaleUi.css` (SA367) and
 imported by the theme entry; no template uses them yet, because the generated shell keeps its
-own classes until the base-template migration. The template tags, partials and widgets remain
-the spike delivery for design-system milestone M0, and the remaining kit follows the same
-pattern in step 4. The result, evidence and
-per-widget effort estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
+own classes until the base-template migration.
+
+The `qs_ui` tag library renders the static components — button, badge, card, alert, input,
+select, textarea, checkbox, radio, pagination, header, footer and the `qs_messages` region —
+plus the spike's dropdown. The remaining interactive app widgets (dialog, tabs, toast, table,
+empty state, loading indicator, avatar, breadcrumb) follow the same pattern in the next step.
+The result, evidence and per-widget effort estimate are in
+[ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
+
+## Tags
+
+```django
+{% load qs_ui %}
+{% qs_alert variant="info" %}{% qs_alert_title %}Notice{% endqs_alert_title %}{% endqs_alert %}
+{% qs_label for_id="id_email" %}Email{% endqs_label %}
+{% qs_input id="id_email" name="email" type="email" %}
+{% qs_checkbox name="terms" %}I agree{% endqs_checkbox %}
+{% qs_radio_group legend="Plan" %}
+  {% qs_radio name="plan" value="pro" %}Pro{% endqs_radio %}
+{% endqs_radio_group %}
+{% qs_pagination %}
+  {% qs_pagination_link href="?page=2" %}2{% endqs_pagination_link %}
+{% endqs_pagination %}
+{% qs_header %}{% qs_header_brand href="/" %}Site{% endqs_header_brand %}{% endqs_header %}
+{% qs_main %}Content{% endqs_main %}
+{% qs_footer %}Site{% endqs_footer %}
+{% qs_messages %}
+```
+
+Every partial writes only `qs-` classes. Card, alert, radio and layout parts are nested block
+tags. Native checkbox and radio inputs carry their checked state through `:checked`; island
+components express the same state through Radix's `data-state` and `aria-*` attributes.
+
+## Variants
+
+Tags reject an unknown variant. A project adds one by declaring it in `QS_UI_EXTRA_VARIANTS` and
+styling the matching class in its own CSS layer:
+
+```python
+QS_UI_EXTRA_VARIANTS = {"button": ["brand"]}
+```
+
+```css
+@layer components {
+  .qs-btn-brand { @apply bg-primary text-primary-foreground; }
+}
+```
+
+`qs_button` and the `qs_dropdown` trigger then accept `variant="brand"`. Size modifiers such as
+`qs-btn-sm` are declared separately and are never variants. When the project runs the variant sync
+check, set `QS_UI_PROJECT_CSS` to its own stylesheet path; the check reads that layer together with
+the kit stylesheet, so an extra variant must appear in both the declaration and the project CSS,
+and an undeclared project selector fails loudly.
+
 
 ## Tests
 
@@ -36,8 +86,9 @@ The default suite needs only Python:
 poetry run pytest quickscale_ui/tests -q
 ```
 
-The browser suite renders the comparison page and proves the keyboard pattern, axe at
-WCAG 2.2 AA, and computed-style parity with shadcn. Build the scratch assets first:
+The browser suite renders the comparison page and the static component page, and proves the
+keyboard patterns, axe at WCAG 2.2 AA, and computed-style parity with shadcn. Build the scratch
+assets first:
 
 ```bash
 cd quickscale_ui/spike
@@ -58,5 +109,6 @@ The page is served at `/` and uses the built assets in `spike/dist/`.
 ## Versioning
 
 `quickscale_ui` is versioned in lockstep with the other QuickScale packages. The managed
-stylesheet carries the version stamp of the QuickScale release that rendered it; the
-compatibility contract (`ui_contract`) arrives with the kit partials in step 4.
+stylesheet carries the version stamp of the QuickScale release that rendered it. The
+compatibility contract (`ui_contract`) is not declared yet; it arrives with the step-4
+integration that installs the kit in generated projects.

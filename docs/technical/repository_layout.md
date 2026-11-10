@@ -39,7 +39,8 @@ Notes:
 - Starter-theme assets live under `quickscale_core/generator/templates/themes/`.
 - `quickscale_ui/` is the UI kit: component classes, `qs_ui` template tags and Alpine widgets.
   The component classes are emitted into generated projects as the managed
-  `frontend/src/quickscaleUi.css`; the tags and widgets follow in design-system step 4.
+  `frontend/src/quickscaleUi.css`; the static tags and partials ship in `quickscale_ui`, and the
+  interactive widgets follow in design-system step 4.
 - `quickscale_modules/` is the first-party module workspace used by maintainers.
 - Package-local READMEs describe local responsibilities, but root docs remain authoritative.
 

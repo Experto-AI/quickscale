@@ -9,7 +9,7 @@ data tables. It initializes the PostHog Python SDK safely during startup without
 Django boot, exposes a generic server-side capture helper, and offers
 template tags for manual server-rendered adoption without a context processor.
 
-- A flat `QUICKSCALE_ANALYTICS_*` settings surface owned by the module manifest.
+- A flat `QS_ANALYTICS_*` settings surface owned by the module manifest.
 - One generic server-side capture helper; feature modules own and emit their own event names.
 - A module-owned overview page at `analytics/`.
 
@@ -20,14 +20,14 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_ANALYTICS_ENABLED` | Enable the analytics runtime. Off keeps the module installed with its data intact and mounts none of its public analytics URLs. |
-| `provider` | string | `posthog` | `QUICKSCALE_ANALYTICS_PROVIDER` | Approved analytics provider; PostHog is the only supported option. |
-| `posthog_api_key_env_var` | string | `POSTHOG_API_KEY` | `QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR` | Environment-variable name containing the PostHog project API key. |
-| `posthog_host_env_var` | string | `POSTHOG_HOST` | `QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR` | Optional environment-variable name containing the PostHog ingestion host override. |
-| `posthog_host` | string | `https://us.i.posthog.com` | `QUICKSCALE_ANALYTICS_POSTHOG_HOST` | Fallback PostHog ingestion host used when the host env var is blank. |
-| `exclude_debug` | boolean | `true` | `QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG` | Disable analytics automatically when Django `DEBUG` is true. |
-| `exclude_staff` | boolean | `false` | `QUICKSCALE_ANALYTICS_EXCLUDE_STAFF` | Skip request-scoped analytics payloads for authenticated staff users. |
-| `anonymous_by_default` | boolean | `true` | `QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT` | Use random session-stored anonymous distinct IDs unless operators explicitly opt into authenticated identity linkage. |
+| `enabled` | boolean | `true` | `QS_ANALYTICS_ENABLED` | Enable the analytics runtime. Off keeps the module installed with its data intact and mounts none of its public analytics URLs. |
+| `provider` | string | `posthog` | `QS_ANALYTICS_PROVIDER` | Approved analytics provider; PostHog is the only supported option. |
+| `posthog_api_key_env_var` | string | `POSTHOG_API_KEY` | `QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR` | Environment-variable name containing the PostHog project API key. |
+| `posthog_host_env_var` | string | `POSTHOG_HOST` | `QS_ANALYTICS_POSTHOG_HOST_ENV_VAR` | Optional environment-variable name containing the PostHog ingestion host override. |
+| `posthog_host` | string | `https://us.i.posthog.com` | `QS_ANALYTICS_POSTHOG_HOST` | Fallback PostHog ingestion host used when the host env var is blank. |
+| `exclude_debug` | boolean | `true` | `QS_ANALYTICS_EXCLUDE_DEBUG` | Disable analytics automatically when Django `DEBUG` is true. |
+| `exclude_staff` | boolean | `false` | `QS_ANALYTICS_EXCLUDE_STAFF` | Skip request-scoped analytics payloads for authenticated staff users. |
+| `anonymous_by_default` | boolean | `true` | `QS_ANALYTICS_ANONYMOUS_BY_DEFAULT` | Use random session-stored anonymous distinct IDs unless operators explicitly opt into authenticated identity linkage. |
 
 The same desired state in `quickscale.yml`:
 
@@ -82,12 +82,12 @@ This module ships no management commands.
 
 - Startup is non-blocking for vendor reachability: a missing SDK, or a client that cannot
   initialize, disables analytics safely instead of preventing app startup. A live runtime
-  (enabled and not DEBUG-excluded) with an empty `QUICKSCALE_ANALYTICS_POSTHOG_API_KEY` is
+  (enabled and not DEBUG-excluded) with an empty `QS_ANALYTICS_POSTHOG_API_KEY` is
   invalid configuration, and the startup check refuses it.
 - The module never persists raw PostHog credentials in `quickscale.yml` or state files; the
   `_env_var` options name the environment variables, and `quickscale apply` renders their values
-  into the `QUICKSCALE_ANALYTICS_POSTHOG_API_KEY` and
-  `QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE` settings, which module code reads (rule 35).
+  into the `QS_ANALYTICS_POSTHOG_API_KEY` and
+  `QS_ANALYTICS_POSTHOG_HOST_OVERRIDE` settings, which module code reads (rule 35).
 - `exclude_debug` and `exclude_staff` keep non-production and staff traffic out of capture.
   `anonymous_by_default` gives visitors a random session-stored ID — signed-in users included;
   enabling authenticated identity linkage instead names signed-in users by their stable non-secret

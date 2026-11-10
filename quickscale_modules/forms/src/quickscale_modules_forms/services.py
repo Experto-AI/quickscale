@@ -78,12 +78,12 @@ _MUTABLE_SUBMISSION_FIELDS = frozenset({"status", "is_spam"})
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_FORMS_ENABLED``.
+    """Return whether the module is enabled by ``QS_FORMS_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_FORMS_ENABLED)
+    return bool(settings.QS_FORMS_ENABLED)
 
 
 @dataclass(frozen=True)

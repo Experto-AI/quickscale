@@ -1285,7 +1285,7 @@ class TestDevelopmentCommandsE2E:
                         (
                             "from django.conf import settings; "
                             "print('QS_ANALYTICS=%s' "
-                            "% settings.QUICKSCALE_ANALYTICS_ENABLED)"
+                            "% settings.QS_ANALYTICS_ENABLED)"
                         ),
                     ],
                     env=env,

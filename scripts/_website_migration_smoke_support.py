@@ -273,7 +273,7 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
         "#!/bin/sh\n"
         'printf "%s\\n" "$0 $*" >> "$_QS_SMOKE_SPY_LOG"\n'
         'printf "notifications_secret=%s\\n" '
-        '"${QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
+        '"${QS_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
         'printf "runtime_url=%s\\n" "${QS_RUNTIME_DB_URL:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
         'if [ "${0##*/}" = "docker" ]; then\n'
         "  # The recipient service lifecycle polls the database state and reads the\n"

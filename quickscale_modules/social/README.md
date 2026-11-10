@@ -33,14 +33,14 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_SOCIAL_ENABLED` | Mount the module's public `/social` surfaces. Off keeps the app, its data, the admin, and the managed files installed but mounts none of its public URLs; the link-tree/embeds flags still shape the surfaces while it is on. |
-| `link_tree_enabled` | boolean | `true` | `QUICKSCALE_SOCIAL_LINK_TREE_ENABLED` | Enable the public link-tree surface at the fixed `/social` route. |
-| `layout_variant` | string | `list` | `QUICKSCALE_SOCIAL_LAYOUT_VARIANT` | Default link-tree presentation variant: `list`, `cards`, or `grid`. |
-| `embeds_enabled` | boolean | `true` | `QUICKSCALE_SOCIAL_EMBEDS_ENABLED` | Enable the public embed gallery surface at the fixed `/social/embeds` route. |
-| `provider_allowlist` | list | `["facebook", "instagram", "linkedin", "tiktok", "x", "youtube"]` | `QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST` | Allowlisted social providers for curated links and embeds. Embed-capable providers are TikTok and YouTube. |
-| `cache_ttl_seconds` | integer | `300` | `QUICKSCALE_SOCIAL_CACHE_TTL_SECONDS` | Cache TTL in seconds for normalized social payloads and provider lookups. |
-| `links_per_page` | integer | `24` | `QUICKSCALE_SOCIAL_LINKS_PER_PAGE` | Maximum number of curated links exposed through the fixed `/social` surface. |
-| `embeds_per_page` | integer | `12` | `QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE` | Maximum number of curated embeds exposed through the fixed `/social/embeds` surface. |
+| `enabled` | boolean | `true` | `QS_SOCIAL_ENABLED` | Mount the module's public `/social` surfaces. Off keeps the app, its data, the admin, and the managed files installed but mounts none of its public URLs; the link-tree/embeds flags still shape the surfaces while it is on. |
+| `link_tree_enabled` | boolean | `true` | `QS_SOCIAL_LINK_TREE_ENABLED` | Enable the public link-tree surface at the fixed `/social` route. |
+| `layout_variant` | string | `list` | `QS_SOCIAL_LAYOUT_VARIANT` | Default link-tree presentation variant: `list`, `cards`, or `grid`. |
+| `embeds_enabled` | boolean | `true` | `QS_SOCIAL_EMBEDS_ENABLED` | Enable the public embed gallery surface at the fixed `/social/embeds` route. |
+| `provider_allowlist` | list | `["facebook", "instagram", "linkedin", "tiktok", "x", "youtube"]` | `QS_SOCIAL_PROVIDER_ALLOWLIST` | Allowlisted social providers for curated links and embeds. Embed-capable providers are TikTok and YouTube. |
+| `cache_ttl_seconds` | integer | `300` | `QS_SOCIAL_CACHE_TTL_SECONDS` | Cache TTL in seconds for normalized social payloads and provider lookups. |
+| `links_per_page` | integer | `24` | `QS_SOCIAL_LINKS_PER_PAGE` | Maximum number of curated links exposed through the fixed `/social` surface. |
+| `embeds_per_page` | integer | `12` | `QS_SOCIAL_EMBEDS_PER_PAGE` | Maximum number of curated embeds exposed through the fixed `/social/embeds` surface. |
 
 ```yaml
 modules:

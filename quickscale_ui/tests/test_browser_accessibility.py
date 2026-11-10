@@ -373,3 +373,55 @@ def test_axe_keeps_aa_on_destructive_hover(browser, assets: Assets) -> None:
         assert violations == [], json.dumps(violations, indent=2)
     finally:
         page.close()
+
+
+COMPONENTS_TEMPLATE = "kit_components.html"
+
+
+def load_components(page: Page, assets: Assets) -> None:
+    """Render the static component page and attach the built kit stylesheet."""
+    page.set_content(render_to_string(COMPONENTS_TEMPLATE))
+    page.add_style_tag(path=str(assets.css))
+    page.add_style_tag(
+        content="*, *::before, *::after { transition: none !important; }"
+    )
+
+
+def test_native_choice_widgets_follow_their_keyboard_pattern(
+    browser, assets: Assets
+) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        checkbox = page.locator("#id_terms")
+        checkbox.focus()
+        page.keyboard.press("Space")
+        expect(checkbox).to_be_checked()
+        page.keyboard.press("Space")
+        expect(checkbox).not_to_be_checked()
+
+        daily = page.locator("#id_daily")
+        weekly = page.locator("#id_weekly")
+        daily.focus()
+        page.keyboard.press("ArrowRight")
+        expect(weekly).to_be_checked()
+        page.keyboard.press("ArrowLeft")
+        expect(daily).to_be_checked()
+        page.keyboard.press("Space")
+        expect(daily).to_be_checked()
+    finally:
+        page.close()
+
+
+def test_components_page_passes_axe(browser, assets: Assets) -> None:
+    page = browser.new_page()
+    try:
+        load_components(page, assets)
+        light_violations = axe_violations(page)
+        assert light_violations == [], json.dumps(light_violations, indent=2)
+
+        page.evaluate("document.documentElement.classList.add('dark')")
+        dark_violations = axe_violations(page)
+        assert dark_violations == [], json.dumps(dark_violations, indent=2)
+    finally:
+        page.close()

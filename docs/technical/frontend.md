@@ -86,7 +86,7 @@ It is written by `templates/index.html.j2` and carries:
 | Field | Meaning |
 | --- | --- |
 | `projectName` | Display name |
-| `modules` | Boolean flag per module: `true` only when the module is installed and its `QUICKSCALE_<MODULE>_ENABLED` is on |
+| `modules` | Boolean flag per module: `true` only when the module is installed and its manifest-declared enabled setting is on |
 | `modulePaths` | Server-resolved base paths for `blog`, `listings`, `crm`, `social`, `analytics` |
 | `moduleApiPaths` | Server-resolved module API bases for `orgs`, `billing`, `crm`, `forms`; the theme's API clients read these instead of writing `/<mount>/api` (rule 41) |
 | `moduleDocumentPaths` | Server-resolved module document paths for `blogIndex`, `blogFeed`, `listingsIndex`, and `crmDashboard`; the theme's launcher pages read these instead of writing the module's document paths (rule 31) |
@@ -95,7 +95,7 @@ It is written by `templates/index.html.j2` and carries:
 producer fills `modules` and `modulePaths`: the `quickscale_seam` runtime template tag that ships
 in `quickscale_core.runtime` renders them from the shipped module inventory and the live settings,
 so `modules` carries a key for every shipped module — `true` only
-while the module is installed and its `QUICKSCALE_<MODULE>_ENABLED` is on, `false` when the module
+while the module is installed and its manifest-declared enabled setting is on, `false` when the module
 is absent — and every `modulePaths` entry reverses a named route (`blog` and `listings` through
 their manifest-declared `quickscale_blog_shell`/`quickscale_listings_shell` routes rendered in
 `<package>/urls_modules.py`, `crm` through

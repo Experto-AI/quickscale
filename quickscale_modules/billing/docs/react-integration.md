@@ -271,7 +271,7 @@ Component patterns and the recommended shadcn/ui surfaces:
   `billing/api/subscription/cancel/` to schedule period-end cancellation.
 - **Transaction history**: `Table`, `ScrollArea`, and `Button`; the API returns a plain list
   without total-count metadata, so use page-number state and infer whether another page exists
-  from the configured page size (`QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE`).
+  from the configured page size (`QS_BILLING_TRANSACTIONS_PER_PAGE`).
 
 Examples:
 
@@ -476,7 +476,7 @@ export function SubscriptionStatusCard() {
 
 #### 5. TransactionHistory
 
-Use shadcn/ui `Table`, `ScrollArea`, and `Button`. Because the API returns a plain list without total-count metadata, use page-number state and infer whether another page exists from the configured page size (`QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE`).
+Use shadcn/ui `Table`, `ScrollArea`, and `Button`. Because the API returns a plain list without total-count metadata, use page-number state and infer whether another page exists from the configured page size (`QS_BILLING_TRANSACTIONS_PER_PAGE`).
 
 ```tsx
 import { useState } from "react";
@@ -492,9 +492,9 @@ import {
 } from "@/components/ui/table";
 
 // Keep in step with the deployment's transactions_per_page by exposing the
-// same value to Vite as VITE_QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE.
+// same value to Vite as VITE_QS_BILLING_TRANSACTIONS_PER_PAGE.
 const TRANSACTION_PAGE_SIZE = Number(
-	import.meta.env.VITE_QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE ?? 25,
+	import.meta.env.VITE_QS_BILLING_TRANSACTIONS_PER_PAGE ?? 25,
 );
 
 export function TransactionHistory() {

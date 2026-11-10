@@ -11,21 +11,26 @@ from __future__ import annotations
 from django.conf import settings
 from django.core.management.base import CommandError
 
+from quickscale_core.runtime.seam import module_enabled_setting
+
 
 def require_scheduled_module_enabled(trigger: str, *, module_name: str) -> None:
     """Refuse a scheduled command run while its module is switched off.
 
     Rule 17's one scheduled-off refusal: a command whose invocation provenance
     is ``scheduled`` refuses before doing any work when its module's
-    ``QUICKSCALE_<MODULE>_ENABLED`` setting is false or not supplied;
-    ``manual`` and ``admin`` runs stay available, like the retained admin
-    (rule 1).  A command with a ``--trigger`` option calls this before any
-    other work, so the refusal reads the same everywhere and no command
-    module spells its own.
+    manifest-declared enabled setting is false or not supplied; ``manual`` and
+    ``admin`` runs stay available, like the retained admin (rule 1).  A command
+    with a ``--trigger`` option calls this before any other work, so the
+    refusal reads the same everywhere and no command module spells its own.
+
+    The setting name comes from the module's manifest, so a module whose
+    settings move to the ``QS_`` stem is read under its declared name without
+    a second rename site here.
 
     Args:
         trigger: The command's resolved ``--trigger`` value.
-        module_name: The module whose ``_ENABLED`` setting gates the run.
+        module_name: The module whose enabled setting gates the run.
 
     Raises:
         ValueError: when *module_name* is not a non-empty string.
@@ -38,7 +43,7 @@ def require_scheduled_module_enabled(trigger: str, *, module_name: str) -> None:
         )
     if trigger != "scheduled":
         return
-    setting_name = f"QUICKSCALE_{module_name.upper()}_ENABLED"
+    setting_name = module_enabled_setting(module_name)
     if not bool(getattr(settings, setting_name, False)):
         raise CommandError(
             f"The {module_name} module is disabled ({setting_name} is False); "

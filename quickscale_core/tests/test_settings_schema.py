@@ -142,7 +142,7 @@ class TestCompileSettingsSchema:
 
         assert set(schema) == set(manifest.mutable_options)
         assert schema["backend"] == {
-            "setting": "QUICKSCALE_STORAGE_BACKEND",
+            "setting": "QS_STORAGE_BACKEND",
             "type": "string",
             "validation": {"choices": ["local", "s3", "r2"]},
         }

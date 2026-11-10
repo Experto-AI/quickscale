@@ -527,7 +527,7 @@ public surface is `services.py` (rule 4).
 - ✅ Every email a module sends goes through notifications' `send_notification`; a module that
   emails lists `notifications` in `required_modules` (orgs' `implies: notifications` becomes a
   requirement). Listed exception: auth's django-allauth mail.
-- ✅ Notifications can still be off at runtime; `QUICKSCALE_NOTIFICATIONS_ENABLED` is the only
+- ✅ Notifications can still be off at runtime; `QS_NOTIFICATIONS_ENABLED` is the only
   switch (its `NotificationSettings` row is a read-only mirror, not a switch). `send_notification`
   then raises `NotificationDisabledError` (rule 23), and a sender for which email is optional checks
   `is_enabled()` first instead of catching it (rule 43).
@@ -656,7 +656,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   discovered module set (rule 37) and the live settings, so `modules` carries a key for every
   shipped module, as the seam validator requires through the generated key manifest
   (`frontend/src/quickscaleSeam.keys.ts`, SA276). A key is `true` only when the module is installed
-  and its `QUICKSCALE_<MODULE>_ENABLED` is on (rule 1). A `modulePaths` entry is resolved from the
+  and its manifest-declared enabled setting is on (rule 1). A `modulePaths` entry is resolved from the
   module's URL names when it is installed, never written as a literal (rule 7), and no
   hand-written per-module line or `INSTALLED_APPS` test lives in `index.html.j2` (the two public
   social pages keep their installed-and-enabled hydration guards). The seam itself is unchanged

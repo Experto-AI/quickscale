@@ -13,21 +13,21 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_CRM_ENABLED
+      django_setting: QS_CRM_ENABLED
       description: "Enable the CRM module. Off keeps the module installed with its data intact and mounts none of its public URLs."
       validation: {}
 
     api_enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_CRM_API_ENABLED
+      django_setting: QS_CRM_API_ENABLED
       description: "Enable REST API endpoints at /crm/api/"
       validation: {}
 
     deals_per_page:
       type: integer
       default: 25
-      django_setting: QUICKSCALE_CRM_DEALS_PER_PAGE
+      django_setting: QS_CRM_DEALS_PER_PAGE
       description: "Number of deals per page in list views"
       validation:
         min: 1
@@ -35,7 +35,7 @@ config:
     contacts_per_page:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_CRM_CONTACTS_PER_PAGE
+      django_setting: QS_CRM_CONTACTS_PER_PAGE
       description: "Number of contacts per page in list views"
       validation:
         min: 1
@@ -43,7 +43,7 @@ config:
     tags_per_page:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_CRM_TAGS_PER_PAGE
+      django_setting: QS_CRM_TAGS_PER_PAGE
       description: "Number of tags per page in the tag list API"
       validation:
         min: 1
@@ -51,7 +51,7 @@ config:
     companies_per_page:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_CRM_COMPANIES_PER_PAGE
+      django_setting: QS_CRM_COMPANIES_PER_PAGE
       description: "Number of companies per page in the company list API"
       validation:
         min: 1
@@ -59,7 +59,7 @@ config:
     stages_per_page:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_CRM_STAGES_PER_PAGE
+      django_setting: QS_CRM_STAGES_PER_PAGE
       description: "Number of pipeline stages per page in the stage list API"
       validation:
         min: 1
@@ -67,7 +67,7 @@ config:
     contact_notes_per_page:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE
+      django_setting: QS_CRM_CONTACT_NOTES_PER_PAGE
       description: "Number of contact notes per page in the contact note list APIs"
       validation:
         min: 1
@@ -75,7 +75,7 @@ config:
     deal_notes_per_page:
       type: integer
       default: 50
-      django_setting: QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE
+      django_setting: QS_CRM_DEAL_NOTES_PER_PAGE
       description: "Number of deal notes per page in the deal note list APIs"
       validation:
         min: 1
@@ -125,13 +125,40 @@ retired_options:
 retired_settings:
   CRM_CONTACTS_PER_PAGE: >-
     Legacy setting 'CRM_CONTACTS_PER_PAGE' is no longer supported. Use
-    'QUICKSCALE_CRM_CONTACTS_PER_PAGE' instead.
+    'QS_CRM_CONTACTS_PER_PAGE' instead.
   CRM_DEALS_PER_PAGE: >-
     Legacy setting 'CRM_DEALS_PER_PAGE' is no longer supported. Use
-    'QUICKSCALE_CRM_DEALS_PER_PAGE' instead.
+    'QS_CRM_DEALS_PER_PAGE' instead.
   CRM_ENABLE_API: >-
     Legacy setting 'CRM_ENABLE_API' is no longer supported. Use
-    'QUICKSCALE_CRM_API_ENABLED' instead.
+    'QS_CRM_API_ENABLED' instead.
+  QUICKSCALE_CRM_ENABLED: >-
+    Legacy setting 'QUICKSCALE_CRM_ENABLED' is no longer supported. Use
+    'QS_CRM_ENABLED' instead.
+  QUICKSCALE_CRM_API_ENABLED: >-
+    Legacy setting 'QUICKSCALE_CRM_API_ENABLED' is no longer supported. Use
+    'QS_CRM_API_ENABLED' instead.
+  QUICKSCALE_CRM_DEALS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_CRM_DEALS_PER_PAGE' is no longer supported. Use
+    'QS_CRM_DEALS_PER_PAGE' instead.
+  QUICKSCALE_CRM_CONTACTS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_CRM_CONTACTS_PER_PAGE' is no longer supported.
+    Use 'QS_CRM_CONTACTS_PER_PAGE' instead.
+  QUICKSCALE_CRM_TAGS_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_CRM_TAGS_PER_PAGE' is no longer supported. Use
+    'QS_CRM_TAGS_PER_PAGE' instead.
+  QUICKSCALE_CRM_COMPANIES_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_CRM_COMPANIES_PER_PAGE' is no longer supported.
+    Use 'QS_CRM_COMPANIES_PER_PAGE' instead.
+  QUICKSCALE_CRM_STAGES_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_CRM_STAGES_PER_PAGE' is no longer supported.
+    Use 'QS_CRM_STAGES_PER_PAGE' instead.
+  QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE' is no longer
+    supported. Use 'QS_CRM_CONTACT_NOTES_PER_PAGE' instead.
+  QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE: >-
+    Legacy setting 'QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE' is no longer
+    supported. Use 'QS_CRM_DEAL_NOTES_PER_PAGE' instead.
 
 # ---------------------------------------------------------------------------
 # Manifest derivation rules

@@ -298,9 +298,9 @@ Compose forwards them into the backend container:
 ```bash
 export STRIPE_PUBLISHABLE_KEY=pk_test_installed_wheel
 export STRIPE_SECRET_KEY=sk_test_installed_wheel
-export QUICKSCALE_BILLING_WEBHOOK_SECRET=whsec_test_installed_wheel
+export QS_BILLING_WEBHOOK_SECRET=whsec_test_installed_wheel
 export RESEND_API_KEY=re_test_installed_wheel
-export QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==
+export QS_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==
 export POSTHOG_API_KEY=ph_test_installed_wheel
 ```
 

@@ -71,23 +71,19 @@ class TestFormsManifestContract:
         manifest = _manifest()
         assert (
             manifest.get_option("submissions_per_page").django_setting
-            == "QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"
+            == "QS_FORMS_SUBMISSIONS_PER_PAGE"
         )
         assert (
             manifest.get_option("spam_protection_enabled").django_setting
-            == "QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED"
+            == "QS_FORMS_SPAM_PROTECTION_ENABLED"
         )
-        assert (
-            manifest.get_option("rate_limit").django_setting
-            == "QUICKSCALE_FORMS_RATE_LIMIT"
-        )
+        assert manifest.get_option("rate_limit").django_setting == "QS_FORMS_RATE_LIMIT"
         assert (
             manifest.get_option("retention_days").django_setting
-            == "QUICKSCALE_FORMS_RETENTION_DAYS"
+            == "QS_FORMS_RETENTION_DAYS"
         )
         assert (
-            manifest.get_option("api_enabled").django_setting
-            == "QUICKSCALE_FORMS_API_ENABLED"
+            manifest.get_option("api_enabled").django_setting == "QS_FORMS_API_ENABLED"
         )
 
     def test_manifest_declares_the_option_types(self) -> None:
@@ -133,7 +129,7 @@ class TestFormsValidation:
         )
         assert any(
             issue.option_name == "submissions_per_page"
-            and "QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE" in issue.message
+            and "QS_FORMS_SUBMISSIONS_PER_PAGE" in issue.message
             for issue in issues
         )
 
@@ -141,7 +137,7 @@ class TestFormsValidation:
         issues = collect_option_validation_issues(_manifest(), {"retention_days": -1})
         assert any(
             issue.option_name == "retention_days"
-            and "QUICKSCALE_FORMS_RETENTION_DAYS" in issue.message
+            and "QS_FORMS_RETENTION_DAYS" in issue.message
             for issue in issues
         )
 
@@ -227,13 +223,13 @@ class TestFormsProjection:
 
     def test_declared_defaults_project_to_settings(self) -> None:
         assert build_generic_manifest_spec("forms", None).settings == {
-            "QUICKSCALE_FORMS_ENABLED": True,
-            "QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE": 25,
-            "QUICKSCALE_FORMS_PER_PAGE": 25,
-            "QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED": True,
-            "QUICKSCALE_FORMS_RATE_LIMIT": "5/hour",
-            "QUICKSCALE_FORMS_RETENTION_DAYS": 365,
-            "QUICKSCALE_FORMS_API_ENABLED": True,
+            "QS_FORMS_ENABLED": True,
+            "QS_FORMS_SUBMISSIONS_PER_PAGE": 25,
+            "QS_FORMS_PER_PAGE": 25,
+            "QS_FORMS_SPAM_PROTECTION_ENABLED": True,
+            "QS_FORMS_RATE_LIMIT": "5/hour",
+            "QS_FORMS_RETENTION_DAYS": 365,
+            "QS_FORMS_API_ENABLED": True,
         }
 
     def test_overrides_project_to_settings(self) -> None:
@@ -248,13 +244,13 @@ class TestFormsProjection:
                 "api_enabled": False,
             },
         ).settings == {
-            "QUICKSCALE_FORMS_ENABLED": True,
-            "QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE": 50,
-            "QUICKSCALE_FORMS_PER_PAGE": 30,
-            "QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED": False,
-            "QUICKSCALE_FORMS_RATE_LIMIT": "10/minute",
-            "QUICKSCALE_FORMS_RETENTION_DAYS": 90,
-            "QUICKSCALE_FORMS_API_ENABLED": False,
+            "QS_FORMS_ENABLED": True,
+            "QS_FORMS_SUBMISSIONS_PER_PAGE": 50,
+            "QS_FORMS_PER_PAGE": 30,
+            "QS_FORMS_SPAM_PROTECTION_ENABLED": False,
+            "QS_FORMS_RATE_LIMIT": "10/minute",
+            "QS_FORMS_RETENTION_DAYS": 90,
+            "QS_FORMS_API_ENABLED": False,
         }
 
 

@@ -131,7 +131,7 @@ def test_ensure_default_settings_prevents_snapshot_drift(
     notification_settings_row.save(update_fields=["sender_email", "updated_at"])
 
     with override_settings(
-        QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL="fresh@example.com",
+        QS_NOTIFICATIONS_SENDER_EMAIL="fresh@example.com",
         EMAIL_BACKEND="anymail.backends.resend.EmailBackend",
     ):
         refreshed = ensure_default_settings()
@@ -178,8 +178,8 @@ def test_sanitize_provider_tags_matches_noncanonical_allowlist_entries() -> None
     dropped.
     """
     with override_settings(
-        QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS=["VIP"],
-        QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS=["VIP"],
+        QS_NOTIFICATIONS_DEFAULT_TAGS=["VIP"],
+        QS_NOTIFICATIONS_ALLOWED_TAGS=["VIP"],
     ):
         snapshot = NotificationSettingsSnapshot.from_settings()
         assert sanitize_provider_tags(["VIP"], settings_snapshot=snapshot) == ["vip"]
@@ -369,7 +369,7 @@ def test_send_notification_rejects_tracking_when_runtime_disabled(
 ) -> None:
     del notification_settings_row
 
-    with override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False):
+    with override_settings(QS_NOTIFICATIONS_ENABLED=False):
         with pytest.raises(NotificationDisabledError, match="disabled"):
             send_notification(
                 template_key="quickscale_notifications.generic",
@@ -618,8 +618,8 @@ def test_dispatch_notification_message_fails_loudly_for_live_backend_without_api
 ) -> None:
     with override_settings(
         EMAIL_BACKEND="anymail.backends.resend.EmailBackend",
-        QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL="noreply@example.com",
-        QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY="",
+        QS_NOTIFICATIONS_SENDER_EMAIL="noreply@example.com",
+        QS_NOTIFICATIONS_RESEND_API_KEY="",
     ):
         dispatch_notification_message(queued_message.pk)
 
@@ -640,8 +640,8 @@ def test_dispatch_notification_message_fails_loudly_for_live_backend_with_placeh
 ) -> None:
     with override_settings(
         EMAIL_BACKEND="anymail.backends.resend.EmailBackend",
-        QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL="noreply@example.com",
-        QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY="configured-live-key",
+        QS_NOTIFICATIONS_SENDER_EMAIL="noreply@example.com",
+        QS_NOTIFICATIONS_RESEND_API_KEY="configured-live-key",
     ):
         dispatch_notification_message(queued_message.pk)
 
@@ -679,7 +679,7 @@ def test_dispatch_notification_message_allows_placeholder_sender_on_console_back
 def test_dispatch_notification_message_rejects_when_runtime_disabled(
     queued_message,
 ) -> None:
-    with override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False):
+    with override_settings(QS_NOTIFICATIONS_ENABLED=False):
         with pytest.raises(NotificationDisabledError, match="disabled"):
             dispatch_notification_message(queued_message.pk)
 
@@ -714,12 +714,12 @@ def test_webhook_ingestion_rejects_when_runtime_disabled(delivery_for_webhook) -
     body = json.dumps(_resend_event_payload(delivery_for_webhook)).encode("utf-8")
     headers = build_webhook_signature_headers(
         body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id="msg_disabled",
         timestamp=int(time.time()),
     )
 
-    with override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False):
+    with override_settings(QS_NOTIFICATIONS_ENABLED=False):
         with pytest.raises(NotificationDisabledError, match="disabled"):
             ingest_webhook_event(
                 body=body,
@@ -755,7 +755,7 @@ def test_webhook_signature_rejects_expired_timestamps(delivery_for_webhook) -> N
     body = json.dumps(_resend_event_payload(delivery_for_webhook)).encode("utf-8")
     headers = build_webhook_signature_headers(
         body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id="msg_expired",
         timestamp=int(time.time()) - 1_000,
     )
@@ -779,7 +779,7 @@ def test_webhook_ingestion_requires_provider_message_id(delivery_for_webhook) ->
     body = json.dumps(payload).encode("utf-8")
     headers = build_webhook_signature_headers(
         body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id="msg_missing_id",
         timestamp=int(time.time()),
     )
@@ -800,7 +800,7 @@ def test_webhook_ingestion_is_replay_safe_and_updates_delivery_status(
     body = json.dumps(_resend_event_payload(delivery_for_webhook)).encode("utf-8")
     headers = build_webhook_signature_headers(
         body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id="msg_delivered_1",
         timestamp=int(time.time()),
     )
@@ -864,7 +864,7 @@ def test_webhook_out_of_order_event_does_not_regress_a_terminal_status(
     ).encode("utf-8")
     headers = build_webhook_signature_headers(
         body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id=f"msg_{terminal_status}_1",
         timestamp=int(time.time()),
     )
@@ -884,7 +884,7 @@ def test_webhook_out_of_order_event_does_not_regress_a_terminal_status(
     ).encode("utf-8")
     late_headers = build_webhook_signature_headers(
         late_body,
-        secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+        secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
         svix_id=f"msg_{terminal_status}_late_sent",
         timestamp=int(time.time()),
     )
@@ -969,10 +969,10 @@ def test_dispatch_notification_message_translates_missing_message() -> None:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_NOTIFICATIONS_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_NOTIFICATIONS_ENABLED`` both ways."""
+    with override_settings(QS_NOTIFICATIONS_ENABLED=True):
         assert services.is_enabled() is True
-    with override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False):
+    with override_settings(QS_NOTIFICATIONS_ENABLED=False):
         assert services.is_enabled() is False
 
 
@@ -1032,7 +1032,7 @@ def test_concurrent_sibling_webhooks_leave_a_current_aggregate_status(
             body = json.dumps(_resend_event_payload(delivery)).encode("utf-8")
             headers = build_webhook_signature_headers(
                 body,
-                secret=settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET,
+                secret=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET,
                 svix_id=svix_id,
                 timestamp=int(time.time()),
             )

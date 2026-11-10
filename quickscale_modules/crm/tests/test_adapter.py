@@ -36,18 +36,18 @@ class TestCrmManifestAdapterSettings:
     def test_defaults_are_canonical(self) -> None:
         spec = _crm_manifest_adapter({})
 
-        assert spec.settings["QUICKSCALE_CRM_DEALS_PER_PAGE"] == 25
-        assert spec.settings["QUICKSCALE_CRM_CONTACTS_PER_PAGE"] == 50
-        assert spec.settings["QUICKSCALE_CRM_API_ENABLED"] is True
+        assert spec.settings["QS_CRM_DEALS_PER_PAGE"] == 25
+        assert spec.settings["QS_CRM_CONTACTS_PER_PAGE"] == 50
+        assert spec.settings["QS_CRM_API_ENABLED"] is True
 
     def test_overrides_are_canonical(self) -> None:
         spec = _crm_manifest_adapter(
             {"deals_per_page": 10, "contacts_per_page": 20, "api_enabled": False}
         )
 
-        assert spec.settings["QUICKSCALE_CRM_DEALS_PER_PAGE"] == 10
-        assert spec.settings["QUICKSCALE_CRM_CONTACTS_PER_PAGE"] == 20
-        assert spec.settings["QUICKSCALE_CRM_API_ENABLED"] is False
+        assert spec.settings["QS_CRM_DEALS_PER_PAGE"] == 10
+        assert spec.settings["QS_CRM_CONTACTS_PER_PAGE"] == 20
+        assert spec.settings["QS_CRM_API_ENABLED"] is False
 
     @pytest.mark.parametrize(
         ("option_name", "value"),
@@ -78,8 +78,8 @@ class TestCrmPostHook:
         spec = ModuleWiringSpec(
             apps=("rest_framework", "django_filters", "quickscale_modules_crm"),
             settings={
-                "QUICKSCALE_CRM_DEALS_PER_PAGE": 25,
-                "QUICKSCALE_CRM_API_ENABLED": True,
+                "QS_CRM_DEALS_PER_PAGE": 25,
+                "QS_CRM_API_ENABLED": True,
             },
             pre_home_url_includes=(),
             url_includes=(("crm/", "quickscale_modules_crm.urls"),),
@@ -92,7 +92,7 @@ class TestCrmPostHook:
             "django_filters",
             "quickscale_modules_crm",
         )
-        assert result.settings["QUICKSCALE_CRM_API_ENABLED"] is True
+        assert result.settings["QS_CRM_API_ENABLED"] is True
 
 
 class TestCrmManifestAdapter:

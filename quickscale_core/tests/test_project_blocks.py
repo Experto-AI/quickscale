@@ -64,9 +64,9 @@ def test_render_includes_each_modules_declared_blocks() -> None:
     for variable in (
         "STRIPE_PUBLISHABLE_KEY",
         "STRIPE_SECRET_KEY",
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "RESEND_API_KEY",
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET",
         "POSTHOG_API_KEY",
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",

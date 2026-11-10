@@ -77,7 +77,7 @@ STALE_MODULES_PY = (
     '"""QuickScale managed module settings."""\n'
     "\n"
     "MODULE_SETTINGS: dict[str, object] = {\n"
-    '    "QUICKSCALE_BILLING_ENABLED": True,\n'
+    '    "QS_BILLING_ENABLED": True,\n'
     '    "REST_FRAMEWORK": {\n'
     '        "DEFAULT_THROTTLE_RATES": {\n'
     '            "billing_checkout": "30/hour",\n'
@@ -325,7 +325,7 @@ def test_update_regenerates_wiring_once_every_module_is_pulled(
     ci_environment = (project / ".github" / "quickscale-ci-env").read_text()
     assert "POSTHOG_API_KEY=ph_test_ci" in ci_environment
     assert "STRIPE_SECRET_KEY=sk_test_ci" in ci_environment
-    assert "QUICKSCALE_BILLING_WEBHOOK_SECRET=whsec_test_ci" in ci_environment
+    assert "QS_BILLING_WEBHOOK_SECRET=whsec_test_ci" in ci_environment
     assert "RESEND_API_KEY=re_test_ci" in ci_environment
 
     # The managed operations page renders from the freshly pulled embedded

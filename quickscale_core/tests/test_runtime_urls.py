@@ -323,9 +323,7 @@ def test_installed_module_context_resolves_billing_by_authentication(
 ) -> None:
     """Anonymous visitors get the pricing page; signed-in users the dashboard."""
     root = _mount_billing_root()
-    monkeypatch.setattr(
-        django_settings, "QUICKSCALE_BILLING_ENABLED", True, raising=False
-    )
+    monkeypatch.setattr(django_settings, "QS_BILLING_ENABLED", True, raising=False)
     anonymous: Any = types.SimpleNamespace(
         user=types.SimpleNamespace(is_authenticated=False)
     )
@@ -349,9 +347,7 @@ def test_installed_module_context_is_none_when_the_module_is_off(
 ) -> None:
     """A switched-off module yields a present key with a null URL."""
     root = _mount_billing_root()
-    monkeypatch.setattr(
-        django_settings, "QUICKSCALE_BILLING_ENABLED", False, raising=False
-    )
+    monkeypatch.setattr(django_settings, "QS_BILLING_ENABLED", False, raising=False)
     anonymous: Any = types.SimpleNamespace(
         user=types.SimpleNamespace(is_authenticated=False)
     )
@@ -369,9 +365,7 @@ def test_installed_module_context_is_none_without_the_namespace(
     root = types.ModuleType(_EMPTY_ROOT)
     root.urlpatterns = []  # type: ignore[attr-defined]
     sys.modules[_EMPTY_ROOT] = root
-    monkeypatch.setattr(
-        django_settings, "QUICKSCALE_BILLING_ENABLED", True, raising=False
-    )
+    monkeypatch.setattr(django_settings, "QS_BILLING_ENABLED", True, raising=False)
     anonymous: Any = types.SimpleNamespace(
         user=types.SimpleNamespace(is_authenticated=False)
     )
