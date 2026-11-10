@@ -59,16 +59,22 @@ class TestFormSchemaAPIView:
         assert response.data["slug"] == "test-contact"
 
     def test_returns_404_for_unknown_slug(self, api_client):
-        """Non-existent slug returns 404"""
+        """Non-existent slug returns the shared 404 body"""
         url = reverse("quickscale_forms:form_schema", kwargs={"slug": "does-not-exist"})
         response = api_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_returns_404_for_inactive_form(self, api_client, inactive_form):
-        """Inactive form returns 404 on the public endpoint"""
+        """Inactive form returns the shared 404 body on the public endpoint"""
         url = reverse("quickscale_forms:form_schema", kwargs={"slug": "inactive"})
         response = api_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_injects_honeypot_marker_in_schema(self, api_client, form, form_field):
         """Schema response includes hidden _hp_name marker when spam protection is enabled"""
@@ -112,6 +118,50 @@ class TestFormSchemaAPIView:
 @pytest.mark.django_db
 class TestFormSubmitAPIView:
     """Tests for the public POST /forms/api/{slug}/submit/ endpoint"""
+
+    def test_options_returns_metadata(self, api_client, form):
+        """DRF metadata answers OPTIONS without a serializer assertion failure."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"})
+        response = api_client.options(url)
+        assert response.status_code == 200
+
+    def test_options_unknown_slug_returns_the_shared_404(self, api_client):
+        """OPTIONS resolves the slug and answers not-found for a missing form."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "does-not-exist"})
+        response = api_client.options(url)
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
+
+    def test_options_inactive_slug_returns_the_shared_404(
+        self, api_client, inactive_form
+    ):
+        """OPTIONS resolves the slug and answers not-found for an inactive form."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "inactive"})
+        response = api_client.options(url)
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
+
+    def test_unknown_form_wins_over_malformed_body(self, api_client):
+        """Form resolution precedes body parsing, so an unknown slug stays 404."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "does-not-exist"})
+        response = api_client.post(url, data="{", content_type="application/json")
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
+
+    def test_unknown_form_wins_over_unsupported_media_type(self, api_client):
+        """Form resolution precedes parser selection, so an unknown slug stays 404."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "does-not-exist"})
+        response = api_client.post(url, data={"full_name": "Alice"})
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_returns_201_on_valid_submission(
         self, api_client, form, form_field, email_field
@@ -314,7 +364,9 @@ class TestFormSubmitAPIView:
         url = reverse("quickscale_forms:form_submit", kwargs={"slug": "inactive"})
         response = api_client.post(url, data={}, format="json")
         assert response.status_code == 404
-        assert response.data["error"]["code"] == "not_found"
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_creates_submission_and_field_values(
         self, api_client, form, form_field, email_field
@@ -727,7 +779,7 @@ class TestAdminFormListAPIView:
     def test_staff_with_org_uses_scoped_queryset_not_none(self, db, org):
         """Staff with active org context gets a scoped queryset (not .none()).
 
-        Verifies the _get_org_bound_queryset contract
+        Verifies the service's organization-scoped queryset contract
         by checking the queryset class type rather than executing a
         database query (which requires PG RLS GUC setup).  The actual
         end-to-end behavior is covered by the superuser test above and
@@ -798,7 +850,7 @@ class TestAdminFormListAPIView:
     # * An org member without active org: middleware redirects to
     #   /orgs/ before the view executes (302).
     # * Superuser with active org: ContextVar populated but
-    #   _get_org_bound_queryset returns all_objects.all() regardless.
+    #   the service's admin queryset returns all_objects.all() regardless.
     # * Superuser without active org: same 302 redirect.
     #
     # The force_authenticate tests above (staff_client / superuser_client)
@@ -970,7 +1022,7 @@ class TestAdminFormListAPIView:
 
         Proves superuser cross-tenant bypass on the
         non-exempt admin path.  TenantMiddleware runs and populates the
-        ContextVar, but _get_org_bound_queryset returns all_objects.all()
+        ContextVar, but the service's admin queryset returns all_objects.all()
         for superusers regardless of ContextVar state.
 
         Uses clean ``api_client`` with ``force_login`` (real session
@@ -1187,8 +1239,9 @@ class TestAdminSubmissionDetailAPIView:
 
         A superuser whose session active org differs from the
         target submission's owning org must still be able to PATCH and have
-        the response materialized correctly (serializer.data evaluated inside
-        org_scope).  Also proves the persisted value survives a DB refresh.
+        the response materialized correctly (the detail lookup eagerly loads
+        the form and field values before the write scope closes).  Also
+        proves the persisted value survives a DB refresh.
         """
         from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
         from quickscale_modules_orgs.current_org import org_scope
@@ -1217,11 +1270,12 @@ class TestAdminSubmissionDetailAPIView:
             f"Superuser PATCH with mismatched org should return 200, "
             f"got {response.status_code}: {response.data}"
         )
-        # Verify the response data is materialized correctly (not lazy-evaluated
-        # after org_scope exits).
+        # Verify the response data is materialized correctly (the service's
+        # detail lookup eagerly loads the form and value rows, so serialization
+        # needs no ambient org scope).
         assert "status" in response.data, (
             "Response must include status field — proves serializer.data "
-            "was materialized inside org_scope"
+            "materialized from the eagerly loaded relations"
         )
         assert response.data["status"] == "read"
 
@@ -1482,10 +1536,13 @@ class TestAdminSubmissionExportView:
         assert response.status_code == 401
 
     def test_superuser_gets_404_for_missing_form(self, superuser_client):
-        """Export view returns 404 when form pk does not exist."""
+        """Export view returns the shared 404 body when form pk does not exist."""
         url = reverse("quickscale_forms:admin_submission_export", kwargs={"pk": 99999})
         response = superuser_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
 
 @pytest.mark.django_db
@@ -1527,13 +1584,16 @@ class TestAdminSubmissionDetailNotFound:
     """Tests for 404 behavior in AdminSubmissionDetailAPIView"""
 
     def test_superuser_gets_404_for_unknown_submission(self, superuser_client, form):
-        """Submission detail returns 404 when sub_pk does not exist."""
+        """Submission detail returns the shared 404 body when sub_pk does not exist."""
         url = reverse(
             "quickscale_forms:admin_submission_detail",
             kwargs={"pk": form.pk, "sub_pk": 99999},
         )
         response = superuser_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -2353,7 +2413,7 @@ class TestPostCommitTransactionBoundary:
             Mock(return_value=True),
         )
         monkeypatch.setattr(
-            "quickscale_modules_forms.views._emit_submission_event",
+            "quickscale_modules_forms.services._emit_submission_event",
             _recording_emit,
         )
         monkeypatch.setattr(
