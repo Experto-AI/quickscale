@@ -22,15 +22,15 @@
 .listings-nav {
     margin-bottom: 1.5rem;
     padding-bottom: 0.75rem;
-    border-bottom: 1px solid hsl(var(--border));
+    border-bottom: 1px solid var(--border);
 }
 
 .listings-nav a {
     display: inline-flex;
     padding: 0.5rem 0.75rem;
     border-radius: var(--radius);
-    background: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
+    background: var(--secondary);
+    color: var(--secondary-foreground);
     font-weight: 600;
 }
 
@@ -74,7 +74,7 @@
 .listings-content section + section {
     margin-top: 2rem;
     padding-top: 2rem;
-    border-top: 1px solid hsl(var(--border));
+    border-top: 1px solid var(--border);
 }
 
 .listings-content img {
@@ -88,26 +88,26 @@
 .listings-content form,
 .listings-content section {
     padding: 1.5rem;
-    border: 1px solid hsl(var(--border));
+    border: 1px solid var(--border);
     border-radius: calc(var(--radius) + 0.25rem);
-    background: hsl(var(--card));
-    color: hsl(var(--card-foreground));
+    background: var(--card);
+    color: var(--card-foreground);
 }
 
 .listings-content input,
 .listings-content select {
     padding: 0.6rem 0.75rem;
-    border: 1px solid hsl(var(--input));
+    border: 1px solid var(--input);
     border-radius: var(--radius);
-    background: hsl(var(--background));
-    color: hsl(var(--foreground));
+    background: var(--background);
+    color: var(--foreground);
 }
 
 .listings-content button {
     padding: 0.6rem 1rem;
-    border: 1px solid hsl(var(--primary));
+    border: 1px solid var(--primary);
     border-radius: var(--radius);
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
+    background: var(--primary);
+    color: var(--primary-foreground);
     cursor: pointer;
 }
