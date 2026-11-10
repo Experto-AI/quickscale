@@ -80,7 +80,7 @@ class TestAuthManifestAdapter:
         none of the module's public account URLs."""
         spec = _auth_manifest_adapter({"enabled": False})
 
-        assert spec.settings["QUICKSCALE_AUTH_ENABLED"] is False
+        assert spec.settings["QS_AUTH_ENABLED"] is False
         assert "quickscale_modules_auth" in spec.apps
         assert spec.url_includes == ()
         assert spec.pre_home_url_includes == ()

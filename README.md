@@ -16,7 +16,7 @@ with a custom user model and organization-aware account flows.
 - A declarative `module.yml` manifest with mutable and immutable options.
 
 `orgs` is required alongside `auth`: it supplies the tenant middleware, the
-`QUICKSCALE_ORGS_MODE` runtime mode, and the organization-aware post-auth redirects, which it
+`QS_ORGS_MODE` runtime mode, and the organization-aware post-auth redirects, which it
 declares as an `AppConfig` capability this module's account adapter collects. Dependencies:
 Django 6.0+ and django-allauth `>=65.18.0,<66.0.0`.
 
@@ -31,7 +31,7 @@ Mutable options can be changed at any time with `quickscale apply`.
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_AUTH_ENABLED` | Mount the module's public account pages (signup, login, profile). Off keeps the app, its data, the allauth backend, and the settings installed but serves none of its account URLs; an installed module that lists `auth` in `required_modules` makes `apply` refuse the switch. |
+| `enabled` | boolean | `true` | `QS_AUTH_ENABLED` | Mount the module's public account pages (signup, login, profile). Off keeps the app, its data, the allauth backend, and the settings installed but serves none of its account URLs; an installed module that lists `auth` in `required_modules` makes `apply` refuse the switch. |
 | `registration_enabled` | boolean | `true` | `ACCOUNT_ALLOW_REGISTRATION` | Allow new user signups. |
 | `email_verification` | string | `none` | `ACCOUNT_EMAIL_VERIFICATION` | Email verification requirement: `none`, `optional`, or `mandatory`. |
 | `session_cookie_age` | integer | `1209600` | `SESSION_COOKIE_AGE` | Session cookie lifetime in seconds (default: 2 weeks). |
@@ -83,7 +83,7 @@ ACCOUNT_ADAPTER = "quickscale_modules_auth.allauth_adapter.QuickscaleAccountAdap
 ACCOUNT_SIGNUP_FORM_CLASS = "quickscale_modules_auth.forms.SignupForm"
 LOGIN_REDIRECT_URL = "/accounts/profile/"
 LOGOUT_REDIRECT_URL = "/"
-QUICKSCALE_ORGS_MODE = "solo"  # or "saas"
+QS_ORGS_MODE = "solo"  # or "saas"
 ```
 
 `ACCOUNT_LOGIN_METHODS` and `ACCOUNT_SIGNUP_FIELDS` follow `authentication_method`:

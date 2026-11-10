@@ -60,6 +60,22 @@ def test_ready_raises_improperly_configured_when_setting_missing(settings) -> No
         _auth_config().ready()
 
 
+def test_ready_refuses_every_declared_retired_setting(settings) -> None:
+    """Rule 6: every retired name the auth manifest declares fails startup."""
+    from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
+
+    retired_settings = load_module_manifest_with_fallback("auth").retired_settings
+    config = _auth_config()
+
+    for retired_name in retired_settings:
+        setattr(settings, retired_name, "legacy")
+        try:
+            with pytest.raises(ImproperlyConfigured, match=retired_name):
+                config.ready()
+        finally:
+            delattr(settings, retired_name)
+
+
 @pytest.mark.django_db
 def test_missing_setting_fails_check_migrate_and_runserver(settings) -> None:
     """The registered generic check fails check, migrate, and runserver alike."""
