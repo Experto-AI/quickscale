@@ -5,11 +5,11 @@ BYPASSRLS/SUPERUSER boot guard: raises
 with the BYPASSRLS privilege and/or the SUPERUSER attribute.  The guard
 has two narrow exemptions:
 
-1. ``QUICKSCALE_PRIVILEGED_COMMAND`` set to a sanctioned privileged
+1. ``QS_PRIVILEGED_COMMAND`` set to a sanctioned privileged
    DB command (``migrate`` or ``createcachetable``) — launchers set
-   this env var alongside ``RUNTIME_DATABASE_URL=""`` so DDL runs under
+   this env var alongside ``QS_RUNTIME_DB_URL=""`` so DDL runs under
    the superuser ``DATABASE_URL`` with BYPASSRLS.
-2. ``QUICKSCALE_ALLOW_BYPASSRLS=1`` env-var escape hatch — for
+2. ``QS_ALLOW_BYPASSRLS=1`` env-var escape hatch — for
    intentional single-tenant/development use, never runtime serving.
 
 All other startup paths (including ``manage.py runserver``,
