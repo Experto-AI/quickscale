@@ -38,6 +38,7 @@ from quickscale_core.runtime import (
 from quickscale_modules_orgs.models import OrgRole, OrganizationMembership
 from quickscale_modules_orgs.permissions import HasOrgRole, OrgRoleMixin
 
+from . import services
 from .models import Company, Contact, ContactNote, Deal, DealNote, Stage, Tag
 from .serializers import (
     BulkMarkSerializer,
@@ -72,62 +73,6 @@ def _resolve_active_org(request: Request | HttpRequest) -> Any:
         return org
 
     raise PermissionDenied("Organization context is required for this route.")
-
-
-def _get_bulk_deal_queryset(
-    request: Request | HttpRequest, deal_ids: list[int]
-) -> QuerySet:
-    """Return the deal queryset for bulk actions, scoped to the active org."""
-    org = _resolve_active_org(request)
-    return Deal.all_objects.filter(organization_id=org.id, id__in=deal_ids)
-
-
-_TERMINAL_STAGE_DEFAULTS: dict[str, tuple[str, int]] = {
-    Stage.TerminalSemantic.WON: ("Closed-Won", 3),
-    Stage.TerminalSemantic.LOST: ("Closed-Lost", 4),
-}
-
-
-def _resolve_terminal_stage(
-    terminal_semantic: str, organization_id: int
-) -> Stage | None:
-    """Return the terminal stage for a semantic, scoped to the active org.
-
-    Phase 2 post-0006 contract — strictly same-org resolution:
-    1. Prefer a same-org row with a matching ``terminal_semantic``.
-    2. Fall back to a same-org row with the canonical stage name.
-    3. Return ``None`` (safe no-op) when no same-org target exists.
-    No NULL-owned or foreign-org fallback is used.
-    """
-    org_filter = Q(organization_id=organization_id)
-
-    # Step 1: same-org terminal stage by semantic.
-    terminal_stage = (
-        Stage.objects.filter(
-            org_filter,
-            terminal_semantic=terminal_semantic,
-        )
-        .order_by("order", "id")
-        .first()
-    )
-    if terminal_stage is not None:
-        return terminal_stage
-
-    # Step 2: same-org canonical stage name (no terminal_semantic required).
-    stage_name = _TERMINAL_STAGE_DEFAULTS[terminal_semantic][0]
-    terminal_stage = (
-        Stage.objects.filter(
-            org_filter,
-            name=stage_name,
-        )
-        .order_by("order", "id")
-        .first()
-    )
-    if terminal_stage is not None:
-        return terminal_stage
-
-    # Step 3: safe no-op — no same-org target available.
-    return None
 
 
 class CRMDashboardView(LoginRequiredMixin, OrgRoleMixin, TemplateView):
@@ -279,6 +224,13 @@ class CRMModelViewSet(CRMApiEnabledMixin, viewsets.ModelViewSet):
             OrgRole.VIEWER if self.request.method in SAFE_METHODS else OrgRole.MEMBER
         )
         return [IsAuthenticated(), HasOrgRole(min_role)]
+
+    def perform_destroy(self, instance: Any) -> None:
+        """Delete through the module's service layer."""
+        services.delete_record(
+            organization=_resolve_active_org(self.request),
+            record=instance,
+        )
 
 
 class OrgScopedReadMixin(CRMModelViewSet):
@@ -523,8 +475,11 @@ class DealViewSet(OrgScopedReadMixin):
         deal_ids = serializer.validated_data["deal_ids"]
         stage = serializer.validated_data["stage_id"]
 
-        scoped_qs = _get_bulk_deal_queryset(request, deal_ids)
-        updated = scoped_qs.update(stage=stage)
+        updated = services.update_deal_stages(
+            organization=_resolve_active_org(request),
+            deal_ids=deal_ids,
+            stage=stage,
+        )
 
         return Response(
             {"updated": updated, "stage": stage.name},
@@ -544,13 +499,10 @@ class DealViewSet(OrgScopedReadMixin):
 
         deal_ids = serializer.validated_data["deal_ids"]
 
-        org = _resolve_active_org(request)
-        won_stage = _resolve_terminal_stage(Stage.TerminalSemantic.WON, org.id)
-        if won_stage is None:
-            return Response({"updated": 0}, status=status.HTTP_200_OK)
-
-        scoped_qs = _get_bulk_deal_queryset(request, deal_ids)
-        updated = scoped_qs.update(stage=won_stage, probability=100)
+        updated = services.mark_deals_won(
+            organization=_resolve_active_org(request),
+            deal_ids=deal_ids,
+        )
 
         return Response({"updated": updated}, status=status.HTTP_200_OK)
 
@@ -567,13 +519,10 @@ class DealViewSet(OrgScopedReadMixin):
 
         deal_ids = serializer.validated_data["deal_ids"]
 
-        org = _resolve_active_org(request)
-        lost_stage = _resolve_terminal_stage(Stage.TerminalSemantic.LOST, org.id)
-        if lost_stage is None:
-            return Response({"updated": 0}, status=status.HTTP_200_OK)
-
-        scoped_qs = _get_bulk_deal_queryset(request, deal_ids)
-        updated = scoped_qs.update(stage=lost_stage, probability=0)
+        updated = services.mark_deals_lost(
+            organization=_resolve_active_org(request),
+            deal_ids=deal_ids,
+        )
 
         return Response({"updated": updated}, status=status.HTTP_200_OK)
 
