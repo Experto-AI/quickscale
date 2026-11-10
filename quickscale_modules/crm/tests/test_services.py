@@ -9,6 +9,7 @@ Proves:
   (e) Cross-org isolation: one org's stages do not satisfy another's.
 """
 
+from decimal import Decimal
 from unittest import mock
 
 import pytest
@@ -18,13 +19,14 @@ from django.test import override_settings
 
 from quickscale_modules_crm import services
 from quickscale_modules_crm.exceptions import CrmError
-from quickscale_modules_crm.models import Stage
+from quickscale_modules_crm.models import Company, Contact, Deal, Stage, Tag
 from quickscale_modules_crm.services import (
     DEFAULT_STAGE_BLUEPRINT,
     ensure_org_default_stages,
 )
 from quickscale_modules_orgs.current_org import (
     get_current_org_id,
+    org_scope,
     reset_current_org_id,
     set_current_org_id,
 )
@@ -91,7 +93,7 @@ class TestEnsureOrgDefaultStages:
 
         # Simulate: optimistic precheck sees 0, under-lock recheck sees 4.
         with mock.patch(
-            "quickscale_modules_crm.services._has_org_stages",
+            "quickscale_modules_crm._bootstrap._has_org_stages",
             side_effect=[False, True],
         ):
             result = ensure_org_default_stages(org_a)
@@ -310,8 +312,38 @@ def test_services_publishes_exactly_the_declared_surface() -> None:
     assert services.__all__ == [
         "CrmError",
         "DEFAULT_STAGE_BLUEPRINT",
+        "company_contact_count",
+        "contact_deal_count",
+        "contact_relation_errors",
+        "contact_tag_names",
+        "create_company",
+        "create_contact",
+        "create_contact_note",
+        "create_deal",
+        "create_deal_note",
+        "create_stage",
+        "create_tag",
+        "deal_owner_name",
+        "deal_relation_errors",
+        "deal_tag_names",
+        "delete_record",
         "ensure_org_default_stages",
         "is_enabled",
+        "is_foreign_org_related",
+        "mark_deals_lost",
+        "mark_deals_won",
+        "note_parent_errors",
+        "same_org_tags",
+        "stage_deal_count",
+        "tag_name_conflicts",
+        "update_company",
+        "update_contact",
+        "update_contact_note",
+        "update_deal",
+        "update_deal_note",
+        "update_deal_stages",
+        "update_stage",
+        "update_tag",
     ]
     for name in services.__all__:
         assert hasattr(services, name)
@@ -332,3 +364,690 @@ def test_is_enabled_reads_the_module_enabled_setting() -> None:
         assert services.is_enabled() is True
     with override_settings(QUICKSCALE_CRM_ENABLED=False):
         assert services.is_enabled() is False
+
+
+def _company(organization: Organization, *, name: str = "Acme Corp") -> Company:
+    """Create a company inside the caller's tenant scope."""
+    return Company.objects.create(name=name, organization=organization)
+
+
+def _contact(
+    organization: Organization, company: Company, *, email: str = "contact@example.com"
+) -> Contact:
+    """Create a contact inside the caller's tenant scope."""
+    return Contact.objects.create(
+        first_name="Ada",
+        last_name="Lovelace",
+        email=email,
+        company=company,
+        organization=organization,
+    )
+
+
+def _stage(
+    organization: Organization, *, name: str = "Prospecting", order: int = 1
+) -> Stage:
+    """Create a pipeline stage inside the caller's tenant scope."""
+    return Stage.objects.create(name=name, order=order, organization=organization)
+
+
+def _deal(
+    organization: Organization,
+    contact: Contact,
+    stage: Stage,
+    *,
+    title: str = "Deal",
+) -> Deal:
+    """Create a deal inside the caller's tenant scope."""
+    return Deal.objects.create(
+        title=title,
+        contact=contact,
+        stage=stage,
+        organization=organization,
+    )
+
+
+@pytest.mark.django_db
+class TestCRMServiceWrites:
+    """The moved write rules stamp the given organization and related objects."""
+
+    def test_create_tag_stamps_the_organization(self, org_a) -> None:
+        with org_scope(org_a):
+            tag = services.create_tag(organization=org_a, name="VIP")
+
+            assert tag.organization_id == org_a.pk
+            assert Tag.all_objects.filter(pk=tag.pk, organization=org_a).exists()
+
+    def test_update_tag_renames_and_refuses_a_foreign_organization(
+        self, org_a, org_b
+    ) -> None:
+        with org_scope(org_a):
+            tag = services.create_tag(organization=org_a, name="Old")
+
+            updated = services.update_tag(organization=org_a, tag=tag, name="New")
+
+            assert updated.pk == tag.pk
+            assert updated.name == "New"
+
+        with org_scope(org_b), pytest.raises(CrmError, match="does not belong"):
+            services.update_tag(organization=org_b, tag=tag, name="Renamed")
+
+    def test_create_tag_refuses_a_duplicate_name(self, org_a) -> None:
+        with org_scope(org_a):
+            services.create_tag(organization=org_a, name="VIP")
+
+            with pytest.raises(CrmError, match="already exists"):
+                services.create_tag(organization=org_a, name="VIP")
+
+    def test_update_tag_refuses_a_duplicate_name_and_allows_self(self, org_a) -> None:
+        with org_scope(org_a):
+            first = services.create_tag(organization=org_a, name="VIP")
+            second = services.create_tag(organization=org_a, name="Hot Lead")
+
+            with pytest.raises(CrmError, match="already exists"):
+                services.update_tag(organization=org_a, tag=second, name="VIP")
+
+            assert (
+                services.update_tag(organization=org_a, tag=first, name="VIP").name
+                == "VIP"
+            )
+
+    def test_delete_record_removes_a_same_org_row_and_refuses_foreign(
+        self, org_a, org_b
+    ) -> None:
+        with org_scope(org_a):
+            tag = services.create_tag(organization=org_a, name="Removable")
+            services.delete_record(organization=org_a, record=tag)
+            assert not Tag.all_objects.filter(pk=tag.pk).exists()
+
+        with org_scope(org_a):
+            kept_tag = services.create_tag(organization=org_a, name="Kept")
+        with org_scope(org_b), pytest.raises(CrmError, match="does not belong"):
+            services.delete_record(organization=org_b, record=kept_tag)
+
+    def test_delete_record_refuses_a_protected_reference(self, org_a) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            deal = _deal(org_a, contact, stage)
+
+            with pytest.raises(CrmError, match="still referenced"):
+                services.delete_record(organization=org_a, record=stage)
+
+            assert Deal.all_objects.filter(pk=deal.pk).exists()
+            assert Stage.all_objects.filter(pk=stage.pk).exists()
+
+    def test_create_and_update_company(self, org_a) -> None:
+        with org_scope(org_a):
+            company = services.create_company(
+                organization=org_a,
+                name="Acme",
+                industry="Software",
+                website="https://acme.example.com",
+            )
+            assert company.organization_id == org_a.pk
+
+            updated = services.update_company(
+                organization=org_a,
+                company=company,
+                industry="Hardware",
+                website="https://hardware.example.com",
+            )
+
+            assert updated.industry == "Hardware"
+            assert updated.website == "https://hardware.example.com"
+
+    def test_create_contact_stamps_the_organization_and_tags(self, org_a) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            tag = services.create_tag(organization=org_a, name="Hot Lead")
+
+            contact = services.create_contact(
+                organization=org_a,
+                company=company,
+                first_name="Ada",
+                last_name="Lovelace",
+                email="ada@example.com",
+                tags=[tag],
+            )
+
+            assert contact.organization_id == org_a.pk
+            assert list(contact.tags.all()) == [tag]
+
+    def test_update_contact_replaces_scalars_and_tags(self, org_a) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            original_tag = services.create_tag(organization=org_a, name="Original")
+            replacement_tag = services.create_tag(
+                organization=org_a, name="Replacement"
+            )
+            contact = services.create_contact(
+                organization=org_a,
+                company=company,
+                first_name="Ada",
+                last_name="Lovelace",
+                email="ada@example.com",
+                tags=[original_tag],
+            )
+
+            updated = services.update_contact(
+                organization=org_a,
+                contact=contact,
+                title="CTO",
+                tags=[replacement_tag],
+            )
+
+            assert updated.title == "CTO"
+            assert list(updated.tags.all()) == [replacement_tag]
+
+    def test_create_contact_note_sets_author_and_advances_recency(
+        self, org_a, org_a_admin
+    ) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+
+            note = services.create_contact_note(
+                organization=org_a,
+                contact=contact,
+                text="Discussed pricing",
+                created_by=org_a_admin,
+            )
+
+            assert note.organization_id == org_a.pk
+            assert note.created_by == org_a_admin
+            contact.refresh_from_db()
+            assert contact.last_contacted_at is not None
+
+    def test_update_contact_note_changes_text(self, org_a, org_a_admin) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            note = services.create_contact_note(
+                organization=org_a,
+                contact=contact,
+                text="First",
+                created_by=org_a_admin,
+            )
+
+            updated = services.update_contact_note(
+                organization=org_a,
+                contact_note=note,
+                text="Second",
+            )
+
+            assert updated.text == "Second"
+
+    def test_create_and_update_stage(self, org_a) -> None:
+        with org_scope(org_a):
+            stage = services.create_stage(organization=org_a, name="Proposal", order=2)
+            assert stage.organization_id == org_a.pk
+            assert stage.terminal_semantic is None
+
+            updated = services.update_stage(
+                organization=org_a, stage=stage, name="Negotiation", order=3
+            )
+
+            assert updated.name == "Negotiation"
+            assert updated.order == 3
+
+    def test_create_deal_sets_relations_and_tags(self, org_a, org_a_admin) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            tag = services.create_tag(organization=org_a, name="Hot")
+
+            deal = services.create_deal(
+                organization=org_a,
+                title="Big Deal",
+                contact=contact,
+                stage=stage,
+                amount=Decimal("1000.00"),
+                owner=org_a_admin,
+                tags=[tag],
+            )
+
+            assert deal.organization_id == org_a.pk
+            assert deal.contact == contact
+            assert deal.stage == stage
+            assert deal.owner == org_a_admin
+            assert list(deal.tags.all()) == [tag]
+
+    def test_update_deal_changes_scalar_and_related_fields(self, org_a) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            next_stage = _stage(org_a, name="Negotiation", order=2)
+            tag = services.create_tag(organization=org_a, name="Hot")
+            deal = services.create_deal(
+                organization=org_a,
+                title="Original Deal",
+                contact=contact,
+                stage=stage,
+                amount=Decimal("1000.00"),
+                probability=50,
+            )
+
+            updated = services.update_deal(
+                organization=org_a,
+                deal=deal,
+                title="Renamed Deal",
+                stage=next_stage,
+                probability=90,
+                tags=[tag],
+            )
+
+            assert updated.title == "Renamed Deal"
+            assert updated.stage == next_stage
+            assert updated.probability == 90
+            assert list(updated.tags.all()) == [tag]
+
+    def test_create_deal_note_sets_author(self, org_a, org_a_admin) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            deal = _deal(org_a, contact, stage)
+
+            note = services.create_deal_note(
+                organization=org_a,
+                deal=deal,
+                text="Follow up",
+                created_by=org_a_admin,
+            )
+
+            assert note.organization_id == org_a.pk
+            assert note.created_by == org_a_admin
+            assert note.deal == deal
+
+    def test_update_deal_note_changes_text(self, org_a, org_a_admin) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            deal = _deal(org_a, contact, stage)
+            note = services.create_deal_note(
+                organization=org_a,
+                deal=deal,
+                text="First",
+                created_by=org_a_admin,
+            )
+
+            updated = services.update_deal_note(
+                organization=org_a,
+                deal_note=note,
+                text="Second",
+            )
+
+            assert updated.text == "Second"
+
+
+@pytest.mark.django_db
+class TestCRMServiceValidation:
+    """The moved tenant-boundary questions return the API's field error keys."""
+
+    def test_tag_name_conflicts_is_org_scoped_and_excludes_self(
+        self, org_a, org_b
+    ) -> None:
+        with org_scope(org_a):
+            tag = services.create_tag(organization=org_a, name="VIP")
+
+            assert services.tag_name_conflicts(organization_id=org_a.pk, name="VIP")
+            assert not services.tag_name_conflicts(
+                organization_id=org_a.pk,
+                name="VIP",
+                exclude_id=tag.pk,
+            )
+            assert not services.tag_name_conflicts(
+                organization_id=org_b.pk,
+                name="VIP",
+            )
+
+    def test_contact_relation_errors_report_foreign_company_and_tags(
+        self, org_a, org_b
+    ) -> None:
+        with org_scope(org_a):
+            company_a = _company(org_a)
+            tag_a = services.create_tag(organization=org_a, name="Own")
+        with org_scope(org_b):
+            company_b = _company(org_b, name="Foreign")
+            tag_b = services.create_tag(organization=org_b, name="Foreign")
+
+        errors = services.contact_relation_errors(
+            organization_id=org_a.pk,
+            company=company_b,
+            tags=[tag_b],
+        )
+
+        assert errors == {
+            "company_id": "The specified company does not belong to this organization.",
+            "tag_ids": (
+                "One or more specified tags do not belong to this organization."
+            ),
+        }
+        assert (
+            services.contact_relation_errors(
+                organization_id=org_a.pk,
+                company=company_a,
+                tags=[tag_a],
+            )
+            == {}
+        )
+
+    def test_deal_relation_errors_report_foreign_relations(
+        self, org_a, org_b, org_a_admin, org_b_admin
+    ) -> None:
+        with org_scope(org_a):
+            company_a = _company(org_a)
+            contact_a = _contact(org_a, company_a)
+            stage_a = _stage(org_a)
+            tag_a = services.create_tag(organization=org_a, name="Own")
+        with org_scope(org_b):
+            company_b = _company(org_b, name="Foreign")
+            contact_b = _contact(org_b, company_b)
+            stage_b = _stage(org_b, name="Foreign")
+            tag_b = services.create_tag(organization=org_b, name="Foreign")
+
+        with org_scope(org_a):
+            errors = services.deal_relation_errors(
+                organization_id=org_a.pk,
+                contact=contact_b,
+                stage=stage_b,
+                owner=org_b_admin,
+                tags=[tag_b],
+            )
+            assert set(errors) == {"contact_id", "stage_id", "owner", "tag_ids"}
+
+            assert (
+                services.deal_relation_errors(
+                    organization_id=org_a.pk,
+                    contact=contact_a,
+                    stage=stage_a,
+                    owner=org_a_admin,
+                    tags=[tag_a],
+                )
+                == {}
+            )
+
+    def test_note_parent_errors_report_a_foreign_parent(self, org_a, org_b) -> None:
+        with org_scope(org_a):
+            company_a = _company(org_a)
+            contact_a = _contact(org_a, company_a)
+        with org_scope(org_b):
+            company_b = _company(org_b, name="Foreign")
+            contact_b = _contact(org_b, company_b)
+
+        assert (
+            services.note_parent_errors(
+                organization_id=org_a.pk,
+                parent=contact_a,
+                field="contact",
+            )
+            == {}
+        )
+        assert services.note_parent_errors(
+            organization_id=org_a.pk,
+            parent=contact_b,
+            field="contact",
+        ) == {"contact": "The specified contact does not belong to this organization."}
+
+
+@pytest.mark.django_db
+class TestCRMServiceReads:
+    """The moved read helpers keep the organization boundary and annotations."""
+
+    def test_company_contact_count_uses_annotation_and_org_scope(
+        self, org_a, org_b
+    ) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            _contact(org_a, company, email="first@example.com")
+            _contact(org_a, company, email="second@example.com")
+
+            assert (
+                services.company_contact_count(
+                    organization_id=org_a.pk,
+                    company=company,
+                )
+                == 2
+            )
+
+            company.contact_count = 7
+            assert (
+                services.company_contact_count(
+                    organization_id=org_a.pk,
+                    company=company,
+                )
+                == 7
+            )
+            del company.contact_count
+
+        with org_scope(org_b):
+            foreign_company = _company(org_b, name="Foreign")
+            _contact(org_b, foreign_company)
+
+        with org_scope(org_a):
+            assert (
+                services.company_contact_count(
+                    organization_id=org_a.pk,
+                    company=foreign_company,
+                )
+                == 0
+            )
+
+    def test_contact_and_stage_deal_counts_are_org_scoped(self, org_a, org_b) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            _deal(org_a, contact, stage)
+
+            assert (
+                services.contact_deal_count(
+                    organization_id=org_a.pk,
+                    contact=contact,
+                )
+                == 1
+            )
+            assert (
+                services.stage_deal_count(
+                    organization_id=org_a.pk,
+                    stage=stage,
+                )
+                == 1
+            )
+            assert (
+                services.contact_deal_count(
+                    organization_id=org_b.pk,
+                    contact=contact,
+                )
+                == 0
+            )
+            assert (
+                services.stage_deal_count(
+                    organization_id=org_b.pk,
+                    stage=stage,
+                )
+                == 0
+            )
+
+    def test_tag_names_are_org_scoped(self, org_a, org_b) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            deal = _deal(org_a, contact, stage)
+            own_tag = services.create_tag(organization=org_a, name="Own")
+        with org_scope(org_b):
+            foreign_tag = services.create_tag(organization=org_b, name="Foreign")
+
+        contact.tags.add(own_tag, foreign_tag)
+        deal.tags.add(own_tag, foreign_tag)
+
+        with org_scope(org_a):
+            assert services.contact_tag_names(
+                organization_id=org_a.pk,
+                contact=contact,
+            ) == ["Own"]
+            assert services.deal_tag_names(
+                organization_id=org_a.pk,
+                deal=deal,
+            ) == ["Own"]
+
+    def test_deal_owner_name_hides_non_members(
+        self, org_a, org_a_admin, org_b_admin
+    ) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            deal = services.create_deal(
+                organization=org_a,
+                title="Owned Deal",
+                contact=contact,
+                stage=stage,
+                owner=org_a_admin,
+            )
+
+            assert services.deal_owner_name(organization_id=org_a.pk, deal=deal) == str(
+                org_a_admin
+            )
+
+            deal.owner = org_b_admin
+            assert services.deal_owner_name(organization_id=org_a.pk, deal=deal) == ""
+
+            deal.owner = org_a_admin
+            deal.owner_is_member = False
+            assert services.deal_owner_name(organization_id=org_a.pk, deal=deal) == ""
+
+    def test_is_foreign_org_related_and_same_org_tags(self, org_a, org_b) -> None:
+        with org_scope(org_a):
+            own_tag = services.create_tag(organization=org_a, name="Own")
+        with org_scope(org_b):
+            foreign_tag = services.create_tag(organization=org_b, name="Foreign")
+
+        assert (
+            services.is_foreign_org_related(
+                related_obj=own_tag,
+                organization_id=org_a.pk,
+            )
+            is False
+        )
+        assert (
+            services.is_foreign_org_related(
+                related_obj=foreign_tag,
+                organization_id=org_a.pk,
+            )
+            is True
+        )
+        assert (
+            services.is_foreign_org_related(
+                related_obj=foreign_tag,
+                organization_id=None,
+            )
+            is False
+        )
+        assert services.same_org_tags(
+            organization_id=org_a.pk,
+            tags=[own_tag, foreign_tag],
+        ) == [own_tag]
+
+
+@pytest.mark.django_db
+class TestCRMBulkDealServices:
+    """The moved bulk deal transitions stay organization-scoped."""
+
+    def test_update_deal_stages_scopes_to_the_organization(self, org_a, org_b) -> None:
+        with org_scope(org_a):
+            company_a = _company(org_a)
+            contact_a = _contact(org_a, company_a)
+            stage_a = _stage(org_a)
+            target_stage = services.create_stage(
+                organization=org_a, name="Negotiation", order=2
+            )
+            deal_a = _deal(org_a, contact_a, stage_a)
+        with org_scope(org_b):
+            company_b = _company(org_b, name="Foreign")
+            contact_b = _contact(org_b, company_b)
+            stage_b = _stage(org_b)
+            deal_b = _deal(org_b, contact_b, stage_b)
+
+        with org_scope(org_a):
+            updated = services.update_deal_stages(
+                organization=org_a,
+                deal_ids=[deal_a.pk, deal_b.pk],
+                stage=target_stage,
+            )
+
+            assert updated == 1
+            deal_a.refresh_from_db()
+            assert deal_a.stage == target_stage
+
+        with org_scope(org_b):
+            deal_b.refresh_from_db()
+            assert deal_b.stage == stage_b
+
+    def test_mark_deals_won_uses_the_same_org_terminal_stage(self, org_a) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            open_stage = _stage(org_a)
+            won_stage = Stage.objects.create(
+                name="Deal Signed",
+                order=9,
+                terminal_semantic=Stage.TerminalSemantic.WON,
+                organization=org_a,
+            )
+            deal = _deal(org_a, contact, open_stage)
+
+            updated = services.mark_deals_won(
+                organization=org_a,
+                deal_ids=[deal.pk],
+            )
+
+            assert updated == 1
+            deal.refresh_from_db()
+            assert deal.stage == won_stage
+            assert deal.probability == 100
+
+    def test_mark_deals_lost_uses_the_same_org_terminal_stage(self, org_a) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            open_stage = _stage(org_a)
+            lost_stage = Stage.objects.create(
+                name="No Decision",
+                order=10,
+                terminal_semantic=Stage.TerminalSemantic.LOST,
+                organization=org_a,
+            )
+            deal = _deal(org_a, contact, open_stage)
+
+            updated = services.mark_deals_lost(
+                organization=org_a,
+                deal_ids=[deal.pk],
+            )
+
+            assert updated == 1
+            deal.refresh_from_db()
+            assert deal.stage == lost_stage
+            assert deal.probability == 0
+
+    def test_mark_deals_won_without_a_target_stage_is_a_noop(self, org_a) -> None:
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            open_stage = _stage(org_a)
+            deal = _deal(org_a, contact, open_stage)
+
+            updated = services.mark_deals_won(
+                organization=org_a,
+                deal_ids=[deal.pk],
+            )
+
+            assert updated == 0
+            deal.refresh_from_db()
+            assert deal.stage == open_stage

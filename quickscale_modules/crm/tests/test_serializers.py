@@ -931,7 +931,7 @@ class TestCRMRev001ForeignRelatedObjectIsolation:
         """ContactDetailSerializer filters out foreign-org tags on org-scoped reads.
 
         T1.19: The contextvar is now set by middleware ``org_scope()``, not
-        by ``_read_org_id``.  Tests that bypass middleware must set the
+        by ``_read_org``.  Tests that bypass middleware must set the
         contextvar explicitly so that TenantManager auto-scoping works for
         M2M reverse queries (``instance.tags.all()``).
         """
@@ -1131,7 +1131,7 @@ class TestCRMRev001ForeignRelatedObjectIsolation:
         """DealDetailSerializer filters out foreign-org tags on org-scoped reads.
 
         T1.19: The contextvar is now set by middleware ``org_scope()``, not
-        by ``_read_org_id``.  Tests that bypass middleware must set the
+        by ``_read_org``.  Tests that bypass middleware must set the
         contextvar explicitly so that TenantManager auto-scoping works for
         M2M reverse queries (``instance.tags.all()``).
         """

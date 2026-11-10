@@ -97,9 +97,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          N                O                   P
 Track 1: SA363 ─► SA365 ─► SA367 ─► SA370 (release close)
-Track 2: SA364 (a) ─► SA364 (b) ─► SA364 (c)
+Track 2: SA364 (a) ✓ ─► SA364 (b) ─► SA364 (c)
 Track 3:                  SA369
-Next ready work: SA363 (Track 1) and SA364 (a) (Track 2), in parallel
+Next ready work: SA363 (Track 1) and SA364 (b) (Track 2), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -122,7 +122,7 @@ Mark landed tasks with ✓.
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA363 | yes: no dependencies | yes | widget exit bar met or kit decision reopened | after review, serialized queue | — |
-| 2 | SA364 (a) | yes: no dependencies | yes | module and API tests unchanged | after review, serialized queue | — |
+| 2 | SA364 (b) | yes: SA364 (a) complete | yes | module and API tests unchanged | after review, serialized queue | — |
 | 3 | SA369 | no: waits on SA363 | yes | reviewed slice plan | — | SA363 |
 
 Column meanings:
@@ -240,7 +240,7 @@ a finding closes after its last slice, not its first.
   [module_architecture.md](module_architecture.md#module-implementation-checklist): API views and
   serializers only validate input, call a service and render the result. Behavior-preserving; no
   API, URL or schema change.
-  - [ ] (a) crm: business rules out of serializers into `services.py`.
+  - [x] (a) crm: business rules out of serializers into `services.py`.
   - [ ] (b) forms: business rules out of views into `services.py`.
   - [ ] (c) orgs: business rules out of views into `services.py`.
   **Files:** each module's `services.py`, the views or serializers it empties, and their tests; named
