@@ -40,8 +40,8 @@ from urllib.parse import urljoin, urlsplit
 import pytest
 
 from quickscale_core.generator.runtime_database import (
-    RUNTIME_DB_DEFAULT_PASSWORD,
-    RUNTIME_DB_ROLE,
+    QS_RUNTIME_DB_DEFAULT_PASSWORD,
+    QS_RUNTIME_DB_ROLE,
 )
 from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 
@@ -905,9 +905,9 @@ def _standalone_generated_env(
         "PWD",
         "OLDPWD",
         "DJANGO_SETTINGS_MODULE",
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_ALLOW_BYPASSRLS",
-        "QUICKSCALE_LOCAL_WHEELHOUSE",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_ALLOW_BYPASSRLS",
+        "QS_LOCAL_WHEELHOUSE",
     ):
         environment.pop(variable, None)
     if overrides:
@@ -1694,7 +1694,7 @@ def _run_migrations(
     if environment is None:
         subprocess_env["DJANGO_SETTINGS_MODULE"] = f"{project_name}.settings.test_smoke"
     if privileged_command is not None:
-        subprocess_env["QUICKSCALE_PRIVILEGED_COMMAND"] = privileged_command
+        subprocess_env["QS_PRIVILEGED_COMMAND"] = privileged_command
 
     result = subprocess.run(
         ["poetry", "run", "python", "manage.py", "migrate", "--noinput"],
@@ -2179,12 +2179,12 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
             {
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
                 "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
-                "RUNTIME_DATABASE_URL": "postgresql://runtime:pass@localhost:5432/app",
+                "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
                 "SECRET_KEY": secret_key,
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
                 # This boot proves the settings contract, not media durability;
                 # a test deployment explicitly accepts container-local media.
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
             }
         )
         return subprocess.run(
@@ -2232,10 +2232,10 @@ DEBUG = False
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 REST_FRAMEWORK["NUM_PROXIES"] = TRUSTED_PROXY_COUNT if USE_X_FORWARDED_FOR else None  # noqa: F405
 
-_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)
+_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)
 database_url = config("DATABASE_URL", default=None)
-_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")
-_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")
+_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")
+_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")
 
 _KNOWN_PRIVILEGED_COMMANDS = frozenset(
     {"migrate", "createcachetable", "quickscale_orgs_migrate_billing_to_orgs"}
@@ -2251,7 +2251,7 @@ elif _non_db_command:
 elif _runtime_db_url:
     _db_url = _runtime_db_url
 else:
-    raise ValueError("RUNTIME_DATABASE_URL is required for runtime serving")
+    raise ValueError("QS_RUNTIME_DB_URL is required for runtime serving")
 
 DATABASES = {
     "default": dj_database_url.parse(
@@ -2323,7 +2323,7 @@ def _adopt_runtime_settings_facade(settings_text: str) -> str:
         "elif _runtime_db_url:\n"
         "    _db_url = _runtime_db_url\n"
         "else:\n"
-        '    raise ValueError("RUNTIME_DATABASE_URL is required for runtime serving")\n'
+        '    raise ValueError("QS_RUNTIME_DB_URL is required for runtime serving")\n'
     )
     adopted = adopted.replace(
         legacy_bridge,
@@ -2332,7 +2332,7 @@ def _adopt_runtime_settings_facade(settings_text: str) -> str:
         "    database_url=database_url,\n"
         "    privileged_command=_privileged_command,\n"
         "    non_db_command=_non_db_command,\n"
-        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",\n'
+        '    allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1",\n'
         ")\n",
     )
     assert "resolve_runtime_database_url(" in adopted
@@ -2367,10 +2367,10 @@ def test_legacy_settings_updated_to_facade_boot(tmp_path: Path) -> None:
             {
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
                 "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
-                "RUNTIME_DATABASE_URL": "postgresql://runtime:pass@localhost:5432/app",
+                "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
                 "SECRET_KEY": "legacy-adopted-boot-secret-0123456789abcdef",
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
                 **overrides,
             }
         )
@@ -2392,11 +2392,11 @@ def test_legacy_settings_updated_to_facade_boot(tmp_path: Path) -> None:
     assert "SECRET_KEY must be set" in refused.stderr + refused.stdout
 
     retired_command = _boot(
-        QUICKSCALE_PRIVILEGED_COMMAND="quickscale_orgs_migrate_billing_to_orgs",
-        RUNTIME_DATABASE_URL="",
+        QS_PRIVILEGED_COMMAND="quickscale_orgs_migrate_billing_to_orgs",
+        QS_RUNTIME_DB_URL="",
     )
     assert retired_command.returncode != 0
-    assert "Unknown QUICKSCALE_PRIVILEGED_COMMAND" in (
+    assert "Unknown QS_PRIVILEGED_COMMAND" in (
         retired_command.stderr + retired_command.stdout
     )
 
@@ -2514,13 +2514,13 @@ class TestGeneratedProjectRuntimeSmoke:
         _install_project_dependencies(project_path)
 
         # Phase 6: Write PostgreSQL test settings and run migrations.
-        # Set QUICKSCALE_ALLOW_BYPASSRLS so the orgs boot guard passes with
+        # Set QS_ALLOW_BYPASSRLS so the orgs boot guard passes with
         # a superuser PostgreSQL role (common in dev/test environments).
         # The env var must remain set through Phase 7 (dev server boot)
         # because Django loads AppConfig.ready() at server startup too.
         _write_postgres_test_settings(project_path, project_name, postgres_url)
-        _allow_bypass_rls = os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS")
-        os.environ["QUICKSCALE_ALLOW_BYPASSRLS"] = "1"
+        _allow_bypass_rls = os.environ.get("QS_ALLOW_BYPASSRLS")
+        os.environ["QS_ALLOW_BYPASSRLS"] = "1"
         _notifications_secret = os.environ.get(
             "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
         )
@@ -2547,9 +2547,9 @@ class TestGeneratedProjectRuntimeSmoke:
                 _stop_server(server_process)
         finally:
             if _allow_bypass_rls is not None:
-                os.environ["QUICKSCALE_ALLOW_BYPASSRLS"] = _allow_bypass_rls
+                os.environ["QS_ALLOW_BYPASSRLS"] = _allow_bypass_rls
             else:
-                os.environ.pop("QUICKSCALE_ALLOW_BYPASSRLS", None)
+                os.environ.pop("QS_ALLOW_BYPASSRLS", None)
             if _notifications_secret is not None:
                 os.environ["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] = (
                     _notifications_secret
@@ -2573,7 +2573,7 @@ class TestGeneratedProjectRuntimeSmoke:
         WSGI module, an aborting launcher step -- fails here because the
         artifact never serves.
 
-        The launcher runs with ``RUNTIME_DB_PASSWORD`` set, so its runtime-role
+        The launcher runs with ``QS_RUNTIME_DB_PASSWORD`` set, so its runtime-role
         step executes exactly as a deployment runs it: the privileged URL
         provisions the restricted role and grants, and the server itself serves
         under that restricted URL. The station runs ``./predeploy.sh`` first,
@@ -2597,7 +2597,7 @@ class TestGeneratedProjectRuntimeSmoke:
             f"@{per_test_db['host']}:{per_test_db['port']}/{per_test_db['database']}"
         )
         runtime_url = (
-            f"postgresql://{RUNTIME_DB_ROLE}:{RUNTIME_DB_DEFAULT_PASSWORD}"
+            f"postgresql://{QS_RUNTIME_DB_ROLE}:{QS_RUNTIME_DB_DEFAULT_PASSWORD}"
             f"@{per_test_db['host']}:{per_test_db['port']}/{per_test_db['database']}"
         )
         server_port = _find_free_port()
@@ -2608,18 +2608,18 @@ class TestGeneratedProjectRuntimeSmoke:
                 "DEBUG": "False",
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
                 "PORT": str(server_port),
-                "RUNTIME_DATABASE_URL": runtime_url,
-                "RUNTIME_DB_PASSWORD": RUNTIME_DB_DEFAULT_PASSWORD,
+                "QS_RUNTIME_DB_URL": runtime_url,
+                "QS_RUNTIME_DB_PASSWORD": QS_RUNTIME_DB_DEFAULT_PASSWORD,
                 # Bind the role the launcher provisions to the role this test
-                # connects as and asserts on; an ambient RUNTIME_DB_ROLE would
+                # connects as and asserts on; an ambient QS_RUNTIME_DB_ROLE would
                 # otherwise make the station depend on the caller's environment.
-                "RUNTIME_DB_ROLE": RUNTIME_DB_ROLE,
+                "QS_RUNTIME_DB_ROLE": QS_RUNTIME_DB_ROLE,
                 "SECRET_KEY": (
                     "smoke-boot-probe-secret-0123456789abcdefghijklmnopqrstuvwxyz"
                 ),
                 # This station proves the artifact boots with local media in a
                 # test deployment; production serving refuses it by default.
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
             }
         )
         # A stale ambient service pointer would silently change the cache and
@@ -2663,17 +2663,17 @@ class TestGeneratedProjectRuntimeSmoke:
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = %s",
-                    (RUNTIME_DB_ROLE,),
+                    (QS_RUNTIME_DB_ROLE,),
                 )
                 role_attributes = cursor.fetchone()
         finally:
             connection.close()
 
         assert role_attributes is not None, (
-            f"start.sh did not provision the shipped runtime role {RUNTIME_DB_ROLE!r}"
+            f"start.sh did not provision the shipped runtime role {QS_RUNTIME_DB_ROLE!r}"
         )
         assert role_attributes == (False, False), (
-            f"runtime role {RUNTIME_DB_ROLE!r} must be NOSUPERUSER/NOBYPASSRLS, "
+            f"runtime role {QS_RUNTIME_DB_ROLE!r} must be NOSUPERUSER/NOBYPASSRLS, "
             f"got rolsuper={role_attributes[0]}, "
             f"rolbypassrls={role_attributes[1]}"
         )
@@ -2685,7 +2685,7 @@ class TestGeneratedProjectRuntimeSmoke:
         try:
             with runtime_connection.cursor() as cursor:
                 cursor.execute("SELECT current_user")
-                assert cursor.fetchone() == (RUNTIME_DB_ROLE,), (
+                assert cursor.fetchone() == (QS_RUNTIME_DB_ROLE,), (
                     "runtime connection did not assume the restricted role"
                 )
                 cursor.execute("SELECT COUNT(*) FROM django_migrations")
@@ -2753,7 +2753,7 @@ class TestGeneratedProjectRuntimeSmoke:
         wheel_name = wheel_candidates[0].name
         with monkeypatch.context() as sync_environment:
             sync_environment.setenv(
-                "QUICKSCALE_LOCAL_WHEELHOUSE",
+                "QS_LOCAL_WHEELHOUSE",
                 str(local_core_wheelhouse),
             )
             sync_result = sync_project_module_dependencies(project_path, options)
@@ -2874,14 +2874,14 @@ class TestGeneratedProjectRuntimeSmoke:
             migrate_environment = _standalone_generated_env(
                 {
                     "DJANGO_SETTINGS_MODULE": (f"{project_name}.settings.test_smoke"),
-                    "QUICKSCALE_PRIVILEGED_COMMAND": "migrate",
+                    "QS_PRIVILEGED_COMMAND": "migrate",
                     "DATABASE_URL": database["url"],
-                    "RUNTIME_DATABASE_URL": database["url"],
+                    "QS_RUNTIME_DB_URL": database["url"],
                     **vendor_secret_environment,
                 }
             )
-            assert "QUICKSCALE_ALLOW_BYPASSRLS" not in migrate_environment
-            assert "QUICKSCALE_LOCAL_WHEELHOUSE" not in migrate_environment
+            assert "QS_ALLOW_BYPASSRLS" not in migrate_environment
+            assert "QS_LOCAL_WHEELHOUSE" not in migrate_environment
             # CI runners export their own workspace path (GITHUB_*, RUNNER_*);
             # those are host metadata, not maintainer provenance.
             assert str(REPO_ROOT) not in "\n".join(
@@ -2895,18 +2895,18 @@ class TestGeneratedProjectRuntimeSmoke:
                 environment=migrate_environment,
             )
             assert migration_result.returncode == 0
-            assert migrate_environment["QUICKSCALE_PRIVILEGED_COMMAND"] == "migrate"
+            assert migrate_environment["QS_PRIVILEGED_COMMAND"] == "migrate"
 
             makemigrations_environment = _standalone_generated_env(
                 {
                     "DJANGO_SETTINGS_MODULE": (f"{project_name}.settings.test_smoke"),
                     "DATABASE_URL": database["url"],
-                    "RUNTIME_DATABASE_URL": database["url"],
+                    "QS_RUNTIME_DB_URL": database["url"],
                     **vendor_secret_environment,
                 }
             )
-            assert "QUICKSCALE_PRIVILEGED_COMMAND" not in makemigrations_environment
-            assert "QUICKSCALE_ALLOW_BYPASSRLS" not in makemigrations_environment
+            assert "QS_PRIVILEGED_COMMAND" not in makemigrations_environment
+            assert "QS_ALLOW_BYPASSRLS" not in makemigrations_environment
             makemigrations_result = subprocess.run(
                 [
                     "poetry",
@@ -3059,7 +3059,7 @@ class TestGeneratedProjectRuntimeSmoke:
             project_path, project_name, postgres_url, cache_database=True
         )
 
-        # Run createcachetable with QUICKSCALE_ALLOW_BYPASSRLS set
+        # Run createcachetable with QS_ALLOW_BYPASSRLS set
         # (simulating the start.sh environment).
         # The database already exists (created by the postgres_url fixture).
         result = subprocess.run(
@@ -3082,12 +3082,12 @@ class TestGeneratedProjectRuntimeSmoke:
     def test_production_settings_refuses_the_serving_bypass_hatch(
         self, tmp_path: Path, postgres_url: str
     ) -> None:
-        """Production serving refuses ``QUICKSCALE_ALLOW_BYPASSRLS=1`` (SA318).
+        """Production serving refuses ``QS_ALLOW_BYPASSRLS=1`` (SA318).
 
         The bypass flag stays a non-serving development and test allowance. A
         generated project with orgs must load its real production settings only
-        with a restricted ``RUNTIME_DATABASE_URL``; a serving boot that keeps
-        ``RUNTIME_DATABASE_URL`` blank and sets the flag fails at settings import
+        with a restricted ``QS_RUNTIME_DB_URL``; a serving boot that keeps
+        ``QS_RUNTIME_DB_URL`` blank and sets the flag fails at settings import
         instead of bridging to the privileged role.
         """
         from quickscale_cli.commands.module_config import (
@@ -3178,8 +3178,8 @@ class TestGeneratedProjectRuntimeSmoke:
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
                 "SECRET_KEY": "qs-sa318-test-production-secret-key-not-for-real-use",
                 "DATABASE_URL": postgres_url,
-                "RUNTIME_DATABASE_URL": "",
-                "QUICKSCALE_ALLOW_BYPASSRLS": "1",
+                "QS_RUNTIME_DB_URL": "",
+                "QS_ALLOW_BYPASSRLS": "1",
                 "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
                     "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                 ),
@@ -3196,10 +3196,10 @@ class TestGeneratedProjectRuntimeSmoke:
             env=subprocess_env,
         )
         assert result.returncode != 0, (
-            "production serving accepted QUICKSCALE_ALLOW_BYPASSRLS=1:\n"
+            "production serving accepted QS_ALLOW_BYPASSRLS=1:\n"
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
-        assert "QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving" in (
+        assert "QS_ALLOW_BYPASSRLS=1 is not allowed while serving" in (
             result.stdout + result.stderr
         )
 
@@ -3208,19 +3208,19 @@ class TestGeneratedProjectRuntimeSmoke:
         self, tmp_path: Path, postgres_url: str
     ) -> None:
         """Generated project with orgs module must pass createcachetable via
-        the ``QUICKSCALE_PRIVILEGED_COMMAND`` contract (no bypass hatch,
+        the ``QS_PRIVILEGED_COMMAND`` contract (no bypass hatch,
         CR-SA68-001).
 
         This e2e test follows the actual generated ``predeploy.sh.j2`` no-Redis
-        path: it sets ``QUICKSCALE_PRIVILEGED_COMMAND=createcachetable``
-        (not the ``QUICKSCALE_ALLOW_BYPASSRLS=1`` escape hatch) alongside
-        ``RUNTIME_DATABASE_URL=""``, proving that the orgs boot guard now
+        path: it sets ``QS_PRIVILEGED_COMMAND=createcachetable``
+        (not the ``QS_ALLOW_BYPASSRLS=1`` escape hatch) alongside
+        ``QS_RUNTIME_DB_URL=""``, proving that the orgs boot guard now
         recognises ``createcachetable`` as a sanctioned privileged DB
         command and skips the RLS role check without requiring the escape
         hatch.
 
         This matches the predeploy.sh.j2 invocation:
-        ``QUICKSCALE_PRIVILEGED_COMMAND=createcachetable RUNTIME_DATABASE_URL=""
+        ``QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL=""
         python manage.py createcachetable``
         """
         from quickscale_cli.commands.module_config import (
@@ -3305,7 +3305,7 @@ class TestGeneratedProjectRuntimeSmoke:
         # postgres_url fixture).
 
         # Phase 7: Run createcachetable with the actual predeploy.sh.j2
-        # privileged-command bridge — no QUICKSCALE_ALLOW_BYPASSRLS.
+        # privileged-command bridge — no QS_ALLOW_BYPASSRLS.
         # Build subprocess env from a copy so we can strip ambient REDIS_URL.
         # The test must prove DatabaseCache/no-Redis path via privileged
         # command (CR-SA68-001).
@@ -3314,8 +3314,8 @@ class TestGeneratedProjectRuntimeSmoke:
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
                 "SECRET_KEY": "qs-sa68-test-production-secret-key-not-for-real-use",
                 "DATABASE_URL": postgres_url,
-                "RUNTIME_DATABASE_URL": "",
-                "QUICKSCALE_PRIVILEGED_COMMAND": "createcachetable",
+                "QS_RUNTIME_DB_URL": "",
+                "QS_PRIVILEGED_COMMAND": "createcachetable",
                 "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
                     "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                 ),
@@ -3323,7 +3323,7 @@ class TestGeneratedProjectRuntimeSmoke:
             }
         )
         subprocess_env.pop("REDIS_URL", None)
-        # No QUICKSCALE_ALLOW_BYPASSRLS — the guard must pass via
+        # No QS_ALLOW_BYPASSRLS — the guard must pass via
         # _is_privileged_command() recognising createcachetable.
 
         result = subprocess.run(
@@ -3345,10 +3345,10 @@ class TestGeneratedProjectRuntimeSmoke:
     @pytest.mark.e2e
     def test_collectstatic_with_production_settings(self, tmp_path: Path) -> None:
         """Generated project must run collectstatic with production settings
-        when ``QUICKSCALE_NON_DB_COMMAND=collectstatic`` is set (SA68 Phase 3).
+        when ``QS_NON_DB_COMMAND=collectstatic`` is set (SA68 Phase 3).
 
         The non-DB command path must allow collectstatic to run without
-        requiring ``RUNTIME_DATABASE_URL`` or a real database connection.
+        requiring ``QS_RUNTIME_DB_URL`` or a real database connection.
         A dummy ``postgresql://`` URL is used when ``DATABASE_URL`` is also
         unset; Django's ``collectstatic`` does not touch the database, so
         the dummy URL is never actually connected to.
@@ -3368,7 +3368,7 @@ class TestGeneratedProjectRuntimeSmoke:
         _install_project_dependencies(project_path)
 
         # Run collectstatic with production settings and the non-DB command env var.
-        # No DATABASE_URL or RUNTIME_DATABASE_URL is needed — the non-DB path
+        # No DATABASE_URL or QS_RUNTIME_DB_URL is needed — the non-DB path
         # provides a dummy URL that Django never actually connects to.
         subprocess_env = build_isolated_poetry_env(
             {
@@ -3376,7 +3376,7 @@ class TestGeneratedProjectRuntimeSmoke:
                 "SECRET_KEY": (
                     "test-secret-key-for-collectstatic-e2e-not-for-real-use"
                 ),
-                "QUICKSCALE_NON_DB_COMMAND": "collectstatic",
+                "QS_NON_DB_COMMAND": "collectstatic",
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
             }
         )
@@ -3390,7 +3390,7 @@ class TestGeneratedProjectRuntimeSmoke:
             env=subprocess_env,
         )
         assert result.returncode == 0, (
-            f"collectstatic with QUICKSCALE_NON_DB_COMMAND through "
+            f"collectstatic with QS_NON_DB_COMMAND through "
             f"production settings failed:\n"
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
@@ -3462,25 +3462,25 @@ class TestGeneratedProjectRuntimeSmoke:
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
                 "SECRET_KEY": "qs-sa160-production-csrf-test-secret-not-for-real-use",
                 "DATABASE_URL": postgres_url,
-                "RUNTIME_DATABASE_URL": "",
+                "QS_RUNTIME_DB_URL": "",
                 "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
                     "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                 ),
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
                 # This station proves the production CSRF flow; it deliberately
                 # serves a test deployment with container-local media.
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
             }
         )
         production_environment.pop("REDIS_URL", None)
-        production_environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
-        production_environment.pop("QUICKSCALE_NON_DB_COMMAND", None)
+        production_environment.pop("QS_PRIVILEGED_COMMAND", None)
+        production_environment.pop("QS_NON_DB_COMMAND", None)
 
         migration_environment = {
             **production_environment,
-            "QUICKSCALE_PRIVILEGED_COMMAND": "migrate",
+            "QS_PRIVILEGED_COMMAND": "migrate",
         }
-        assert migration_environment["RUNTIME_DATABASE_URL"] == ""
+        assert migration_environment["QS_RUNTIME_DB_URL"] == ""
         migrate_result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "migrate", "--noinput"],
             cwd=project_path,
@@ -3496,9 +3496,9 @@ class TestGeneratedProjectRuntimeSmoke:
 
         cache_environment = {
             **production_environment,
-            "QUICKSCALE_PRIVILEGED_COMMAND": "createcachetable",
+            "QS_PRIVILEGED_COMMAND": "createcachetable",
         }
-        assert cache_environment["RUNTIME_DATABASE_URL"] == ""
+        assert cache_environment["QS_RUNTIME_DB_URL"] == ""
         cache_result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "createcachetable"],
             cwd=project_path,
@@ -3517,7 +3517,7 @@ class TestGeneratedProjectRuntimeSmoke:
         restricted_runtime_url = _create_restricted_runtime_role(
             postgres_url, "sa318_runtime_role"
         )
-        production_environment["RUNTIME_DATABASE_URL"] = restricted_runtime_url
+        production_environment["QS_RUNTIME_DB_URL"] = restricted_runtime_url
 
         frontend_path = project_path / "frontend"
         assert shutil.which("pnpm") is not None, "pnpm is required for production E2E"
@@ -3557,12 +3557,12 @@ class TestGeneratedProjectRuntimeSmoke:
 
         collectstatic_environment = {
             **production_environment,
-            "QUICKSCALE_NON_DB_COMMAND": "collectstatic",
+            "QS_NON_DB_COMMAND": "collectstatic",
             # The image build skips module startup checks because it carries no
             # runtime credentials or database; collectstatic touches no DB.
-            "QUICKSCALE_SKIP_MODULE_CHECKS": "all",
+            "QS_SKIP_MODULE_CHECKS": "all",
         }
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" not in collectstatic_environment
+        assert "QS_PRIVILEGED_COMMAND" not in collectstatic_environment
         collectstatic_result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "collectstatic", "--noinput"],
             cwd=project_path,
@@ -3604,8 +3604,8 @@ class TestGeneratedProjectRuntimeSmoke:
         )
 
         server_port = _find_free_port()
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" not in production_environment
-        assert "QUICKSCALE_NON_DB_COMMAND" not in production_environment
+        assert "QS_PRIVILEGED_COMMAND" not in production_environment
+        assert "QS_NON_DB_COMMAND" not in production_environment
         server_process = subprocess.Popen(
             [
                 "poetry",

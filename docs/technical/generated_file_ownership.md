@@ -263,7 +263,7 @@ installed modules' manifest ``project_blocks`` declarations:
 
 - ``Makefile``: ``# QuickScale module make targets (managed)`` —
   ``make_targets`` render their names, help text, and recipes, and
-  ``make_test_env`` renders ``QUICKSCALE_TEST_ENV``.  The generic
+  ``make_test_env`` renders ``QS_TEST_ENV``.  The generic
   ``test-backend`` recipe reads that variable, so a module
   that needs a test-only environment value adds it with no core edit.
 - ``.github/workflows/ci.yml``: ``# QuickScale module CI environment (managed)``

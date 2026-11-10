@@ -284,7 +284,7 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   or missing registration fails hard. The allowed ports are listed here:
   `register_backup_persistence` (backups). Adding one needs a decision edit.
 - ✅ **Build-time check skip:** the generated image build may set the one-shot
-  `QUICKSCALE_SKIP_MODULE_CHECKS=all` (comma-separated labels, or `all`) so its credential-free
+  `QS_SKIP_MODULE_CHECKS=all` (comma-separated labels, or `all`) so its credential-free
   `collectstatic` step does not run the eager checks — a configured credential name cannot be known
   statically at build. The skip is effective only in a genuine Django management invocation of
   `collectstatic` (`sys.argv[0]` basenamed to `manage.py`/`django-admin` and `sys.argv[1]` equal to
@@ -754,7 +754,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   default provider chain (instance role, shared config), which the storage helper already supports
   by omitting empty static keys, so only a half-configured static pair fails startup.
 - ❌ `os.getenv` / `os.environ` in module code (listed exception: orgs' RLS boot guard reads core's
-  runtime-role variables `QUICKSCALE_ALLOW_BYPASSRLS` and `QUICKSCALE_PRIVILEGED_COMMAND`, which
+  runtime-role variables `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND`, which
   start before settings load), or a default variable name written in code.
 
 **36. Type checking.**

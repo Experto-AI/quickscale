@@ -9,7 +9,7 @@ from django.test import Client
 # NOBYPASSRLS is the default. Tests that need BYPASSRLS privilege
 # (migration DDL) must be explicitly marked with @pytest.mark.bypass_rls.
 # The shared collection hook deselects bypass_rls-marked tests unless the env var
-# is exactly 1. Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include them.
+# is exactly 1. Set QS_ALLOW_BYPASSRLS=1 in the shell to include them.
 # For --ds-managed modules like billing, Django setup happens before this
 # conftest runs, so the boot guard already passed — this env var only affects
 # the collection hook.

@@ -572,13 +572,13 @@ class TestSA65SubprocessEnvScoping:
     def test_verifier_compose_marker_reaches_nested_up(self, mock_run, monkeypatch):
         """The verifier-owned Compose marker survives apply's env hop."""
         marker = "qs-sa117b-" + "a" * 32
-        monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+        monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         mock_run.return_value = Mock(returncode=0, stdout="", stderr="")
 
         assert _start_docker_impl(Path("/tmp/test"), False, False) is True
 
         nested_env = mock_run.call_args.kwargs["env"]
-        assert nested_env["QUICKSCALE_VERIFY_COMPOSE_PROJECT"] == marker
+        assert nested_env["QS_VERIFY_COMPOSE_PROJECT"] == marker
 
     @patch("subprocess.run")
     def test_verifier_compose_marker_reaches_verbose_nested_up(
@@ -586,22 +586,19 @@ class TestSA65SubprocessEnvScoping:
     ):
         """The verifier marker survives apply's verbose subprocess path."""
         marker = "qs-sa117b-" + "b" * 32
-        monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+        monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         mock_run.return_value = Mock(returncode=0)
 
         assert _start_docker_impl(Path("/tmp/test"), False, True) is True
 
-        assert (
-            mock_run.call_args.kwargs["env"]["QUICKSCALE_VERIFY_COMPOSE_PROJECT"]
-            == marker
-        )
+        assert mock_run.call_args.kwargs["env"]["QS_VERIFY_COMPOSE_PROJECT"] == marker
 
     @patch("quickscale_cli.commands._git_ops._run_command")
     def test_nonverbose_nested_up_without_marker_preserves_argv(
         self, mock_run, monkeypatch
     ):
         """Without a marker, apply's nonverbose nested command is unchanged."""
-        monkeypatch.delenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", raising=False)
+        monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
         mock_run.return_value = (True, "")
 
         assert _start_docker_impl(Path("/tmp/test"), True, False) is True
@@ -619,7 +616,7 @@ class TestSA65SubprocessEnvScoping:
         self, mock_run, monkeypatch
     ):
         """Without a marker, apply's verbose nested command is unchanged."""
-        monkeypatch.delenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", raising=False)
+        monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
         mock_run.return_value = Mock(returncode=0)
 
         assert _start_docker_impl(Path("/tmp/test"), True, True) is True
@@ -3039,7 +3036,7 @@ class TestSyncProjectModuleDependenciesForApply:
         self, tmp_path, monkeypatch, capsys
     ):
         """Apply's command-facing adapter must surface boundary validation failures."""
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", "")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", "")
         (tmp_path / "pyproject.toml").write_text(
             '[tool.poetry.dependencies]\npython = "^3.14"\n'
         )
@@ -3060,7 +3057,7 @@ class TestSyncProjectModuleDependenciesForApply:
         result = _sync_project_module_dependencies_for_apply_impl(tmp_path, qs_config)
 
         assert result is False
-        assert "QUICKSCALE_LOCAL_WHEELHOUSE must name an absolute wheelhouse" in (
+        assert "QS_LOCAL_WHEELHOUSE must name an absolute wheelhouse" in (
             capsys.readouterr().err
         )
 

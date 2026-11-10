@@ -882,13 +882,13 @@ fi
 # Static stages are deliberately database-free. Keep the lifecycle lease in
 # this parent for the coverage/integration tail, but do not leak it into the
 # hermetic subprocess tests that make up the static fan-out.
-SAVED_LEASE="${QUICKSCALE_POSTGRES_LEASE-}"
-SAVED_LEASE_TOKEN="${QUICKSCALE_POSTGRES_LEASE_TOKEN-}"
-SAVED_LEASE_VALIDATED="${QUICKSCALE_POSTGRES_LEASE_VALIDATED-}"
+SAVED_LEASE="${_QS_POSTGRES_LEASE-}"
+SAVED_LEASE_TOKEN="${_QS_POSTGRES_LEASE_TOKEN-}"
+SAVED_LEASE_VALIDATED="${_QS_POSTGRES_LEASE_VALIDATED-}"
 SAVED_PGHOST="${PGHOST-}"
 SAVED_PGPORT="${PGPORT-}"
-unset QUICKSCALE_POSTGRES_LEASE QUICKSCALE_POSTGRES_LEASE_TOKEN \
-    QUICKSCALE_POSTGRES_LEASE_VALIDATED PGHOST PGPORT
+unset _QS_POSTGRES_LEASE _QS_POSTGRES_LEASE_TOKEN \
+    _QS_POSTGRES_LEASE_VALIDATED PGHOST PGPORT
 
 if stage_enabled static; then
     if [ "${_QS_CI_PARALLEL:-1}" = "0" ]; then
@@ -901,9 +901,9 @@ else
     echo "Skipping static gate stages (lint, typecheck, and the registered gates)."
 fi
 
-if [ -n "$SAVED_LEASE" ]; then export QUICKSCALE_POSTGRES_LEASE="$SAVED_LEASE"; else unset QUICKSCALE_POSTGRES_LEASE; fi
-if [ -n "$SAVED_LEASE_TOKEN" ]; then export QUICKSCALE_POSTGRES_LEASE_TOKEN="$SAVED_LEASE_TOKEN"; else unset QUICKSCALE_POSTGRES_LEASE_TOKEN; fi
-if [ -n "$SAVED_LEASE_VALIDATED" ]; then export QUICKSCALE_POSTGRES_LEASE_VALIDATED="$SAVED_LEASE_VALIDATED"; else unset QUICKSCALE_POSTGRES_LEASE_VALIDATED; fi
+if [ -n "$SAVED_LEASE" ]; then export _QS_POSTGRES_LEASE="$SAVED_LEASE"; else unset _QS_POSTGRES_LEASE; fi
+if [ -n "$SAVED_LEASE_TOKEN" ]; then export _QS_POSTGRES_LEASE_TOKEN="$SAVED_LEASE_TOKEN"; else unset _QS_POSTGRES_LEASE_TOKEN; fi
+if [ -n "$SAVED_LEASE_VALIDATED" ]; then export _QS_POSTGRES_LEASE_VALIDATED="$SAVED_LEASE_VALIDATED"; else unset _QS_POSTGRES_LEASE_VALIDATED; fi
 if [ -n "$SAVED_PGHOST" ]; then export PGHOST="$SAVED_PGHOST"; else unset PGHOST; fi
 if [ -n "$SAVED_PGPORT" ]; then export PGPORT="$SAVED_PGPORT"; else unset PGPORT; fi
 

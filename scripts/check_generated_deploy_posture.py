@@ -112,9 +112,9 @@ def _install_dj_database_url_shim(root: Path) -> Path:
 def _cell_environment(project: Path, shim_dir: Path, *, use_x_forwarded_for: str) -> dict[str, str]:
     environment = dict(os.environ)
     for variable in (
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_NON_DB_COMMAND",
-        "QUICKSCALE_ALLOW_BYPASSRLS",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_NON_DB_COMMAND",
+        "QS_ALLOW_BYPASSRLS",
     ):
         environment.pop(variable, None)
     environment.update(
@@ -122,11 +122,11 @@ def _cell_environment(project: Path, shim_dir: Path, *, use_x_forwarded_for: str
             "ALLOWED_HOSTS": "example.com",
             "DJANGO_SETTINGS_MODULE": f"{PACKAGE}.settings.production",
             "SECRET_KEY": ("deploy-posture-probe-secret-0123456789abcdefghijklmnopqrstuvwxyz"),
-            "RUNTIME_DATABASE_URL": "postgresql://probe:probe@localhost:5432/probe",
+            "QS_RUNTIME_DB_URL": "postgresql://probe:probe@localhost:5432/probe",
             "USE_X_FORWARDED_FOR": use_x_forwarded_for,
             # This probe boots production settings without object storage; it
             # explicitly accepts container-local media as a test deployment.
-            "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+            "QS_ALLOW_LOCAL_MEDIA": "1",
         }
     )
     # The shim comes first so the station behaves identically whether or not an

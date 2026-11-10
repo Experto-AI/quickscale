@@ -198,7 +198,7 @@ def _write_project(
         f'WSGI_APPLICATION = "{package}.wsgi.application"\n'
         f'DATABASE_NAME = "{package}"\n'
         f'LOGGER = "{package}"\n'
-        f'RUNTIME_DB_ROLE = "{package}_app"\n'
+        f'QS_RUNTIME_DB_ROLE = "{package}_app"\n'
     )
     (settings_dir / "local.py").write_text(
         f'"""Local development settings for {slug}. {marker}-local-marker"""\n'
@@ -210,16 +210,16 @@ def _write_project(
         "import os\n"
         "from decouple import config\n"
         "from quickscale_core.runtime.settings import resolve_runtime_database_url\n"
-        '\n_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)\n'
+        '\n_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)\n'
         'database_url = config("DATABASE_URL", default=None)\n'
-        '_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
-        '_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+        '_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
+        '_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")\n'
         "_db_url = resolve_runtime_database_url(\n"
         "    runtime_database_url=_runtime_db_url,\n"
         "    database_url=database_url,\n"
         "    privileged_command=_privileged_command,\n"
         "    non_db_command=_non_db_command,\n"
-        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",\n'
+        '    allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1",\n'
         ")\n"
         'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
         f'DEFAULT_FROM_EMAIL = "noreply@{slug}.com"\n'
@@ -240,9 +240,9 @@ def _write_project(
     (root / "predeploy.sh").write_text(
         "#!/usr/bin/env bash\n"
         "set -e\n"
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate --noinput\n'
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate --noinput\n'
         'if [[ -z "${REDIS_URL:-}" ]]; then\n'
-        '  QUICKSCALE_PRIVILEGED_COMMAND=createcachetable RUNTIME_DATABASE_URL="" python manage.py createcachetable\n'
+        '  QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" python manage.py createcachetable\n'
         "fi\n"
     )
 
@@ -335,7 +335,7 @@ def _write_project(
         (root / "Dockerfile").write_text(
             "FROM python:3.14-slim-bookworm\n"
             f"ENV DJANGO_SETTINGS_MODULE={package}.settings.production\n"
-            "RUN QUICKSCALE_NON_DB_COMMAND=collectstatic python manage.py collectstatic --noinput\n"
+            "RUN QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic --noinput\n"
             "HEALTHCHECK --interval=30s \\\n"
             '    CMD python -c "print(1)"\n'
             'CMD ["./start.sh"]\n'
@@ -349,7 +349,7 @@ def _write_project(
             "    environment:\n"
             f"      - DJANGO_SETTINGS_MODULE={package}.settings.local\n"
             f"      - DATABASE_URL=postgresql://postgres:postgres@db:5432/{package}\n"
-            f"      - RUNTIME_DATABASE_URL=postgresql://{package}_app:{package}_app_password@db:5432/{package}\n"
+            f"      - QS_RUNTIME_DB_URL=postgresql://{package}_app:{package}_app_password@db:5432/{package}\n"
             "    command: python manage.py runserver 0.0.0.0:8000\n"
             f"# {marker}-compose-marker\n"
         )
@@ -788,30 +788,30 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
     [
         (
             'runtime_command="${1:-migrate}"\n'
-            'QUICKSCALE_PRIVILEGED_COMMAND="$runtime_command" '
+            'QS_PRIVILEGED_COMMAND="$runtime_command" '
             'python manage.py "$runtime_command"\n'
         ),
-        ('QUICKSCALE_PRIVILEGED_COMMAND="migrate"x python manage.py migratex\n'),
-        ("QUICKSCALE_PRIVILEGED_COMMAND=\\\nmigrate python manage.py migrate\n"),
+        ('QS_PRIVILEGED_COMMAND="migrate"x python manage.py migratex\n'),
+        ("QS_PRIVILEGED_COMMAND=\\\nmigrate python manage.py migrate\n"),
         (
             "selector=QUICKSCALE_PRIVILEGED\n"
             'env "${selector}_COMMAND=unsupported_migration" '
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         ),
         (
             'env_name="QUICKSCALE_PRIVILEGED_"COMMAND\n'
-            'env "$env_name=unsupported_migration" RUNTIME_DATABASE_URL="" '
+            'env "$env_name=unsupported_migration" QS_RUNTIME_DB_URL="" '
             "python manage.py unsupported_migration\n"
         ),
         (
             'env_name="QUICKSCALE_PRIVILEGED_"COMMAND\n'
             'python manage.py check && env "$env_name=unsupported_migration" '
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         ),
         (
             'env_name="QUICKSCALE_PRIVILEGED_"COMMAND\n'
             '/usr/bin/env "$env_name=unsupported_migration" '
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         ),
         (
             'env "$(printf QUICK)SCALE_PRIVILEGED_COMMAND=custom" '
@@ -829,7 +829,7 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
         (
             'selector_name="$(printf QUICKSCALE_PRIVILEGED)_$(printf COMMAND)"\n'
             'declare -x "$selector_name=migrate"\n'
-            "declare -x RUNTIME_DATABASE_URL=\n"
+            "declare -x QS_RUNTIME_DB_URL=\n"
             "python manage.py unsupported_migration\n"
         ),
         (
@@ -876,14 +876,14 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
         (
             'selector_name="$(printf QUICKSCALE_PRIVILEGED)_$(printf COMMAND)"\n'
             'sh -c "export ${selector_name}=unsupported_migration '
-            'RUNTIME_DATABASE_URL=; python manage.py unsupported_migration"\n'
+            'QS_RUNTIME_DB_URL=; python manage.py unsupported_migration"\n'
         ),
         ("bash scripts/privileged.sh\n"),
         (
             "persist=export\n"
-            "selector_name=QUICKSCALE_PRIVILEGED_COMMAND\n"
+            "selector_name=QS_PRIVILEGED_COMMAND\n"
             'case x in x) $persist "$selector_name=unsupported_migration" '
-            "RUNTIME_DATABASE_URL=;; esac\n"
+            "QS_RUNTIME_DB_URL=;; esac\n"
             "python manage.py unsupported_migration\n"
         ),
         (
@@ -901,13 +901,13 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
         ),
         ("QUICKSCALE_${MODE}_COMMAND=${CMD} python manage.py ${CMD}\n"),
         (
-            'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             'python manage.py "$CMD"\n'
         ),
-        ("QUICKSCALE_PRIVILEGED_COMMAND=migrate python manage.py migrate\n"),
+        ("QS_PRIVILEGED_COMMAND=migrate python manage.py migrate\n"),
         (
-            "QUICKSCALE_PRIVILEGED_COMMAND=migrate "
-            'QUICKSCALE_NON_DB_COMMAND=collectstatic RUNTIME_DATABASE_URL="" '
+            "QS_PRIVILEGED_COMMAND=migrate "
+            'QS_NON_DB_COMMAND=collectstatic QS_RUNTIME_DB_URL="" '
             "python manage.py migrate\n"
         ),
     ],
@@ -953,7 +953,7 @@ def test_nonstatic_runtime_command_assignment_blocks_before_mutation(
     assert report.changed_files == []
     assert report.verification_results == []
     assert any(
-        "QUICKSCALE_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
+        "QS_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
         for blocker in report.blockers
     )
 
@@ -962,23 +962,22 @@ def test_nonstatic_runtime_command_assignment_blocks_before_mutation(
     ("launcher_line", "expected_blocker"),
     [
         (
-            'export QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'export QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             "python manage.py migrate\n",
             "one-shot command environment prefixes",
         ),
         (
-            "QUICKSCALE_PRIVILEGED_COMMAND=migrate python manage.py migrate "
-            'RUNTIME_DATABASE_URL="" --noinput\n',
+            "QS_PRIVILEGED_COMMAND=migrate python manage.py migrate "
+            'QS_RUNTIME_DB_URL="" --noinput\n',
             "before python manage.py",
         ),
         (
             'env "QUICKSCALE_$(printf PRIVILEGED)_COMMAND=migrate" '
-            'RUNTIME_DATABASE_URL="" python manage.py migrate\n',
+            'QS_RUNTIME_DB_URL="" python manage.py migrate\n',
             "static literal",
         ),
         (
-            'RUNTIME_DATABASE_URL="" QUICKSCALE_ALLOW_BYPASSRLS=1 '
-            "python manage.py migrate\n",
+            'QS_RUNTIME_DB_URL="" QS_ALLOW_BYPASSRLS=1 python manage.py migrate\n',
             "only supported as a one-shot prefix",
         ),
     ],
@@ -1062,15 +1061,15 @@ def test_static_unrelated_env_name_with_expanded_value_is_allowed(
     ("env_line", "expected_blocker"),
     [
         (
-            "ENV QUICKSCALE_NON_DB_COMMAND unsupported_migration",
+            "ENV QS_NON_DB_COMMAND unsupported_migration",
             "persistent Docker ENV",
         ),
         (
-            "ENV QUICKSCALE_NON_DB_COMMAND=unsupported_migration",
+            "ENV QS_NON_DB_COMMAND=unsupported_migration",
             "persistent Docker ENV",
         ),
         (
-            "ENV QUICKSCALE_NON_DB_COMMAND=collectstatic # persisted value text",
+            "ENV QS_NON_DB_COMMAND=collectstatic # persisted value text",
             "persistent Docker ENV",
         ),
     ],
@@ -1162,10 +1161,10 @@ _INLINE_CONTRACT_PRODUCTION_SETTINGS = (
     "import dj_database_url\n"
     "import os\n"
     "from decouple import config\n"
-    '\n_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)\n'
+    '\n_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)\n'
     'database_url = config("DATABASE_URL", default=None)\n'
-    '_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
-    '_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+    '_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
+    '_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")\n'
     '_KNOWN_PRIVILEGED_COMMANDS = frozenset({"migrate", "createcachetable"})\n'
     '_KNOWN_NON_DB_COMMANDS = frozenset({"collectstatic", "compilemessages"})\n'
     "if _privileged_command:\n"
@@ -1178,7 +1177,7 @@ _INLINE_CONTRACT_PRODUCTION_SETTINGS = (
     "elif _runtime_db_url:\n"
     "    _db_url = _runtime_db_url\n"
     "else:\n"
-    '    raise ValueError("RUNTIME_DATABASE_URL is required")\n'
+    '    raise ValueError("QS_RUNTIME_DB_URL is required")\n'
     'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
 )
 
@@ -1387,8 +1386,8 @@ def test_pre_facade_rewrite_binds_os_and_preserves_named_command_reads(
         "from decouple import config\n"
         "\n"
         'database_url = config("DATABASE_URL", default=None)\n'
-        'privileged_mode = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
-        'non_db_mode = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+        'privileged_mode = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
+        'non_db_mode = os.environ.get("QS_NON_DB_COMMAND", "")\n'
         'DATABASES = {"default": dj_database_url.parse(database_url)}\n'
         "\n"
         "CUSTOM_MIGRATION_MODE = privileged_mode\n"
@@ -1412,17 +1411,69 @@ def test_pre_facade_rewrite_binds_os_and_preserves_named_command_reads(
     assert "non_db_mode = os.environ.get(" in rewrite.rewritten_text
 
     monkeypatch.setenv(
-        "RUNTIME_DATABASE_URL", "postgresql://runtime:pass@localhost:5432/app"
+        "QS_RUNTIME_DB_URL", "postgresql://runtime:pass@localhost:5432/app"
     )
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/app")
-    monkeypatch.delenv("QUICKSCALE_PRIVILEGED_COMMAND", raising=False)
-    monkeypatch.delenv("QUICKSCALE_NON_DB_COMMAND", raising=False)
+    monkeypatch.delenv("QS_PRIVILEGED_COMMAND", raising=False)
+    monkeypatch.delenv("QS_NON_DB_COMMAND", raising=False)
     namespace: dict[str, object] = {}
     exec(compile(rewrite.rewritten_text, str(settings_path), "exec"), namespace)
     assert namespace["CUSTOM_MIGRATION_MODE"] == ""
     assert namespace["CUSTOM_NON_DB_MODE"] == ""
     databases = namespace["DATABASES"]
     assert databases["default"]["ENGINE"] == "django.db.backends.postgresql"
+
+
+def test_facade_shaped_donor_with_legacy_env_names_is_refused(tmp_path: Path) -> None:
+    """A donor that already uses the facade but reads retired names is refused."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="legacy-donor",
+        package="legacy_donor",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    settings_path = donor / "legacy_donor" / "settings" / "production.py"
+    settings_path.write_text(
+        '"""Facade-shaped settings that still read the retired env names."""\n'
+        "import os\n"
+        "import dj_database_url\n"
+        "from decouple import config\n"
+        "from quickscale_core.runtime.settings import resolve_runtime_database_url\n"
+        "\n"
+        '_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)\n'
+        'database_url = config("DATABASE_URL", default=None)\n'
+        '_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
+        '_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+        "_db_url = resolve_runtime_database_url(\n"
+        "    runtime_database_url=_runtime_db_url,\n"
+        "    database_url=database_url,\n"
+        "    privileged_command=_privileged_command,\n"
+        "    non_db_command=_non_db_command,\n"
+        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",\n'
+        ")\n"
+        'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+
+    assert report.status != "ready"
+    assert any(
+        "retired environment names" in blocker and "sa372a-env-var-rename" in blocker
+        for blocker in report.blockers
+    ), report.blockers
 
 
 def test_inline_command_contract_execution_rewrites_the_recipient(
@@ -1697,8 +1748,7 @@ def test_required_collectstatic_must_be_in_effective_final_stage(
     launcher_root = recipient
     dockerfile = launcher_root / "Dockerfile"
     collectstatic_line = (
-        "RUN QUICKSCALE_NON_DB_COMMAND=collectstatic "
-        "python manage.py collectstatic --noinput\n"
+        "RUN QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic --noinput\n"
     )
     docker_text = dockerfile.read_text()
     assert collectstatic_line in docker_text
@@ -1720,7 +1770,7 @@ def test_required_collectstatic_must_be_in_effective_final_stage(
     assert report.status == "blocked"
     assert report.changed_files == []
     assert any(
-        "required QUICKSCALE_NON_DB_COMMAND=collectstatic" in blocker
+        "required QS_NON_DB_COMMAND=collectstatic" in blocker
         for blocker in report.blockers
     )
 
@@ -1780,7 +1830,7 @@ def test_required_migrate_invocation_cannot_disappear(
     start_script = launcher_root / "predeploy.sh"
     start_script.write_text(
         start_script.read_text().replace(
-            'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             "python manage.py migrate --noinput\n",
             "",
         )
@@ -1798,7 +1848,7 @@ def test_required_migrate_invocation_cannot_disappear(
     assert report.status == "blocked"
     assert report.changed_files == []
     assert any(
-        "required QUICKSCALE_PRIVILEGED_COMMAND=migrate" in blocker
+        "required QS_PRIVILEGED_COMMAND=migrate" in blocker
         for blocker in report.blockers
     )
 
@@ -1822,7 +1872,7 @@ def test_required_command_after_final_exec_is_not_counted_as_reachable(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -1843,7 +1893,7 @@ def test_required_command_after_final_exec_is_not_counted_as_reachable(
     assert report.status == "blocked"
     assert report.changed_files == []
     assert any(
-        "QUICKSCALE_PRIVILEGED_COMMAND=migrate" in blocker
+        "QS_PRIVILEGED_COMMAND=migrate" in blocker
         and "unconditionally executable" in blocker
         for blocker in report.blockers
     )
@@ -1868,7 +1918,7 @@ def test_required_migrate_invocation_must_be_unconditional(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -1915,7 +1965,7 @@ def test_compound_exit_before_required_migrate_blocks(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -1957,7 +2007,7 @@ def test_errexit_failure_before_required_migrate_blocks(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -2001,7 +2051,7 @@ def test_required_startup_command_cannot_move_to_docker_build(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -2011,8 +2061,8 @@ def test_required_startup_command_cannot_move_to_docker_build(
     dockerfile.write_text(
         dockerfile.read_text().replace(
             'CMD ["./start.sh"]\n',
-            "RUN QUICKSCALE_PRIVILEGED_COMMAND=migrate "
-            'RUNTIME_DATABASE_URL="" python manage.py migrate --noinput\n'
+            "RUN QS_PRIVILEGED_COMMAND=migrate "
+            'QS_RUNTIME_DB_URL="" python manage.py migrate --noinput\n'
             'CMD ["./start.sh"]\n',
         )
     )
@@ -2088,7 +2138,7 @@ def test_required_manage_command_without_selector_blocks_before_mutation(
     start_script = launcher_root / "predeploy.sh"
     start_script.write_text(
         start_script.read_text().replace(
-            'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             "python manage.py migrate --noinput",
             "python manage.py migrate --noinput",
         )
@@ -2415,7 +2465,7 @@ def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     assert "beta_site_v2.settings.production" in (package_root / "asgi.py").read_text()
     base_text = (package_root / "settings" / "base.py").read_text()
     assert "Django base settings for beta-site project" in base_text
-    assert 'RUNTIME_DB_ROLE = "beta_site_v2_app"' in base_text
+    assert 'QS_RUNTIME_DB_ROLE = "beta_site_v2_app"' in base_text
     local_text = (package_root / "settings" / "local.py").read_text()
     assert "Local development settings for beta-site" in local_text
     assert 'LOGGER = "beta_site_v2"' in local_text
@@ -2838,7 +2888,7 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
         assert isolated_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
 
     pytest_env = poetry_envs[("poetry", "run", "pytest")]
-    assert pytest_env["QUICKSCALE_ALLOW_BYPASSRLS"] == "1"
+    assert pytest_env["QS_ALLOW_BYPASSRLS"] == "1"
 
     ambient_commands = {
         command
@@ -2867,8 +2917,8 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
     assert manage_env["DATABASE_URL"] == (
         "postgresql://postgres:postgres@127.0.0.1:55000/beta_site"
     )
-    assert manage_env["RUNTIME_DATABASE_URL"] == ""
-    assert manage_env["QUICKSCALE_PRIVILEGED_COMMAND"] == "migrate"
+    assert manage_env["QS_RUNTIME_DB_URL"] == ""
+    assert manage_env["QS_PRIVILEGED_COMMAND"] == "migrate"
 
     new_package_dir = recipient / "experto_ai_web"
     assert new_package_dir.is_dir()
@@ -3944,19 +3994,19 @@ def test_project_declared_runtime_database_url_reads_env_example(
     assert project_declared_runtime_database_url(recipient) is None
 
     env_example = recipient / ".env.example"
-    env_example.write_text("# RUNTIME_DATABASE_URL=postgresql://ignored@localhost/db\n")
+    env_example.write_text("# QS_RUNTIME_DB_URL=postgresql://ignored@localhost/db\n")
     assert project_declared_runtime_database_url(recipient) is None
 
     env_example.write_text(
-        "RUNTIME_DATABASE_URL=postgresql://first@localhost/db\n"
-        "RUNTIME_DATABASE_URL='postgresql://quickscale_runtime:pw@localhost:5432/bap_web'\n"
+        "QS_RUNTIME_DB_URL=postgresql://first@localhost/db\n"
+        "QS_RUNTIME_DB_URL='postgresql://quickscale_runtime:pw@localhost:5432/bap_web'\n"
     )
     assert (
         project_declared_runtime_database_url(recipient)
         == "postgresql://quickscale_runtime:pw@localhost:5432/bap_web"
     )
 
-    env_example.write_text("RUNTIME_DATABASE_URL=\n")
+    env_example.write_text("QS_RUNTIME_DB_URL=\n")
     assert project_declared_runtime_database_url(recipient) is None
 
 
@@ -3992,7 +4042,7 @@ def test_verification_environment_inherits_the_projects_declarations(
     )
     runtime_url = "postgresql://quickscale_runtime:pw@localhost:5432/beta_site"
     (recipient / ".env.example").write_text(
-        f"# local development\nRUNTIME_DATABASE_URL={runtime_url}\n"
+        f"# local development\nQS_RUNTIME_DB_URL={runtime_url}\n"
     )
     env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
     _install_verification_success_stub(monkeypatch, env_calls)
@@ -4012,13 +4062,13 @@ def test_verification_environment_inherits_the_projects_declarations(
     pytest_env = by_command[("poetry", "run", "pytest")]
     assert pytest_env is not None
     assert pytest_env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
-    assert pytest_env["RUNTIME_DATABASE_URL"] == runtime_url
+    assert pytest_env["QS_RUNTIME_DB_URL"] == runtime_url
     # An operator-provided value always wins over the CI placeholder.
     assert pytest_env["POSTHOG_API_KEY"] == "operator-real-key"
     compose_env = by_command[_compose_argv(recipient, "up", "-d", "db", override=True)]
     assert compose_env is not None
     assert compose_env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
-    assert compose_env["RUNTIME_DATABASE_URL"] == runtime_url
+    assert compose_env["QS_RUNTIME_DB_URL"] == runtime_url
     assert compose_env["POSTHOG_API_KEY"] == "operator-real-key"
 
 
@@ -4704,7 +4754,7 @@ def test_patch_module_path_dependencies_replaces_path_with_version(
     path dependencies with the canonical lockstep pin when the splice produces
     valid TOML, exercising the validated-writer route."""
     from quickscale_cli.utils._dependency_write import _patch_module_path_dependencies
-    from quickscale_core.generator.runtime_pins import QUICKSCALE_CORE_PIN
+    from quickscale_core.generator.runtime_pins import QS_CORE_PIN
 
     project = tmp_path / "project"
     project.mkdir()
@@ -4736,7 +4786,7 @@ def test_patch_module_path_dependencies_replaces_path_with_version(
 
     updated = (module_dir / "pyproject.toml").read_text()
     # The path-style entry must be replaced with the lockstep pin.
-    assert f'quickscale-core = "{QUICKSCALE_CORE_PIN}"' in updated
+    assert f'quickscale-core = "{QS_CORE_PIN}"' in updated
     # The original path syntax must be gone.
     assert '{path = "../../nonexistent", develop = true}' not in updated
     # The rewritten TOML must still parse as valid TOML.

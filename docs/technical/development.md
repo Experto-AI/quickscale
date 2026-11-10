@@ -543,7 +543,7 @@ index.
 
 #### Wheelhouse selection
 
-The `QUICKSCALE_LOCAL_WHEELHOUSE` environment variable is an explicit override.
+The `QS_LOCAL_WHEELHOUSE` environment variable is an explicit override.
 When it is set, it must contain an absolute path to an existing directory; an
 empty value is invalid.
 For a dependency named `quickscale-core`, the synchronizer searches that
@@ -563,7 +563,7 @@ unset variable with no staged wheelhouse also keeps the canonical lockstep pin.
   names the required environment-variable contract.
 - An explicit directory with no matching `quickscale-core` wheel raises
   `DependencySyncError`.
-  The error names `QUICKSCALE_LOCAL_WHEELHOUSE`, the searched directory, the
+  The error names `QS_LOCAL_WHEELHOUSE`, the searched directory, the
   attempted normalized glob pattern, and the wheels that were available, so an
   acceptance run cannot silently test a published artifact instead.
 - More than one matching wheel raises `DependencySyncError` because the local
@@ -574,4 +574,4 @@ unset variable with no staged wheelhouse also keeps the canonical lockstep pin.
 
 To use local resolution, build or copy one matching `.whl` into the explicit
 directory and rerun the command. To use the published dependency range, unset
-`QUICKSCALE_LOCAL_WHEELHOUSE`.
+`QS_LOCAL_WHEELHOUSE`.

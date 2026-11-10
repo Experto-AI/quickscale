@@ -20,19 +20,30 @@ import quickscale_cli.utils._railway_project as _railway_project
 import pathlib as _pathlib
 
 
+#: Runtime-role variables retired by the QS_ rename.  A service that still
+#: carries only these is an unmigrated deployment; the deploy must refuse
+#: rather than generate a new password and rotate the live role underneath
+#: the old deployment.
+_LEGACY_RUNTIME_ROLE_VARIABLES: tuple[str, ...] = (
+    "RUNTIME_DATABASE_URL",
+    "RUNTIME_DB_ROLE",
+    "RUNTIME_DB_PASSWORD",
+)
+
+
 def runtime_database_url(postgres_service: str, password: str) -> str:
-    """Build RUNTIME_DATABASE_URL for the restricted runtime role.
+    """Build QS_RUNTIME_DB_URL for the restricted runtime role.
 
     Host, port and database are Railway reference variables on the PostgreSQL
     service, resolved by Railway at deploy time. The generated predeploy.sh
     applies the schema first, and start.sh creates the role from
-    RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD at boot.
+    QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD at boot.
     The password is percent-encoded, so an operator-set value containing URL
     metacharacters (``@``, ``:``, ``/``, ``%``, ``#``) keeps the URL valid.
     """
     ref = postgres_service
     return (
-        f"postgresql://{_runtime_database.RUNTIME_DB_ROLE}:{quote(password, safe='')}"
+        f"postgresql://{_runtime_database.QS_RUNTIME_DB_ROLE}:{quote(password, safe='')}"
         f"@${{{{{ref}.PGHOST}}}}:${{{{{ref}.PGPORT}}}}/${{{{{ref}.PGDATABASE}}}}"
     )
 
@@ -52,24 +63,52 @@ def _existing_service_variables(app_service: str) -> dict[str, str]:
     return variables
 
 
+def _refuse_unmigrated_runtime_role_variables(
+    existing: dict[str, str] | None,
+) -> None:
+    """Refuse a service whose only runtime-role variables are the retired names.
+
+    The check runs before the deploy's first remote mutation so an unmigrated
+    service is never partially rewritten and the live role password is never
+    rotated underneath the still-serving deployment.  Old values are never
+    read as fallback configuration.
+    """
+    if not existing:
+        return
+    legacy_variables = [
+        name for name in _LEGACY_RUNTIME_ROLE_VARIABLES if existing.get(name)
+    ]
+    current_variables = existing.get("QS_RUNTIME_DB_URL") or existing.get(
+        "QS_RUNTIME_DB_PASSWORD"
+    )
+    if legacy_variables and not current_variables:
+        raise click.ClickException(
+            "The Railway service still uses the retired runtime-role variable(s) "
+            f"{', '.join(legacy_variables)}. Re-set them as QS_RUNTIME_DB_URL, "
+            "QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD with the same values and "
+            "delete the old names before deploying; see docs/deployment/railway.md."
+        )
+
+
 def _runtime_role_variables(
     postgres_service: str, existing: dict[str, str]
 ) -> dict[str, str]:
     """Return the runtime-role variables to set, honouring what already exists.
 
-    - ``RUNTIME_DATABASE_URL`` set without ``RUNTIME_DB_PASSWORD``: the role is
+    - ``QS_RUNTIME_DB_URL`` set without ``QS_RUNTIME_DB_PASSWORD``: the role is
       operator-managed, so nothing is written.
-    - ``RUNTIME_DB_PASSWORD`` already set: it is reused, so a re-deploy never
+    - ``QS_RUNTIME_DB_PASSWORD`` already set: it is reused, so a re-deploy never
       rotates the password underneath the container still serving traffic.
     - Otherwise a new URL-safe (hex) password is generated.
     """
-    if existing.get("RUNTIME_DATABASE_URL") and not existing.get("RUNTIME_DB_PASSWORD"):
+    _refuse_unmigrated_runtime_role_variables(existing)
+    if existing.get("QS_RUNTIME_DB_URL") and not existing.get("QS_RUNTIME_DB_PASSWORD"):
         return {}
-    password = existing.get("RUNTIME_DB_PASSWORD") or secrets.token_hex(24)
+    password = existing.get("QS_RUNTIME_DB_PASSWORD") or secrets.token_hex(24)
     return {
-        "RUNTIME_DB_ROLE": _runtime_database.RUNTIME_DB_ROLE,
-        "RUNTIME_DB_PASSWORD": password,
-        "RUNTIME_DATABASE_URL": runtime_database_url(postgres_service, password),
+        "QS_RUNTIME_DB_ROLE": _runtime_database.QS_RUNTIME_DB_ROLE,
+        "QS_RUNTIME_DB_PASSWORD": password,
+        "QS_RUNTIME_DB_URL": runtime_database_url(postgres_service, password),
     }
 
 
@@ -122,19 +161,19 @@ def _configure_env_vars_step(
     if success:
         click.secho("✅ All environment variables configured successfully", fg="green")
         for key in env_vars:
-            if key in ("SECRET_KEY", "RUNTIME_DB_PASSWORD"):
+            if key in ("SECRET_KEY", "QS_RUNTIME_DB_PASSWORD"):
                 state = "reused" if existing_vars.get(key) else "generated"
                 click.echo(f"   • {key}=<{state}>")
-            elif key == "RUNTIME_DATABASE_URL":
+            elif key == "QS_RUNTIME_DB_URL":
                 click.echo(
-                    f"   • {key}=<{_runtime_database.RUNTIME_DB_ROLE} "
+                    f"   • {key}=<{_runtime_database.QS_RUNTIME_DB_ROLE} "
                     f"@ {postgres_service}>"
                 )
             else:
                 click.echo(f"   • {key}={env_vars[key]}")
         if not runtime_vars:
             click.echo(
-                "   • RUNTIME_DATABASE_URL: operator-managed (RUNTIME_DB_PASSWORD unset), left unchanged"
+                "   • QS_RUNTIME_DB_URL: operator-managed (QS_RUNTIME_DB_PASSWORD unset), left unchanged"
             )
         click.echo(
             "💡 Variables are set without triggering a deployment. The deploy step below will start one."
@@ -307,7 +346,7 @@ def _display_summary(
     click.echo("   • The pre-deploy command runs migrations on first deploy")
     click.echo(
         f"   • start.sh creates the restricted "
-        f"'{_runtime_database.RUNTIME_DB_ROLE}' database role at boot, "
+        f"'{_runtime_database.QS_RUNTIME_DB_ROLE}' database role at boot, "
         "after predeploy.sh applies the schema"
     )
 

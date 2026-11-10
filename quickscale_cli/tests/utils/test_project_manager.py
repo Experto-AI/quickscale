@@ -134,7 +134,7 @@ class TestContainerNames:
         self, monkeypatch
     ):
         """A run prefix cannot match a similarly named foreign container."""
-        monkeypatch.setenv("QUICKSCALE_RESOURCE_PREFIX", "run-a1")
+        monkeypatch.setenv("QS_RESOURCE_PREFIX", "run-a1")
         with patch(
             "quickscale_cli.utils.project_manager.get_running_containers",
             return_value=["run-a1_backend_extra", "run-a1_db_other"],
@@ -150,10 +150,10 @@ class TestContainerNames:
             assert get_db_container_name() == "run-a1_db"
 
     def test_invalid_resource_prefix_fails_closed(self, monkeypatch):
-        monkeypatch.setenv("QUICKSCALE_RESOURCE_PREFIX", "../foreign")
+        monkeypatch.setenv("QS_RESOURCE_PREFIX", "../foreign")
         with patch(
             "quickscale_cli.utils.project_manager.get_running_containers",
             return_value=["foreign_backend"],
         ):
-            with pytest.raises(ValueError, match="QUICKSCALE_RESOURCE_PREFIX"):
+            with pytest.raises(ValueError, match="QS_RESOURCE_PREFIX"):
                 get_backend_container_name()

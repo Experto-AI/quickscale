@@ -54,7 +54,7 @@ from quickscale_cli.commands._development_up_errors import (
 )
 
 
-VERIFY_COMPOSE_PROJECT_ENV_VAR = "QUICKSCALE_VERIFY_COMPOSE_PROJECT"
+VERIFY_COMPOSE_PROJECT_ENV_VAR = "QS_VERIFY_COMPOSE_PROJECT"
 _VERIFY_COMPOSE_PROJECT_PATTERN = re.compile(r"qs-sa117b-[0-9a-f]{32}\Z")
 _PRIVILEGED_DJANGO_COMMANDS = frozenset({"migrate", "createcachetable"})
 
@@ -275,13 +275,13 @@ def _run_migrations_after_up() -> None:
     click.secho("✅ Database migrations applied", fg="green")
 
 
-_SUPERUSER_SENTINEL = "QUICKSCALE_SUPERUSER="
+_SUPERUSER_SENTINEL = "QS_SUPERUSER="
 
 
 def _superuser_exists_in_backend(container_name: str) -> bool | None:
     """Check whether a Django superuser already exists.
 
-    The probe prints an explicit ``QUICKSCALE_SUPERUSER=1`` or ``=0`` sentinel
+    The probe prints an explicit ``QS_SUPERUSER=1`` or ``=0`` sentinel
     to stdout so that the reader can determine the result without relying on
     exit codes or stream emptiness (Django 5.2+ emits an auto-import banner to
     stdout on every ``manage.py shell`` invocation).
@@ -303,7 +303,7 @@ def _superuser_exists_in_backend(container_name: str) -> bool | None:
             "from django.contrib.auth import get_user_model; "
             "import sys; "
             "exists = get_user_model().objects.filter(is_superuser=True).exists(); "
-            "print(f'QUICKSCALE_SUPERUSER={int(exists)}'); "
+            "print(f'QS_SUPERUSER={int(exists)}'); "
             "sys.exit(0)"
         ),
     ]
@@ -519,9 +519,9 @@ def _run_docker_exec_command(
         capture: When True, capture and echo output instead of streaming.
         privileged_command: A sanctioned privileged Django command (one of
             ``_PRIVILEGED_DJANGO_COMMANDS``).  Only then is
-            ``RUNTIME_DATABASE_URL`` cleared, so the command runs under the
+            ``QS_RUNTIME_DB_URL`` cleared, so the command runs under the
             superuser ``DATABASE_URL`` with the matching
-            ``QUICKSCALE_PRIVILEGED_COMMAND`` exemption.  Every other command
+            ``QS_PRIVILEGED_COMMAND`` exemption.  Every other command
             keeps the restricted runtime role: the orgs BYPASSRLS boot guard
             rejects a superuser connection for anything outside that set.
     """
@@ -532,9 +532,9 @@ def _run_docker_exec_command(
         docker_cmd.extend(
             [
                 "-e",
-                "RUNTIME_DATABASE_URL=",
+                "QS_RUNTIME_DB_URL=",
                 "-e",
-                f"QUICKSCALE_PRIVILEGED_COMMAND={privileged_command}",
+                f"QS_PRIVILEGED_COMMAND={privileged_command}",
             ]
         )
     if is_interactive():

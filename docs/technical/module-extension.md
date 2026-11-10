@@ -515,7 +515,7 @@ addopts = "-v --cov=quickscale_modules_<name> --cov-report=html --cov-report=ter
 # suites use: a suite that adds one of these behaviours needs no pyproject
 # edit, and no suite can use a marker it never declared.
 markers = [
-    "bypass_rls: test requires BYPASSRLS database privilege (superuser / migration DDL). Deselected unless QUICKSCALE_ALLOW_BYPASSRLS is exactly 1.",
+    "bypass_rls: test requires BYPASSRLS database privilege (superuser / migration DDL). Deselected unless QS_ALLOW_BYPASSRLS is exactly 1.",
     "e2e: End-to-end integration tests that exercise the full user workflow",
     "isolation: cross-tenant isolation tests (roadmap Finding 14 / F11 rollout)",
 ]

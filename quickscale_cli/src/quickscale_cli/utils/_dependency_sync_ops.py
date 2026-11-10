@@ -223,7 +223,7 @@ def sync_project_core_dependency(
         raise _dependency_io.DependencySyncError(
             f"Local quickscale-core wheel {wheel_filename!r} does not satisfy the "
             f"project's lockstep pin {declared_pin!r}. Build the wheel from the "
-            "matching VERSION, or unset QUICKSCALE_LOCAL_WHEELHOUSE to resolve the "
+            "matching VERSION, or unset QS_LOCAL_WHEELHOUSE to resolve the "
             "pin from an index."
         )
 

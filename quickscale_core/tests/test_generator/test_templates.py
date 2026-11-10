@@ -14,9 +14,9 @@ from django.core.exceptions import ImproperlyConfigured
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, UndefinedError
 
 from quickscale_core.generator.runtime_database import (
-    RUNTIME_DB_GRANT_STATEMENTS,
-    RUNTIME_DB_ROLE,
-    RUNTIME_DB_ROLE_ATTRIBUTES,
+    QS_RUNTIME_DB_GRANT_STATEMENTS,
+    QS_RUNTIME_DB_ROLE,
+    QS_RUNTIME_DB_ROLE_ATTRIBUTES,
     render_runtime_db_grant_statements,
     runtime_db_template_context,
 )
@@ -30,7 +30,7 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_DOCKER_TAG,
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
-    QUICKSCALE_CORE_PIN,
+    QS_CORE_PIN,
 )
 
 
@@ -80,7 +80,7 @@ def test_context() -> dict[str, object]:
         "postgres_version": POSTGRES_VERSION,
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
         "postgres_docker_tag": POSTGRES_DOCKER_TAG,
-        "quickscale_core_pin": QUICKSCALE_CORE_PIN,
+        "quickscale_core_pin": QS_CORE_PIN,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
         **_module_block_context(None),
@@ -399,15 +399,17 @@ class TestRuntimeDatabaseProvisioningContract:
         operations = _render_template(jinja_env, "OPERATIONS.md.j2", test_context)
 
         for rendered in (init_sql, start_sh, operations):
-            assert RUNTIME_DB_ROLE in rendered
+            assert QS_RUNTIME_DB_ROLE in rendered
             assert "testproject_app" not in rendered
-            for attribute in RUNTIME_DB_ROLE_ATTRIBUTES:
+            for attribute in QS_RUNTIME_DB_ROLE_ATTRIBUTES:
                 assert attribute in rendered
 
         statement_block = start_sh.split("for statement in (", 1)[1].split("    ):", 1)[
             0
         ]
-        assert ast.literal_eval(f"({statement_block})") == RUNTIME_DB_GRANT_STATEMENTS
+        assert (
+            ast.literal_eval(f"({statement_block})") == QS_RUNTIME_DB_GRANT_STATEMENTS
+        )
 
         def literal_grants(rendered: str) -> tuple[str, ...]:
             return tuple(
@@ -417,11 +419,11 @@ class TestRuntimeDatabaseProvisioningContract:
             )
 
         assert literal_grants(init_sql) == render_runtime_db_grant_statements(
-            role=RUNTIME_DB_ROLE,
+            role=QS_RUNTIME_DB_ROLE,
             database="testproject",
         )
         assert literal_grants(operations) == render_runtime_db_grant_statements(
-            role=RUNTIME_DB_ROLE,
+            role=QS_RUNTIME_DB_ROLE,
             database="<database>",
         )
         assert (
@@ -1021,7 +1023,7 @@ class TestRequiredVariables:
 
 
 class TestRuntimeDatabaseUrlComments:
-    """Verify RUNTIME_DATABASE_URL comments in base settings are accurate (CR-T14-003)."""
+    """Verify QS_RUNTIME_DB_URL comments in base settings are accurate (CR-T14-003)."""
 
     def test_base_settings_comment_narrowed_to_migrations(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -1039,28 +1041,28 @@ class TestRuntimeDatabaseUrlComments:
 
 
 class TestRuntimeDatabaseUrlOperatorContract:
-    """Verify operator-facing templates no longer document RUNTIME_DATABASE_URL as optional (CR-SA22-002)."""
+    """Verify operator-facing templates no longer document QS_RUNTIME_DB_URL as optional (CR-SA22-002)."""
 
     def test_env_example_runtime_url_uncommented(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """RUNTIME_DATABASE_URL must not be commented out in .env.example."""
+        """QS_RUNTIME_DB_URL must not be commented out in .env.example."""
         template = jinja_env.get_template(".env.example.j2")
         output = template.render(test_context)
 
         # Must be present as an active variable, not commented out
-        assert "RUNTIME_DATABASE_URL=" in output
-        assert "# RUNTIME_DATABASE_URL=" not in output, (
-            "RUNTIME_DATABASE_URL should not be commented out in .env.example"
+        assert "QS_RUNTIME_DB_URL=" in output
+        assert "# QS_RUNTIME_DB_URL=" not in output, (
+            "QS_RUNTIME_DB_URL should not be commented out in .env.example"
         )
         # Must NOT document backward-compatible fallback (contradicts fail-closed)
         assert "falls back to DATABASE_URL" not in output, (
-            ".env.example should not describe RUNTIME_DATABASE_URL fallback"
+            ".env.example should not describe QS_RUNTIME_DB_URL fallback"
         )
         # Must mention it's required for production
         assert "required for production" in output.lower() or (
             "required" in output.lower() and "runtime serving" in output.lower()
-        ), ".env.example should describe RUNTIME_DATABASE_URL as required"
+        ), ".env.example should describe QS_RUNTIME_DB_URL as required"
 
     def test_env_example_mentions_fail_closed(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -1080,14 +1082,14 @@ class TestRuntimeDatabaseUrlOperatorContract:
     def test_operations_md_no_fallback_language(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """OPERATIONS.md must not describe RUNTIME_DATABASE_URL fallback as backward compatible."""
+        """OPERATIONS.md must not describe QS_RUNTIME_DB_URL fallback as backward compatible."""
         template = jinja_env.get_template("OPERATIONS.md.j2")
         output = template.render(test_context)
 
-        assert "RUNTIME_DATABASE_URL" in output
+        assert "QS_RUNTIME_DB_URL" in output
         # Must not describe fallback as backward compatible
         assert "falls back to DATABASE_URL" not in output, (
-            "OPERATIONS.md should not describe RUNTIME_DATABASE_URL fallback"
+            "OPERATIONS.md should not describe QS_RUNTIME_DB_URL fallback"
         )
         assert "backward compatible" not in output.lower(), (
             "OPERATIONS.md should not describe fallback as backward compatible"
@@ -1100,13 +1102,13 @@ class TestRuntimeDatabaseUrlOperatorContract:
     def test_readme_env_vars_includes_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README deployment Environment Variables section must include RUNTIME_DATABASE_URL."""
+        """README deployment Environment Variables section must include QS_RUNTIME_DB_URL."""
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        # The production environment variables section must mention RUNTIME_DATABASE_URL
-        assert "RUNTIME_DATABASE_URL" in output, (
-            "README should mention RUNTIME_DATABASE_URL in deployment section"
+        # The production environment variables section must mention QS_RUNTIME_DB_URL
+        assert "QS_RUNTIME_DB_URL" in output, (
+            "README should mention QS_RUNTIME_DB_URL in deployment section"
         )
         # Must describe as required for production
         assert "required for production" in output.lower() or (
@@ -1116,14 +1118,14 @@ class TestRuntimeDatabaseUrlOperatorContract:
     def test_readme_production_checklist_includes_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README production checklist must include a RUNTIME_DATABASE_URL item."""
+        """README production checklist must include a QS_RUNTIME_DB_URL item."""
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        assert "RUNTIME_DATABASE_URL" in output
-        # The production checklist section must have a dedicated RUNTIME_DATABASE_URL item
-        assert "Set `RUNTIME_DATABASE_URL`" in output, (
-            "README production checklist should list RUNTIME_DATABASE_URL"
+        assert "QS_RUNTIME_DB_URL" in output
+        # The production checklist section must have a dedicated QS_RUNTIME_DB_URL item
+        assert "Set `QS_RUNTIME_DB_URL`" in output, (
+            "README production checklist should list QS_RUNTIME_DB_URL"
         )
         assert "fails closed" in output.lower(), (
             "README production checklist should mention fail-closed behavior"
@@ -1132,10 +1134,10 @@ class TestRuntimeDatabaseUrlOperatorContract:
     def test_env_example_local_dev_guidance(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """.env.example should tell non-Docker local devs to remove RUNTIME_DATABASE_URL.
+        """.env.example should tell non-Docker local devs to remove QS_RUNTIME_DB_URL.
 
         CR-SA22-002 regression: non-Docker users who copy .env.example to .env
-        must be told to remove RUNTIME_DATABASE_URL so that local.py falls back
+        must be told to remove QS_RUNTIME_DB_URL so that local.py falls back
         to DATABASE_URL (the runtime role does not exist in a plain local setup).
         """
         template = jinja_env.get_template(".env.example.j2")
@@ -1147,7 +1149,7 @@ class TestRuntimeDatabaseUrlOperatorContract:
         )
         # Must tell users to remove the line
         assert "remove this line from your .env" in output.lower(), (
-            ".env.example should tell non-Docker users to remove RUNTIME_DATABASE_URL"
+            ".env.example should tell non-Docker users to remove QS_RUNTIME_DB_URL"
         )
         # Must explain why (runtime role needs Docker Compose)
         assert "docker compose" in output.lower(), (
@@ -1157,10 +1159,10 @@ class TestRuntimeDatabaseUrlOperatorContract:
     def test_readme_local_quick_start_runtime_url_guidance(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README local quick-start should tell non-Docker users to clear RUNTIME_DATABASE_URL.
+        """README local quick-start should tell non-Docker users to clear QS_RUNTIME_DB_URL.
 
         CR-SA22-002 regression: the local Setup section must guide non-Docker
-        users to remove RUNTIME_DATABASE_URL from the generated .env, since the
+        users to remove QS_RUNTIME_DB_URL from the generated .env, since the
         runtime role is only provisioned automatically by Docker Compose.
         """
         template = jinja_env.get_template("README.md.j2")
@@ -1177,13 +1179,13 @@ class TestRuntimeDatabaseUrlOperatorContract:
         )
         assert "The generator already wrote .env" in setup_section
 
-        # The local quick-start must mention RUNTIME_DATABASE_URL
-        assert "RUNTIME_DATABASE_URL" in setup_section, (
-            "README local quick-start should mention RUNTIME_DATABASE_URL"
+        # The local quick-start must mention QS_RUNTIME_DB_URL
+        assert "QS_RUNTIME_DB_URL" in setup_section, (
+            "README local quick-start should mention QS_RUNTIME_DB_URL"
         )
         # Must tell non-Docker users to delete it
-        assert "delete RUNTIME_DATABASE_URL" in setup_section, (
-            "README local quick-start should tell non-Docker users to delete RUNTIME_DATABASE_URL"
+        assert "delete QS_RUNTIME_DB_URL" in setup_section, (
+            "README local quick-start should tell non-Docker users to delete QS_RUNTIME_DB_URL"
         )
         # Must explain why (Docker Compose vs plain local)
         assert "without Docker" in setup_section, (
@@ -1304,12 +1306,12 @@ class TestProductionReadyFeatures:
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
         """Test production settings configure PostgreSQL database."""
-        from quickscale_core.runtime.settings import NON_DB_FALLBACK_DATABASE_URL
+        from quickscale_core.runtime.settings import NON_DB_FALLBACK_DB_URL
 
         template = jinja_env.get_template("project_name/settings/production.py.j2")
         output = template.render(test_context)
         assert "dj_database_url.parse(" in output
-        assert NON_DB_FALLBACK_DATABASE_URL.startswith("postgresql://")
+        assert NON_DB_FALLBACK_DB_URL.startswith("postgresql://")
 
     def test_whitenoise_in_base(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -1507,7 +1509,7 @@ class TestProductionReadyFeatures:
 
         AF4 scope requires a visible note in the generated production settings
         explaining the CONN_MAX_AGE/CONN_HEALTH_CHECKS pooling strategy and
-        the RUNTIME_DATABASE_URL runtime-role pattern.
+        the QS_RUNTIME_DB_URL runtime-role pattern.
         """
         template = jinja_env.get_template("project_name/settings/production.py.j2")
         output = template.render(test_context)
@@ -1519,7 +1521,7 @@ class TestProductionReadyFeatures:
 
         # Runtime-role pattern note must survive rendering
         assert "Runtime role pattern" in output
-        assert "RUNTIME_DATABASE_URL" in output
+        assert "QS_RUNTIME_DB_URL" in output
         assert "NOSUPERUSER" in output or "NOBYPASSRLS" in output
 
 
@@ -1964,7 +1966,7 @@ class TestClientIpAndSharedCache:
         production_output = _render_template(
             jinja_env, "project_name/settings/production.py.j2", test_context
         )
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
 
         namespace = _execute_rendered_settings(
             monkeypatch=monkeypatch,
@@ -1977,7 +1979,7 @@ class TestClientIpAndSharedCache:
                 "DATABASE_URL": (
                     "postgresql://postgres:postgres@localhost:5432/testproject"
                 ),
-                "RUNTIME_DATABASE_URL": "",
+                "QS_RUNTIME_DB_URL": "",
             },
         )
 
@@ -2020,7 +2022,7 @@ class TestClientIpAndSharedCache:
         assert base_rest_framework["NUM_PROXIES"] == 3
         assert "get_client_ip" not in base_namespace
 
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
         production_namespace = _execute_rendered_settings(
             monkeypatch=monkeypatch,
             package_name=test_context["package_name"],
@@ -2032,7 +2034,7 @@ class TestClientIpAndSharedCache:
                 "DATABASE_URL": (
                     "postgresql://postgres:postgres@localhost:5432/testproject"
                 ),
-                "RUNTIME_DATABASE_URL": "",
+                "QS_RUNTIME_DB_URL": "",
                 "USE_X_FORWARDED_FOR": False,
                 "TRUSTED_PROXY_COUNT": 0,
             },
@@ -2057,7 +2059,7 @@ class TestClientIpAndSharedCache:
         production_output = _render_template(
             jinja_env, "project_name/settings/production.py.j2", test_context
         )
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
 
         def production_config_values(use_xff: bool) -> dict[str, object]:
             return {
@@ -2065,7 +2067,7 @@ class TestClientIpAndSharedCache:
                 "DATABASE_URL": (
                     "postgresql://postgres:postgres@localhost:5432/testproject"
                 ),
-                "RUNTIME_DATABASE_URL": "",
+                "QS_RUNTIME_DB_URL": "",
                 "USE_X_FORWARDED_FOR": use_xff,
             }
 
@@ -2175,7 +2177,7 @@ class TestClientIpAndSharedCache:
         production_output = _render_template(
             jinja_env, "project_name/settings/production.py.j2", test_context
         )
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
         monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
 
         with pytest.raises(
@@ -2192,7 +2194,7 @@ class TestClientIpAndSharedCache:
                     "DATABASE_URL": (
                         "postgresql://postgres:postgres@localhost:5432/testproject"
                     ),
-                    "RUNTIME_DATABASE_URL": "",
+                    "QS_RUNTIME_DB_URL": "",
                     "REDIS_URL": "redis://localhost:6379/0",
                 },
             )
@@ -2210,7 +2212,7 @@ class TestClientIpAndSharedCache:
         production_output = _render_template(
             jinja_env, "project_name/settings/production.py.j2", test_context
         )
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
         monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
 
         namespace = _execute_rendered_settings(
@@ -2224,7 +2226,7 @@ class TestClientIpAndSharedCache:
                 "DATABASE_URL": (
                     "postgresql://postgres:postgres@localhost:5432/testproject"
                 ),
-                "RUNTIME_DATABASE_URL": "",
+                "QS_RUNTIME_DB_URL": "",
                 "REDIS_URL": "redis://localhost:6379/0",
             },
         )
@@ -2603,9 +2605,9 @@ class TestGeneratedSecretKeyGuards:
 
 
 class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
-    """Verify production settings requires RUNTIME_DATABASE_URL for serving (SA2.2).
+    """Verify production settings requires QS_RUNTIME_DB_URL for serving (SA2.2).
 
-    After SA2.2, production.py raises a clear error when RUNTIME_DATABASE_URL
+    After SA2.2, production.py raises a clear error when QS_RUNTIME_DB_URL
     is unset during runtime serving, instead of silently falling back to the
     privileged superuser DATABASE_URL.  Migrations remain the named exception.
     """
@@ -2616,7 +2618,7 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Runtime serving without RUNTIME_DATABASE_URL must raise ValueError."""
+        """Runtime serving without QS_RUNTIME_DB_URL must raise ValueError."""
         base_output = _render_template(
             jinja_env,
             "project_name/settings/base.py.j2",
@@ -2629,7 +2631,7 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
         )
 
         with pytest.raises(
-            ValueError, match="RUNTIME_DATABASE_URL is required for runtime serving"
+            ValueError, match="QS_RUNTIME_DB_URL is required for runtime serving"
         ):
             _execute_rendered_settings(
                 monkeypatch=monkeypatch,
@@ -2642,7 +2644,7 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
                     "DATABASE_URL": (
                         "postgresql://postgres:postgres@localhost:5432/testproject"
                     ),
-                    # RUNTIME_DATABASE_URL deliberately not set
+                    # QS_RUNTIME_DB_URL deliberately not set
                 },
             )
 
@@ -2652,9 +2654,9 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """When QUICKSCALE_PRIVILEGED_COMMAND=migrate and RUNTIME_DATABASE_URL=\"\"
+        """When QS_PRIVILEGED_COMMAND=migrate and QS_RUNTIME_DB_URL=\"\"
         are set, DATABASE_URL must be used (SA68 Phase 1)."""
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
 
         base_output = _render_template(
             jinja_env,
@@ -2678,7 +2680,7 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
                 "DATABASE_URL": (
                     "postgresql://postgres:postgres@localhost:5432/testproject"
                 ),
-                "RUNTIME_DATABASE_URL": "",  # explicitly blank for privileged command
+                "QS_RUNTIME_DB_URL": "",  # explicitly blank for privileged command
             },
         )
 
@@ -2692,9 +2694,9 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
 class TestProductionSettingsServingBypassRefusal:
     """Verify production serving refuses the BYPASSRLS escape hatch (SA318).
 
-    ``QUICKSCALE_ALLOW_BYPASSRLS=1`` remains a non-serving development and
+    ``QS_ALLOW_BYPASSRLS=1`` remains a non-serving development and
     test allowance; a serving process must provide the restricted
-    ``RUNTIME_DATABASE_URL`` instead of bridging to the privileged role.
+    ``QS_RUNTIME_DB_URL`` instead of bridging to the privileged role.
     """
 
     def _render_production_output(
@@ -2720,11 +2722,11 @@ class TestProductionSettingsServingBypassRefusal:
             jinja_env, test_context
         )
 
-        monkeypatch.setenv("QUICKSCALE_ALLOW_BYPASSRLS", "1")
+        monkeypatch.setenv("QS_ALLOW_BYPASSRLS", "1")
 
         with pytest.raises(
             ValueError,
-            match="QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving",
+            match="QS_ALLOW_BYPASSRLS=1 is not allowed while serving",
         ):
             _execute_rendered_settings(
                 monkeypatch=monkeypatch,
@@ -2737,7 +2739,7 @@ class TestProductionSettingsServingBypassRefusal:
                     "DATABASE_URL": (
                         "postgresql://postgres:postgres@localhost:5432/testproject"
                     ),
-                    "RUNTIME_DATABASE_URL": "",  # explicitly blank
+                    "QS_RUNTIME_DB_URL": "",  # explicitly blank
                 },
             )
 
@@ -2752,11 +2754,11 @@ class TestProductionSettingsServingBypassRefusal:
             jinja_env, test_context
         )
 
-        monkeypatch.setenv("QUICKSCALE_ALLOW_BYPASSRLS", "1")
+        monkeypatch.setenv("QS_ALLOW_BYPASSRLS", "1")
 
         with pytest.raises(
             ValueError,
-            match="QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving",
+            match="QS_ALLOW_BYPASSRLS=1 is not allowed while serving",
         ):
             _execute_rendered_settings(
                 monkeypatch=monkeypatch,
@@ -2769,7 +2771,7 @@ class TestProductionSettingsServingBypassRefusal:
                     "DATABASE_URL": (
                         "postgresql://postgres:postgres@localhost:5432/testproject"
                     ),
-                    "RUNTIME_DATABASE_URL": (
+                    "QS_RUNTIME_DB_URL": (
                         "postgresql://app_role:password@db:5432/testproject"
                     ),
                 },
@@ -2786,8 +2788,8 @@ class TestProductionSettingsServingBypassRefusal:
             jinja_env, test_context
         )
 
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
-        monkeypatch.setenv("QUICKSCALE_ALLOW_BYPASSRLS", "1")
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_ALLOW_BYPASSRLS", "1")
         db_url = "postgresql://postgres:postgres@localhost:5432/testproject"
 
         namespace = _execute_rendered_settings(
@@ -2799,7 +2801,7 @@ class TestProductionSettingsServingBypassRefusal:
             config_values={
                 "SECRET_KEY": "a-valid-production-secret-key",
                 "DATABASE_URL": db_url,
-                "RUNTIME_DATABASE_URL": "",  # explicitly blank
+                "QS_RUNTIME_DB_URL": "",  # explicitly blank
             },
         )
 
@@ -2818,8 +2820,8 @@ class TestProductionSettingsServingBypassRefusal:
             jinja_env, test_context
         )
 
-        monkeypatch.setenv("QUICKSCALE_NON_DB_COMMAND", "collectstatic")
-        monkeypatch.setenv("QUICKSCALE_ALLOW_BYPASSRLS", "1")
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "collectstatic")
+        monkeypatch.setenv("QS_ALLOW_BYPASSRLS", "1")
 
         namespace = _execute_rendered_settings(
             monkeypatch=monkeypatch,
@@ -2859,8 +2861,8 @@ class TestProductionSettingsServingBypassRefusal:
             config_values={
                 "SECRET_KEY": "a-valid-production-secret-key",
                 "DATABASE_URL": db_url,
-                "RUNTIME_DATABASE_URL": runtime_url,
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_RUNTIME_DB_URL": runtime_url,
+                "QS_ALLOW_LOCAL_MEDIA": "1",
             },
         )
 
@@ -2880,7 +2882,7 @@ class TestProductionSettingsServingBypassRefusal:
         )
 
         with pytest.raises(
-            ValueError, match="RUNTIME_DATABASE_URL is required for runtime serving"
+            ValueError, match="QS_RUNTIME_DB_URL is required for runtime serving"
         ):
             _execute_rendered_settings(
                 monkeypatch=monkeypatch,
@@ -2893,7 +2895,7 @@ class TestProductionSettingsServingBypassRefusal:
                     "DATABASE_URL": (
                         "postgresql://postgres:postgres@localhost:5432/testproject"
                     ),
-                    "RUNTIME_DATABASE_URL": "",
+                    "QS_RUNTIME_DB_URL": "",
                 },
             )
 
@@ -2901,9 +2903,9 @@ class TestProductionSettingsServingBypassRefusal:
 class TestNonDbCommandExecution:
     """Verify production settings non-DB command path (SA68 Phase 3).
 
-    ``QUICKSCALE_NON_DB_COMMAND`` must allow DB-free bootstrap commands
+    ``QS_NON_DB_COMMAND`` must allow DB-free bootstrap commands
     (``collectstatic``, ``compilemessages``) to run without
-    ``RUNTIME_DATABASE_URL``, using a dummy URL when ``DATABASE_URL``
+    ``QS_RUNTIME_DB_URL``, using a dummy URL when ``DATABASE_URL``
     is also unset. Unknown values and mutual exclusivity violations
     must fail closed.
     """
@@ -2929,7 +2931,7 @@ class TestNonDbCommandExecution:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """``collectstatic`` must use the dummy URL when DATABASE_URL is unset."""
-        monkeypatch.setenv("QUICKSCALE_NON_DB_COMMAND", "collectstatic")
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "collectstatic")
         base_output, production_output = self._render_production_output(
             jinja_env, test_context
         )
@@ -2942,7 +2944,7 @@ class TestNonDbCommandExecution:
             config_values={
                 "SECRET_KEY": "a-valid-production-secret-key",
                 # No DATABASE_URL — must fall back to dummy URL
-                # No RUNTIME_DATABASE_URL — must not be required
+                # No QS_RUNTIME_DB_URL — must not be required
             },
         )
         databases = namespace["DATABASES"]
@@ -2958,7 +2960,7 @@ class TestNonDbCommandExecution:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """``compilemessages`` must use the dummy URL when DATABASE_URL is unset."""
-        monkeypatch.setenv("QUICKSCALE_NON_DB_COMMAND", "compilemessages")
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "compilemessages")
         base_output, production_output = self._render_production_output(
             jinja_env, test_context
         )
@@ -2985,7 +2987,7 @@ class TestNonDbCommandExecution:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Non-DB command must use the real DATABASE_URL when it is set."""
-        monkeypatch.setenv("QUICKSCALE_NON_DB_COMMAND", "collectstatic")
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "collectstatic")
         base_output, production_output = self._render_production_output(
             jinja_env, test_context
         )
@@ -3013,12 +3015,12 @@ class TestNonDbCommandExecution:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Unknown ``QUICKSCALE_NON_DB_COMMAND`` value must raise ``ValueError``."""
-        monkeypatch.setenv("QUICKSCALE_NON_DB_COMMAND", "invalid_cmd")
+        """Unknown ``QS_NON_DB_COMMAND`` value must raise ``ValueError``."""
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "invalid_cmd")
         base_output, production_output = self._render_production_output(
             jinja_env, test_context
         )
-        with pytest.raises(ValueError, match="Unknown QUICKSCALE_NON_DB_COMMAND"):
+        with pytest.raises(ValueError, match="Unknown QS_NON_DB_COMMAND"):
             _execute_rendered_settings(
                 monkeypatch=monkeypatch,
                 package_name=test_context["package_name"],
@@ -3036,10 +3038,10 @@ class TestNonDbCommandExecution:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Setting both ``QUICKSCALE_PRIVILEGED_COMMAND`` and
-        ``QUICKSCALE_NON_DB_COMMAND`` must raise ``ValueError`` at runtime."""
-        monkeypatch.setenv("QUICKSCALE_PRIVILEGED_COMMAND", "migrate")
-        monkeypatch.setenv("QUICKSCALE_NON_DB_COMMAND", "collectstatic")
+        """Setting both ``QS_PRIVILEGED_COMMAND`` and
+        ``QS_NON_DB_COMMAND`` must raise ``ValueError`` at runtime."""
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "collectstatic")
         base_output, production_output = self._render_production_output(
             jinja_env, test_context
         )
@@ -3055,15 +3057,15 @@ class TestNonDbCommandExecution:
                     "DATABASE_URL": (
                         "postgresql://postgres:postgres@localhost:5432/testproject"
                     ),
-                    "RUNTIME_DATABASE_URL": "",
+                    "QS_RUNTIME_DB_URL": "",
                 },
             )
 
 
 class TestLocalSettingsRuntimeDatabaseUrl:
-    """Verify local settings prefers RUNTIME_DATABASE_URL when set (CR-T14-001).
+    """Verify local settings prefers QS_RUNTIME_DB_URL when set (CR-T14-001).
 
-    The Docker Compose environment provides RUNTIME_DATABASE_URL for the
+    The Docker Compose environment provides QS_RUNTIME_DB_URL for the
     restricted runtime role.  When set, local.py must use that URL instead
     of DATABASE_URL — regardless of ``sys.argv`` (SA63 removed the argv
     sniffing branch).  When unset, it must fall back to DATABASE_URL for
@@ -3104,7 +3106,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         assert "else:" in output
         # The raise must still be there
         assert "raise ValueError(" in output
-        assert "DATABASE_URL (or RUNTIME_DATABASE_URL) is required" in output
+        assert "DATABASE_URL (or QS_RUNTIME_DB_URL) is required" in output
 
     def test_uses_runtime_database_url_when_set(
         self,
@@ -3112,7 +3114,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """When RUNTIME_DATABASE_URL is set, local.py should use it."""
+        """When QS_RUNTIME_DB_URL is set, local.py should use it."""
         base_output = _render_template(
             jinja_env, "project_name/settings/base.py.j2", test_context
         )
@@ -3130,7 +3132,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
             target_module_name="local",
             config_values={
                 "SECRET_KEY": "django-insecure-dev-key",
-                "RUNTIME_DATABASE_URL": runtime_url,
+                "QS_RUNTIME_DB_URL": runtime_url,
                 "DATABASE_URL": superuser_url,
             },
         )
@@ -3145,13 +3147,13 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """SA63: RUNTIME_DATABASE_URL must be used even when ``migrate`` is in argv.
+        """SA63: QS_RUNTIME_DB_URL must be used even when ``migrate`` is in argv.
 
-        Before SA63, local.py skipped RUNTIME_DATABASE_URL when
+        Before SA63, local.py skipped QS_RUNTIME_DB_URL when
         ``"migrate" in sys.argv`` — users had to clear it manually for
-        the wrapper ``RUNTIME_DATABASE_URL= poetry run python manage.py migrate``.
+        the wrapper ``QS_RUNTIME_DB_URL= poetry run python manage.py migrate``.
         After SA63, the selection is purely env-var based, so the launcher
-        wrapper is the documented approach.  When RUNTIME_DATABASE_URL is
+        wrapper is the documented approach.  When QS_RUNTIME_DB_URL is
         set, local.py must use it unconditionally — ``migrate`` in argv
         must not bypass it.
         """
@@ -3176,7 +3178,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
             target_module_name="local",
             config_values={
                 "SECRET_KEY": "django-insecure-dev-key",
-                "RUNTIME_DATABASE_URL": runtime_url,
+                "QS_RUNTIME_DB_URL": runtime_url,
                 "DATABASE_URL": superuser_url,
             },
         )
@@ -3184,7 +3186,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         databases = namespace["DATABASES"]
         assert isinstance(databases, dict)
         assert databases["default"]["URL"] == runtime_url, (
-            "local.py must use RUNTIME_DATABASE_URL even when "
+            "local.py must use QS_RUNTIME_DB_URL even when "
             "'migrate' is in argv after SA63"
         )
 
@@ -3225,7 +3227,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """When neither DATABASE_URL nor RUNTIME_DATABASE_URL is set, fail."""
+        """When neither DATABASE_URL nor QS_RUNTIME_DB_URL is set, fail."""
         base_output = _render_template(
             jinja_env, "project_name/settings/base.py.j2", test_context
         )
@@ -3421,7 +3423,7 @@ class TestDevOpsTemplateRendering:
         assert "quickscale_orgs_check_tenant_isolation" in output
         assert "DATABASE_URL: postgres://postgres@localhost/postgres" in output
         assert "migrate" in output
-        assert "QUICKSCALE_ALLOW_BYPASSRLS" in output
+        assert "QS_ALLOW_BYPASSRLS" in output
 
         # With orgs explicitly selected — step present
         output_with_orgs = _render_template(
@@ -3430,7 +3432,7 @@ class TestDevOpsTemplateRendering:
             {**test_context, "selected_modules": ["orgs"]},
         )
         assert "quickscale_orgs_check_tenant_isolation" in output_with_orgs
-        assert "QUICKSCALE_ALLOW_BYPASSRLS" in output_with_orgs
+        assert "QS_ALLOW_BYPASSRLS" in output_with_orgs
         assert "migrate" in output_with_orgs
 
         # Without orgs selected — step absent
@@ -3459,9 +3461,9 @@ class TestDevOpsTemplateRendering:
         assert "quickscale_orgs_check_tenant_isolation" in output
         assert "--postgres-only" in output
         assert "--json" in output
-        assert "QUICKSCALE_ALLOW_BYPASSRLS=1" in output
+        assert "QS_ALLOW_BYPASSRLS=1" in output
         assert (
-            "RUNTIME_DATABASE_URL='' QUICKSCALE_PRIVILEGED_COMMAND=migrate "
+            "QS_RUNTIME_DB_URL='' QS_PRIVILEGED_COMMAND=migrate "
             "poetry run python manage.py migrate" in output
         )
 
@@ -3470,9 +3472,9 @@ class TestDevOpsTemplateRendering:
             jinja_env, "Makefile.j2", {**test_context, "selected_modules": ["orgs"]}
         )
         assert "check-tenant-isolation:" in output_with_orgs
-        assert "QUICKSCALE_ALLOW_BYPASSRLS=1" in output_with_orgs
+        assert "QS_ALLOW_BYPASSRLS=1" in output_with_orgs
         assert (
-            "RUNTIME_DATABASE_URL='' QUICKSCALE_PRIVILEGED_COMMAND=migrate "
+            "QS_RUNTIME_DB_URL='' QS_PRIVILEGED_COMMAND=migrate "
             "poetry run python manage.py migrate" in output_with_orgs
         )
 
@@ -3619,43 +3621,43 @@ class TestDevOpsTemplateRendering:
     def test_readme_docker_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README Docker migration should unset RUNTIME_DATABASE_URL (CR-T14-004).
+        """README Docker migration should unset QS_RUNTIME_DB_URL (CR-T14-004).
 
-        The Docker Compose backend has RUNTIME_DATABASE_URL in its environment
+        The Docker Compose backend has QS_RUNTIME_DB_URL in its environment
         for the restricted runtime role. Running ``manage.py migrate`` under
         that role would fail because the runtime role cannot run DDL. The README
-        must clear RUNTIME_DATABASE_URL for the migration command so that
+        must clear QS_RUNTIME_DB_URL for the migration command so that
         ``local.py`` falls back to the superuser DATABASE_URL.
         """
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        assert "docker compose exec -e RUNTIME_DATABASE_URL= backend" in output, (
-            "README Docker migration should unset RUNTIME_DATABASE_URL"
+        assert "docker compose exec -e QS_RUNTIME_DB_URL= backend" in output, (
+            "README Docker migration should unset QS_RUNTIME_DB_URL"
         )
         assert "cannot run DDL" in output, (
-            "README should explain why RUNTIME_DATABASE_URL must be cleared"
+            "README should explain why QS_RUNTIME_DB_URL must be cleared"
         )
 
     def test_readme_local_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README local/manual migration commands should unset RUNTIME_DATABASE_URL (CR-T14-004).
+        """README local/manual migration commands should unset QS_RUNTIME_DB_URL (CR-T14-004).
 
-        When running migrations locally under settings.local, RUNTIME_DATABASE_URL
+        When running migrations locally under settings.local, QS_RUNTIME_DB_URL
         from the environment (e.g. a leftover Docker shell) would select the
         restricted runtime role connection, which cannot run DDL.  The README
-        migration commands must unset RUNTIME_DATABASE_URL so that local.py
+        migration commands must unset QS_RUNTIME_DB_URL so that local.py
         falls back to the superuser DATABASE_URL.
         """
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        assert "RUNTIME_DATABASE_URL= poetry run python manage.py migrate" in output, (
-            "README local migration should unset RUNTIME_DATABASE_URL"
+        assert "QS_RUNTIME_DB_URL= poetry run python manage.py migrate" in output, (
+            "README local migration should unset QS_RUNTIME_DB_URL"
         )
         assert "cannot run DDL" in output, (
-            "README should explain why RUNTIME_DATABASE_URL must be cleared"
+            "README should explain why QS_RUNTIME_DB_URL must be cleared"
         )
 
     def test_readme_production_checklist_migration_clears_runtime_url(
@@ -3663,21 +3665,21 @@ class TestDevOpsTemplateRendering:
     ) -> None:
         """README production checklist migration command should use the one-shot privileged command pattern (SA68 Phase 2).
 
-        The production checklist must use QUICKSCALE_PRIVILEGED_COMMAND=migrate
-        with RUNTIME_DATABASE_URL cleared so that production.py uses the
+        The production checklist must use QS_PRIVILEGED_COMMAND=migrate
+        with QS_RUNTIME_DB_URL cleared so that production.py uses the
         superuser DATABASE_URL instead of the restricted runtime role.
         """
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        assert "QUICKSCALE_PRIVILEGED_COMMAND=migrate" in output, (
-            "README production checklist migrate should use QUICKSCALE_PRIVILEGED_COMMAND"
+        assert "QS_PRIVILEGED_COMMAND=migrate" in output, (
+            "README production checklist migrate should use QS_PRIVILEGED_COMMAND"
         )
-        assert 'RUNTIME_DATABASE_URL=""' in output, (
-            "README production checklist should show RUNTIME_DATABASE_URL cleared"
+        assert 'QS_RUNTIME_DB_URL=""' in output, (
+            "README production checklist should show QS_RUNTIME_DB_URL cleared"
         )
         assert "cannot run DDL" in output, (
-            "README should explain why RUNTIME_DATABASE_URL must be cleared"
+            "README should explain why QS_RUNTIME_DB_URL must be cleared"
         )
 
     def test_pyproject_toml_renders(
@@ -3829,7 +3831,7 @@ class TestDevOpsTemplateRendering:
         assert output is not None
         assert len(output) > 0
         assert "testproject" in output
-        assert RUNTIME_DB_ROLE in output
+        assert QS_RUNTIME_DB_ROLE in output
         assert "GRANT CONNECT ON DATABASE" in output
         assert "NOSUPERUSER" in output
         assert "NOBYPASSRLS" in output
@@ -3856,9 +3858,9 @@ class TestDevOpsTemplateRendering:
         assert output is not None
         assert len(output) > 0
         assert "testproject" in output
-        assert RUNTIME_DB_ROLE in output
+        assert QS_RUNTIME_DB_ROLE in output
         assert "GRANT CONNECT ON DATABASE" in output
-        assert "RUNTIME_DATABASE_URL" in output
+        assert "QS_RUNTIME_DB_URL" in output
         assert "NOSUPERUSER" in output
         assert "NOBYPASSRLS" in output
         assert "migrations" in output.lower()
@@ -3935,22 +3937,22 @@ class TestDevOpsTemplateRendering:
     def test_start_sh_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """predeploy.sh must clear RUNTIME_DATABASE_URL during migration (CR-T14-004).
+        """predeploy.sh must clear QS_RUNTIME_DB_URL during migration (CR-T14-004).
 
-        The deployment environment has RUNTIME_DATABASE_URL set for the
+        The deployment environment has QS_RUNTIME_DB_URL set for the
         restricted runtime role.  Running ``migrate`` under that role would
         fail because the runtime role cannot run DDL.  The pre-deploy script
-        must unset RUNTIME_DATABASE_URL for the migration step so that the
+        must unset QS_RUNTIME_DB_URL for the migration step so that the
         superuser DATABASE_URL is used.
         """
         template = jinja_env.get_template("predeploy.sh.j2")
         output = template.render(test_context)
 
-        assert 'RUNTIME_DATABASE_URL="" python manage.py migrate' in output, (
-            "predeploy.sh should unset RUNTIME_DATABASE_URL for migrations"
+        assert 'QS_RUNTIME_DB_URL="" python manage.py migrate' in output, (
+            "predeploy.sh should unset QS_RUNTIME_DB_URL for migrations"
         )
         assert "cannot run DDL" in output, (
-            "predeploy.sh should explain why RUNTIME_DATABASE_URL is cleared"
+            "predeploy.sh should explain why QS_RUNTIME_DB_URL is cleared"
         )
 
     def test_start_sh_superuser_setup(
@@ -4057,7 +4059,7 @@ class TestPyprojectTomlContent:
         """pyproject.toml must declare the bounded quickscale-core lockstep pin."""
         template = jinja_env.get_template("pyproject.toml.j2")
         output = template.render(test_context)
-        assert f'quickscale-core = "{QUICKSCALE_CORE_PIN}"' in output
+        assert f'quickscale-core = "{QS_CORE_PIN}"' in output
 
     def test_mypy_overrides_for_optional_and_untyped_imports(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -4123,14 +4125,12 @@ class TestDockerfileContent:
         """The runtime image must carry only fixed ownership and digest metadata."""
         output = _render_template(jinja_env, "Dockerfile.j2", test_context)
 
-        assert "ARG QUICKSCALE_BACKEND_IMAGE_DIGEST=direct-compose" in output
-        assert "ARG QUICKSCALE_IMAGE_CONTRACT=sa142" in output
+        assert "ARG QS_BACKEND_IMAGE_DIGEST=direct-compose" in output
+        assert "ARG QS_IMAGE_CONTRACT=sa142" in output
         assert 'com.quickscale.owner="quickscale"' in output
-        assert 'com.quickscale.image-contract="${QUICKSCALE_IMAGE_CONTRACT}"' in output
-        assert (
-            'com.quickscale.image-digest="${QUICKSCALE_BACKEND_IMAGE_DIGEST}"' in output
-        )
-        assert "QUICKSCALE_RESOURCE_PREFIX" not in output
+        assert 'com.quickscale.image-contract="${QS_IMAGE_CONTRACT}"' in output
+        assert 'com.quickscale.image-digest="${QS_BACKEND_IMAGE_DIGEST}"' in output
+        assert "QS_RESOURCE_PREFIX" not in output
 
     def test_poetry_installation(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -4179,12 +4179,12 @@ class TestDockerfileContent:
                 break
         collectstatic_line = " ".join(line.strip() for line in collectstatic_block)
 
-        assert "QUICKSCALE_NON_DB_COMMAND=collectstatic" in collectstatic_line, (
-            "Dockerfile collectstatic must include QUICKSCALE_NON_DB_COMMAND (SA68 Phase 1)"
+        assert "QS_NON_DB_COMMAND=collectstatic" in collectstatic_line, (
+            "Dockerfile collectstatic must include QS_NON_DB_COMMAND (SA68 Phase 1)"
         )
         assert 'SECRET_KEY="$(python -c' in collectstatic_line
         assert "token_urlsafe(50)" in collectstatic_line
-        assert "QUICKSCALE_SKIP_MODULE_CHECKS=all" in collectstatic_line, (
+        assert "QS_SKIP_MODULE_CHECKS=all" in collectstatic_line, (
             "Dockerfile collectstatic must exempt the build from the eager module checks"
         )
         assert "ENV SECRET_KEY" not in output
@@ -4282,15 +4282,12 @@ class TestDockerComposeContent:
         """Compose should consume P1 values and use project-stable direct defaults."""
         output = _render_template(jinja_env, "docker-compose.yml.j2", test_context)
 
+        assert 'image: "${QS_BACKEND_IMAGE:-quickscale-backend:testproject}"' in output
         assert (
-            'image: "${QUICKSCALE_BACKEND_IMAGE:-quickscale-backend:testproject}"'
+            'QS_BACKEND_IMAGE_DIGEST: "${QS_BACKEND_IMAGE_DIGEST:-direct-compose}"'
             in output
         )
-        assert (
-            'QUICKSCALE_BACKEND_IMAGE_DIGEST: "${QUICKSCALE_BACKEND_IMAGE_DIGEST:-direct-compose}"'
-            in output
-        )
-        assert 'QUICKSCALE_IMAGE_CONTRACT: "sa142"' in output
+        assert 'QS_IMAGE_CONTRACT: "sa142"' in output
 
     def test_backend_forwards_vendor_credential_variables(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -4301,8 +4298,7 @@ class TestDockerComposeContent:
         assert "env_file:" in output
         assert "- .env" in output
         assert any(
-            line.strip() == "- QUICKSCALE_SKIP_MODULE_CHECKS="
-            for line in output.splitlines()
+            line.strip() == "- QS_SKIP_MODULE_CHECKS=" for line in output.splitlines()
         ), "Compose must clear the build-only check skip for serving processes"
         for variable in (
             "STRIPE_PUBLISHABLE_KEY",
@@ -4327,18 +4323,11 @@ class TestDockerComposeContent:
         assert output.count('com.quickscale.owner: "quickscale"') == 7
         assert output.count('com.quickscale.lifecycle: "e2e"') == 7
         assert (
-            output.count(
-                'com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-testproject}"'
-            )
+            output.count('com.quickscale.scope: "${QS_RESOURCE_PREFIX:-testproject}"')
             == 7
         )
-        assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-testproject}_db"' in output
-        )
-        assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-testproject}_backend"'
-            in output
-        )
+        assert 'container_name: "${QS_RESOURCE_PREFIX:-testproject}_db"' in output
+        assert 'container_name: "${QS_RESOURCE_PREFIX:-testproject}_backend"' in output
 
     def test_react_frontend_uses_non_root_safe_corepack_command(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -4385,7 +4374,7 @@ class TestDockerComposeContent:
         template = jinja_env.get_template("docker-compose.yml.j2")
         output = template.render(test_context)
         assert "DATABASE_URL" in output
-        assert "RUNTIME_DATABASE_URL" in output
+        assert "QS_RUNTIME_DB_URL" in output
         assert "DJANGO_SETTINGS_MODULE" in output
 
 
@@ -4647,8 +4636,8 @@ class TestSelectedModulesTemplateSafety:
 class TestLauncherOneShotCommandContract:
     """Verify the SA68 one-shot command-mode env var contract in generated artifacts.
 
-    Phase 2 validation: both QUICKSCALE_PRIVILEGED_COMMAND and
-    QUICKSCALE_NON_DB_COMMAND are one-shot inline prefixes only — never
+    Phase 2 validation: both QS_PRIVILEGED_COMMAND and
+    QS_NON_DB_COMMAND are one-shot inline prefixes only — never
     exported, never persistent environment configuration.
     """
 
@@ -4717,18 +4706,18 @@ class TestLauncherOneShotCommandContract:
     def test_start_sh_does_not_export_privileged_command(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """start.sh must not export QUICKSCALE_PRIVILEGED_COMMAND."""
+        """start.sh must not export QS_PRIVILEGED_COMMAND."""
         output = _render_template(jinja_env, "start.sh.j2", test_context)
         for line in output.splitlines():
-            assert "export QUICKSCALE_PRIVILEGED_COMMAND" not in line, (
-                "start.sh must not export QUICKSCALE_PRIVILEGED_COMMAND — "
+            assert "export QS_PRIVILEGED_COMMAND" not in line, (
+                "start.sh must not export QS_PRIVILEGED_COMMAND — "
                 "it must be a one-shot inline prefix only"
             )
 
     def test_start_sh_does_not_export_privileged_command_assignment(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """start.sh must not set QUICKSCALE_PRIVILEGED_COMMAND on its own line (export or plain)."""
+        """start.sh must not set QS_PRIVILEGED_COMMAND on its own line (export or plain)."""
         output = _render_template(jinja_env, "start.sh.j2", test_context)
         for line in output.splitlines():
             stripped = line.strip()
@@ -4741,8 +4730,8 @@ class TestLauncherOneShotCommandContract:
             # Allow blank lines
             if not stripped:
                 continue
-            assert "QUICKSCALE_PRIVILEGED_COMMAND" not in stripped, (
-                f"start.sh must only use QUICKSCALE_PRIVILEGED_COMMAND as an inline "
+            assert "QS_PRIVILEGED_COMMAND" not in stripped, (
+                f"start.sh must only use QS_PRIVILEGED_COMMAND as an inline "
                 f"prefix on the command line, not as a standalone assignment: {stripped!r}"
             )
 
@@ -4751,27 +4740,25 @@ class TestLauncherOneShotCommandContract:
     def test_dockerfile_does_not_export_non_db_command(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """Dockerfile must not ENV QUICKSCALE_NON_DB_COMMAND."""
+        """Dockerfile must not ENV QS_NON_DB_COMMAND."""
         output = _render_template(jinja_env, "Dockerfile.j2", test_context)
-        assert "ENV QUICKSCALE_NON_DB_COMMAND" not in output, (
-            "Dockerfile must not export QUICKSCALE_NON_DB_COMMAND via ENV — "
+        assert "ENV QS_NON_DB_COMMAND" not in output, (
+            "Dockerfile must not export QS_NON_DB_COMMAND via ENV — "
             "it must be a one-shot inline prefix only"
         )
 
     def test_dockerfile_collectstatic_uses_inline_prefix(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """Dockerfile collectstatic must use QUICKSCALE_NON_DB_COMMAND as an inline prefix."""
+        """Dockerfile collectstatic must use QS_NON_DB_COMMAND as an inline prefix."""
         output = _render_template(jinja_env, "Dockerfile.j2", test_context)
         collectstatic_line = next(
             line.strip()
             for line in output.splitlines()
             if "python manage.py collectstatic --noinput" in line
         )
-        assert collectstatic_line.startswith(
-            "QUICKSCALE_NON_DB_COMMAND=collectstatic"
-        ), (
-            "QUICKSCALE_NON_DB_COMMAND must be an inline prefix on the collectstatic command"
+        assert collectstatic_line.startswith("QS_NON_DB_COMMAND=collectstatic"), (
+            "QS_NON_DB_COMMAND must be an inline prefix on the collectstatic command"
         )
         assert "ENV" not in collectstatic_line, (
             "The collectstatic command must not have ENV — it's an inline prefix"

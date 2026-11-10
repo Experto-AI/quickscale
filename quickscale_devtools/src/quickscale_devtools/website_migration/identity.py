@@ -104,7 +104,7 @@ _IDENTITY_LINE_RULES: dict[
     ".env": ((re.compile(r"^\s*DATABASE_URL="), ("package",)),),
     ".env.example": (
         (
-            re.compile(r"^\s*#?\s*(?:DATABASE_URL|RUNTIME_DATABASE_URL)="),
+            re.compile(r"^\s*#?\s*(?:DATABASE_URL|QS_RUNTIME_DB_URL)="),
             ("package",),
         ),
     ),
@@ -116,7 +116,7 @@ _IDENTITY_LINE_RULES: dict[
         (
             re.compile(
                 r"POSTGRES_DB:|psql\s.+\s-d\s|DJANGO_SETTINGS_MODULE="
-                r"|DATABASE_URL="
+                r"|DATABASE_URL=|QS_RUNTIME_DB_URL="
             ),
             ("package",),
         ),
@@ -132,6 +132,7 @@ _IDENTITY_LINE_RULES: dict[
         (
             re.compile(
                 r"--cov=|poetry run mypy\s|DATABASE_URL=postgresql://"
+                r"|QS_RUNTIME_DB_URL=postgresql://"
                 r"|Main Django project package|DJANGO_SETTINGS_MODULE="
             ),
             ("package",),
@@ -149,7 +150,7 @@ _IDENTITY_LINE_RULES: dict[
             re.compile(
                 r"\|\s*`[A-Za-z_][A-Za-z0-9_]*_app`\s*\|"
                 r"|creates the `|CREATE ROLE\s|GRANT .+ TO\s"
-                r"|RUNTIME_DATABASE_URL=postgresql://|^\\c\s"
+                r"|QS_RUNTIME_DB_URL=postgresql://|^\\c\s"
                 r"|rolname\s*=|Expected:\s"
             ),
             ("package",),
@@ -225,7 +226,7 @@ _IDENTITY_LINE_RULES: dict[
         (
             re.compile(
                 r"\.settings\.base\.|ROOT_URLCONF\s*=|\.context_processors\."
-                r"|WSGI_APPLICATION\s*=|POSTGRES_DB|RUNTIME_DB_ROLE"
+                r"|WSGI_APPLICATION\s*=|POSTGRES_DB|QS_RUNTIME_DB_ROLE"
                 r"|DATABASE_NAME\s*=|LOGGER\s*="
                 r'|^\s*["\'][A-Za-z_][A-Za-z0-9_]*["\']\s*:\s*\{\s*$'
             ),

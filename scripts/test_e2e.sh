@@ -686,7 +686,7 @@ run_e2e_lane() {
         echo -e "${RED}[$lane_label] Refusing to share pytest-docker's Compose project with the E2E resource scope${NC}" >&2
         return 1
     fi
-    lane_image_digest="${QUICKSCALE_BACKEND_IMAGE_DIGEST:-}"
+    lane_image_digest="${QS_BACKEND_IMAGE_DIGEST:-}"
 
     if [ "$lane" = "core" ]; then
         lane_app_port="$CORE_APP_PORT"
@@ -707,7 +707,7 @@ run_e2e_lane() {
     else
         export _QS_E2E_NO_CLEANUP=1
     fi
-    export QUICKSCALE_RESOURCE_PREFIX="$lane_resource_scope"
+    export QS_RESOURCE_PREFIX="$lane_resource_scope"
     export _QS_E2E_APP_PORT="$lane_app_port"
     export _QS_E2E_FRONTEND_PORT="$lane_frontend_port"
     export COMPOSE_PROJECT_NAME="$lane_compose_project"

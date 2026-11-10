@@ -274,7 +274,7 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
         'printf "%s\\n" "$0 $*" >> "$_QS_SMOKE_SPY_LOG"\n'
         'printf "notifications_secret=%s\\n" '
         '"${QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
-        'printf "runtime_url=%s\\n" "${RUNTIME_DATABASE_URL:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
+        'printf "runtime_url=%s\\n" "${QS_RUNTIME_DB_URL:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
         'if [ "${0##*/}" = "docker" ]; then\n'
         "  # The recipient service lifecycle polls the database state and reads the\n"
         "  # container's credentials and published port; report them so the\n"
@@ -348,16 +348,16 @@ def _probe_generated_runtime(project: Path) -> None:
     )
     probe_environment = dict(os.environ)
     for variable in (
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "RUNTIME_DATABASE_URL",
-        "QUICKSCALE_ALLOW_BYPASSRLS",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_RUNTIME_DB_URL",
+        "QS_ALLOW_BYPASSRLS",
     ):
         probe_environment.pop(variable, None)
     probe_environment.update(
         {
             "ALLOWED_HOSTS": "localhost",
             "DJANGO_SETTINGS_MODULE": f"{package}.settings.production",
-            "QUICKSCALE_NON_DB_COMMAND": "collectstatic",
+            "QS_NON_DB_COMMAND": "collectstatic",
             "SECRET_KEY": "quickscale-smoke-secret-key-not-for-production",
         }
     )

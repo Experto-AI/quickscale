@@ -77,7 +77,7 @@ from typing import Any, Final
 # ---------------------------------------------------------------------------
 
 DEFAULT_TIMEOUT: Final[int] = 120  # seconds
-VERIFY_COMPOSE_PROJECT_ENV_VAR: Final[str] = "QUICKSCALE_VERIFY_COMPOSE_PROJECT"
+VERIFY_COMPOSE_PROJECT_ENV_VAR: Final[str] = "QS_VERIFY_COMPOSE_PROJECT"
 _COMPOSE_PROJECT_NAME_PREFIX: Final[str] = "qs-sa117b-"
 _COMPOSE_PROJECT_NAME_PATTERN: Final[str] = r"qs-sa117b-[0-9a-f]{32}"
 

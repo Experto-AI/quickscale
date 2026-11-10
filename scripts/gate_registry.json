@@ -607,7 +607,7 @@
                 "failure_label": "Generated-Project Automation Gate"
             },
             "make_recipe": [
-                "@if [ \"$${GITHUB_ACTIONS:-}\" = \"true\" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n \"$${QUICKSCALE_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else _QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
+                "@if [ \"$${GITHUB_ACTIONS:-}\" = \"true\" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n \"$${_QS_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else _QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
             ],
             "depends_on": [],
             "trigger_inputs": []

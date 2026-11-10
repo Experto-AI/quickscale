@@ -566,7 +566,7 @@ test-unit:
 	fi
 
 # Run integration tests (module suites — requires PostgreSQL 18 with a
-# LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER role).  Sets QUICKSCALE_ALLOW_BYPASSRLS=0
+# LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER role).  Sets QS_ALLOW_BYPASSRLS=0
 # by default so the SA58 boot guard stays active against the restricted role.
 # Override explicitly per-suite (SA14.4 hatch) for tests that need BYPASSRLS.
 # A focused run also sets _QS_SKIP_COVERAGE_GATE=1: the per-module mean-coverage
@@ -604,7 +604,7 @@ test-integration:
 # Intended for a nightly/manual CI job, not the fast pre-commit gate.
 test-bypassrls:
 	@if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
-		QUICKSCALE_ALLOW_BYPASSRLS=1 _QS_SKIP_COVERAGE_GATE=1 \
+		QS_ALLOW_BYPASSRLS=1 _QS_SKIP_COVERAGE_GATE=1 \
 			scripts/test_integration.sh -- -m bypass_rls; \
 	else \
 		_QS_SKIP_COVERAGE_GATE=1 \
@@ -1112,8 +1112,8 @@ check-gate-suites:
 		esac; \
 	}; \
 	check_gate_authorized=false; \
-	check_gate_inherited_token="$${QUICKSCALE_CHECK_GATE_SUITES_TOKEN:-}"; \
-	check_gate_inherited_sentinel="$${QUICKSCALE_CHECK_GATE_SUITES_SENTINEL:-}"; \
+	check_gate_inherited_token="$${_QS_CHECK_GATE_SUITES_TOKEN:-}"; \
+	check_gate_inherited_sentinel="$${_QS_CHECK_GATE_SUITES_SENTINEL:-}"; \
 	if [ -n "$$check_gate_inherited_token" ] && [ -n "$$check_gate_inherited_sentinel" ]; then \
 		check_gate_owner=""; \
 		check_gate_first=""; check_gate_second=""; check_gate_extra=""; \
@@ -1135,14 +1135,14 @@ check-gate-suites:
 		fi; \
 	fi; \
 	if [ "$$check_gate_authorized" = true ]; then \
-		unset QUICKSCALE_CHECK_GATE_SUITES_TOKEN QUICKSCALE_CHECK_GATE_SUITES_SENTINEL; \
+		unset _QS_CHECK_GATE_SUITES_TOKEN _QS_CHECK_GATE_SUITES_SENTINEL; \
 		exit 0; \
 	fi; \
-	unset QUICKSCALE_CHECK_GATE_SUITES_TOKEN QUICKSCALE_CHECK_GATE_SUITES_SENTINEL; \
+	unset _QS_CHECK_GATE_SUITES_TOKEN _QS_CHECK_GATE_SUITES_SENTINEL; \
 	check_gate_sentinel="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-check-gate-suites.XXXXXX")"; \
 	printf '%s\n%s\n' "$$check_gate_token" "$$$$" > "$$check_gate_sentinel"; \
-	export QUICKSCALE_CHECK_GATE_SUITES_TOKEN="$$check_gate_token"; \
-	export QUICKSCALE_CHECK_GATE_SUITES_SENTINEL="$$check_gate_sentinel"; \
+	export _QS_CHECK_GATE_SUITES_TOKEN="$$check_gate_token"; \
+	export _QS_CHECK_GATE_SUITES_SENTINEL="$$check_gate_sentinel"; \
 	$(PYTHON) -m pytest scripts/ -p no:cacheprovider --no-cov -q -n auto --dist loadfile
 
 # The isolation runner owns its full behavior and prerequisites.  Keep this

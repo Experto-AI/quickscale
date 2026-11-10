@@ -341,14 +341,12 @@ class TestGeneratedProjectSa63RegenerationEvidence:
             for line in content.splitlines()
             if "python manage.py createcachetable" in line
         )
-        assert (
-            "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
-        ), (
+        assert "QS_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line, (
             "predeploy.sh createcachetable must carry "
-            "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable"
+            "QS_PRIVILEGED_COMMAND=createcachetable"
         )
-        assert 'RUNTIME_DATABASE_URL=""' in createcachetable_line, (
-            "predeploy.sh createcachetable must clear RUNTIME_DATABASE_URL"
+        assert 'QS_RUNTIME_DB_URL=""' in createcachetable_line, (
+            "predeploy.sh createcachetable must clear QS_RUNTIME_DB_URL"
         )
 
         start_sh = (generated_project_path / "start.sh").read_text()
@@ -371,18 +369,18 @@ class TestGeneratedProjectSa63RegenerationEvidence:
         assert "import os" in content, "production.py must import os for env-var checks"
 
         # Must reference the privileged command env var
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" in content, (
-            "production.py must reference QUICKSCALE_PRIVILEGED_COMMAND"
+        assert "QS_PRIVILEGED_COMMAND" in content, (
+            "production.py must reference QS_PRIVILEGED_COMMAND"
         )
 
         # Must reference the non-DB command env var
-        assert "QUICKSCALE_NON_DB_COMMAND" in content, (
-            "production.py must reference QUICKSCALE_NON_DB_COMMAND"
+        assert "QS_NON_DB_COMMAND" in content, (
+            "production.py must reference QS_NON_DB_COMMAND"
         )
 
         # Must retain the non-serving dev/test and retired-recovery bridge
-        assert "QUICKSCALE_ALLOW_BYPASSRLS" in content, (
-            "production.py must still reference QUICKSCALE_ALLOW_BYPASSRLS"
+        assert "QS_ALLOW_BYPASSRLS" in content, (
+            "production.py must still reference QS_ALLOW_BYPASSRLS"
         )
 
         # Must NOT contain argv sniffing
@@ -411,7 +409,7 @@ class TestGeneratedProjectSa63RegenerationEvidence:
         the runtime settings facade (SA206)."""
         from quickscale_core.runtime.settings import (
             KNOWN_NON_DB_COMMANDS,
-            NON_DB_FALLBACK_DATABASE_URL,
+            NON_DB_FALLBACK_DB_URL,
         )
 
         production_py = (
@@ -428,7 +426,7 @@ class TestGeneratedProjectSa63RegenerationEvidence:
             "Generated production.py must call the facade's database selection"
         )
         # The dummy URL fallback and the non-DB allowlist live in the facade
-        assert NON_DB_FALLBACK_DATABASE_URL == (
+        assert NON_DB_FALLBACK_DB_URL == (
             "postgresql://dummy:dummy@localhost:5432/dummy"
         ), "The facade must keep the non-DB dummy URL fallback"
         assert "compilemessages" in KNOWN_NON_DB_COMMANDS, (
@@ -506,32 +504,21 @@ class TestGeneratedProjectSa142Contract:
         dockerfile = (output_path / "Dockerfile").read_text()
 
         assert (
-            'image: "${QUICKSCALE_BACKEND_IMAGE:-quickscale-backend:sa142_project}"'
-            in compose
+            'image: "${QS_BACKEND_IMAGE:-quickscale-backend:sa142_project}"' in compose
         )
         assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-sa142_project}_backend"'
-            in compose
+            'container_name: "${QS_RESOURCE_PREFIX:-sa142_project}_backend"' in compose
         )
+        assert 'container_name: "${QS_RESOURCE_PREFIX:-sa142_project}_db"' in compose
         assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-sa142_project}_db"'
-            in compose
-        )
-        assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-sa142_project}_frontend"'
-            in compose
+            'container_name: "${QS_RESOURCE_PREFIX:-sa142_project}_frontend"' in compose
         )
         assert compose.count('com.quickscale.owner: "quickscale"') == 7
         assert compose.count('com.quickscale.lifecycle: "e2e"') == 7
         assert compose.count("com.quickscale.scope:") == 7
         assert 'com.quickscale.owner="quickscale"' in dockerfile
-        assert (
-            'com.quickscale.image-contract="${QUICKSCALE_IMAGE_CONTRACT}"' in dockerfile
-        )
-        assert (
-            'com.quickscale.image-digest="${QUICKSCALE_BACKEND_IMAGE_DIGEST}"'
-            in dockerfile
-        )
+        assert 'com.quickscale.image-contract="${QS_IMAGE_CONTRACT}"' in dockerfile
+        assert 'com.quickscale.image-digest="${QS_BACKEND_IMAGE_DIGEST}"' in dockerfile
 
 
 class TestProjectGeneratorThemeValidation:

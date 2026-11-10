@@ -86,7 +86,7 @@ from scripts.module_conventions.core import (
     MODULE_LAYERS as MODULE_LAYERS,
 )
 from scripts.module_conventions.core import (
-    QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS,
+    QS_ENV_VAR_DEFAULT_EXCEPTIONS,
     Corpus,
     _credential_reference_options,
     _parse,
@@ -221,7 +221,7 @@ def rule_1_settings_names(corpus: Corpus) -> list[str]:
     for module in corpus.modules:
         options = _settings_options(module)
         prefixes = module_setting_prefixes(module.name)
-        approved = QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS.get(module.name, {})
+        approved = QS_ENV_VAR_DEFAULT_EXCEPTIONS.get(module.name, {})
         credential_options = _credential_reference_options(module)
         violations.extend(_enabled_switch_violations(module.name, prefixes, options))
         for key, option in options.items():

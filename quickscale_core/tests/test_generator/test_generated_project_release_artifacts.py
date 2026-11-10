@@ -28,7 +28,7 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_CONSTRAINT,
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
-    QUICKSCALE_CORE_PIN,
+    QS_CORE_PIN,
 )
 
 _TEMPLATE_DIR = (
@@ -59,7 +59,7 @@ def _render(template_name: str, **overrides: object) -> str:
         "django_ci_version": DJANGO_CI_MATRIX_VERSION,
         "postgres_version": POSTGRES_VERSION,
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
-        "quickscale_core_pin": QUICKSCALE_CORE_PIN,
+        "quickscale_core_pin": QS_CORE_PIN,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
     }

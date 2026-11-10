@@ -65,11 +65,11 @@ PY
 }
 
 configure_user_install_paths() {
-    INSTALL_BASE_DIR="${QUICKSCALE_HOME:-$HOME/.local/share/quickscale}"
+    INSTALL_BASE_DIR="${_QS_HOME:-$HOME/.local/share/quickscale}"
     INSTALL_VENVS_DIR="$INSTALL_BASE_DIR/venvs"
     INSTALL_VENV_DIR="$INSTALL_VENVS_DIR/quickscale-${VERSION}-$(date +%Y%m%d%H%M%S)"
     INSTALL_CURRENT_LINK="$INSTALL_BASE_DIR/current"
-    INSTALL_BIN_DIR="${QUICKSCALE_BIN_DIR:-$HOME/.local/bin}"
+    INSTALL_BIN_DIR="${_QS_BIN_DIR:-$HOME/.local/bin}"
     INSTALL_SHIM_PATH="$INSTALL_BIN_DIR/quickscale"
 }
 

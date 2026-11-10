@@ -4,7 +4,7 @@ Hermetic contracts for the secret-scanning gate (SA202).
 The suite covers acquisition safety, report adjudication, and the fail-closed
 exit contract without downloading a release or scanning the tree.  A live
 end-to-end scan is available to maintainers by setting
-``QUICKSCALE_LIVE_SECRET_SCAN=1``; the registered gate itself runs the live scan
+``_QS_LIVE_SECRET_SCAN=1``; the registered gate itself runs the live scan
 in local CI, hosted CI, and the publish workflow.
 """
 
@@ -364,8 +364,8 @@ def test_config_holds_only_structural_path_allowlists() -> None:
 
 
 @pytest.mark.skipif(
-    os.environ.get("QUICKSCALE_LIVE_SECRET_SCAN") != "1",
-    reason="set QUICKSCALE_LIVE_SECRET_SCAN=1 to run the live acquisition and scan",
+    os.environ.get("_QS_LIVE_SECRET_SCAN") != "1",
+    reason="set _QS_LIVE_SECRET_SCAN=1 to run the live acquisition and scan",
 )
 def test_live_repository_scan_is_clean() -> None:
     """The live gate acquires gitleaks and reports the repository clean."""
@@ -398,8 +398,8 @@ def _git(repo: Path, *arguments: str) -> None:
 
 
 @pytest.mark.skipif(
-    os.environ.get("QUICKSCALE_LIVE_SECRET_SCAN") != "1",
-    reason="set QUICKSCALE_LIVE_SECRET_SCAN=1 to run the live acquisition and scan",
+    os.environ.get("_QS_LIVE_SECRET_SCAN") != "1",
+    reason="set _QS_LIVE_SECRET_SCAN=1 to run the live acquisition and scan",
 )
 def test_live_deleted_credential_is_found_in_history(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

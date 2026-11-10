@@ -270,15 +270,15 @@ project-owned generated-file changes before recording adoption or using
    choice; `base.html` also restores the persisted theme before paint.
 2. Compare and adopt the current `frontend/vite.config.ts` static proxy and exact-Host rules. Vite
    must serve `/static/frontend/` itself while forwarding other Django-owned `/static` paths to
-   Django. It derives `http://localhost:<QUICKSCALE_FRONTEND_HOST_PORT>` when the full origin is
+   Django. It derives `http://localhost:<QS_FRONTEND_HOST_PORT>` when the full origin is
    blank, rejects a missing Host, and rejects every differing HTTP/WebSocket Host, including Vite's
    normal localhost and IP exceptions.
 3. Compare and adopt the current `<package>/settings/local.py` definitions of
-   `QUICKSCALE_FRONTEND_HOST_PORT` and `QUICKSCALE_FRONTEND_ORIGIN`. Django uses the full
+   `QS_FRONTEND_HOST_PORT` and `QS_FRONTEND_ORIGIN`. Django uses the full
    browser-visible Vite origin when it renders the DEBUG stylesheet URL for both React and module
    pages, and rejects a non-canonical value instead of rendering a broken URL.
 4. Compare and adopt the current `docker-compose.yml` frontend workflow. It runs `pnpm build`
-   before `pnpm dev`, publishes `${QUICKSCALE_FRONTEND_HOST_PORT:-5173}:5173`, passes the port and
+   before `pnpm dev`, publishes `${QS_FRONTEND_HOST_PORT:-5173}:5173`, passes the port and
    optional full origin to Vite and Django, probes Vite with the effective origin's Host, and waits
    for the Vite-served stylesheet before the backend starts.
 5. With DEBUG enabled, run `pnpm dev` in `frontend/`. For non-DEBUG deployments, run `pnpm build`
@@ -319,10 +319,10 @@ Both stylesheet paths originate from the project-owned `frontend/design/tokens.c
 radii there once, then keep Vite running for local development or rebuild for deployment. Module
 styles consume those variables; Tailwind scans project and embedded-module templates through the
 generated `@source` list, so a utility written there is emitted. The default
-browser-facing Vite port remains 5173; set `QUICKSCALE_FRONTEND_HOST_PORT` to a canonical decimal
+browser-facing Vite port remains 5173; set `QS_FRONTEND_HOST_PORT` to a canonical decimal
 from 1 through 65535 when Docker must publish a different host port. With a blank
-`QUICKSCALE_FRONTEND_ORIGIN`, both servers derive
-`http://localhost:<QUICKSCALE_FRONTEND_HOST_PORT>` and accept only that exact Host. Set the full
+`QS_FRONTEND_ORIGIN`, both servers derive
+`http://localhost:<QS_FRONTEND_HOST_PORT>` and accept only that exact Host. Set the full
 origin when the browser reaches Vite through another hostname or an HTTPS development tunnel. Use
 a canonical HTTP(S) origin with no path, query, fragment, or user information.
 
@@ -423,7 +423,7 @@ For `notifications`, local development keeps the default placeholder sender
 API-key env-var reference before re-running `quickscale apply`; otherwise apply
 stops instead of leaving a live-delivery target on the console backend.
 
-In the current release line, `backups` is the admin/ops-first safety option in that set: private local artifacts are the default, optional private remote offload is supported, and generated local Docker and Railway PostgreSQL projects use PostgreSQL 18 custom dumps as the real backup/restore path. JSON artifacts are export-only rather than restore inputs, admin download and validate stay local-file-only in v1, and the BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk. Exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and CLI restore keeps its existing syntax. Capture refuses while the database has an unapplied migration, so the recorded identity always describes the dump; run `quickscale manage migrate` locally or `./predeploy.sh` on a deployment, then capture again. Restore compatibility uses the recorded migration content identity, not a version label: every capture records the hashes of each installed module's applied migration files, a recorded artifact whose migration file is missing or has changed content — or that records no identity — is refused before `pg_restore` runs, and a backup that is behind the installed modules restores and migrates forward through the DR snapshot route because the direct restore surfaces do not run migrations; that forward migration runs in a fresh privileged command bound to the restored target, and the post-restore system check still runs under the restricted serving role. Backup and restore connect under the selected privileged connection's TLS settings — `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, and `connect_timeout` reach `pg_dump` and `pg_restore` as libpq environment variables — so a deployment that requires verified TLS fails its backup instead of silently completing it in plaintext. That connection is `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated backup role is configured, otherwise the superuser `DATABASE_URL`; TLS parameters must be carried on that URL rather than only on `RUNTIME_DATABASE_URL`. On a CLI-managed Railway service the selected URL must be re-checked after `quickscale deploy railway`, which rewrites it without query parameters.
+In the current release line, `backups` is the admin/ops-first safety option in that set: private local artifacts are the default, optional private remote offload is supported, and generated local Docker and Railway PostgreSQL projects use PostgreSQL 18 custom dumps as the real backup/restore path. JSON artifacts are export-only rather than restore inputs, admin download and validate stay local-file-only in v1, and the BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk. Exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and CLI restore keeps its existing syntax. Capture refuses while the database has an unapplied migration, so the recorded identity always describes the dump; run `quickscale manage migrate` locally or `./predeploy.sh` on a deployment, then capture again. Restore compatibility uses the recorded migration content identity, not a version label: every capture records the hashes of each installed module's applied migration files, a recorded artifact whose migration file is missing or has changed content — or that records no identity — is refused before `pg_restore` runs, and a backup that is behind the installed modules restores and migrates forward through the DR snapshot route because the direct restore surfaces do not run migrations; that forward migration runs in a fresh privileged command bound to the restored target, and the post-restore system check still runs under the restricted serving role. Backup and restore connect under the selected privileged connection's TLS settings — `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, and `connect_timeout` reach `pg_dump` and `pg_restore` as libpq environment variables — so a deployment that requires verified TLS fails its backup instead of silently completing it in plaintext. That connection is `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated backup role is configured, otherwise the superuser `DATABASE_URL`; TLS parameters must be carried on that URL rather than only on `QS_RUNTIME_DB_URL`. On a CLI-managed Railway service the selected URL must be re-checked after `quickscale deploy railway`, which rewrites it without query parameters.
 
 If you enable `backups` in a generated PostgreSQL project, you can restore a row-backed local artifact from the BackupPolicy admin page under those same confirmation and environment guards, or use the CLI when you need a stored artifact id restore:
 

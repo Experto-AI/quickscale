@@ -750,8 +750,8 @@ class TestRegisteredScriptGateTarget:
                     "args": args,
                     "pid": os.getpid(),
                     "ppid": os.getppid(),
-                    "sentinel": os.environ.get("QUICKSCALE_CHECK_GATE_SUITES_SENTINEL", ""),
-                    "token": os.environ.get("QUICKSCALE_CHECK_GATE_SUITES_TOKEN", ""),
+                    "sentinel": os.environ.get("_QS_CHECK_GATE_SUITES_SENTINEL", ""),
+                    "token": os.environ.get("_QS_CHECK_GATE_SUITES_TOKEN", ""),
                 }}
                 with Path({str(log)!r}).open("a", encoding="utf-8") as stream:
                     json.dump(event, stream)
@@ -813,8 +813,8 @@ class TestRegisteredScriptGateTarget:
                 "TMPDIR": str(temp_dir),
             }
         )
-        environment.pop("QUICKSCALE_CHECK_GATE_SUITES_TOKEN", None)
-        environment.pop("QUICKSCALE_CHECK_GATE_SUITES_SENTINEL", None)
+        environment.pop("_QS_CHECK_GATE_SUITES_TOKEN", None)
+        environment.pop("_QS_CHECK_GATE_SUITES_SENTINEL", None)
         if extra_env:
             environment.update(extra_env)
         result = subprocess.run(
@@ -897,8 +897,8 @@ class TestRegisteredScriptGateTarget:
         result, log = self._run_gate(
             tmp_path,
             extra_env={
-                "QUICKSCALE_CHECK_GATE_SUITES_TOKEN": "wrong-token",
-                "QUICKSCALE_CHECK_GATE_SUITES_SENTINEL": str(sentinel),
+                "_QS_CHECK_GATE_SUITES_TOKEN": "wrong-token",
+                "_QS_CHECK_GATE_SUITES_SENTINEL": str(sentinel),
             },
         )
 
@@ -916,8 +916,8 @@ class TestRegisteredScriptGateTarget:
         result, log = self._run_gate(
             tmp_path,
             extra_env={
-                "QUICKSCALE_CHECK_GATE_SUITES_TOKEN": "caller-token",
-                "QUICKSCALE_CHECK_GATE_SUITES_SENTINEL": str(sentinel),
+                "_QS_CHECK_GATE_SUITES_TOKEN": "caller-token",
+                "_QS_CHECK_GATE_SUITES_SENTINEL": str(sentinel),
             },
         )
 
@@ -936,8 +936,8 @@ class TestRegisteredScriptGateTarget:
                 all:
                 \t@set -e; \\
                 \tprintf '%s\\n%s\\n' 'forged-token' '$$$$' > {forged_sentinel}; \\
-                \tQUICKSCALE_CHECK_GATE_SUITES_TOKEN=forged-token \\
-                \tQUICKSCALE_CHECK_GATE_SUITES_SENTINEL={forged_sentinel} \\
+                \t_QS_CHECK_GATE_SUITES_TOKEN=forged-token \\
+                \t_QS_CHECK_GATE_SUITES_SENTINEL={forged_sentinel} \\
                 \t$(MAKE) --no-print-directory -f {self.MAKEFILE_PATH} \\
                 \t\tPYTHON={fake_python} check-gate-suites; \\
                 \trm -f -- {forged_sentinel}
@@ -989,8 +989,8 @@ class TestRegisteredScriptGateTarget:
         temp_dir.mkdir()
         environment = _isolated_make_environment()
         environment.update({"FAKE_GATE_READY": str(ready), "TMPDIR": str(temp_dir)})
-        environment.pop("QUICKSCALE_CHECK_GATE_SUITES_TOKEN", None)
-        environment.pop("QUICKSCALE_CHECK_GATE_SUITES_SENTINEL", None)
+        environment.pop("_QS_CHECK_GATE_SUITES_TOKEN", None)
+        environment.pop("_QS_CHECK_GATE_SUITES_SENTINEL", None)
         process = subprocess.Popen(
             [
                 "make",

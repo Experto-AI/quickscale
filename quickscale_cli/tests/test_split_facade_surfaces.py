@@ -449,7 +449,7 @@ SURFACES: dict[str, dict[str, object]] = {
     "quickscale_cli.commands.deployment_commands": {
         "expected": {
             "ProjectStateManager",
-            "RUNTIME_DB_ROLE",
+            "QS_RUNTIME_DB_ROLE",
             "StateError",
             "check_poetry_lock_consistency",
             "check_railway_cli_version",
@@ -482,7 +482,7 @@ SURFACES: dict[str, dict[str, object]] = {
         },
         "identity": {
             "ProjectStateManager": "quickscale_core.project_state",
-            "RUNTIME_DB_ROLE": "quickscale_core.generator.runtime_database",
+            "QS_RUNTIME_DB_ROLE": "quickscale_core.generator.runtime_database",
             "StateError": "quickscale_core.schema.state_schema",
             "check_poetry_lock_consistency": "quickscale_cli.utils.railway_utils",
             "check_railway_cli_version": "quickscale_cli.utils.railway_utils",

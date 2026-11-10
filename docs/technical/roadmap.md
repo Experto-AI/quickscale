@@ -100,8 +100,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          O                   P
 Track 1: ✓SA365 ─► ✓SA367 ─► SA370 (release close)
 Track 2:          SA373 (a) ─► (b) ─► (c) ──────┐
-Track 3: ✓SA371 ─► ✓SA374 ─► SA372 (a) ─► (b) ────┴─► SA372 (c)
-Next ready work: SA373 (Track 2) and SA372 (Track 3), in parallel
+Track 3: ✓SA371 ─► ✓SA374 ─► ✓SA372 (a) ─► SA372 (b) ────┴─► SA372 (c)
+Next ready work: SA373 (Track 2) and SA372 (b) (Track 3), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -117,7 +117,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|
 | 1 | ✓ SA365 → ✓ SA367 → SA370 | SA370 ← all tickets | — | Generated theme `frontend/`, `quickscale_ui`; owns roadmap/CHANGELOG at closeout |
 | 2 | SA373 (a) → (b) → (c) | SA373 ← SA371 | SA372 (c) | Module packages, READMEs, `module.yml` env declarations |
-| 3 | ✓ SA371 → ✓ SA374 → SA372 (a) → (b) → (c) | SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after the theme |
+| 3 | ✓ SA371 → ✓ SA374 → ✓ SA372 (a) → (b) → (c) | SA372 (c) ← SA373 | SA373 | Conventions scripts/doc first; then `generator.py` env templates after the theme |
 
 **Track states.**
 
@@ -125,7 +125,7 @@ Mark landed tasks with ✓.
 |---|---|---|---|---|---|---|
 | 1 | SA370 | no: waits on SA372–SA374 | yes | release gate green | after review, serialized queue | SA372, SA373, SA374 |
 | 2 | SA373 (a) | yes: SA371 met | yes | module suites, conventions check | after review, serialized queue | — |
-| 3 | SA372 (a) | no: waits on SA367 | yes | generated deploy posture and fresh generate+boot | after review, serialized queue | SA367 |
+| 3 | SA372 (b) | yes: SA372 (a) met | yes | backups integration and a restore drill | after review, serialized queue | — |
 
 Column meanings:
 - **Can start:** every dependency is merged and the track has no active delivery.
@@ -143,7 +143,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA365 ✓ | design system step 2: Tailwind 4 and `@source` scanning | 2-full | 1 | — | O |
 | SA367 ✓ | design system step 3: component classes | 2-full | 1 | — | P |
 | SA371 ✓ | naming N1: stem-agnostic guards | 2-full | 3 | — | O |
-| SA372 (a) | ENV: core/CLI/deploy names, `RUNTIME_*` | 2-full | 3 | — | P |
+| SA372 (a) ✓ | ENV: core/CLI/deploy names, `RUNTIME_*` | 2-full | 3 | — | P |
 | SA372 (b) | ENV: backups/DR names, `QS_BACKUPS_DB_URL` merge | 2-full | 3 | SA372 (a) | P |
 | SA372 (c) | ENV: checker enforces rules 1–4 | 2-fast | 3 | SA372 (b), SA373 | P |
 | SA374 ✓ | naming N10: tooling env vars | 2-fast | 3 | — | O |
@@ -151,7 +151,7 @@ These are scheduling states, not claims that checks passed. Recompute them after
 | SA370 | release closeout; audit status reconciliation | 2-full | 1 | SA372, SA373 | P |
 
 SA367 consumed SA365's Tailwind 4 build and tokens. SA371's guards accept either stem (delivered), so both renames
-build on it. SA372 (a) edits generator env templates, so it follows SA367. SA374 (delivered) freed the `QS_` namespace that tooling shared. SA372 (c) turns enforcement on
+build on it. SA372 (a) delivered the core/CLI/deploy rename after SA367. SA374 (delivered) freed the `QS_` namespace that tooling shared. SA372 (c) turns enforcement on
 only after every rename has landed. SA370 consumes all. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -226,19 +226,16 @@ a finding closes after its last slice, not its first.
 - [x] **SA374 — Move repo tooling env vars off `QS_`.**
 
 - [ ] **SA372 — Rename core, CLI, deploy and backups env vars. Tier 2-full; Track 3.**
-  **Scope:** ENV rules 1–4, no fallback reads. (a) `RUNTIME_DATABASE_URL` → `QS_RUNTIME_DB_URL`,
-  `RUNTIME_DB_ROLE`/`_PASSWORD` → `QS_RUNTIME_DB_*`,
-  `QUICKSCALE_NON_DB_COMMAND` → `QS_NON_DB_COMMAND`, every other core/CLI/generated `QUICKSCALE_*`
-  (swept, not listed) and the matching constants (`DATABASE_NAMES`, `DATABASE_MODULES`,
-  `NON_DB_FALLBACK_DATABASE_URL`, `*_ENV_VAR`), across `runtime/settings.py`, `dr_engine`, the CLI deploy
-  producer, `start.sh`/`predeploy.sh`, generator env templates and CI. (b) `QUICKSCALE_BACKUPS_*` →
+  **Scope:** ENV rules 1–4, no fallback reads. (a) ✓ delivered: core/CLI/deploy `QUICKSCALE_*` and
+  `RUNTIME_*` names, matching constants and CI references renamed to `QS_*`, with the per-environment
+  Railway re-set list in `docs/deployment/railway.md` and a new contract adoption step. (b) `QUICKSCALE_BACKUPS_*` →
   `QS_BACKUPS_*`; `QS_BACKUP_DATABASE_URL` and `QUICKSCALE_BACKUP_DATABASE_URL` merge into
   `QS_BACKUPS_DB_URL` with a fail-hard read; `_SNAPSHOT_DATABASE_DIRECTORY_NAME`. (c) the conventions
   checker enforces rules 1–4 with `DATABASE_URL` as the only exception, rejects a `_QS_` read in
   shipped `src/` and a `QS_` read in tooling, plus accept/reject controls.
   **Files:** as listed per slice; their tests and docs.
-  **Acceptance:** (a) ships a per-environment list of Railway variables to re-set; generated
-  deploy posture and fresh generate+boot pass. (b) backups integration and a restore drill pass.
+  **Acceptance:** (a) ✓ per-environment Railway re-set list shipped; generated deploy posture and
+  fresh generate+boot pass. (b) backups integration and a restore drill pass.
   (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only
   `DATABASE_URL` and history docs; `make check QUIET=1` passes; vintage gate assessed with adoption steps.
   **Dependencies:** (c) after SA373.

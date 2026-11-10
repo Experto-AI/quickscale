@@ -109,7 +109,7 @@ def _seed_form(project_path: Path, project_name: str) -> None:
         env=build_isolated_poetry_env(
             {
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.test_smoke",
-                "QUICKSCALE_ALLOW_BYPASSRLS": "1",
+                "QS_ALLOW_BYPASSRLS": "1",
             }
         ),
     )
@@ -206,7 +206,7 @@ def test_untouched_optional_fields_submit_from_the_browser(
     )
 
     vendor_environment = {
-        "QUICKSCALE_ALLOW_BYPASSRLS": "1",
+        "QS_ALLOW_BYPASSRLS": "1",
         "POSTHOG_API_KEY": "ph_test_blank_optional",
         "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
     }

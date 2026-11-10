@@ -23,7 +23,7 @@ _VERSION_PATTERN = re.compile(r"(\d+(?:\.\d+)*)")
 _STORAGE_CLOUD_BACKENDS = frozenset({"r2", "s3"})
 _STORAGE_CLOUD_DEPENDENCIES = frozenset({"boto3", "django-storages"})
 _STORAGE_CLOUD_EXTRA = "cloud"
-_LOCAL_WHEELHOUSE_ENV = "QUICKSCALE_LOCAL_WHEELHOUSE"
+_LOCAL_WHEELHOUSE_ENV = "QS_LOCAL_WHEELHOUSE"
 _LOCAL_WHEEL_DISTRIBUTIONS = frozenset({"quickscale-core"})
 # Wheelhouse staged next to a locally installed CLI (scripts/install_global.sh).
 # A local (unpublished) build must resolve its own quickscale-core from these
@@ -180,7 +180,7 @@ def _should_skip_manifest_dependency(
 def _resolve_wheelhouse_dir() -> Path | None:
     """Return the wheelhouse to resolve QuickScale distributions from, if any.
 
-    ``QUICKSCALE_LOCAL_WHEELHOUSE`` wins when set (installed-wheel acceptance
+    ``QS_LOCAL_WHEELHOUSE`` wins when set (installed-wheel acceptance
     runs).  Otherwise a wheelhouse staged beside the running CLI install is
     used, so a locally installed build resolves its own unpublished wheels
     instead of pinning a PyPI version that does not exist.

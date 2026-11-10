@@ -58,31 +58,31 @@ Python functions and classes have no `qs` prefix. The package path already names
 
 `QS_APP_PREFIX` in orgs' `tenancy.py` did not match a whole-word search, so it is part of a longer identifier and not an env read. Confirm this when writing the detector.
 
-So `QS_SKIP_POETRY_LOCK` is the only `QS_` env read found in shipped source. The search covered direct `os.environ` and `os.getenv` forms.
+After SA372(a) the core, CLI and deploy reads in the next section use `QS_*`; `QS_SKIP_POETRY_LOCK` remains the generator's own product read.
 
-### Direct `QUICKSCALE_` env reads in shipped source
+### Direct `QS_` env reads in shipped source
 
-`QUICKSCALE_ALLOW_BYPASSRLS`, `QUICKSCALE_NON_DB_COMMAND`, `QUICKSCALE_PRIVILEGED_COMMAND` (generated production settings), `QUICKSCALE_DEBUG` (CLI), `QUICKSCALE_ENVIRONMENT` and `QUICKSCALE_BACKUPS_ALLOW_RESTORE` (`dr_engine`), `QUICKSCALE_SIMULATE_MISSING_DEPS` (generated `manage.py`).
+`QS_ALLOW_BYPASSRLS`, `QS_NON_DB_COMMAND`, `QS_PRIVILEGED_COMMAND` (generated production settings), `QS_DEBUG` (CLI), `QS_ENVIRONMENT`, `QS_RUNTIME_DB_URL` and `QUICKSCALE_BACKUPS_ALLOW_RESTORE` (`dr_engine`), and `QS_SIMULATE_MISSING_DEPS` (generated `manage.py`).
 
-`QUICKSCALE_BACKUP_DATABASE_URL` is also read by `dr_engine/_connection.py`, through a constant.
+`QUICKSCALE_BACKUP_DATABASE_URL` is also read by `dr_engine/_connection.py`, through a constant, until its own slice renames it.
 
 ## Gaps
 
-### G1. No documented boundary between `QUICKSCALE_` and `QS_` (medium)
+### G1. No documented boundary between `QUICKSCALE_` and `QS_` (resolved)
 
-Usage looks like: `QUICKSCALE_*` is the product surface and `QS_*` is repo tooling. No doc states this. `QS_SKIP_POETRY_LOCK` is the one real exception, and it sits next to `QUICKSCALE_SKIP_MODULE_CHECKS` and `QUICKSCALE_SKIP_DEPENDENCY_CHECKS`.
+The boundary is now documented and enforced: the product uses `QS_*`, repo tooling uses `_QS_*` or no env var, and SA372(a) moved the core, CLI and deploy names.
 
-### G2. No closed list of core and CLI names (medium)
+### G2. No closed list of core and CLI names (resolved)
 
-Rule 33 names only `QUICKSCALE_ALLOW_BYPASSRLS` and `QUICKSCALE_PRIVILEGED_COMMAND` as core-owned. The names above show that the real set is larger.
+SA372(a) declares the core, CLI and deploy names in `project_contract.yml`; the conventions checker enforces the naming rules once SA372(c) lands.
 
 ### G3. `QUICKSCALE_BACKUP_DATABASE_URL` near-collision (medium)
 
 It differs by one letter from the `QUICKSCALE_BACKUPS_*` family. It is an optional dedicated backup role, so a misspelling would silently fall through to `DATABASE_URL` and still work under different credentials. It appears in 11 tracked files.
 
-### G4. Unprefixed QuickScale-defined variables (medium)
+### G4. Unprefixed QuickScale-defined variables (resolved)
 
-`RUNTIME_DATABASE_URL`, `RUNTIME_DB_ROLE`, and `RUNTIME_DB_PASSWORD`. The CLI's `_deploy_service_config.py` generates them at deploy time and reuses existing values on re-deploy, so they live in deployed environments. They appear in 60 tracked files. A rename needs a migration for existing deployments, and rule 6 forbids a fallback read.
+SA372(a) renames `RUNTIME_DATABASE_URL`, `RUNTIME_DB_ROLE` and `RUNTIME_DB_PASSWORD` to `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE` and `QS_RUNTIME_DB_PASSWORD`. The CLI's `_deploy_service_config.py` writes the new names and reuses existing values on re-deploy; every deployed environment re-sets them from the per-environment list in `docs/deployment/railway.md`, and rule 6 forbids a fallback read.
 
 ### G5. CSS classes are not a listed namespace (low to medium)
 
@@ -154,7 +154,7 @@ module labels in 288 files; 12 app labels.
 | Surface | Today | After |
 |---|---|---|
 | Env vars and settings | `QUICKSCALE_BLOG_API_RATE_LIMIT` | `QS_BLOG_API_RATE_LIMIT` |
-| Core env vars | `QUICKSCALE_ALLOW_BYPASSRLS` | `QS_ALLOW_BYPASSRLS` |
+| Core env vars | `QS_ALLOW_BYPASSRLS` | `QS_ALLOW_BYPASSRLS` |
 | Repo tooling env vars (before N10, `QS_*`) | `QS_E2E_*`, `QS_JOBS` | `_QS_*` or no env var (see Tooling below) |
 | Database tables | `quickscale_blog_post` | `qs_blog_post` (follows the label) |
 | Index names | `qs_blog_post_slug_idx` | unchanged |

@@ -36,7 +36,7 @@ def test_start_sh_logs_env_status_without_values() -> None:
     assert "env | grep" not in output
     assert (
         "critical_vars=(DATABASE_URL SECRET_KEY DEBUG DJANGO_SETTINGS_MODULE "
-        "ALLOWED_HOSTS PORT RUNTIME_DATABASE_URL)" in output
+        "ALLOWED_HOSTS PORT QS_RUNTIME_DB_URL)" in output
     )
     assert 'echo "${var_name}: set"' in output
     assert 'echo "${var_name}: MISSING"' in output
@@ -57,7 +57,7 @@ def test_start_sh_never_runs_schema_work() -> None:
 
     assert "python manage.py migrate" not in output
     assert "python manage.py createcachetable" not in output
-    assert "QUICKSCALE_PRIVILEGED_COMMAND" not in output
+    assert "QS_PRIVILEGED_COMMAND" not in output
     assert "predeploy.sh" in output
 
 
@@ -78,13 +78,13 @@ def test_predeploy_runs_createcachetable_after_migrate() -> None:
         for line in output.splitlines()
         if "python manage.py createcachetable" in line
     )
-    assert "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
-    assert 'RUNTIME_DATABASE_URL=""' in createcachetable_line
+    assert "QS_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
+    assert 'QS_RUNTIME_DB_URL=""' in createcachetable_line
 
     migrate_line = next(
         line for line in output.splitlines() if "python manage.py migrate" in line
     )
-    assert "QUICKSCALE_PRIVILEGED_COMMAND=migrate" in migrate_line
+    assert "QS_PRIVILEGED_COMMAND=migrate" in migrate_line
 
 
 def test_predeploy_createcachetable_conditional_on_redis() -> None:
@@ -105,5 +105,5 @@ def test_predeploy_createcachetable_sets_privileged_command() -> None:
         for line in output.splitlines()
         if "python manage.py createcachetable" in line
     )
-    assert "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
-    assert 'RUNTIME_DATABASE_URL=""' in createcachetable_line
+    assert "QS_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
+    assert 'QS_RUNTIME_DB_URL=""' in createcachetable_line

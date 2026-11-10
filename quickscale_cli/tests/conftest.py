@@ -113,11 +113,11 @@ def local_core_wheelhouse_env(
 ) -> Path:
     """Point the CLI's wheelhouse resolution at the local core wheel.
 
-    Apply-side dependency sync reads ``QUICKSCALE_LOCAL_WHEELHOUSE`` and pins
+    Apply-side dependency sync reads ``QS_LOCAL_WHEELHOUSE`` and pins
     the generated project to the matching wheel, exactly as a locally installed
     CLI does for an unpublished development version.
     """
-    monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(local_core_wheelhouse))
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(local_core_wheelhouse))
     return local_core_wheelhouse
 
 
@@ -228,7 +228,7 @@ def mock_dependencies(monkeypatch):
     """Mock system dependency checks to always pass in tests."""
     from quickscale_cli.utils.dependency_utils import DependencyStatus
 
-    monkeypatch.setenv("QUICKSCALE_SKIP_DEPENDENCY_CHECKS", "1")
+    monkeypatch.setenv("QS_SKIP_DEPENDENCY_CHECKS", "1")
 
     mock_deps = [
         DependencyStatus("Python", True, "3.14.0", True, "Runtime"),

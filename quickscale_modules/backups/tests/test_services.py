@@ -4083,7 +4083,7 @@ class TestBackupServiceUtilities:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """_get_source_environment returns the env var when set."""
-        monkeypatch.setenv("QUICKSCALE_ENVIRONMENT", "production")
+        monkeypatch.setenv("QS_ENVIRONMENT", "production")
         result = backup_services._get_source_environment()
         assert result == "production"
 

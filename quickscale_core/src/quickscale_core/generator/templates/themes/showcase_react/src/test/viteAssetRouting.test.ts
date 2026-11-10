@@ -92,9 +92,9 @@ async function readOptionalFile(filePath: string): Promise<Buffer | undefined> {
 
 function withFrontendOrigin(environment: Buffer | undefined, origin: string): string {
   const text = environment?.toString('utf8') ?? ''
-  const assignment = `QUICKSCALE_FRONTEND_ORIGIN=${origin}`
-  if (/^QUICKSCALE_FRONTEND_ORIGIN=.*$/m.test(text)) {
-    return text.replace(/^QUICKSCALE_FRONTEND_ORIGIN=.*$/m, assignment)
+  const assignment = `QS_FRONTEND_ORIGIN=${origin}`
+  if (/^QS_FRONTEND_ORIGIN=.*$/m.test(text)) {
+    return text.replace(/^QS_FRONTEND_ORIGIN=.*$/m, assignment)
   }
   const separator = text && !text.endsWith('\n') ? '\n' : ''
   return `${text}${separator}${assignment}\n`
@@ -102,27 +102,27 @@ function withFrontendOrigin(environment: Buffer | undefined, origin: string): st
 
 describe('Vite asset routing', () => {
   let server: ViteDevServer | undefined
-  const originalFrontendOrigin = process.env.QUICKSCALE_FRONTEND_ORIGIN
-  const originalFrontendHostPort = process.env.QUICKSCALE_FRONTEND_HOST_PORT
+  const originalFrontendOrigin = process.env.QS_FRONTEND_ORIGIN
+  const originalFrontendHostPort = process.env.QS_FRONTEND_HOST_PORT
 
   afterEach(async () => {
     await server?.close()
     server = undefined
     if (originalFrontendOrigin === undefined) {
-      delete process.env.QUICKSCALE_FRONTEND_ORIGIN
+      delete process.env.QS_FRONTEND_ORIGIN
     } else {
-      process.env.QUICKSCALE_FRONTEND_ORIGIN = originalFrontendOrigin
+      process.env.QS_FRONTEND_ORIGIN = originalFrontendOrigin
     }
     if (originalFrontendHostPort === undefined) {
-      delete process.env.QUICKSCALE_FRONTEND_HOST_PORT
+      delete process.env.QS_FRONTEND_HOST_PORT
     } else {
-      process.env.QUICKSCALE_FRONTEND_HOST_PORT = originalFrontendHostPort
+      process.env.QS_FRONTEND_HOST_PORT = originalFrontendHostPort
     }
   })
 
   it('enforces the derived default Host for HTTP and WebSocket requests', async () => {
-    delete process.env.QUICKSCALE_FRONTEND_ORIGIN
-    delete process.env.QUICKSCALE_FRONTEND_HOST_PORT
+    delete process.env.QS_FRONTEND_ORIGIN
+    delete process.env.QS_FRONTEND_HOST_PORT
     server = await createServer({
       configFile: path.resolve('vite.config.ts'),
       logLevel: 'silent',
@@ -183,8 +183,8 @@ describe('Vite asset routing', () => {
   })
 
   it('derives the exact Host from a remapped browser-facing port', async () => {
-    delete process.env.QUICKSCALE_FRONTEND_ORIGIN
-    process.env.QUICKSCALE_FRONTEND_HOST_PORT = '45173'
+    delete process.env.QS_FRONTEND_ORIGIN
+    process.env.QS_FRONTEND_HOST_PORT = '45173'
     server = await createServer({
       configFile: path.resolve('vite.config.ts'),
       logLevel: 'silent',
@@ -208,12 +208,12 @@ describe('Vite asset routing', () => {
     ['is absent', undefined],
     [
       'already has a nonblank origin',
-      'KEEP_ME=yes\nQUICKSCALE_FRONTEND_ORIGIN=https://old.example.test\n',
+      'KEEP_ME=yes\nQS_FRONTEND_ORIGIN=https://old.example.test\n',
     ],
   ] as const)(
     'loads the exact browser-visible hostname when the root environment %s',
     async (_description, initialRootEnvironment) => {
-      delete process.env.QUICKSCALE_FRONTEND_ORIGIN
+      delete process.env.QS_FRONTEND_ORIGIN
       const isolatedProjectRoot = await mkdtemp(
         path.join(tmpdir(), 'quickscale-vite-root-environment-'),
       )
@@ -232,7 +232,7 @@ describe('Vite asset routing', () => {
         await writeFile(rootEnvironmentPath, configuredRootEnvironment)
 
         const loadedRootEnvironment = loadEnv('development', isolatedProjectRoot, '')
-        process.env.QUICKSCALE_FRONTEND_ORIGIN = loadedRootEnvironment.QUICKSCALE_FRONTEND_ORIGIN
+        process.env.QS_FRONTEND_ORIGIN = loadedRootEnvironment.QS_FRONTEND_ORIGIN
         const viteConfigSource = await readFile(path.resolve('vite.config.ts'), 'utf8')
         expect(viteConfigSource).toContain("loadEnv(mode, path.resolve(__dirname, '..'), '')")
 
@@ -310,7 +310,7 @@ describe('Vite asset routing', () => {
     ['an optional trailing slash', 'https://vite.example.test/', 'vite.example.test'],
     ['a canonical IPv4 address and port', 'http://127.0.0.1:45173', '127.0.0.1:45173'],
   ])('accepts %s', async (_description, configuredOrigin, configuredHost) => {
-    process.env.QUICKSCALE_FRONTEND_ORIGIN = configuredOrigin
+    process.env.QS_FRONTEND_ORIGIN = configuredOrigin
     server = await createServer({
       configFile: path.resolve('vite.config.ts'),
       logLevel: 'silent',
@@ -343,14 +343,14 @@ describe('Vite asset routing', () => {
     'http://é.example',
     'http://exa mple.test',
   ])('rejects a non-canonical root environment origin %s', async (configuredOrigin) => {
-    process.env.QUICKSCALE_FRONTEND_ORIGIN = configuredOrigin
+    process.env.QS_FRONTEND_ORIGIN = configuredOrigin
 
     await expect(
       createServer({
         configFile: path.resolve('vite.config.ts'),
         logLevel: 'silent',
       }),
-    ).rejects.toThrow('QUICKSCALE_FRONTEND_ORIGIN must be an HTTP(S) origin')
+    ).rejects.toThrow('QS_FRONTEND_ORIGIN must be an HTTP(S) origin')
   })
 
   it.each([
@@ -362,15 +362,15 @@ describe('Vite asset routing', () => {
     '999999999999999999999999999999999999',
     'not-a-port',
   ])('rejects an invalid browser-facing host port %s', async (configuredPort) => {
-    delete process.env.QUICKSCALE_FRONTEND_ORIGIN
-    process.env.QUICKSCALE_FRONTEND_HOST_PORT = configuredPort
+    delete process.env.QS_FRONTEND_ORIGIN
+    process.env.QS_FRONTEND_HOST_PORT = configuredPort
 
     await expect(
       createServer({
         configFile: path.resolve('vite.config.ts'),
         logLevel: 'silent',
       }),
-    ).rejects.toThrow('QUICKSCALE_FRONTEND_HOST_PORT must be between 1 and 65535')
+    ).rejects.toThrow('QS_FRONTEND_HOST_PORT must be between 1 and 65535')
   })
 
   it('fails explicitly when its configured port is occupied', async () => {

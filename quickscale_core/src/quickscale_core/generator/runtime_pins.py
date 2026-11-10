@@ -48,4 +48,4 @@ def _core_lockstep_pin(version: str) -> str:
     return f">={major}.{minor}.0,<{major}.{int(minor) + 1}.0"
 
 
-QUICKSCALE_CORE_PIN: str = _core_lockstep_pin(CORE_VERSION)
+QS_CORE_PIN: str = _core_lockstep_pin(CORE_VERSION)

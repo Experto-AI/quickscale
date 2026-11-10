@@ -53,7 +53,7 @@ from quickscale_cli.utils._dependency_write import (
     _update_dependency_entries,
 )
 from quickscale_core.module_wiring import collect_throttle_scopes, collect_wiring
-from quickscale_core.generator.runtime_pins import QUICKSCALE_CORE_PIN
+from quickscale_core.generator.runtime_pins import QS_CORE_PIN
 
 
 def _build_specs(
@@ -446,7 +446,7 @@ class TestUnpublishedCoreWheelhouseRegression:
 
     def test_sync_pins_published_range_without_wheelhouse(self, tmp_path, monkeypatch):
         """Without any wheelhouse the canonical lockstep pin is used."""
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         monkeypatch.setattr(
             "sys.prefix",
             str(tmp_path / "no-wheelhouse"),
@@ -457,7 +457,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         sync_project_module_dependencies(project, {"backups": {}})
 
         assert (
-            f'quickscale-core = "{QUICKSCALE_CORE_PIN}"'
+            f'quickscale-core = "{QS_CORE_PIN}"'
             in (project / "pyproject.toml").read_text()
         )
 
@@ -465,7 +465,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         self, tmp_path, monkeypatch
     ):
         """A wheelhouse at sys.prefix/quickscale_wheels replaces the PyPI pin."""
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         install_prefix = tmp_path / "install-venv"
         wheelhouse = install_prefix / "quickscale_wheels"
         wheelhouse.mkdir(parents=True)
@@ -485,7 +485,7 @@ class TestUnpublishedCoreWheelhouseRegression:
             project / "modules" / "backups" / "pyproject.toml"
         ).read_text()
 
-        assert f'quickscale-core = "{QUICKSCALE_CORE_PIN}"' not in project_pyproject
+        assert f'quickscale-core = "{QS_CORE_PIN}"' not in project_pyproject
         assert "quickscale_core-0.87.0-py3-none-any.whl" in project_pyproject
         assert "quickscale_core-0.87.0-py3-none-any.whl" in module_pyproject
         assert (
@@ -498,7 +498,7 @@ class TestUnpublishedCoreWheelhouseRegression:
     def test_env_wheelhouse_still_wins_over_install_wheelhouse(
         self, tmp_path, monkeypatch
     ):
-        """QUICKSCALE_LOCAL_WHEELHOUSE keeps priority for acceptance runs."""
+        """QS_LOCAL_WHEELHOUSE keeps priority for acceptance runs."""
         install_prefix = tmp_path / "install-venv"
         install_wheelhouse = install_prefix / "quickscale_wheels"
         install_wheelhouse.mkdir(parents=True)
@@ -509,7 +509,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         env_wheelhouse.mkdir()
         (env_wheelhouse / "quickscale_core-0.87.1-py3-none-any.whl").write_bytes(b"new")
 
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(env_wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(env_wheelhouse))
         monkeypatch.setattr(
             "sys.prefix",
             str(install_prefix),
@@ -532,7 +532,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse.mkdir()
         wheel_name = "QUICKSCALE_CORE-0.87.1-1-py3-none-any.whl"
         (wheelhouse / wheel_name).write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         self._write_backups(project)
@@ -550,7 +550,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse.mkdir()
         wheel_name = "quickscale_core-0.87.1-py3-none-any.whl"
         (wheelhouse / wheel_name).write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         _write_module_package(
@@ -599,7 +599,7 @@ class TestUnpublishedCoreWheelhouseRegression:
             if wheelhouse_value == "absolute-missing"
             else wheelhouse_value
         )
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", explicit_value)
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", explicit_value)
         project = _make_project(tmp_path)
         _write_module_package(
             project,
@@ -618,7 +618,7 @@ class TestUnpublishedCoreWheelhouseRegression:
 
         with pytest.raises(
             DependencySyncError,
-            match=r"QUICKSCALE_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
+            match=r"QS_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
         ):
             sync_project_module_dependencies(project, {"auth": {}})
 
@@ -630,7 +630,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse.mkdir()
         wheel_name = "quickscale_core-0.87.1-py3-none-any.whl"
         (wheelhouse / wheel_name).write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
         project = _make_project(tmp_path)
         self._write_backups(project)
 
@@ -648,7 +648,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         """A valid override does not replace public auth dependency specs."""
         wheelhouse = tmp_path / "acceptance-wheels"
         wheelhouse.mkdir()
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
         project = _make_project(tmp_path)
         _write_module_package(
             project,
@@ -674,7 +674,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         self, tmp_path, monkeypatch
     ):
         """The intentional empty-selection no-op remains unchanged."""
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", "")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", "")
 
         result = sync_project_module_dependencies(tmp_path, {})
 
@@ -682,13 +682,13 @@ class TestUnpublishedCoreWheelhouseRegression:
 
     def test_empty_explicit_wheelhouse_is_rejected(self, tmp_path, monkeypatch):
         """A set-but-empty override is invalid rather than an implicit fallback."""
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", "")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", "")
         project = _make_project(tmp_path)
         self._write_backups(project)
 
         with pytest.raises(
             DependencySyncError,
-            match=r"QUICKSCALE_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
+            match=r"QS_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
         ):
             sync_project_module_dependencies(project, {"backups": {}})
 
@@ -699,7 +699,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse = tmp_path / "acceptance-wheels"
         wheelhouse.mkdir()
         (wheelhouse / "unrelated-1.0.0-py3-none-any.whl").write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         self._write_backups(project)
@@ -707,7 +707,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         with pytest.raises(
             DependencySyncError,
             match=(
-                r"QUICKSCALE_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
+                r"QS_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
                 r"quickscale_core-\*\.whl.*unrelated-1\.0\.0"
             ),
         ):
@@ -720,7 +720,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse = tmp_path / "acceptance-wheels"
         wheelhouse.mkdir()
         (wheelhouse / "unrelated-0.86.0-py3-none-any.whl").write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         _write_module_package(
@@ -739,7 +739,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         with pytest.raises(
             DependencySyncError,
             match=(
-                r"QUICKSCALE_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
+                r"QS_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
                 r"quickscale_core-\*\.whl.*unrelated-0\.86\.0"
             ),
         ):
@@ -2301,7 +2301,7 @@ class TestRepinExistingMode:
     ):
         """A patch-release floor survives root sync and path repair."""
         monkeypatch.setattr(_dependency_write, "CORE_VERSION", "0.89.1")
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         monkeypatch.setattr("sys.prefix", str(tmp_path / "no-wheelhouse"))
         project = _make_project(tmp_path)
         _write_module_package(
@@ -2596,7 +2596,7 @@ class TestFacadePatchTargets:
         self, tmp_path, monkeypatch
     ) -> None:
         """Patching the shared sys prefix reaches wheelhouse resolution."""
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         (tmp_path / "quickscale_wheels").mkdir()
         with patch("sys.prefix", str(tmp_path)):
             resolved = _dependency_io._resolve_wheelhouse_dir()
@@ -2633,10 +2633,10 @@ class TestFacadePatchTargets:
         with patch.object(
             _dependency_write,
             "_published_path_dependency_spec",
-            return_value=QUICKSCALE_CORE_PIN,
+            return_value=QS_CORE_PIN,
         ) as spec_helper:
             _dependency_write._patch_module_path_dependencies(tmp_path, {"auth": {}})
 
         spec_helper.assert_called_once_with("quickscale-core")
         updated = (module_dir / "pyproject.toml").read_text()
-        assert f'quickscale-core = "{QUICKSCALE_CORE_PIN}"' in updated
+        assert f'quickscale-core = "{QS_CORE_PIN}"' in updated

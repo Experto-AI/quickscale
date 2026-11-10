@@ -188,10 +188,10 @@ Run migrations through the privileged one-shot command; orgs refuses a superuser
 database connection otherwise:
 
 ```bash
-QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate
 ```
 
-Serve under a restricted role (NOSUPERUSER, NOBYPASSRLS). The `QUICKSCALE_ALLOW_BYPASSRLS=1`
+Serve under a restricted role (NOSUPERUSER, NOBYPASSRLS). The `QS_ALLOW_BYPASSRLS=1`
 opt-in is for non-serving single-tenant development and tests, never serving; see the
 [Launcher One-Shot Command-Env Contract](../../docs/technical/decisions.md#launcher-one-shot-command-env-contract).
 

@@ -107,7 +107,7 @@ def _db(engine: str = "django.db.backends.sqlite3") -> SimpleNamespace:
 
 class TestMetadataOrchestration:
     def test_release_metadata_is_deterministic_and_provenanced(self) -> None:
-        fake_settings = SimpleNamespace(QUICKSCALE_APP_VERSION="2.4.0")
+        fake_settings = SimpleNamespace(QS_APP_VERSION="2.4.0")
         with (
             patch("django.conf.settings", fake_settings),
             patch("django.get_version", return_value="5.2"),
@@ -177,9 +177,7 @@ class TestMetadataOrchestration:
                 "quickscale_core.dr_engine._metadata._get_database_server_version",
                 return_value="3.45",
             ),
-            patch(
-                "django.conf.settings", SimpleNamespace(QUICKSCALE_APP_VERSION="dev")
-            ),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
         ):
             result = _metadata._build_backup_metadata(
                 created_at=_NOW,
@@ -735,9 +733,7 @@ class TestCaptureResumeOrchestration:
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 side_effect=BackupConfigurationError("hash unavailable"),
             ),
-            patch(
-                "django.conf.settings", SimpleNamespace(QUICKSCALE_APP_VERSION="dev")
-            ),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
             patch(
                 "quickscale_core.dr_engine.persistence.create_snapshot",
                 return_value=snapshot,

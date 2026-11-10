@@ -31,7 +31,7 @@ class TestFacadePublicSurface:
             "JsonFormatter",
             "KNOWN_NON_DB_COMMANDS",
             "KNOWN_PRIVILEGED_COMMANDS",
-            "NON_DB_FALLBACK_DATABASE_URL",
+            "NON_DB_FALLBACK_DB_URL",
             "compose_rest_framework",
             "correlation_id_var",
             "num_proxies_for",
@@ -477,7 +477,7 @@ class TestRuntimeDatabaseSelection:
                 database_url=None,
                 non_db_command="collectstatic",
             )
-            == facade.NON_DB_FALLBACK_DATABASE_URL
+            == facade.NON_DB_FALLBACK_DB_URL
         )
 
     def test_runtime_url_is_selected_for_serving(self) -> None:
@@ -492,7 +492,7 @@ class TestRuntimeDatabaseSelection:
     def test_bypass_flag_is_refused_while_serving(self) -> None:
         with pytest.raises(
             ValueError,
-            match="QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving",
+            match="QS_ALLOW_BYPASSRLS=1 is not allowed while serving",
         ):
             facade.resolve_runtime_database_url(
                 runtime_database_url="",
@@ -503,7 +503,7 @@ class TestRuntimeDatabaseSelection:
     def test_bypass_flag_is_refused_even_with_a_runtime_url(self) -> None:
         with pytest.raises(
             ValueError,
-            match="QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving",
+            match="QS_ALLOW_BYPASSRLS=1 is not allowed while serving",
         ):
             facade.resolve_runtime_database_url(
                 runtime_database_url="postgresql://runtime:secret@db:5432/app",
@@ -523,7 +523,7 @@ class TestRuntimeDatabaseSelection:
         )
 
     def test_runtime_serving_fails_closed_without_runtime_url(self) -> None:
-        with pytest.raises(ValueError, match="RUNTIME_DATABASE_URL is required"):
+        with pytest.raises(ValueError, match="QS_RUNTIME_DB_URL is required"):
             facade.resolve_runtime_database_url(
                 runtime_database_url=None,
                 database_url="postgresql://super:secret@db:5432/app",
@@ -541,8 +541,8 @@ class TestRuntimeDatabaseSelection:
     @pytest.mark.parametrize(
         ("privileged_command", "non_db_command", "expected"),
         [
-            ("dropdb", "", "Unknown QUICKSCALE_PRIVILEGED_COMMAND"),
-            ("", "shell", "Unknown QUICKSCALE_NON_DB_COMMAND"),
+            ("dropdb", "", "Unknown QS_PRIVILEGED_COMMAND"),
+            ("", "shell", "Unknown QS_NON_DB_COMMAND"),
         ],
     )
     def test_unknown_commands_fail_closed(

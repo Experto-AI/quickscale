@@ -638,15 +638,13 @@ class TestFullE2EWorkflow:
 
         config = json.loads(result.stdout)
         services = config["services"]
-        expected_scope = os.environ.get("QUICKSCALE_RESOURCE_PREFIX", project_name)
+        expected_scope = os.environ.get("QS_RESOURCE_PREFIX", project_name)
         assert services["backend"]["image"] == "quickscale-backend:docker_test"
         assert (
-            services["backend"]["build"]["args"]["QUICKSCALE_BACKEND_IMAGE_DIGEST"]
+            services["backend"]["build"]["args"]["QS_BACKEND_IMAGE_DIGEST"]
             == "direct-compose"
         )
-        assert (
-            services["backend"]["build"]["args"]["QUICKSCALE_IMAGE_CONTRACT"] == "sa142"
-        )
+        assert services["backend"]["build"]["args"]["QS_IMAGE_CONTRACT"] == "sa142"
         for service_name in ("db", "frontend", "backend"):
             labels = services[service_name]["labels"]
             assert labels["com.quickscale.owner"] == "quickscale"
@@ -669,11 +667,11 @@ class TestFullE2EWorkflow:
 
         injected_env = {
             **os.environ,
-            "QUICKSCALE_BACKEND_IMAGE": "quickscale-backend:sha256-bound",
-            "QUICKSCALE_BACKEND_IMAGE_DIGEST": "bound-digest",
-            "QUICKSCALE_FRONTEND_HOST_PORT": "45173",
-            "QUICKSCALE_FRONTEND_ORIGIN": "https://vite.example.test",
-            "QUICKSCALE_RESOURCE_PREFIX": "run-bound",
+            "QS_BACKEND_IMAGE": "quickscale-backend:sha256-bound",
+            "QS_BACKEND_IMAGE_DIGEST": "bound-digest",
+            "QS_FRONTEND_HOST_PORT": "45173",
+            "QS_FRONTEND_ORIGIN": "https://vite.example.test",
+            "QS_RESOURCE_PREFIX": "run-bound",
         }
         injected = subprocess.run(
             [*get_docker_compose_command(), "config", "--format", "json"],
@@ -691,9 +689,7 @@ class TestFullE2EWorkflow:
             injected_services["backend"]["image"] == "quickscale-backend:sha256-bound"
         )
         assert (
-            injected_services["backend"]["build"]["args"][
-                "QUICKSCALE_BACKEND_IMAGE_DIGEST"
-            ]
+            injected_services["backend"]["build"]["args"]["QS_BACKEND_IMAGE_DIGEST"]
             == "bound-digest"
         )
         assert injected_services["backend"]["container_name"] == "run-bound_backend"
@@ -706,7 +702,7 @@ class TestFullE2EWorkflow:
             for port in injected_services["frontend"]["ports"]
         )
         assert (
-            injected_services["backend"]["environment"]["QUICKSCALE_FRONTEND_ORIGIN"]
+            injected_services["backend"]["environment"]["QS_FRONTEND_ORIGIN"]
             == "https://vite.example.test"
         )
 
@@ -1096,7 +1092,7 @@ class TestFullE2EWorkflow:
             env=build_isolated_poetry_env(
                 {
                     "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.test_e2e",
-                    "QUICKSCALE_ALLOW_BYPASSRLS": "1",
+                    "QS_ALLOW_BYPASSRLS": "1",
                     "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
                         "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                     ),
@@ -1126,7 +1122,7 @@ class TestFullE2EWorkflow:
             env=build_isolated_poetry_env(
                 {
                     "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.test_e2e",
-                    "QUICKSCALE_ALLOW_BYPASSRLS": "1",
+                    "QS_ALLOW_BYPASSRLS": "1",
                     "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
                         "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                     ),
@@ -2238,13 +2234,13 @@ class TestModuleEmbedE2E(TestFullE2EWorkflow):
         self._configure_test_database(project_path, project_name, postgres_url)
         # The generated-project test PostgreSQL role is a bootstrap superuser
         # with BYPASSRLS, so ``quickscale_modules_orgs.checks.check_rls_role()``
-        # aborts unless QUICKSCALE_ALLOW_BYPASSRLS is set. Pass the escape-hatch
+        # aborts unless QS_ALLOW_BYPASSRLS is set. Pass the escape-hatch
         # env var to both the migration and dev-server subprocesses, scoped
         # per-call so no ambient env leakage occurs.
         self._run_migrations(
             project_path,
             env_overrides={
-                "QUICKSCALE_ALLOW_BYPASSRLS": "1",
+                "QS_ALLOW_BYPASSRLS": "1",
                 "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
                     "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                 ),
@@ -2256,7 +2252,7 @@ class TestModuleEmbedE2E(TestFullE2EWorkflow):
             project_path,
             port=server_port,
             env_overrides={
-                "QUICKSCALE_ALLOW_BYPASSRLS": "1",
+                "QS_ALLOW_BYPASSRLS": "1",
                 "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
                     "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                 ),
@@ -2352,10 +2348,10 @@ class TestDockerIntegration:
         env = {
             **os.environ,
             "COMPOSE_PROJECT_NAME": scope,
-            "QUICKSCALE_RESOURCE_PREFIX": scope,
+            "QS_RESOURCE_PREFIX": scope,
             "_QS_E2E_RESOURCE_SCOPE": scope,
             "PORT": str(port),
-            "QUICKSCALE_FRONTEND_HOST_PORT": str(frontend_port),
+            "QS_FRONTEND_HOST_PORT": str(frontend_port),
         }
 
         def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
@@ -2416,10 +2412,10 @@ class TestDockerIntegration:
         env = {
             **os.environ,
             "COMPOSE_PROJECT_NAME": scope,
-            "QUICKSCALE_RESOURCE_PREFIX": scope,
+            "QS_RESOURCE_PREFIX": scope,
             "_QS_E2E_RESOURCE_SCOPE": scope,
             "PORT": str(port),
-            "QUICKSCALE_FRONTEND_HOST_PORT": str(frontend_port),
+            "QS_FRONTEND_HOST_PORT": str(frontend_port),
         }
         up = subprocess.run(
             ["poetry", "run", "quickscale", "up"],

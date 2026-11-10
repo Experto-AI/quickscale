@@ -211,9 +211,9 @@ def _fake_environment(
     # the production entrypoint legitimately reuses the outer lease and the
     # fake PATH no longer exercises the unavailable-service boundary.
     for key in (
-        "QUICKSCALE_POSTGRES_LEASE",
-        "QUICKSCALE_POSTGRES_LEASE_TOKEN",
-        "QUICKSCALE_POSTGRES_LEASE_VALIDATED",
+        "_QS_POSTGRES_LEASE",
+        "_QS_POSTGRES_LEASE_TOKEN",
+        "_QS_POSTGRES_LEASE_VALIDATED",
         "PGHOST",
         "PGPORT",
         "_QS_CI_PARALLEL",

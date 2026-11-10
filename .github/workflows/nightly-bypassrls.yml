@@ -84,6 +84,6 @@ jobs:
 
     - name: Run BYPASSRLS-privileged tests (make test-bypassrls)
       env:
-        QUICKSCALE_ALLOW_BYPASSRLS: "1"
+        QS_ALLOW_BYPASSRLS: "1"
       run: |
         make test-bypassrls

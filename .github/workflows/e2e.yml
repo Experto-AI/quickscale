@@ -170,7 +170,7 @@ jobs:
         cd /tmp
         poetry -P $GITHUB_WORKSPACE run quickscale plan test_docker_project --yes
         cd /tmp/test_docker_project
-        QUICKSCALE_LOCAL_WHEELHOUSE=/tmp/qs_wheelhouse poetry -P $GITHUB_WORKSPACE run quickscale apply quickscale.yml --no-docker --yes
+        QS_LOCAL_WHEELHOUSE=/tmp/qs_wheelhouse poetry -P $GITHUB_WORKSPACE run quickscale apply quickscale.yml --no-docker --yes
 
     - name: Verify Dockerfile exists
       run: |

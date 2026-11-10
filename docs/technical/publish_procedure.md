@@ -279,7 +279,7 @@ quickscale --version    # expect X.Y.Z
 ```
 
 Without that staged wheelhouse every generated project pins a `quickscale-core` version PyPI does
-not have yet and `quickscale apply` fails at `poetry lock`. `QUICKSCALE_LOCAL_WHEELHOUSE` overrides
+not have yet and `quickscale apply` fails at `poetry lock`. `QS_LOCAL_WHEELHOUSE` overrides
 the location with an absolute directory.
 
 ```bash
@@ -339,8 +339,8 @@ quickscale deploy railway
 ```
 
 It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The
-deploy also provisions the restricted runtime database role: it sets `RUNTIME_DB_ROLE`,
-`RUNTIME_DB_PASSWORD`, and `RUNTIME_DATABASE_URL`. The generated `railway.json` runs
+deploy also provisions the restricted runtime database role: it sets `QS_RUNTIME_DB_ROLE`,
+`QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. The generated `railway.json` runs
 `./predeploy.sh` (migrations and the cache table) before the new deployment starts, and the
 generated `start.sh` creates or updates the role at boot
 ([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)).
@@ -349,7 +349,7 @@ There is no manual database step.
 The verification deployment must also satisfy the production media contract: a project whose
 `storage` module still uses its default `local` backend refuses to serve, because container-local
 media is lost on redeploy. Configure S3-compatible object storage for this deployment, or set
-`QUICKSCALE_ALLOW_LOCAL_MEDIA=1` on this test service only; a production service uses external
+`QS_ALLOW_LOCAL_MEDIA=1` on this test service only; a production service uses external
 storage and never sets that flag.
 
 The deploy's variable batch covers the core variables only. For a selection with vendor-backed
