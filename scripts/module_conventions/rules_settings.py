@@ -93,6 +93,7 @@ from scripts.module_conventions.core import (
     _required_modules,
     _service_module_bindings,
     _string_assignments,
+    module_setting_prefixes,
 )
 from scripts.module_conventions.core import (
     SETTING_NAME_EXCEPTIONS as SETTING_NAME_EXCEPTIONS,
@@ -204,11 +205,12 @@ def rule_1_settings_names(corpus: Corpus) -> list[str]:
     Rule 1: the setting family, the enabled switch, and env-var options.
 
     The statically checkable clauses: every module declares its enabled switch
-    as ``QUICKSCALE_<MODULE>_ENABLED`` (boolean); every first-party setting
-    carries the ``QUICKSCALE_<MODULE>_`` stem, the listed third-party
-    exceptions excepted; every standard suffix keeps its fixed type; an
-    ``_env_var`` option's default is an environment-variable name, and a
-    QuickScale-defined one carries the module stem (rule 35's projection).
+    as ``QUICKSCALE_<MODULE>_ENABLED`` (boolean) or its ``QS_<MODULE>_ENABLED``
+    target; every first-party setting carries one of the module's accepted
+    stems, the listed third-party exceptions excepted; every standard suffix
+    keeps its fixed type; an ``_env_var`` option's default is an
+    environment-variable name, and a QuickScale-defined one carries the module
+    stem (rule 35's projection).
 
     SA263 adds the credential-default clauses: a credential reference option's
     default is either the controlled vocabulary's vendor name or one of the
@@ -218,16 +220,16 @@ def rule_1_settings_names(corpus: Corpus) -> list[str]:
     violations: list[str] = []
     for module in corpus.modules:
         options = _settings_options(module)
-        prefix = f"QUICKSCALE_{module.name.upper()}_"
+        prefixes = module_setting_prefixes(module.name)
         approved = QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS.get(module.name, {})
         credential_options = _credential_reference_options(module)
-        violations.extend(_enabled_switch_violations(module.name, prefix, options))
+        violations.extend(_enabled_switch_violations(module.name, prefixes, options))
         for key, option in options.items():
             if not isinstance(key, str) or not isinstance(option, Mapping):
                 continue
             violations.extend(
                 _option_name_violations(
-                    module.name, key, option, prefix, approved, credential_options
+                    module.name, key, option, prefixes, approved, credential_options
                 )
             )
     return violations

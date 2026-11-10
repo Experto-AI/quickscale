@@ -65,17 +65,21 @@ Use this pattern only when you are intentionally maintaining shared code across 
 <a id="naming-import-matrix-summary"></a>
 ## 6. Naming & Import Matrix (Summary)
 
+Target names for the migration release ([naming-conventions.md](../planning/naming-conventions.md)).
+The current tree keeps the `quickscale_` module forms until each rename slice lands; the
+conformance check accepts both spellings until then.
+
 | Concern | Import Path | Django App Label |
 |---|---|---|
 | Core | `quickscale_core` | `quickscale_core` |
 | CLI | `quickscale_cli` | n/a |
-| UI kit | `quickscale_ui` | `quickscale_ui` |
-| Orgs Module | `quickscale_modules_orgs` | `quickscale_modules_orgs` |
-| Auth Module | `quickscale_modules.auth` | `quickscale_modules_auth` |
-| Listings Module | `quickscale_modules.listings` | `quickscale_modules_listings` |
-| Notifications Module | `quickscale_modules.notifications` | `quickscale_modules_notifications` |
-| Social Module | `quickscale_modules.social` | `quickscale_modules_social` |
-| Storage Module | `quickscale_modules.storage` | `quickscale_modules_storage` |
+| UI kit | `quickscale_ui` | `qs_ui` |
+| Orgs Module | `qs_orgs` | `qs_orgs` |
+| Auth Module | `qs_auth` | `qs_auth` |
+| Listings Module | `qs_listings` | `qs_listings` |
+| Notifications Module | `qs_notifications` | `qs_notifications` |
+| Social Module | `qs_social` | `qs_social` |
+| Storage Module | `qs_storage` | `qs_storage` |
 | React Starter | generated frontend assets | user-owned project code |
 | HTML Starter (removed) | generated Django templates (historical) | user-owned project code (existing projects) |
 

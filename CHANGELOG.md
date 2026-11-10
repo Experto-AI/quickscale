@@ -31,6 +31,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     through `@tailwindcss/vite` with `oklch()` design tokens mapped through CSS `@theme`, and a
     managed `@source` list emits utilities written in project and embedded-module templates; an
     existing project adopts the design-layer and token changes as a manual contract step.
+  - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
+    accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
+    so the naming migration lands one slice at a time without breaking a gate.
   - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update` and `remove` accept
     `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and
     upgrade automation run without keystrokes.

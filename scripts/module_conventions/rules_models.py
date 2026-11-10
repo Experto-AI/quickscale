@@ -66,6 +66,7 @@ from scripts.module_conventions.core import (
     Corpus,
     _call_func_name,
     _parse,
+    module_stems,
 )
 from scripts.module_conventions.core import (
     Module as Module,
@@ -152,7 +153,7 @@ def rule_13_tenant_models(corpus: Corpus) -> list[str]:
 def rule_14_model_basics(corpus: Corpus) -> list[str]:
     violations: list[str] = []
     for module in corpus.modules:
-        stem = f"quickscale_{module.name}"
+        stems = module_stems(module.name)
         for rel, text in module.files.items():
             if not rel.endswith(".py") or rel.startswith("migrations/"):
                 continue
@@ -164,7 +165,7 @@ def rule_14_model_basics(corpus: Corpus) -> list[str]:
         field_class_names = _file_field_class_names(module)
         violations.extend(_upload_extension_violations(module, tree, field_class_names))
         violations.extend(_choice_list_violations(module.name, tree))
-        violations.extend(_user_relation_violations(module.name, stem, tree))
+        violations.extend(_user_relation_violations(module.name, stems, tree))
         violations.extend(_uuid_primary_key_violations(module.name, tree))
         violations.extend(_model_meta_violations(module.name, tree))
         classes = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}

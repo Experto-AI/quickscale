@@ -11,13 +11,13 @@ import ast
 import re
 
 from scripts.module_conventions.core import (
-    MODULE_IMPORT_PREFIX,
     Module,
     _declared_exports,
     _is_settings_receiver,
     _parse,
     _scope_nodes,
     _settings_bindings,
+    module_packages,
 )
 
 
@@ -72,13 +72,16 @@ def _call_builds_settings_snapshot(
 def _intra_module_import_names(tree: ast.Module, module: Module) -> dict[str, str]:
     """Map own-package import aliases to their original names (rule 42 resolution)."""
     names: dict[str, str] = {}
-    prefix = f"{MODULE_IMPORT_PREFIX}{module.name}"
+    packages = module_packages(module.name)
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom):
             continue
         same_package = bool(node.level) or (
             node.module is not None
-            and (node.module == prefix or node.module.startswith(f"{prefix}."))
+            and any(
+                node.module == package or node.module.startswith(f"{package}.")
+                for package in packages
+            )
         )
         if not same_package:
             continue

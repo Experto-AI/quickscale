@@ -20,6 +20,7 @@ from scripts.module_conventions.core import (
     _keyword,
     _module_target,
     _scope_nodes,
+    module_stems,
 )
 
 _RULE_43_SETTINGS_ATTRIBUTE = re.compile(r"(?:Settings|Snapshot)")
@@ -109,7 +110,7 @@ def _reference_module_name(value: str) -> str | None:
     if target is not None:
         return target[0]
     for name in MODULE_LAYERS:
-        if value == f"quickscale_{name}":
+        if value in module_stems(name):
             return name
     return None
 

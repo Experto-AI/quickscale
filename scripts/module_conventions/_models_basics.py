@@ -25,6 +25,8 @@ from scripts.module_conventions.core import (
     _model_classes,
     _parse,
     _uses_name,
+    module_packages,
+    module_stems,
 )
 
 ALLOWED_DERIVED_CHOICE_NAMES = ("INVITABLE_ORG_ROLE_CHOICES", "SOCIAL_PROVIDER_CHOICES")
@@ -110,9 +112,16 @@ def _module_file(
     package_files: Mapping[str, str],
 ) -> str | None:
     """Return the package file a dotted module path refers to, if it exists."""
-    package = f"quickscale_modules_{module_name}"
     dotted = ".".join(parts)
-    if not dotted.startswith(f"{package}."):
+    package = next(
+        (
+            candidate
+            for candidate in module_packages(module_name)
+            if dotted.startswith(f"{candidate}.")
+        ),
+        None,
+    )
+    if package is None:
         return None
     rel = dotted[len(package) + 1 :].replace(".", "/") + ".py"
     return rel if rel in package_files else None
@@ -345,9 +354,12 @@ def _choice_list_violations(module_name: str, tree: ast.Module) -> list[str]:
     return violations
 
 
-def _user_relation_violations(module_name: str, stem: str, tree: ast.Module) -> list[str]:
+def _user_relation_violations(
+    module_name: str, stems: tuple[str, str], tree: ast.Module
+) -> list[str]:
     """Rule 14: a user relation carries the module-stemmed related name."""
     violations: list[str] = []
+    auth_models = {f"{stem}.User" for stem in module_stems("auth")}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -358,7 +370,7 @@ def _user_relation_violations(module_name: str, stem: str, tree: ast.Module) -> 
         target = node.args[0]
         is_user = (
             isinstance(target, ast.Attribute) and target.attr == "AUTH_USER_MODEL"
-        ) or _literal(target) in {"settings.AUTH_USER_MODEL", "quickscale_auth.User"}
+        ) or _literal(target) in {"settings.AUTH_USER_MODEL", *auth_models}
         if not is_user:
             continue
         related = _literal(_keyword(node, "related_name"))
@@ -366,7 +378,7 @@ def _user_relation_violations(module_name: str, stem: str, tree: ast.Module) -> 
             violations.append(
                 f"rule 14: {module_name}: user relation without an explicit related_name"
             )
-        elif related != "+" and not related.startswith(f"{stem}_"):
+        elif related != "+" and not related.startswith(tuple(f"{stem}_" for stem in stems)):
             violations.append(
                 f"rule 14: {module_name}: user relation related_name {related!r} lacks the stem"
             )

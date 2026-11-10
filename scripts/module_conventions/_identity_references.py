@@ -19,13 +19,15 @@ from scripts.module_conventions.core import (
     _docstring_nodes,
     _parse,
     _same_layer_cycles,
+    module_packages,
+    module_stems,
 )
 
 
 def _name_reference_target(value: str) -> str | None:
     """Resolve an app label, model label, namespace, or package path to its module."""
     for module in sorted(MODULE_LAYERS, key=len, reverse=True):
-        for stem in (f"quickscale_modules_{module}", f"quickscale_{module}"):
+        for stem in (*module_packages(module), *module_stems(module)):
             if value == stem:
                 return module
             if value.startswith(stem) and len(value) > len(stem) and value[len(stem)] in ".:_":
@@ -63,9 +65,11 @@ def _migration_model_reference_ids(tree: ast.Module) -> set[int]:
 
 def _is_migration_model_path(value: str, target: str) -> bool:
     """Return True for a migration's historical model path or label (rule 5)."""
-    package = f"quickscale_modules_{target}.models"
-    label = f"quickscale_{target}"
-    return value == package or value.startswith(f"{package}.") or value.startswith(f"{label}.")
+    packages = tuple(f"{package}.models" for package in module_packages(target))
+    labels = module_stems(target)
+    return any(value == package or value.startswith(f"{package}.") for package in packages) or any(
+        value.startswith(f"{label}.") for label in labels
+    )
 
 
 def _name_reference_file_scan(

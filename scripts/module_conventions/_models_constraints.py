@@ -16,6 +16,8 @@ from scripts.module_conventions.core import (
     _literal,
     _meta_class,
     _model_classes,
+    accepted_prefix,
+    module_stems,
 )
 
 
@@ -219,15 +221,13 @@ def _named_constraint_violations(
     """Rule 25: a named constraint's purpose names its checked or unique fields."""
     violations: list[str] = []
     owner = owners.get(id(node))
-    prefix = (
-        f"quickscale_{module_name}_{owner.lower()}_"
-        if owner is not None
-        else f"quickscale_{module_name}_"
-    )
-    if not name.startswith(prefix):
+    suffix = f"_{owner.lower()}_" if owner is not None else "_"
+    prefixes = tuple(f"{stem}{suffix}" for stem in module_stems(module_name))
+    matched = accepted_prefix(name, prefixes)
+    if matched is None:
         violations.append(
             f"rule 25: {module_name}: {rel}:{node.lineno} constraint {name!r} "
-            f"must start with {prefix}"
+            f"must start with {prefixes[0]}"
         )
     elif len(name) > 63:
         violations.append(
@@ -235,7 +235,7 @@ def _named_constraint_violations(
             "exceeds PostgreSQL's 63-character limit"
         )
     else:
-        purpose_tokens = name[len(prefix) :].split("_")
+        purpose_tokens = name[len(matched) :].split("_")
         if "org" in purpose_tokens:
             violations.append(
                 f"rule 25: {module_name}: {rel}:{node.lineno} constraint {name!r} "

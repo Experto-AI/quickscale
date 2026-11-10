@@ -27,6 +27,40 @@ CLI_PACKAGE = Path("quickscale_cli") / "src" / "quickscale_cli"
 
 MYPY_INI_NAME = "mypy.ini"
 
+
+#: The two module identity spellings the naming migration accepts.  The target
+#: is ``qs`` (naming-conventions.md); a tree that still ships the
+#: ``quickscale_`` forms stays valid until its rename slice lands, so every
+#: detector comparing a name with a module's identity accepts either form.
+def module_stems(module_name: str) -> tuple[str, str]:
+    """Return the accepted shared-namespace stems for one module."""
+    return (f"quickscale_{module_name}", f"qs_{module_name}")
+
+
+def module_packages(module_name: str) -> tuple[str, str]:
+    """Return the accepted Python package and URL-include names for one module."""
+    return (f"quickscale_modules_{module_name}", f"qs_{module_name}")
+
+
+def module_setting_prefixes(module_name: str) -> tuple[str, str]:
+    """Return the accepted setting and env-var prefixes for one module."""
+    upper = module_name.upper()
+    return (f"QUICKSCALE_{upper}_", f"QS_{upper}_")
+
+
+def accepted_prefix(value: str, prefixes: tuple[str, str]) -> str | None:
+    """Return the first prefix in *prefixes* that *value* carries, if any."""
+    return next((prefix for prefix in prefixes if value.startswith(prefix)), None)
+
+
+def package_prefix(value: str, module_name: str) -> str | None:
+    """Return the accepted package *value* roots in, if any."""
+    for package in module_packages(module_name):
+        if value == package or value.startswith(f"{package}."):
+            return package
+    return None
+
+
 #: The document that declares rule 5's layer table.  The corpus carries its
 #: text so the harness can compare the declared table with ``MODULE_LAYERS``
 #: (SA296 (c)).
@@ -213,9 +247,19 @@ def load_corpus(repo_root: Path) -> Corpus:
             raise AuthorityError(
                 f"{_display(manifest_path, repo_root)} declares {name!r}, not its directory name"
             )
-        package_dir = module_dir / "src" / f"quickscale_modules_{name}"
-        if not package_dir.is_dir():
-            raise AuthorityError(f"Module package missing: {_display(package_dir, repo_root)}")
+        candidates = [module_dir / "src" / package for package in module_packages(name)]
+        existing = [candidate for candidate in candidates if candidate.is_dir()]
+        if not existing:
+            raise AuthorityError(
+                "Module package missing: "
+                + " or ".join(_display(candidate, repo_root) for candidate in candidates)
+            )
+        if len(existing) > 1:
+            raise AuthorityError(
+                "Module package is ambiguous: "
+                + ", ".join(_display(candidate, repo_root) for candidate in existing)
+            )
+        package_dir = existing[0]
         root_files: dict[str, str] = {}
         for filename in ("pyproject.toml", "README.md", "poetry.toml"):
             candidate = module_dir / filename

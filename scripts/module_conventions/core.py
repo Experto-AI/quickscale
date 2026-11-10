@@ -185,7 +185,22 @@ from scripts.module_conventions._core_corpus import (
     _StrictSafeLoader as _StrictSafeLoader,
 )
 from scripts.module_conventions._core_corpus import (
+    accepted_prefix as accepted_prefix,
+)
+from scripts.module_conventions._core_corpus import (
     load_corpus as load_corpus,
+)
+from scripts.module_conventions._core_corpus import (
+    module_packages as module_packages,
+)
+from scripts.module_conventions._core_corpus import (
+    module_setting_prefixes as module_setting_prefixes,
+)
+from scripts.module_conventions._core_corpus import (
+    module_stems as module_stems,
+)
+from scripts.module_conventions._core_corpus import (
+    package_prefix as package_prefix,
 )
 
 ALLOWED_TEMPLATE_DIRS = ("account", "admin")
@@ -342,8 +357,8 @@ GENERATOR_TEMPLATE_ROOT = "generator/templates/"
 
 
 def _setting_name_module(attribute: str) -> str | None:
-    """Return the module a QUICKSCALE_<MODULE>_* name belongs to, if any."""
+    """Return the module a QUICKSCALE_<MODULE>_* or QS_<MODULE>_* name belongs to."""
     for module in MODULE_LAYERS:
-        if attribute.startswith(f"QUICKSCALE_{module.upper()}_"):
+        if accepted_prefix(attribute, module_setting_prefixes(module)) is not None:
             return module
     return None

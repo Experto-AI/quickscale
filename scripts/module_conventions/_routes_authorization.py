@@ -24,6 +24,7 @@ from scripts.module_conventions.core import (
     Module,
     _docstring_nodes,
     _parse,
+    module_packages,
 )
 
 FORBIDDEN_VIEW_TOKENS = ("is_staff", "is_superuser", "IsAdminUser", "redirect_to_login")
@@ -350,14 +351,14 @@ def _reads_user_is_authenticated(node: ast.AST) -> bool:
 
 def _sibling_rel(node: ast.ImportFrom, module_name: str) -> str | None:
     """Resolve a same-module import to the sibling file it reads from."""
-    package = f"quickscale_modules_{module_name}"
     if node.level == 1:
         return f"{node.module.replace('.', '/')}.py" if node.module else "__init__.py"
     if node.level != 0 or not node.module:
         return None
     parts = node.module.split(".")
-    if parts[:1] == [package] and len(parts) > 1:
-        return f"{'/'.join(parts[1:])}.py"
+    for package in module_packages(module_name):
+        if parts[:1] == [package] and len(parts) > 1:
+            return f"{'/'.join(parts[1:])}.py"
     if parts[:2] == ["quickscale_modules", module_name] and len(parts) > 2:
         return f"{'/'.join(parts[2:])}.py"
     return None

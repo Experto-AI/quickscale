@@ -19,6 +19,8 @@ from scripts.module_conventions.core import (
     _setting_name_module,
     _settings_attribute_reads,
     _settings_bindings,
+    accepted_prefix,
+    module_setting_prefixes,
 )
 
 
@@ -94,12 +96,12 @@ def _declared_settings(module: Module) -> set[str]:
     declared = _manifest_declared_settings(module)
     adapter = module.files.get("adapter.py")
     if adapter is not None:
-        prefix = f"QUICKSCALE_{module.name.upper()}_"
+        prefixes = module_setting_prefixes(module.name)
         for node in ast.walk(_parse(adapter)):
             if (
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
-                and node.value.startswith(prefix)
+                and accepted_prefix(node.value, prefixes) is not None
             ):
                 declared.add(node.value)
     return declared

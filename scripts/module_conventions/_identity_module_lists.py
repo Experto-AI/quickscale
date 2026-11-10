@@ -12,7 +12,13 @@ import ast
 import re
 from collections.abc import Mapping
 
-from scripts.module_conventions.core import GENERATOR_TEMPLATE_ROOT, _parse
+from scripts.module_conventions.core import (
+    GENERATOR_TEMPLATE_ROOT,
+    _parse,
+    module_packages,
+    module_setting_prefixes,
+    module_stems,
+)
 
 #: Rule 37's template spellings of a module enumeration (enforcement gap 13).
 _TEMPLATE_BRACKET_LITERAL = re.compile(r"[\[(]([^\])]*)[\])]")
@@ -30,7 +36,7 @@ _TEMPLATE_JINJA_TAG = re.compile(r"\{%(.*?)%\}|\{\{(.*?)\}\}", re.DOTALL)
 #: a module package name, or a ``modules/<name>/`` path.  The detector maps
 #: each match to a discovered module before reporting it.
 _TEMPLATE_MODULE_TOKEN = re.compile(
-    r"(?:QUICKSCALE_[A-Z0-9_]+|quickscale_[a-z0-9_]+|modules/[a-z0-9_]+/)"
+    r"(?:QUICKSCALE_[A-Z0-9_]+|QS_[A-Z0-9_]+|quickscale_[a-z0-9_]+|qs_[a-z0-9_]+|modules/[a-z0-9_]+/)"
 )
 
 #: Rule 37's comparison operators that make a per-module branch: an equality,
@@ -205,13 +211,16 @@ def _template_module_branches(text: str, vocabulary: set[str]) -> list[tuple[int
 def _template_token_module(token: str, vocabulary: set[str]) -> str | None:
     """Return the discovered module a prefixed template token names, if any."""
     for name in vocabulary:
+        setting_prefixes = module_setting_prefixes(name)
         upper = name.upper()
-        if token == f"QUICKSCALE_{upper}" or token.startswith(f"QUICKSCALE_{upper}_"):
+        if token in (f"QUICKSCALE_{upper}", f"QS_{upper}") or token.startswith(setting_prefixes):
             return name
-        if token == f"quickscale_modules_{name}" or token.startswith(f"quickscale_modules_{name}_"):
-            return name
-        if token == f"quickscale_{name}" or token.startswith(f"quickscale_{name}_"):
-            return name
+        for package in module_packages(name):
+            if token == package or token.startswith(f"{package}_"):
+                return name
+        for stem in module_stems(name):
+            if token == stem or token.startswith(f"{stem}_"):
+                return name
         if token.startswith(f"modules/{name}/"):
             return name
     return None
@@ -222,7 +231,8 @@ def _template_module_constants(text: str, vocabulary: set[str]) -> list[tuple[in
     Return module-prefixed tokens found in a Jinja template's text.
 
     The scan is deliberately token-shaped: a core template that reads
-    ``QUICKSCALE_NOTIFICATIONS_*``, names ``quickscale_modules_orgs``, or
+    ``QUICKSCALE_NOTIFICATIONS_*``/``QS_NOTIFICATIONS_*``, names
+    ``quickscale_modules_orgs``/``qs_orgs``, or
     points at ``modules/storage/`` carries per-module knowledge wherever the
     literal lives.  Theme files that are rule 31's declared module surface
     carry recorded exceptions in the rule module.

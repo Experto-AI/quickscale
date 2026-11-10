@@ -17,6 +17,7 @@ from scripts.module_conventions.core import (
     _declared_exports,
     _parse,
     _service_module_bindings,
+    module_packages,
 )
 
 
@@ -29,14 +30,16 @@ def _service_functions(
         for node in tree.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
-    prefix = f"quickscale_modules_{module.name}."
+    packages = tuple(f"{package}." for package in module_packages(module.name))
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or not node.module:
             continue
         if node.level:
             source = f"{node.module.replace('.', '/')}.py"
-        elif node.module.startswith(prefix):
-            source = f"{node.module[len(prefix) :].replace('.', '/')}.py"
+        elif (
+            matched := next((item for item in packages if node.module.startswith(item)), None)
+        ) is not None:
+            source = f"{node.module[len(matched) :].replace('.', '/')}.py"
         else:
             continue
         if source == "services.py":

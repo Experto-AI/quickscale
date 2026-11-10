@@ -19,6 +19,7 @@ from scripts.module_conventions.core import (
     _parse,
     _string_assignments,
     _string_list,
+    module_stems,
 )
 
 
@@ -87,8 +88,10 @@ def _event_stem_findings(module_name: str, rel: str, event: Any) -> list[str]:
     """Rule 22's stem clause for one capture call's resolved event name."""
     if not isinstance(event, str):
         return [f"rule 22: {module_name}: {rel} calls capture_event with no resolvable event name"]
-    if event != "$pageview" and not event.startswith(f"quickscale_{module_name}_"):
-        return [f"rule 22: {module_name}: event {event!r} lacks the quickscale_{module_name}_ stem"]
+    stems = module_stems(module_name)
+    prefixes = tuple(f"{stem}_" for stem in stems)
+    if event != "$pageview" and not event.startswith(prefixes):
+        return [f"rule 22: {module_name}: event {event!r} lacks the {stems[0]}_ stem"]
     return []
 
 

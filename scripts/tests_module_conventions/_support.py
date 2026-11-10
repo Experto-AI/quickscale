@@ -315,6 +315,54 @@ def _golden_module(name: str = "demo") -> Module:
     )
 
 
+def _respell(text: str, names: set[str]) -> str:
+    """Respell a text with the migration's target ``qs`` stems."""
+    for name in sorted(names, key=len, reverse=True):
+        text = text.replace(f"quickscale_modules_{name}", f"qs_{name}")
+        text = text.replace(f"quickscale_{name}", f"qs_{name}")
+        text = text.replace(f"QUICKSCALE_{name.upper()}_", f"QS_{name.upper()}_")
+    return text
+
+
+def _respell_value(value: object, names: set[str]) -> object:
+    """Respell every string in a nested manifest value."""
+    if isinstance(value, str):
+        return _respell(value, names)
+    if isinstance(value, dict):
+        return {key: _respell_value(item, names) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_respell_value(item, names) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_respell_value(item, names) for item in value)
+    return value
+
+
+def _qs_module(module: Module) -> Module:
+    """Return *module* respelled with the migration's target ``qs`` stems."""
+    names = set(checker.MODULE_LAYERS) | {module.name}
+    return replace(
+        module,
+        manifest=_respell_value(dict(module.manifest), names),
+        files={_respell(rel, names): _respell(text, names) for rel, text in module.files.items()},
+        root_files={
+            _respell(rel, names): _respell(text, names) for rel, text in module.root_files.items()
+        },
+        tests={_respell(rel, names): _respell(text, names) for rel, text in module.tests.items()},
+        manifest_text=_respell(module.manifest_text, names),
+    )
+
+
+def _qs_corpus(*modules: Module, extra_dirs: tuple[str, ...] = ()) -> Corpus:
+    """Build a corpus whose modules use the migration's target ``qs`` stems."""
+    names = set(checker.MODULE_LAYERS) | {module.name for module in modules}
+    corpus = _corpus(*modules, extra_dirs=extra_dirs)
+    return replace(
+        corpus,
+        modules=tuple(_qs_module(module) for module in modules),
+        mypy_ini=_respell(corpus.mypy_ini, names),
+    )
+
+
 #: The capability vocabulary the synthetic corpora carry.  The rule 4
 #: detectors parse it in place of a harness literal (SA296 (d)); a corpus that
 #: needs a different vocabulary replaces ``core_conventions_text``, and the
