@@ -32,8 +32,8 @@ Boundaries:
   purchaseable but do not ship through a public catalog endpoint.
 - Checkout success, cancel, and portal return URLs are server-owned; callers may not supply
   them in API requests.
-- Stripe keys reach billing code as the `QUICKSCALE_BILLING_PUBLISHABLE_KEY`,
-  `QUICKSCALE_BILLING_SECRET_KEY`, and `QUICKSCALE_BILLING_WEBHOOK_SECRET` settings; `quickscale
+- Stripe keys reach billing code as the `QS_BILLING_PUBLISHABLE_KEY`,
+  `QS_BILLING_SECRET_KEY`, and `QS_BILLING_WEBHOOK_SECRET` settings; `quickscale
   apply` renders each one from the environment variable its `_ENV_VAR` option names (rule 35), and
   the credential values are never stored in the database.
 
@@ -44,25 +44,25 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_BILLING_ENABLED` | Enable the billing runtime and Stripe-backed services. |
-| `publishable_key_env_var` | string | `STRIPE_PUBLISHABLE_KEY` | `QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR` | Environment-variable name containing the Stripe publishable key used by billing checkout flows. |
-| `secret_key_env_var` | string | `STRIPE_SECRET_KEY` | `QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR` | Environment-variable name containing the Stripe secret key for server-side API calls. |
-| `webhook_secret_env_var` | string | `QUICKSCALE_BILLING_WEBHOOK_SECRET` | `QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR` | Environment-variable name containing the Stripe webhook signing secret. |
-| `currency` | string | `usd` | `QUICKSCALE_BILLING_CURRENCY` | ISO 4217 billing currency code; Checkout refuses a plan whose currency differs from this value or from its Stripe price. |
-| `api_rate_limit` | string | `30/hour` | `QUICKSCALE_BILLING_API_RATE_LIMIT` | Throttle rate per client for billing's Stripe-calling checkout and portal endpoints. Format: `<count>/<period>`. |
-| `transactions_per_page` | integer | `25` | `QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE` | Number of credit transactions per page in the ledger list API. |
-| `plans_per_page` | integer | `25` | `QUICKSCALE_BILLING_PLANS_PER_PAGE` | Number of plans per page in the public plan catalog API. |
+| `enabled` | boolean | `true` | `QS_BILLING_ENABLED` | Enable the billing runtime and Stripe-backed services. |
+| `publishable_key_env_var` | string | `STRIPE_PUBLISHABLE_KEY` | `QS_BILLING_PUBLISHABLE_KEY_ENV_VAR` | Environment-variable name containing the Stripe publishable key used by billing checkout flows. |
+| `secret_key_env_var` | string | `STRIPE_SECRET_KEY` | `QS_BILLING_SECRET_KEY_ENV_VAR` | Environment-variable name containing the Stripe secret key for server-side API calls. |
+| `webhook_secret_env_var` | string | `QS_BILLING_WEBHOOK_SECRET` | `QS_BILLING_WEBHOOK_SECRET_ENV_VAR` | Environment-variable name containing the Stripe webhook signing secret. |
+| `currency` | string | `usd` | `QS_BILLING_CURRENCY` | ISO 4217 billing currency code; Checkout refuses a plan whose currency differs from this value or from its Stripe price. |
+| `api_rate_limit` | string | `30/hour` | `QS_BILLING_API_RATE_LIMIT` | Throttle rate per client for billing's Stripe-calling checkout and portal endpoints. Format: `<count>/<period>`. |
+| `transactions_per_page` | integer | `25` | `QS_BILLING_TRANSACTIONS_PER_PAGE` | Number of credit transactions per page in the ledger list API. |
+| `plans_per_page` | integer | `25` | `QS_BILLING_PLANS_PER_PAGE` | Number of plans per page in the public plan catalog API. |
 
 Backend environment variables:
 
 ```bash
-export QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR=STRIPE_PUBLISHABLE_KEY
-export QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR=STRIPE_SECRET_KEY
-export QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR=QUICKSCALE_BILLING_WEBHOOK_SECRET
+export QS_BILLING_PUBLISHABLE_KEY_ENV_VAR=STRIPE_PUBLISHABLE_KEY
+export QS_BILLING_SECRET_KEY_ENV_VAR=STRIPE_SECRET_KEY
+export QS_BILLING_WEBHOOK_SECRET_ENV_VAR=QS_BILLING_WEBHOOK_SECRET
 
 export STRIPE_PUBLISHABLE_KEY=pk_live_or_test_...
 export STRIPE_SECRET_KEY=sk_live_or_test_...
-export QUICKSCALE_BILLING_WEBHOOK_SECRET=whsec_...
+export QS_BILLING_WEBHOOK_SECRET=whsec_...
 ```
 
 The `*_env_var` options name the environment variables that carry the real credentials; only
@@ -155,9 +155,9 @@ answers the empty list, so a client can follow pages until one is empty.
 | Route | Method | Auth | Request | Success contract | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `billing/api/config/` | `GET` | Session auth | None | `{"publishable_key": "pk_test_..."}` | Returns only the publishable key. Returns `500` with `{"error": {"code": "configuration_error", "message": "Stripe publishable key is not configured in the runtime settings."}}` when missing. |
-| `billing/api/plans/` | `GET` | Public | `page` query param only | `[{"name": "Starter Monthly", "slug": "starter-monthly", "credits_per_period": 100, "price_cents": 1900, "currency": "usd", "billing_interval": "monthly"}]` | Returns active recurring plans only. One-time plans stay out of this catalog. Pages by `QUICKSCALE_BILLING_PLANS_PER_PAGE`; client `page_size` overrides are ignored. |
+| `billing/api/plans/` | `GET` | Public | `page` query param only | `[{"name": "Starter Monthly", "slug": "starter-monthly", "credits_per_period": 100, "price_cents": 1900, "currency": "usd", "billing_interval": "monthly"}]` | Returns active recurring plans only. One-time plans stay out of this catalog. Pages by `QS_BILLING_PLANS_PER_PAGE`; client `page_size` overrides are ignored. |
 | `billing/api/balance/` | `GET` | Session auth | None | `{"balance": 0, "updated_at": null}` | A missing balance is returned as a read-only zero snapshot without creating a row. Persisted balances include their `updated_at` timestamp. |
-| `billing/api/transactions/?page=2` | `GET` | Session auth | `page` query param only | `[{"id": 42, "amount": 125, "transaction_type": "purchase", "description": "Current user purchase", "balance_after": 125, "created_at": "2026-05-16T12:00:00Z"}]` | Ordered newest-first. Page size from `QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE` (default `25`); client `page_size` overrides are ignored. |
+| `billing/api/transactions/?page=2` | `GET` | Session auth | `page` query param only | `[{"id": 42, "amount": 125, "transaction_type": "purchase", "description": "Current user purchase", "balance_after": 125, "created_at": "2026-05-16T12:00:00Z"}]` | Ordered newest-first. Page size from `QS_BILLING_TRANSACTIONS_PER_PAGE` (default `25`); client `page_size` overrides are ignored. |
 | `billing/api/purchase/checkout/` | `POST` | Session auth + CSRF | `{"plan_slug": "credits-pack"}` | `{"checkout_url": "https://checkout.stripe.com/..."}` | Rejects caller-supplied `success_url` and `cancel_url`. |
 | `billing/api/subscription/` | `GET` | Session auth | None | `{"plan": {...}, "status": "active", "checkout_expires_at": null, "current_period_start": "...", "current_period_end": "..."}` | Returns `404` with `{"error": {"code": "not_found", "message": "Current subscription not found."}}` when no current recurring row exists. |
 | `billing/api/subscription/checkout/` | `POST` | Session auth + CSRF | `{"plan_slug": "starter-monthly"}` | `{"checkout_url": "https://checkout.stripe.com/..."}` | Rejects caller-supplied `success_url` and `cancel_url`. Blocks if a current recurring subscription already exists. |
@@ -193,8 +193,8 @@ Integration assumptions:
 - Keep one-time purchase catalog data project-owned for now. The shipped `plans` endpoint only
   exposes active recurring plans.
 - Treat transaction pagination as page-number based pagination sized by
-  `QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE`; the API ignores client-supplied `page_size` values.
-  Expose that value to Vite as `VITE_QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE` (the
+  `QS_BILLING_TRANSACTIONS_PER_PAGE`; the API ignores client-supplied `page_size` values.
+  Expose that value to Vite as `VITE_QS_BILLING_TRANSACTIONS_PER_PAGE` (the
   TransactionHistory example reads it, defaulting to `25`) so pager end detection matches the
   backend.
 

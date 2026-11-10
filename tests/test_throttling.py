@@ -52,7 +52,7 @@ def test_billing_wiring_carries_the_configured_rate() -> None:
     """Both scopes take the manifest-canonical api_rate_limit value."""
     spec = _billing_manifest_adapter({"api_rate_limit": " 7/hour "})
 
-    assert spec.settings["QUICKSCALE_BILLING_API_RATE_LIMIT"] == "7/hour"
+    assert spec.settings["QS_BILLING_API_RATE_LIMIT"] == "7/hour"
     assert dict(spec.throttle_scopes) == {
         "quickscale_billing_checkout": "7/hour",
         "quickscale_billing_portal": "7/hour",
