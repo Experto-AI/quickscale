@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import re
-from typing import Any
-
 from rest_framework import serializers
 
+from quickscale_modules_forms import services
 from quickscale_modules_forms.models import (
     Form,
     FormField,
@@ -15,98 +13,6 @@ from quickscale_modules_forms.models import (
     HONEYPOT_FIELD_NAME,
     is_form_spam_protection_enabled,
 )
-from quickscale_modules_forms.validators import make_field_validator
-
-_OPTION_FIELD_TYPES = frozenset(
-    {
-        FormField.FieldType.SELECT,
-        FormField.FieldType.RADIO,
-        FormField.FieldType.CHECKBOX,
-    }
-)
-
-#: the literal values the shipped React checkbox control submits
-_BOOLEAN_CHECKBOX_VALUES = frozenset({"true", "false"})
-
-
-def _declared_option_values(field: FormField) -> set[str]:
-    """Return the field's declared option values as submitted-value strings."""
-    options = field.options if isinstance(field.options, list) else []
-    return {
-        str(option["value"])
-        for option in options
-        if isinstance(option, dict) and "value" in option
-    }
-
-
-def _accepts_choice_value(field: FormField, value: str) -> bool:
-    """Return whether *value* is a supported submission for a choice field.
-
-    An option-backed select, radio, or checkbox accepts exactly its
-    declared option values.  A checkbox with no declared options is the
-    shipped React control's boolean toggle, whose renderer submits the
-    literal strings ``"true"`` and ``"false"``; an optionless select or
-    radio has no supported value.
-    """
-    declared_values = _declared_option_values(field)
-    if declared_values:
-        return value in declared_values
-    return (
-        field.field_type == FormField.FieldType.CHECKBOX
-        and value in _BOOLEAN_CHECKBOX_VALUES
-    )
-
-
-def _choice_error(field: FormField, value: str) -> str | None:
-    """Return the choice-validation error for *value*, if it is unsupported."""
-    if field.field_type not in _OPTION_FIELD_TYPES:
-        return None
-    if _accepts_choice_value(field, value):
-        return None
-    return f"Select a valid choice. {value} is not one of the available options."
-
-
-def _email_error(field: FormField, value: str) -> str | None:
-    """Return the email-format error for *value*, if it is malformed."""
-    if field.field_type != FormField.FieldType.EMAIL:
-        return None
-    email_pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-    if re.match(email_pattern, value):
-        return None
-    return "Enter a valid email address."
-
-
-def _validator_errors(field: FormField, value: str) -> list[str]:
-    """Return the field-validator errors for *value*, or an empty list."""
-    try:
-        make_field_validator(field)(value)
-    except serializers.ValidationError as exc:
-        detail = exc.detail
-        if isinstance(detail, list):
-            return list(detail)
-        if isinstance(detail, tuple):
-            return [str(error) for error in detail]
-        return [str(detail)]
-    return []
-
-
-def _submitted_field_errors(field: FormField, submitted_value: Any) -> list[str]:
-    """Return every validation error for one submitted value."""
-    if submitted_value is None:
-        return ["This field is required."] if field.required else []
-    if not isinstance(submitted_value, str):
-        return ["This field must be text."]
-    if field.required and not submitted_value:
-        return ["This field is required."]
-    if not submitted_value:
-        return []
-    choice_error = _choice_error(field, submitted_value)
-    if choice_error is not None:
-        return [choice_error]
-    email_error = _email_error(field, submitted_value)
-    if email_error is not None:
-        return [email_error]
-    return _validator_errors(field, submitted_value)
 
 
 class FormFieldSerializer(serializers.ModelSerializer):
@@ -240,38 +146,19 @@ class FormSubmissionAdminSerializer(serializers.ModelSerializer):
 class FormSubmissionCreateSerializer(serializers.Serializer):
     """Dynamic write-only serializer — validates submitted data against form field definitions"""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        # form instance is passed via context
-        form: Form | None = self.context.get("form")
-        if form is not None:
-            self._active_fields = list(
-                form.fields.filter(is_active=True).order_by("order")
-            )
-        else:
-            self._active_fields = []
-
     def to_internal_value(self, data: dict) -> dict:
         """Pass all submitted data through — dynamic validation happens in validate()"""
         return dict(data)
 
     def validate(self, data: dict) -> dict:
-        """Validate submitted data against dynamic form field definitions"""
-        active_fields: list[FormField] = self._active_fields
-        known_names = {f.name for f in active_fields}
-        errors: dict[str, list[str]] = {}
-
-        # Reject unknown field names (honeypot already handled in view)
-        submitted_keys = {k for k in data if k != HONEYPOT_FIELD_NAME}
-        for key in submitted_keys - known_names:
-            errors[key] = ["Unknown field."]
-
-        for field in active_fields:
-            field_errors = _submitted_field_errors(field, data.get(field.name, ""))
-            if field_errors:
-                errors[field.name] = field_errors
-
+        """Validate submitted data against the form's dynamic field definitions"""
+        form = self.context.get("form")
+        if form is None:
+            errors = {
+                key: ["Unknown field."] for key in data if key != HONEYPOT_FIELD_NAME
+            }
+        else:
+            errors = services.submission_errors(form=form, data=data)
         if errors:
             raise serializers.ValidationError(errors)
-
         return data

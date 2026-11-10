@@ -56,6 +56,11 @@ through analytics' generic `capture_event`; `analytics` is declared in `required
 the capture path asks its `is_enabled()` directly, so a disabled analytics module registers no
 emission. The module's public service surface (`services.py`) names that event.
 
+The module's `services.py` is the service surface behind the pages and API: it owns public-form
+resolution, the submission write flow (spam screening, field-value snapshots, notification and
+analytics), the organization-scoped admin read boundary, the submission update, and the CSV
+export rules; views validate the request shape and render its results.
+
 ### Built-in form presets
 
 | Slug | Fields |
