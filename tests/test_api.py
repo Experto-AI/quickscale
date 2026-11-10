@@ -1296,7 +1296,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Without storage, the fallback uses MEDIA_URL and reads no storage setting."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         settings.MEDIA_URL = "/media/"
 
         request = rf.get(reverse("quickscale_blog:api_upload_media"))
@@ -1511,7 +1511,7 @@ class TestUploadMediaApi:
     ):
         """Test upload API returns CDN/public base URL when configured."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         _login_with_org(client, staff_user)
 
         response = client.post(
@@ -1536,7 +1536,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Upload API should build canonical CDN URLs from the stored key."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         _login_with_org(client, staff_user)
 
         file_mock = MagicMock()
@@ -1576,7 +1576,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Upload API should build local media URLs from the stored key."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = ""
         _login_with_org(client, staff_user)
 
         file_mock = MagicMock()
@@ -1613,7 +1613,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Media response helper should fall back to local media paths without a canonical base URL."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = ""
 
         request = rf.get(reverse("quickscale_blog:api_upload_media"))
 
