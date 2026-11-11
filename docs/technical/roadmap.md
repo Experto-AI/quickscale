@@ -105,9 +105,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA389 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► … ─► SA385
-Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► ✓SA383 (a) ─► SA382 (b) ─► SA381 (b) ─► SA380 (d) ─► SA381 (c) ─► SA383 (b) ─┘
+Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► ✓SA383 (a) ─► ✓SA382 (b) ─► SA381 (b) ─► SA380 (d) ─► SA381 (c) ─► SA383 (b) ─┘
 Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (d) ─► (e) ─┘
-Next ready work: SA388 (Track 1); SA382 (b), then SA381 (b) (Track 2); SA379 (a) (Track 3)
+Next ready work: SA388 (Track 1); SA381 (b) (Track 2); SA379 (a) (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -121,7 +121,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA388 → SA389 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384, SA389 | SA380 (d), SA381 (b), SA382 (c), SA383 (b), SA384 (d), (e) | `project_contract.yml`, module manifests: SA388 → SA389; generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
-| 2 | ✓SA381 (a) → ✓SA383 (a) → SA382 (b) → SA381 (b) → SA380 (d) → SA381 (c) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (d), (e) | SA382 (b) listings views/templates before SA382 (c) on Track 3; SA381 (b) blog views/templates only; `qs_ui` templatetags with Track 1 |
+| 2 | ✓SA381 (a) → ✓SA383 (a) → ✓SA382 (b) → SA381 (b) → SA380 (d) → SA381 (c) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (d), (e) | SA382 (b) listings views/templates before SA382 (c) on Track 3; SA381 (b) blog views/templates only; `qs_ui` templatetags with Track 1 |
 | 3 | ✓SA382 (a) → ✓SA384 (c) → SA379 (a) → SA382 (c) → SA384 (d) → (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (d); SA384 (d), (e) ← SA379 (b), SA380 (d) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); social and error pages extend `base.html`, so after SA380 (d) |
 
 **Track states.**
@@ -129,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA388 | yes | yes | `quickscale-ui` lockstep distribution, generated dependency and adoption step | after review, serialized queue | — |
-| 2 | SA382 (b), then SA381 (b) | yes | yes | listings then blog server-side htmx fragments; SA380 (d) after SA376 (b) | after review, serialized queue | — |
+| 2 | SA381 (b) | yes | yes | blog server-side htmx fragments; SA380 (d) after SA376 (b) | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | kit failure-detection library | after review, serialized queue | — |
 
 SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA379 (a) runs on Track 3; SA382 (b) and SA381 (b) are server-side only and run on Track 2 while it waits on SA376 (b). SA377 and SA378 (b) both edit `base.html` and settings, so they
@@ -297,7 +297,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   **Scope:** step 7. (a) ✓ templates and static only: index and detail on partials, delete
   `listings.css`; plain GET filter form; detail JSON-LD payload rides SA380 (c), and the base
   head renders it in SA380 (d). (b) htmx filters with `hx-push-url`, gallery via Alpine and
-  `<dialog>`, public URLs in the SA379 list. Split: (b) server side only (Track 2): views return the results
+  `<dialog>`, public URLs in the SA379 list. Split: (b) ✓ server side only (Track 2): views return the results
   fragment on htmx requests via `quickscale_ui.htmx`, filter form gets `hx-get`/`hx-push-url`; inert
   without htmx. (c) gallery via Alpine and `<dialog>`, browser checks, public URLs in the SA379 list.
   **Files:** `quickscale_modules/listings/src/` templates, static; (b) also views; tests.

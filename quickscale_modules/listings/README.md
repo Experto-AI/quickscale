@@ -84,6 +84,11 @@ The list view supports query parameters:
 /listings/?price_min=100&price_max=500&location=LA&status=published
 ```
 
+The filter form is an ordinary GET form enhanced with htmx: it sends `hx-get` to the page URL,
+swaps the results region in place and pushes the filtered URL (`hx-push-url`), so a shared link
+loads the full page. Without htmx, or on a direct page load, the same form submits a plain GET
+and the view returns the full page.
+
 ## URLs
 
 `quickscale apply` mounts the module under `listings/`; the module's paths are:

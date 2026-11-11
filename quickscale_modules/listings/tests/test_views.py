@@ -5,6 +5,8 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
+from quickscale_ui.testing import htmx_request
+
 
 @pytest.mark.django_db
 class TestListingListView:
@@ -212,6 +214,93 @@ class TestListingListView:
         assert response.status_code == 200
         assert calls["used"] is True
         assert "Published Listing" not in str(response.content)
+
+    def test_htmx_filter_request_returns_the_results_fragment(
+        self, client, listing_factory
+    ):
+        """An htmx GET answers with the results partial from the page URL."""
+        listing_factory(
+            title="Matching Listing", status="published", price=Decimal("150.00")
+        )
+        listing_factory(
+            title="Other Listing", status="published", price=Decimal("50.00")
+        )
+
+        response = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list") + "?price_min=100",
+            current_url=reverse("concrete_listing_list"),
+            target="listing-results",
+        )
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Matching Listing" in html
+        assert "Other Listing" not in html
+        # The page chrome and the filter card stay out of the fragment.
+        assert "Filter listings" not in html
+        assert "QuickScale listings" not in html
+        assert "<html" not in html
+
+    def test_plain_get_returns_the_full_page(self, client, published_listing):
+        """A request without htmx headers gets the page that owns the fragment."""
+        response = client.get(reverse("concrete_listing_list"))
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Filter listings" in html
+        assert "Published Listing" in html
+        assert 'id="listing-results"' in html
+
+    def test_history_restore_returns_the_full_page(self, client, published_listing):
+        """A history restore misses the fragment and must get the full page."""
+        response = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list"),
+            history_restore=True,
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Filter listings" in html
+        assert "Published Listing" in html
+
+    def test_htmx_request_without_matches_returns_the_empty_state_fragment(
+        self, client, db
+    ):
+        """The empty state belongs to the results fragment too."""
+        response = htmx_request(client, "get", reverse("concrete_listing_list"))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'class="qs-empty"' in html
+        assert "No listings available" in html
+        assert "Filter listings" not in html
+
+    def test_htmx_filtered_empty_fragment_keeps_the_clear_filters_link(
+        self, client, db
+    ):
+        """The fragment resolves its own URL instead of rendering an inert button."""
+        response = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list") + "?location=NoSuchPlace",
+            current_url=reverse("concrete_listing_list"),
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "No listing matches these filters" in html
+        assert (
+            '<a class="qs-btn qs-btn-primary" href="/listings/">Clear filters</a>'
+            in html
+        )
 
 
 @pytest.mark.django_db
