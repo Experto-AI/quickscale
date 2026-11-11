@@ -1,18 +1,35 @@
 {% extends "quickscale_billing/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Subscription started{% endblock %}
 
 {% block billing_content %}
-<div class="status-page">
-    <div id="billing-subscription-root" data-subscription-status="success" class="status-card">
-        <div class="status-icon">OK</div>
-        <h1>Subscription started</h1>
-        <p>Your recurring checkout finished successfully. Subscription details and credits may take a moment to appear.</p>
-        <p class="status-note">If the dashboard looks unchanged right away, give Stripe a moment to finish its return processing.</p>
-        <div class="actions">
-            <a class="button button-primary" href="{{ dashboard_url }}">Go to dashboard</a>
-            <a class="button button-secondary" href="/">Back to app</a>
-        </div>
+<div class="mx-auto w-full max-w-xl">
+    <div id="billing-subscription-root" data-subscription-status="success">
+        {% qs_card %}
+            {% qs_card_header %}
+                <div class="flex flex-col items-center gap-2 text-center">
+                    <span class="flex h-16 w-16 items-center justify-center rounded-full bg-secondary text-primary">
+                        {% qs_icon "check-circle-2" size=32 %}
+                    </span>
+                    {% qs_card_title %}<h1 class="text-3xl font-bold tracking-tight">Subscription started</h1>{% endqs_card_title %}
+                    {% qs_card_description %}
+                        Your recurring checkout finished successfully. Subscription details and credits may take a moment to appear.
+                    {% endqs_card_description %}
+                </div>
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_alert variant="info" role="status" %}
+                    If the dashboard looks unchanged right away, give Stripe a moment to finish its return processing.
+                {% endqs_alert %}
+            {% endqs_card_content %}
+            {% qs_card_footer %}
+                <div class="flex w-full flex-wrap justify-center gap-3">
+                    {% qs_button href=dashboard_url %}Go to dashboard{% endqs_button %}
+                    {% qs_button variant="secondary" href="/" %}Back to app{% endqs_button %}
+                </div>
+            {% endqs_card_footer %}
+        {% endqs_card %}
     </div>
 </div>
 {% endblock %}

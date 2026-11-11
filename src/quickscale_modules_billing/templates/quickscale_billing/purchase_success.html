@@ -1,18 +1,35 @@
 {% extends "quickscale_billing/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Purchase complete{% endblock %}
 
 {% block billing_content %}
-<div class="status-page">
-    <div id="billing-purchase-root" data-purchase-status="success" class="status-card">
-        <div class="status-icon">OK</div>
-        <h1>Purchase complete</h1>
-        <p>Your credit purchase has been confirmed. Credits may take a moment to appear on your balance.</p>
-        <p class="status-note">If Stripe has just redirected you back, refresh the dashboard after processing finishes.</p>
-        <div class="actions">
-            <a class="button button-primary" href="{{ dashboard_url }}">Go to dashboard</a>
-            <a class="button button-secondary" href="/">Back to app</a>
-        </div>
+<div class="mx-auto w-full max-w-xl">
+    <div id="billing-purchase-root" data-purchase-status="success">
+        {% qs_card %}
+            {% qs_card_header %}
+                <div class="flex flex-col items-center gap-2 text-center">
+                    <span class="flex h-16 w-16 items-center justify-center rounded-full bg-secondary text-primary">
+                        {% qs_icon "check-circle-2" size=32 %}
+                    </span>
+                    {% qs_card_title %}<h1 class="text-3xl font-bold tracking-tight">Purchase complete</h1>{% endqs_card_title %}
+                    {% qs_card_description %}
+                        Your credit purchase has been confirmed. Credits may take a moment to appear on your balance.
+                    {% endqs_card_description %}
+                </div>
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_alert variant="info" role="status" %}
+                    If Stripe has just redirected you back, refresh the dashboard after processing finishes.
+                {% endqs_alert %}
+            {% endqs_card_content %}
+            {% qs_card_footer %}
+                <div class="flex w-full flex-wrap justify-center gap-3">
+                    {% qs_button href=dashboard_url %}Go to dashboard{% endqs_button %}
+                    {% qs_button variant="secondary" href="/" %}Back to app{% endqs_button %}
+                </div>
+            {% endqs_card_footer %}
+        {% endqs_card %}
     </div>
 </div>
 {% endblock %}
