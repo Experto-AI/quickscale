@@ -90,11 +90,19 @@ The list view supports query parameters:
 |----------|------|---------|
 | `quickscale_listings:listing_list` | `listings/` | Paginated, filterable listing list |
 | `quickscale_listings:listing_detail` | `listings/<slug>/` | Listing detail |
+| `quickscale_listings:sitemap` | `listings/sitemap.xml` | Sitemap of the listings index and published listings |
 | `quickscale_listings:api_publish_listing` | `listings/api/publish/` | Member-role publish endpoint (JSON) |
 
-Project-owned verticals typically override the list and detail views with subclasses that set
-their own concrete model and mount them under their own paths (for example `properties/`), as
-described in [module-extension.md](../../docs/technical/module-extension.md).
+Filtered and page-2+ list views carry `noindex` and a canonical URL without query state. Each
+public view passes a `seo` context object (title, description, canonical URL, Open Graph fields
+and optional JSON-LD) to the shared `{% qs_head %}` head tag.
+
+Project-owned verticals typically override the list, detail and sitemap views with subclasses
+that set their own concrete model and mount them under their own paths (for example
+`properties/`), as described in
+[module-extension.md](../../docs/technical/module-extension.md). Set the sitemap subclass's
+`index_url_name` to the project's list route and override the concrete model's
+`get_absolute_url()` too, so its page and sitemap entry share one URL.
 
 ## Management commands
 

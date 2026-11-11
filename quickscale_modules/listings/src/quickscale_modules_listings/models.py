@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
+from quickscale_core.runtime import Seo, build_seo
 from quickscale_modules_orgs.models import TenantModel
 
 from . import _storage
@@ -177,6 +178,14 @@ class AbstractListing(TenantModel):
         All listings use the flat route ``/listings/<slug>/`` (D1).
         """
         return reverse("quickscale_listings:listing_detail", kwargs={"slug": self.slug})
+
+    def get_seo(self) -> Seo:
+        """Return this listing page's SEO context, canonical relative."""
+        return build_seo(
+            self.title,
+            description=self.description,
+            canonical=self.get_absolute_url(),
+        )
 
     @property
     def is_published(self) -> bool:

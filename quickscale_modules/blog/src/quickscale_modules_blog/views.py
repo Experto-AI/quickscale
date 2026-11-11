@@ -20,7 +20,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from quickscale_core.runtime import QuickscaleSessionAuthentication
+from quickscale_core.runtime import QuickscaleSessionAuthentication, Seo, build_seo
 from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
@@ -264,6 +264,28 @@ class BlogPublicReadMixin(PublicSystemOrgReadMixin):
         return super().get_public_org()
 
 
+def _page_number(context: Mapping[str, Any]) -> int:
+    """Return the current page number for a paginated list context."""
+    page_obj = context.get("page_obj")
+    return page_obj.number if page_obj is not None else 1
+
+
+def _list_seo(
+    request: HttpRequest,
+    title: str,
+    *,
+    description: str = "",
+    noindex: bool = False,
+) -> Seo:
+    """Build a list page's SEO context with a canonical URL free of query state."""
+    return build_seo(
+        title,
+        description=description,
+        canonical=request.build_absolute_uri(request.path),
+        noindex=noindex,
+    )
+
+
 class PostListView(BlogPublicReadMixin, ListView):
     """Display paginated list of published blog posts"""
 
@@ -284,6 +306,16 @@ class PostListView(BlogPublicReadMixin, ListView):
             .prefetch_related("tags")
         )
 
+    def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
+        """Add the SEO context, noindexing pages after the first."""
+        context = super().get_context_data(**kwargs)
+        context["seo"] = _list_seo(
+            self.request,
+            "Blog",
+            noindex=_page_number(context) > 1,
+        )
+        return context
+
 
 class PostDetailView(BlogPublicReadMixin, DetailView):
     """Display single blog post"""
@@ -301,10 +333,15 @@ class PostDetailView(BlogPublicReadMixin, DetailView):
         )
 
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
-        """Add rendered markdown content to context"""
+        """Add rendered markdown content and the post SEO context."""
         context = super().get_context_data(**kwargs)
         rendered = markdownify(escape(self.object.content))
         context["rendered_content"] = sanitize_rendered_html(rendered)
+        seo = self.object.get_seo()
+        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        if seo["image"]:
+            seo["image"] = self.request.build_absolute_uri(seo["image"])
+        context["seo"] = seo
         return context
 
 
@@ -333,9 +370,13 @@ class CategoryListView(BlogPublicReadMixin, ListView):
         )
 
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
-        """Add category to context"""
+        """Add the category and its SEO context."""
         context = super().get_context_data(**kwargs)
         context["category"] = self.category
+        seo = self.category.get_seo()
+        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["noindex"] = _page_number(context) > 1
+        context["seo"] = seo
         return context
 
 
@@ -364,7 +405,11 @@ class TagListView(BlogPublicReadMixin, ListView):
         )
 
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
-        """Add tag to context"""
+        """Add the tag and its SEO context."""
         context = super().get_context_data(**kwargs)
         context["tag"] = self.tag
+        seo = self.tag.get_seo()
+        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["noindex"] = _page_number(context) > 1
+        context["seo"] = seo
         return context

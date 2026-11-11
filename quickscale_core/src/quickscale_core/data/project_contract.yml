@@ -1094,3 +1094,11 @@ steps:
     title: "Adopt the combined QS_ core and module environment-variable names"
     adoption_steps:
       - "Adopt both the `sa372a-env-var-rename` and `sa373-module-qs-settings` steps: the generated theme reads `QS_FRONTEND_*` and `QS_SOCIAL_*`, and the settings read `QS_RUNTIME_DB_*` and `QS_REQUIRE_TENANT_ISOLATION`. A project that carries only one of the two renames fails the other step's content checks; this combined step records the state where both are present."
+
+  - id: sa380a-seo-context-builder
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the shared SEO context builder"
+    adoption_steps:
+      - "Update the QuickScale dependency and the embedded blog and listings modules (`quickscale update`, or `quickscale apply` when they are installed): `quickscale_core.runtime.seo` exposes `build_seo` and `default_seo`, the one SEO context builder public views and sitemaps share, and the modules pass that object to the kit's `{% qs_head %}` head tag. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a project that renders its own head keeps ownership of its templates."

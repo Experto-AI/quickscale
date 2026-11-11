@@ -28,6 +28,8 @@ adapters.  It re-exports all symbols from its sub-modules:
 * ``runtime.redaction`` — the shared anonymization-redaction helpers and
   replacement sentinels (Module Conventions rules 47 and 48).  Pure string
   functions, loaded only when one of their symbols is requested.
+* ``runtime.seo`` — the one SEO context builder shared by public views and
+  sitemaps.  Loaded only when one of its symbols is requested.
 * ``runtime.purge_records`` — the durable organization-purge record surface
   (write, commit, read committed and provisional, and remove, plus the fixed
   project-state path), loaded only when one of its symbols is requested.
@@ -110,6 +112,10 @@ _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
         "replace_address",
     }
 )
+
+#: Symbols served lazily by ``runtime.seo``.  A process that renders no public
+#: page never imports the SEO context builder.
+_LAZY_SEO_SYMBOLS: frozenset[str] = frozenset({"Seo", "build_seo", "default_seo"})
 
 #: Symbols served lazily by ``runtime.purge_records``.  A process that never
 #: purges an organization never imports the durable purge-record helpers.
@@ -278,6 +284,10 @@ __all__ = [
     "REDACTED",
     "redact_names",
     "replace_address",
+    # SEO context builder (from seo)
+    "Seo",
+    "build_seo",
+    "default_seo",
     # Durable purge-record surface (from purge_records)
     "PURGE_RECORD_SCHEMA_VERSION",
     "PurgeRecord",
@@ -328,6 +338,11 @@ def _load_redaction() -> typing.Any:
     return importlib.import_module("quickscale_core.runtime.redaction")
 
 
+def _load_seo() -> typing.Any:
+    """Load and return the SEO context builder on first SEO access."""
+    return importlib.import_module("quickscale_core.runtime.seo")
+
+
 def _load_purge_records() -> typing.Any:
     """Load and return the durable purge-record surface on first access."""
     return importlib.import_module("quickscale_core.runtime.purge_records")
@@ -361,6 +376,10 @@ def __getattr__(name: str) -> typing.Any:
         return _load_redaction()
     if name in _LAZY_REDACTION_SYMBOLS:
         return getattr(_load_redaction(), name)
+    if name == "seo":
+        return _load_seo()
+    if name in _LAZY_SEO_SYMBOLS:
+        return getattr(_load_seo(), name)
     if name == "purge_records":
         return _load_purge_records()
     if name in _LAZY_PURGE_RECORD_SYMBOLS:

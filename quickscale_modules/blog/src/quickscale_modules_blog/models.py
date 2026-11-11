@@ -18,6 +18,7 @@ from django.utils.text import slugify
 from markdownx.models import MarkdownxField
 from PIL import Image
 
+from quickscale_core.runtime import Seo, build_seo
 from quickscale_modules_orgs.models import TenantModel
 
 from . import _storage
@@ -308,6 +309,14 @@ class Category(TenantModel):
         """Return the flat route URL for this category."""
         return reverse("quickscale_blog:category_list", kwargs={"slug": self.slug})
 
+    def get_seo(self) -> Seo:
+        """Return this category page's SEO context, canonical relative."""
+        return build_seo(
+            self.name,
+            description=self.description,
+            canonical=self.get_absolute_url(),
+        )
+
 
 class Tag(TenantModel):
     """Blog post tag"""
@@ -340,6 +349,10 @@ class Tag(TenantModel):
     def get_absolute_url(self) -> str:
         """Return the flat route URL for this tag."""
         return reverse("quickscale_blog:tag_list", kwargs={"slug": self.slug})
+
+    def get_seo(self) -> Seo:
+        """Return this tag page's SEO context, canonical relative."""
+        return build_seo(self.name, canonical=self.get_absolute_url())
 
 
 class AuthorProfile(models.Model):
@@ -512,6 +525,16 @@ class Post(TenantModel):
         if not self.featured_image:
             return ""
         return _build_public_media_url(str(self.featured_image.name))
+
+    def get_seo(self) -> Seo:
+        """Return this post's page SEO context, canonical relative."""
+        return build_seo(
+            self.title,
+            description=self.excerpt,
+            canonical=self.get_absolute_url(),
+            image=self.get_featured_image_url(),
+            og_type="article",
+        )
 
     def _get_thumbnail_name(self, size: str) -> str:
         """Return the storage-relative thumbnail name for a given size.

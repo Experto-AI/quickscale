@@ -3748,6 +3748,7 @@ class TestLoadProjectContractVintage:
             "sa339b-durable-purge-record-surface": "0.90.0",
             "sa339b1-purge-authority-port": "0.90.0",
             "sa339c1-restore-purge-preflight": "0.90.0",
+            "sa380a-seo-context-builder": "0.90.0",
         }
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
