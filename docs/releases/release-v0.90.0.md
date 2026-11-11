@@ -1,33 +1,51 @@
 # Release v0.90.0 — Post-Cutover Maintenance
 
-**Date:** 2026-11-06 · **Status:** Prepared release artifact
+**Date:** 2026-11-11 · **Status:** Prepared release artifact
 
 ## Summary
 
 The generated `showcase_react` starter resolves patched versions of `zod`, `undici`, and
-`minimatch`, and its form schema uses the zod 4 API; a freshly generated project's full and
-production dependency audits report no known vulnerabilities. The
-release also consolidates the post-0.89 maintenance pass: generated-project contract steps verify
-and record themselves, uploaded media is owner-scoped and an organization purge deletes its owned
-objects, backup capture refuses to run while migrations are pending, an interrupted apply resumes
-only for the intent that started it, and organization selection follows the recorded
-one-organization policy.
+`minimatch`, builds through Tailwind 4, and its form schema uses the zod 4 API; a freshly generated
+project's full and production dependency audits report no known vulnerabilities. The release also
+consolidates the post-0.89 maintenance pass — generated-project contract steps verify and record
+themselves, uploaded media is owner-scoped and an organization purge deletes its owned objects,
+backup capture refuses to run while migrations are pending, an interrupted apply resumes only for
+the intent that started it, and organization selection follows the recorded one-organization
+policy — and moves every QuickScale-defined environment variable to the `QS_` namespace. The first
+design-system steps ship the UI kit's component classes, template partials and widgets, a Django
+form renderer with vendored icons, SEO head helpers and module sitemaps, and the htmx response
+rulebook.
 
 Existing projects adopt the current frontend dependency files together; the zod upgrade is a
 major-version change that touches the generated form schema. Managed files and marker-paired
 regions refresh under `quickscale apply` and `quickscale update`, while `quickscale status` reports
-a missing marker pair or a modified region body as drift.
+a missing marker pair or a modified region body as drift. Deployments re-set every renamed
+environment variable from the per-environment list in the Railway guide.
 
 ## Highlights
 
 - **Patched React theme dependencies.** A fresh `showcase_react` project resolves zod 4.6.7,
   undici 8.12.x, and minimatch 11.0.x, with no known vulnerabilities in the full or production
   audit.
+- **The generated theme builds with Tailwind 4.** A fresh `showcase_react` project compiles
+  through `@tailwindcss/vite` with `oklch()` design tokens mapped through CSS `@theme`, and a
+  managed `@source` list emits utilities written in project and embedded-module templates; an
+  existing project adopts the design-layer and token changes as a manual contract step.
 - **The UI kit ships component classes.** A fresh `showcase_react` project emits the
   version-stamped managed `frontend/src/quickscaleUi.css`, carrying the QuickScale UI kit's
   `@layer components` classes for the v1 component set on the design tokens, with widget state
   expressed only through Radix's attributes; the theme entry imports it, and the shell keeps its
   own classes until the base-template migration uses the kit.
+- **Kit partials render the component set.** The `qs_ui` template tags and Alpine widgets render
+  buttons, badges, cards, alerts, form fields, pagination, header, footer, flash messages, dialog,
+  dropdown, tabs, toast, table, empty state, loading indicator, avatar and breadcrumb on the kit
+  classes, with Radix state attributes and WAI-ARIA keyboard behavior; `QS_UI_EXTRA_VARIANTS` adds
+  project-declared variants that a sync test checks against the stylesheets.
+- **Django forms and icons render on the kit.** Setting
+  `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
+  `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
+  `{% qs_icon %}` inlines the vendored Lucide icon set on `currentColor` and rejects an unknown
+  name.
 - **Untouched optional form fields submit.** A generated React form accepts a blank optional email,
   URL, minimum-length or regex field instead of blocking the submission, while required blanks and
   invalid non-empty values still fail.
@@ -38,6 +56,10 @@ a missing marker pair or a modified region body as drift.
 - **Organization lists keep every page.** The organization JSON API returns one bare page sized by
   `QS_ORGS_ORGANIZATIONS_PER_PAGE`, and the generated theme follows pages to the empty
   page, so a multi-membership account keeps every workspace reachable.
+- **SEO context and sitemaps ship.** Blog and listings views pass a `seo` context (title,
+  description, canonical URL, Open Graph fields and optional JSON-LD) that `{% qs_head %}` renders;
+  filtered and page-2+ lists are `noindex` with a canonical to the unfiltered page, and
+  `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
 - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
   `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
   automation run without reproducing a keystroke sequence.
@@ -71,8 +93,24 @@ a missing marker pair or a modified region body as drift.
   contact recency only moves forward, blog and listing publish requests validate their model bounds
   before persistence, untracked webhook events are acknowledged, and social partial saves and admin
   bulk deletes keep the public payload current.
+- **htmx responses follow the kit rulebook.** `quickscale_ui` ships `django-htmx` response helpers
+  and middleware for out-of-band flash messages, `HX-Redirect` completing submits and login
+  redirects, no-swap 403 permission messages, 422 invalid forms and parent-page redirects for
+  fragment URLs; a kit script sets htmx's `responseHandling` table and
+  `quickscale_ui.testing.htmx_request` sends the browser's headers from tests.
+- **Environment variables use the `QS_` namespace.** Core, CLI, deploy and module settings read
+  `QS_RUNTIME_DB_URL`, `QS_PRIVILEGED_COMMAND`, `QS_<MODULE>_*` and the other `QS_` names, a
+  retired `QUICKSCALE_*` or `RUNTIME_*` product name is no longer read, and a retired module
+  setting refuses startup instead of falling back; the dedicated backup URL is `QS_BACKUPS_DB_URL`,
+  and repo tooling uses `_QS_*`.
 
 ## Breaking changes
+
+- **Environment variables use the `QS_` namespace.** Every QuickScale-defined `QUICKSCALE_*` and
+  `RUNTIME_*` product variable is now `QS_*`; a retired product name is no longer read, and a
+  retired module setting refuses startup instead of falling back. Module settings use
+  `QS_<MODULE>_*`, the dedicated backup URL is `QS_BACKUPS_DB_URL`, and repo tooling uses `_QS_*`;
+  operators re-set each deployed variable from the per-environment list in the Railway guide.
 
 - **The website-migration tool refuses a pre-Tailwind-4 design.** A donor generated before this
   release must adopt the `sa365-tailwind4-theme` contract step before migrating; the tool names
@@ -125,7 +163,11 @@ a missing marker pair or a modified region body as drift.
 
 ## Upgrade steps
 
-1. Adopt the Tailwind 4 design-layer contract first (the project contract step
+1. Rename each deployed environment variable to its `QS_` name from the per-environment list in
+   the Railway guide. A `QUICKSCALE_*` or `RUNTIME_*` product name is no longer read, and a retired
+   module setting refuses startup instead of falling back; module settings use `QS_<MODULE>_*`, the
+   dedicated backup connection reads `QS_BACKUPS_DB_URL`, and repo tooling uses `_QS_*`.
+2. Adopt the Tailwind 4 design-layer contract first (the project contract step
    `sa365-tailwind4-theme`): convert `frontend/design/tokens.css` to the CSS entry with `oklch()`
    tokens and `@theme inline`, remove `frontend/design/tailwind.preset.js`,
    `frontend/tailwind.config.js`, and `frontend/postcss.config.js`, upgrade `tailwindcss` to 4,
@@ -137,18 +179,18 @@ a missing marker pair or a modified region body as drift.
    website-migration tool refuses a donor whose frontend design source predates Tailwind 4 and
    names this step; adopt it before migrating. Automatic donor-design conversion is a later
    milestone.
-2. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
+3. Compare and adopt the current `frontend/package.json`, `frontend/pnpm-workspace.yaml`,
    `frontend/pnpm-lock.yaml`, and `frontend/src/components/forms/FormRenderer.tsx` together. The
    workspace override resolves `minimatch` 11; the lock resolves the patched `zod` and `undici`
    versions; and the form schema uses the zod 4 API.
-3. Run `pnpm install --frozen-lockfile` and rebuild the frontend with `pnpm build`.
-4. Compare and adopt the current `settings/production.py` email block. The block remembers the
+4. Run `pnpm install --frozen-lockfile` and rebuild the frontend with `pnpm build`.
+5. Compare and adopt the current `settings/production.py` email block. The block remembers the
    sender a module projects onto `DEFAULT_FROM_EMAIL` before installing Django's localhost
    fallbacks, and `ADMINS` uses that sender or an explicit `ADMIN_EMAIL`, staying empty when
    neither exists.
-5. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
+6. Replace scripted keystroke sequences with `--yes`/`--non-interactive` on `plan`, `apply`,
    `update`, and `remove`; unattended removal continues to use `--force`.
-6. Adopt the managed UI kit classes. First isolate the user-owned shell: compare and adopt the
+7. Adopt the managed UI kit classes. First isolate the user-owned shell: compare and adopt the
    current `templates/base.html` and `templates/social/{link_tree,embeds}.html` classes,
    renaming `qs-main`, `qs-messages`, `qs-alert`/`qs-alert-*` (including the dynamic
    `message.tags` suffix), `qs-footer` and the social fallback `qs-card` to their `qs-shell-*` /
@@ -157,26 +199,26 @@ a missing marker pair or a modified region body as drift.
    import, commit the edits, then run `quickscale apply` (or `quickscale update` when the project
    embeds modules) so `frontend/src/quickscaleUi.css` is written and the
    `sa367-kit-component-classes` step is recorded; rebuild with `pnpm build`.
-6. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
+8. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
    optional field submits its empty string while required blanks and invalid non-empty values still
    fail, then rebuild the frontend with `pnpm build`.
-7. Compare and adopt the current `frontend/src/components/orgs/OrgSwitcher.tsx`,
+9. Compare and adopt the current `frontend/src/components/orgs/OrgSwitcher.tsx`,
    `frontend/src/pages/orgs/OrgListPage.tsx`, and `frontend/src/hooks/useModules.ts` to remove the
    ordinary workspace selector and route workspace opening through the orgs module's
    `/orgs/<slug>/select/` document path; update the embedded orgs module so the route exists.
-8. Update the embedded orgs module and adopt the current `frontend/src/hooks/useApi.ts`,
-   `frontend/src/hooks/useOrgs.ts`, `frontend/src/pages/orgs/OrgListPage.tsx`, and
-   `frontend/src/components/orgs/OrgSwitcher.tsx` together: the API returns one bare page and the
-   hook follows pages until the empty page. Replace user-owned imports of the removed
-   `OrgListResponse` type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`.
-9. If an interrupted `quickscale apply` from an earlier version exists, review `quickscale.yml` and
-   re-run with `--discard-recovery` to start a fresh apply; the old recovery ledger is refused
-   rather than resumed.
-10. Migrate a project before capturing a backup: a capture with a pending migration now refuses
-   instead of recording a schema identity it did not capture.
-11. Update automation that invokes `quickscale push` or `quickscale deploy railway` and treats every
+10. Update the embedded orgs module and adopt the current `frontend/src/hooks/useApi.ts`,
+    `frontend/src/hooks/useOrgs.ts`, `frontend/src/pages/orgs/OrgListPage.tsx`, and
+    `frontend/src/components/orgs/OrgSwitcher.tsx` together: the API returns one bare page and the
+    hook follows pages until the empty page. Replace user-owned imports of the removed
+    `OrgListResponse` type with `OrgSummary[]`, then rebuild the frontend with `pnpm build`.
+11. If an interrupted `quickscale apply` from an earlier version exists, review `quickscale.yml` and
+    re-run with `--discard-recovery` to start a fresh apply; the old recovery ledger is refused
+    rather than resumed.
+12. Migrate a project before capturing a backup: a capture with a pending migration now refuses
+    instead of recording a schema identity it did not capture.
+13. Update automation that invokes `quickscale push` or `quickscale deploy railway` and treats every
     exit as success: a declined terminal prompt now exits nonzero, while a completed no-op still
     exits zero.
-12. Update automation that invokes `quickscale_billing_reconcile_checkouts`: a provider lookup
+14. Update automation that invokes `quickscale_billing_reconcile_checkouts`: a provider lookup
     failure or malformed response exits nonzero after the retained progress and summary, while a
     live or pending reservation and a successful dry run remain successful outcomes.

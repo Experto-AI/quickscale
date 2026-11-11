@@ -104,9 +104,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
-Track 2: ✓SA373 ─► ✓SA380 (a) ─► (b) ──┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
+Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ──┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
 Track 3: ✓SA372 ─► ✓SA384 (a) ─► (b) ─────────┘     R: SA382 ─► SA384 (c) ─► (d) ─────────────┘
-Next ready work: SA370 (Track 1), SA380 (b) (Track 2) and SA384 (b) (Track 3), in parallel
+Next ready work: SA384 (b) (Track 3); SA380 (c) (Track 2) waits on SA376 (b); SA370 (Track 1) waits on release-gate debt
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,19 +120,19 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (c), SA381, SA382, SA384 (c) | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c) |
-| 2 | SA380 (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382, SA384 (c) | `qs_ui.py` with Track 1 |
+| 2 | ✓SA380 (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382, SA384 (c) | `qs_ui.py` with Track 1 |
 | 3 | ✓SA384 (a) → (b) → SA382 → SA384 (c) → (d) | SA382, SA384 (c) ← SA379, SA380 | — | billing/CRM templates only in (a), (b); error pages after SA380 (c) |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | — |
-| 2 | SA380 (b) | yes: SA380 (a) merged | yes | `quickscale_ui`, blog and listings tests | after review, serialized queue | — |
+| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | release-gate debt: 4 split-facade imports, 5 quality findings |
+| 2 | SA380 (c) | no: waits on SA376 (b) | — | — | after review, serialized queue | SA376 (b) |
 | 3 | SA384 (b) | yes: partials and form renderer merged | yes | CRM integration suite | after review, serialized queue | — |
 
-SA370 consumes all v0.90 work; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
-serialize; SA379 checks what they emit. SA380 (b) is CLI code; (c) needs the new `base.html` for `qs_head`. Module steps need the partials,
+SA370 consumes all v0.90 work and remains open on the release-gate debt recorded in its body; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
+serialize; SA379 checks what they emit. SA380 (b) is merged; (c) needs the new `base.html` for `qs_head`. Module steps need the partials,
 htmx rules, the JS-off URL list (SA379) and `qs_head` (SA380). SA384 (a) and (b) need only the merged
 partials and form renderer, and SA379 lists their public URLs; (c) and (d) touch error pages and
 generated templates, so they wait. SA381 → SA383 serializes only for capacity. SA385 consumes M2. These are the complete task dependencies.
@@ -175,7 +175,16 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** none; the v0.90 env-var rename (SA372) is merged. why → release closeout
+  **Dependencies:** none; the v0.90 env-var rename (SA372) is merged.
+  **Progress (2026-11-11):** the v0.90.0 release note, CHANGELOG summary and audit statuses are
+  reconciled; the focused docs-index, authority-line-cap and roadmap-consistency suites pass, and
+  the misplaced Package Structure rules moved to their owning `repository_layout.md`. `make ci`
+  exits 2 at its static fan-out on debt that fails identically on base `d215f02e`:
+  `make check-split-facade-imports` reports four orgs private modules importing the `services`
+  facade, and `make quality` reports four functions at CC >= 21 in `scripts/module_conventions/`
+  plus the 1,559-line `quickscale_ui/templatetags/qs_ui.py`. Both need their own authorized repair
+  before SA370 can close; this ticket's documentation reconciliation is otherwise complete.
+  why → release closeout
 
 #### Milestone M2 — kit and base (design system steps 4–5)
 
@@ -232,7 +241,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
   **Scope:** (a) ✓ library and modules, no generated file: `qs_head` with the `seo` context (title,
   description, Open Graph, canonical, JSON-LD), `noindex` and canonical on filtered views, blog
-  `sitemap.xml` next to listings. (b) `quickscale check` fails on overlapping module URL prefixes.
+  `sitemap.xml` next to listings. (b) ✓ `quickscale check` fails on overlapping module URL prefixes.
   (c) `base.html` renders `qs_head`; the SPA catch-all narrows to the declared shell routes, so an
   unmatched URL returns 404; unpublished objects 404/410, renamed slugs 301.
   **Files:** `quickscale_ui/src/quickscale_ui/templatetags/`, blog/listings `_sitemap.py` and views, generated `urls.py` template,
