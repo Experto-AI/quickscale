@@ -37,6 +37,9 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "quickscale_modules_orgs",
     "quickscale_modules_billing",
+    # Billing page templates render through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
 
 MIDDLEWARE = [

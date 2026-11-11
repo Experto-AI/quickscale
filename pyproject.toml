@@ -17,6 +17,7 @@ quickscale = {path = "./quickscale", develop = true}
 quickscale-core = {path = "./quickscale_core", develop = true}
 quickscale-cli = {path = "./quickscale_cli", develop = true}
 quickscale-devtools = {path = "./quickscale_devtools", develop = true}
+quickscale-ui = {path = "./quickscale_ui", develop = true}
 # All modules installed in editable mode for centralized testing
 quickscale-module-auth = {path = "./quickscale_modules/auth", develop = true}
 quickscale-module-orgs = {path = "./quickscale_modules/orgs", develop = true}

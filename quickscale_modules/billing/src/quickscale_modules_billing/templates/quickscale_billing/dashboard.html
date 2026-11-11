@@ -1,160 +1,190 @@
 {% extends "quickscale_billing/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Billing dashboard{% endblock %}
 
 {% block billing_content %}
-<div class="page-shell">
-    <div id="billing-root" data-view="dashboard">
-        <section class="hero">
-            <p class="eyebrow">QuickScale billing</p>
-            <h1>Billing dashboard</h1>
-            <p>
-                Review your current credit balance, recurring plan status,
-                and the latest account activity from one server-rendered page.
-            </p>
-            <p class="hero-note">This dashboard stays useful even before any client-side billing UI is added.</p>
-        </section>
+<div id="billing-root" data-view="dashboard" class="space-y-6">
+    <section class="space-y-3">
+        {% qs_badge variant="secondary" %}QuickScale billing{% endqs_badge %}
+        <h1 class="text-4xl font-bold tracking-tight">Billing dashboard</h1>
+        <p class="text-muted-foreground">
+            Review your current credit balance, recurring plan status,
+            and the latest account activity from one server-rendered page.
+        </p>
+        {% qs_alert variant="info" role="status" %}
+            This dashboard stays useful even before any client-side billing UI is added.
+        {% endqs_alert %}
+    </section>
 
-        <section class="overview-grid">
-            <article class="summary-card">
-                <p class="eyebrow">Credit balance</p>
-                <p class="balance-value">{{ balance.balance }}</p>
-                <p class="balance-caption">available credits</p>
-                <p class="summary-copy">
+    <div class="grid gap-4 md:grid-cols-2">
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Credit balance{% endqs_card_description %}
+                <p class="text-5xl font-bold tracking-tight">{{ balance.balance }}</p>
+                <p class="text-sm font-semibold text-primary">available credits</p>
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <p class="text-sm text-muted-foreground">
                     Credits from subscriptions and one-time purchases stay visible here
                     as soon as the balance is updated.
                 </p>
-            </article>
+            {% endqs_card_content %}
+        {% endqs_card %}
 
-            <article class="summary-card">
-                <p class="eyebrow">Subscription</p>
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Subscription{% endqs_card_description %}
                 {% if subscription %}
-                    <h2>{{ subscription.plan.name }}</h2>
-                    <span class="status-badge status-badge-{{ subscription.status }}">{{ subscription.get_status_display }}</span>
-                    <p class="summary-copy">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        {% qs_card_title %}{{ subscription.plan.name }}{% endqs_card_title %}
+                        {% if subscription.status == "active" or subscription.status == "trialing" %}
+                            {% qs_badge variant="primary" %}{{ subscription.get_status_display }}{% endqs_badge %}
+                        {% elif subscription.status == "past_due" or subscription.status == "unpaid" or subscription.status == "paused" %}
+                            {% qs_badge variant="secondary" %}{{ subscription.get_status_display }}{% endqs_badge %}
+                        {% elif subscription.status == "canceled" or subscription.status == "incomplete" or subscription.status == "incomplete_expired" %}
+                            {% qs_badge variant="destructive" %}{{ subscription.get_status_display }}{% endqs_badge %}
+                        {% else %}
+                            {% qs_badge variant="outline" %}{{ subscription.get_status_display }}{% endqs_badge %}
+                        {% endif %}
+                    </div>
+                    <p class="text-sm text-muted-foreground">
                         {{ subscription.plan.get_billing_interval_display }} plan currently on file.
                     </p>
                 {% else %}
-                    <h2>No active subscription</h2>
-                    <span class="status-badge status-badge-none">Plan not started</span>
-                    <p class="summary-copy">
+                    {% qs_card_title %}No active subscription{% endqs_card_title %}
+                    {% qs_badge variant="outline" %}Plan not started{% endqs_badge %}
+                    <p class="text-sm text-muted-foreground">
                         Start a recurring plan to automate credit top-ups and keep billing changes centralized.
                     </p>
-                    <a class="inline-link" href="{{ pricing_url }}">View plans &rarr;</a>
                 {% endif %}
-            </article>
-        </section>
+            {% endqs_card_header %}
+            {% if not subscription %}
+                {% qs_card_footer %}
+                    {% qs_button variant="link" href=pricing_url %}View plans &rarr;{% endqs_button %}
+                {% endqs_card_footer %}
+            {% endif %}
+        {% endqs_card %}
+    </div>
 
-        {% if subscription %}
-            <section class="detail-card">
-                <div class="section-header">
-                    <p class="eyebrow">Current plan</p>
-                    <h2>Subscription details</h2>
-                    <p class="detail-copy">
-                        {{ subscription.plan.name }} keeps your credit balance topped up on a recurring schedule.
-                    </p>
-                </div>
-
-                <div class="detail-grid">
-                    <article class="detail-item">
-                        <p class="detail-label">Plan</p>
-                        <p class="detail-value">{{ subscription.plan.name }}</p>
-                    </article>
-                    <article class="detail-item">
-                        <p class="detail-label">Interval</p>
-                        <p class="detail-value">{{ subscription.plan.get_billing_interval_display }}</p>
-                    </article>
+    {% if subscription %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Current plan{% endqs_card_description %}
+                {% qs_card_title %}Subscription details{% endqs_card_title %}
+                {% qs_card_description %}
+                    {{ subscription.plan.name }} keeps your credit balance topped up on a recurring schedule.
+                {% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div class="space-y-1">
+                        <p class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Plan</p>
+                        <p class="text-lg font-semibold">{{ subscription.plan.name }}</p>
+                    </div>
+                    <div class="space-y-1">
+                        <p class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Interval</p>
+                        <p class="text-lg font-semibold">{{ subscription.plan.get_billing_interval_display }}</p>
+                    </div>
                     {% if subscription.current_period_start %}
-                        <article class="detail-item">
-                            <p class="detail-label">Current period start</p>
-                            <p class="detail-value">{{ subscription.current_period_start|date:"M j, Y" }}</p>
-                        </article>
+                        <div class="space-y-1">
+                            <p class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Current period start</p>
+                            <p class="text-lg font-semibold">{{ subscription.current_period_start|date:"M j, Y" }}</p>
+                        </div>
                     {% endif %}
                     {% if subscription.current_period_end %}
-                        <article class="detail-item">
-                            <p class="detail-label">Current period end</p>
-                            <p class="detail-value">{{ subscription.current_period_end|date:"M j, Y" }}</p>
-                        </article>
+                        <div class="space-y-1">
+                            <p class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Current period end</p>
+                            <p class="text-lg font-semibold">{{ subscription.current_period_end|date:"M j, Y" }}</p>
+                        </div>
                     {% endif %}
                 </div>
-
-                <div class="button-row">
-                    <button class="button button-primary" type="button" data-action="billing-portal">
-                        Manage via Stripe portal
-                    </button>
-                    {% if subscription.status == 'active' or subscription.status == 'trialing' %}
-                        <button class="button button-secondary" type="button" data-action="cancel-subscription">
-                            Cancel subscription
-                        </button>
+            {% endqs_card_content %}
+            {% qs_card_footer %}
+                <div class="flex flex-wrap gap-3">
+                    <span data-action="billing-portal">{% qs_button %}Manage via Stripe portal{% endqs_button %}</span>
+                    {% if subscription.status == "active" or subscription.status == "trialing" %}
+                        <span data-action="cancel-subscription">{% qs_button variant="secondary" %}Cancel subscription{% endqs_button %}</span>
                     {% endif %}
                 </div>
-                <p class="inline-note">
-                    Portal and cancel controls keep their future client-side wiring hooks through the existing
-                    <code>data-action</code> attributes.
-                </p>
-            </section>
-        {% else %}
-            <section class="detail-card">
-                <div class="section-header">
-                    <p class="eyebrow">Recurring billing</p>
-                    <h2>No active subscription</h2>
-                    <p class="detail-copy">
-                        You can still buy one-time credits, or start a recurring plan for automatic top-ups and a live subscription summary here.
-                    </p>
-                </div>
-                <div class="button-row">
-                    <a class="button button-primary" href="{{ pricing_url }}">View plans &rarr;</a>
-                </div>
-            </section>
-        {% endif %}
+            {% endqs_card_footer %}
+        {% endqs_card %}
+    {% else %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Recurring billing{% endqs_card_description %}
+                {% qs_card_title %}No active subscription{% endqs_card_title %}
+                {% qs_card_description %}
+                    You can still buy one-time credits, or start a recurring plan for automatic top-ups and a live subscription summary here.
+                {% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_footer %}
+                {% qs_button href=pricing_url %}View plans &rarr;{% endqs_button %}
+            {% endqs_card_footer %}
+        {% endqs_card %}
+    {% endif %}
 
-        <section class="detail-card">
-            <div class="section-header">
-                <p class="eyebrow">Activity</p>
-                <h2>Recent transactions</h2>
-                <p class="detail-copy">
-                    The latest ten credit ledger entries are shown here for quick review.
-                </p>
-            </div>
-            <div class="table-shell">
-                <table>
-                    <thead>
-                        <tr>
-                            <th scope="col">Date</th>
-                            <th scope="col">Type</th>
-                            <th scope="col">Amount</th>
-                            <th scope="col">Balance after</th>
-                            <th scope="col">Description</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+    {% qs_card %}
+        {% qs_card_header %}
+            {% qs_card_description %}Activity{% endqs_card_description %}
+            {% qs_card_title %}Recent transactions{% endqs_card_title %}
+            {% qs_card_description %}
+                The latest ten credit ledger entries are shown here for quick review.
+            {% endqs_card_description %}
+        {% endqs_card_header %}
+        {% qs_card_content %}
+            {% if recent_transactions %}
+                {% qs_table %}
+                    {% qs_table_header %}
+                        {% qs_table_row %}
+                            {% qs_table_head %}Date{% endqs_table_head %}
+                            {% qs_table_head %}Type{% endqs_table_head %}
+                            {% qs_table_head %}Amount{% endqs_table_head %}
+                            {% qs_table_head %}Balance after{% endqs_table_head %}
+                            {% qs_table_head %}Description{% endqs_table_head %}
+                        {% endqs_table_row %}
+                    {% endqs_table_header %}
+                    {% qs_table_body %}
                         {% for transaction in recent_transactions %}
-                            <tr>
-                                <td>{{ transaction.created_at|date:"M j, Y" }}</td>
-                                <td>
-                                    <span class="type-badge type-{{ transaction.transaction_type }}">{{ transaction.get_transaction_type_display }}</span>
-                                </td>
-                                <td class="amount-cell">
-                                    {% if transaction.amount > 0 %}+{% endif %}{{ transaction.amount }}
-                                </td>
-                                <td class="balance-cell">{{ transaction.balance_after }}</td>
-                                <td class="transaction-description">
+                            {% qs_table_row %}
+                                {% qs_table_cell %}{{ transaction.created_at|date:"M j, Y" }}{% endqs_table_cell %}
+                                {% qs_table_cell %}
+                                    {% if transaction.transaction_type == "plan" or transaction.transaction_type == "purchase" %}
+                                        {% qs_badge variant="primary" %}{{ transaction.get_transaction_type_display }}{% endqs_badge %}
+                                    {% elif transaction.transaction_type == "usage" or transaction.transaction_type == "adjustment" %}
+                                        {% qs_badge variant="secondary" %}{{ transaction.get_transaction_type_display }}{% endqs_badge %}
+                                    {% elif transaction.transaction_type == "refund" %}
+                                        {% qs_badge variant="destructive" %}{{ transaction.get_transaction_type_display }}{% endqs_badge %}
+                                    {% else %}
+                                        {% qs_badge variant="outline" %}{{ transaction.get_transaction_type_display }}{% endqs_badge %}
+                                    {% endif %}
+                                {% endqs_table_cell %}
+                                {% qs_table_cell %}
+                                    <span class="font-semibold whitespace-nowrap">{% if transaction.amount > 0 %}+{% endif %}{{ transaction.amount }}</span>
+                                {% endqs_table_cell %}
+                                {% qs_table_cell %}
+                                    <span class="font-semibold whitespace-nowrap">{{ transaction.balance_after }}</span>
+                                {% endqs_table_cell %}
+                                {% qs_table_cell %}
                                     {% if transaction.description %}
                                         {{ transaction.description }}
                                     {% else %}
                                         Account activity
                                     {% endif %}
-                                </td>
-                            </tr>
-                        {% empty %}
-                            <tr>
-                                <td class="empty-row" colspan="5">No credit activity yet.</td>
-                            </tr>
+                                {% endqs_table_cell %}
+                            {% endqs_table_row %}
                         {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    </div>
+                    {% endqs_table_body %}
+                {% endqs_table %}
+            {% else %}
+                {% qs_empty %}
+                    {% qs_empty_title %}No credit activity yet{% endqs_empty_title %}
+                    {% qs_empty_description %}
+                        Purchases, plan credits and adjustments appear here as soon as they are recorded.
+                    {% endqs_empty_description %}
+                {% endqs_empty %}
+            {% endif %}
+        {% endqs_card_content %}
+    {% endqs_card %}
 </div>
 {% endblock %}

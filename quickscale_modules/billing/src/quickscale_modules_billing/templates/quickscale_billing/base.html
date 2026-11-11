@@ -1,13 +1,7 @@
 {% extends "base.html" %}
-{% load static %}
-
-{% block extra_css %}
-{{ block.super }}
-<link rel="stylesheet" href="{% static 'quickscale_billing/css/billing.css' %}">
-{% endblock %}
 
 {% block content %}
-<div class="billing-content">
+<div class="mx-auto w-full max-w-5xl space-y-6">
 {% block billing_content %}{% endblock %}
 </div>
 {% endblock %}

@@ -571,7 +571,7 @@ version = "1.29.0"
 description = "Extensions for using Django with htmx."
 optional = false
 python-versions = ">=3.10"
-groups = ["dev"]
+groups = ["main", "dev"]
 files = [
     {file = "django_htmx-1.29.0-py3-none-any.whl", hash = "sha256:0ec5be1645ed71e6787bd75e0250624f00274ac3bb1730f07b6629a95688929b"},
     {file = "django_htmx-1.29.0.tar.gz", hash = "sha256:337dfa35b8da13fd68bf968f2b9cc9a4144a4e71f06c204d7ff10f7343988102"},
@@ -1971,7 +1971,7 @@ files = [
 
 [[package]]
 name = "quickscale"
-version = "0.89.0"
+version = "0.90.0"
 description = "Meta-package that installs quickscale-core and quickscale-cli together"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -1980,8 +1980,8 @@ files = []
 develop = true
 
 [package.dependencies]
-quickscale-cli = "^0.89.0"
-quickscale-core = "^0.89.0"
+quickscale-cli = "^0.90.0"
+quickscale-core = "^0.90.0"
 
 [package.source]
 type = "directory"
@@ -1989,7 +1989,7 @@ url = "quickscale"
 
 [[package]]
 name = "quickscale-cli"
-version = "0.89.0"
+version = "0.90.0"
 description = "Command-line interface for QuickScale Django project generator"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2007,7 +2007,7 @@ url = "quickscale_cli"
 
 [[package]]
 name = "quickscale-core"
-version = "0.89.0"
+version = "0.90.0"
 description = "Core scaffolding and utilities for QuickScale Django project generator"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2025,7 +2025,7 @@ url = "quickscale_core"
 
 [[package]]
 name = "quickscale-devtools"
-version = "0.89.0"
+version = "0.90.0"
 description = "Maintainer-only development tools for QuickScale"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2042,7 +2042,7 @@ url = "quickscale_devtools"
 
 [[package]]
 name = "quickscale-module-analytics"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale PostHog analytics module with service-style capture helpers"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2064,7 +2064,7 @@ url = "quickscale_modules/analytics"
 
 [[package]]
 name = "quickscale-module-auth"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale authentication module with django-allauth integration"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2084,7 +2084,7 @@ url = "quickscale_modules/auth"
 
 [[package]]
 name = "quickscale-module-backups"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale operational backups module with private local and remote artifact workflows"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2107,7 +2107,7 @@ url = "quickscale_modules/backups"
 
 [[package]]
 name = "quickscale-module-billing"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale credits-first billing module with a Django-owned ledger and Stripe-backed checkout services"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2128,7 +2128,7 @@ url = "quickscale_modules/billing"
 
 [[package]]
 name = "quickscale-module-blog"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale blog module with Markdown support and RSS feeds"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2150,7 +2150,7 @@ url = "quickscale_modules/blog"
 
 [[package]]
 name = "quickscale-module-crm"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale CRM module with contacts, companies, deals, and pipeline management"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2171,7 +2171,7 @@ url = "quickscale_modules/crm"
 
 [[package]]
 name = "quickscale-module-forms"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale generic form-builder module with admin management and React frontend renderer"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2192,7 +2192,7 @@ url = "quickscale_modules/forms"
 
 [[package]]
 name = "quickscale-module-listings"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale listings module with AbstractListing model for marketplace verticals"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2215,7 +2215,7 @@ url = "quickscale_modules/listings"
 
 [[package]]
 name = "quickscale-module-notifications"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale transactional notifications module with Resend-first Anymail delivery"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2238,7 +2238,7 @@ url = "quickscale_modules/notifications"
 
 [[package]]
 name = "quickscale-module-orgs"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale organizations module with core multi-tenant organization, membership, and invitation models"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2259,7 +2259,7 @@ url = "quickscale_modules/orgs"
 
 [[package]]
 name = "quickscale-module-social"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale curated social links and embeds module"
 optional = false
 python-versions = ">=3.14,<3.15"
@@ -2303,6 +2303,24 @@ cloud = ["boto3 (>=1.43.58,<2.0.0)", "django-storages (>=1.14.6,<2.0.0)"]
 [package.source]
 type = "directory"
 url = "quickscale_modules/storage"
+
+[[package]]
+name = "quickscale-ui"
+version = "0.90.0"
+description = "QuickScale UI kit: component classes, template tags and Alpine widgets"
+optional = false
+python-versions = ">=3.14,<3.15"
+groups = ["main"]
+files = []
+develop = true
+
+[package.dependencies]
+Django = ">=6.0.8,<6.1.0"
+django-htmx = "^1.29.0"
+
+[package.source]
+type = "directory"
+url = "quickscale_ui"
 
 [[package]]
 name = "radon"
@@ -2618,4 +2636,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.15"
-content-hash = "b9eb55ae8cea45f54164dc7c445ecb3baf154b9eb9aa00f0c68e867419598dd5"
+content-hash = "1dfea69d0cc129b6b14d482f14898faf72e8fe1419b08c859d1047c9dab7698f"

@@ -604,6 +604,36 @@ def test_billing_dashboard_view_renders_for_authenticated_users(
     assert "Dashboard entry 01" not in content
     assert 'id="billing-root"' in content
     assert 'data-view="dashboard"' in content
+    assert 'class="qs-card"' in content
+    assert "qs-btn-primary" in content
+    assert "quickscale_billing/css/billing.css" not in content
+
+
+@pytest.mark.django_db
+def test_billing_dashboard_view_without_subscription_links_every_plans_cta_to_pricing(
+    user,
+    organization,
+) -> None:
+    from quickscale_modules_orgs.models import (
+        OrgRole,
+        OrganizationMembership,
+    )
+
+    OrganizationMembership.objects.update_or_create(
+        user=user, organization=organization, role=OrgRole.OWNER
+    )
+    request = RequestFactory().get("/billing/dashboard/")
+    request.user = user
+    request.org = organization
+
+    response = billing_views.BillingDashboardView.as_view()(request)
+    response.render()
+    content = response.content.decode("utf-8")
+
+    assert response.status_code == 200
+    assert "No active subscription" in content
+    assert "{{" not in content
+    assert content.count('href="/billing/pricing/"') == 2
 
 
 @pytest.mark.django_db
@@ -649,6 +679,9 @@ def test_pricing_page_view_is_public_and_render(client: Client) -> None:
     assert "500 credits" in content
     assert "Sign in to purchase" in content
     assert f'href="{resolve_url(settings.LOGIN_URL)}?next=/billing/pricing/"' in content
+    assert 'class="qs-card"' in content
+    assert "qs-btn-primary" in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 @pytest.mark.django_db
@@ -724,6 +757,7 @@ def test_pricing_page_view_renders_empty_state_when_no_active_plans(
 
     assert response.status_code == 200
     assert "No billing plans are active right now." in content
+    assert 'class="qs-empty"' in content
 
 
 @pytest.mark.django_db
@@ -1710,6 +1744,8 @@ def test_purchase_return_views_are_public_and_render(
     assert 'id="billing-purchase-root"' in content
     assert 'id="billing-subscription-root"' not in content
     assert f'data-purchase-status="{expected_purchase_status}"' in content
+    assert 'class="qs-card"' in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 @pytest.mark.parametrize(
@@ -1751,6 +1787,8 @@ def test_subscription_return_views_are_public_and_render(
     assert 'id="billing-subscription-root"' in content
     assert 'id="billing-purchase-root"' not in content
     assert f'data-subscription-status="{expected_subscription_status}"' in content
+    assert 'class="qs-card"' in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 def test_billing_portal_return_view_is_public_and_render(client: Client) -> None:
@@ -1765,6 +1803,8 @@ def test_billing_portal_return_view_is_public_and_render(client: Client) -> None
     assert 'data-portal-status="return"' in content
     assert 'id="billing-purchase-root"' not in content
     assert 'id="billing-subscription-root"' not in content
+    assert 'class="qs-card"' in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 @pytest.mark.django_db

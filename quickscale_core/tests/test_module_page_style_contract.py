@@ -247,17 +247,6 @@ def test_module_stylesheets_use_shared_tokens(stylesheet: Path) -> None:
     assert not re.search(r"\brgba?\(", content)
 
 
-def test_billing_primary_cta_foreground_wins_the_anchor_cascade() -> None:
-    billing_styles = (
-        PACKAGES["billing"] / "static" / "quickscale_billing" / "css" / "billing.css"
-    ).read_text()
-    token_source = (ROOT / THEME_TOKEN_SOURCE).read_text()
-
-    assert ".billing-content .billing-pricing__button--primary" in billing_styles
-    assert "color: var(--primary-foreground);" in billing_styles
-    assert token_source.count("--primary-foreground:") >= 2
-
-
 @pytest.mark.parametrize(
     ("stylesheet", "required_rules"),
     [
