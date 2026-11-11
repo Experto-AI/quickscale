@@ -12,19 +12,20 @@ Curated social links and embeds for QuickScale-generated projects.
   status, timestamps, and operator-visible errors.
 - Generated-project-managed JSON endpoints at `/_quickscale/social/` and
   `/_quickscale/social/embeds/`, backed by module services instead of module-owned HTTP APIs.
-- Fresh `showcase_react` public pages at `/social` and `/social/embeds`; existing generated
-  projects stay backend-only unless the theme files are adopted manually.
+- Fresh `showcase_react` public pages at `/social` and `/social/embeds`, rendered server-side
+  by the module's page views; existing generated projects stay backend-only unless the theme
+  files are adopted manually.
 
 Support matrix:
 
 - **Existing generated projects:** `quickscale apply` adds backend-managed settings,
-  admin/runtime wiring, and the generated-project integration endpoints, but it does not
-  rewrite user-owned `showcase_react` routes, navigation, templates, or page source.
-- **Fresh `showcase_react` generations:** get the full backend plus React public experience,
-  including Django-owned `/social` and `/social/embeds` pages hydrated by the shared React
-  bundle.
-- **Older projects that want the React UX:** manually adopt the `showcase_react` social page
-  templates and frontend files after backend wiring is in place.
+  admin/runtime wiring, the generated-project integration endpoints, and the page mounts, but
+  it does not rewrite user-owned `showcase_react` routes, navigation, templates, or page source.
+- **Fresh `showcase_react` generations:** get the full backend plus server-rendered public pages,
+  including Django-owned `/social` and `/social/embeds` pages that render curated links and
+  embeds on the `qs_ui` kit.
+- **Older projects that want the server-rendered pages:** manually adopt the `showcase_react`
+  social page templates after backend wiring is in place; the page views ship with the module.
 
 ## Configuration
 
@@ -154,11 +155,14 @@ Supported providers:
 
 ## URLs
 
-The module ships no URLconf or views: it stays HTTP-free. The generated project owns the public
-URL wiring:
+The module's manifest declares both the public page mount and the JSON transport mount; the page
+views live in the module and the transport views are rendered into the generated project.
 
-- Fixed public pages: `/social` and `/social/embeds` (fresh `showcase_react` generations), served
-  by Django template wrappers that hydrate the shared React bundle.
+- Fixed public pages: `/social` and `/social/embeds` (fresh `showcase_react` generations),
+  rendered by `SocialLinkTreePageView` and `SocialEmbedsPageView` from the theme templates. The
+  manifest's `pre_home_url_includes` mounts the page URLconf at `social/` while the module is
+  installed and enabled, ahead of the theme's inactive fallback; the flat route names
+  `social-link-tree` and `social-embeds` are the theme seam's targets.
 - Managed JSON endpoints: `/_quickscale/social/` and `/_quickscale/social/embeds/`, rendered
   into the generated project's managed wiring and backed by the module services. The mount
   (`_quickscale/social/`) is declared in the module's manifest `url_includes` entry, and the
@@ -177,7 +181,8 @@ This module ships no management commands.
 - Social payloads are cached with the configured TTL, and unchanged embeds do not blindly
   re-resolve on every save.
 - Unresolved embeds do not crash page rendering: the public payload exposes explicit resolution
-  state and error details so the React UI can fall back cleanly.
+  state and error details, and the server-rendered gallery (or an older adopted React template)
+  falls back cleanly.
 - The module never ships provider write APIs, OAuth, inbox or reply flows, or arbitrary
   third-party embed HTML as the primary render contract.
 
@@ -193,8 +198,8 @@ under `<package>/quickscale_managed/`, the managed wiring, and the managed seam 
 ### What the project owns
 
 Curated link and embed records; `quickscale.yml` values for the options above; the public page
-templates and frontend files when a project adopts the React presentation; and all project-owned
-apps and data.
+templates (and the dormant frontend files) when a project adopts the presentation; and all
+project-owned apps and data.
 
 ### Update-safe customizations
 
@@ -207,13 +212,16 @@ the public pages manually.
 
 The services `list_published_social_links()`, `list_published_social_embeds()`,
 `build_social_link_tree_payload()`, and `build_social_embeds_payload()` are the documented
-runtime surface. Public pages consume the payload endpoints through the `window.__QUICKSCALE__`
-seam. The provider allowlist option and the option-declared layout variant shape the payload;
-YouTube and TikTok remain the only embed-capable providers.
+runtime surface. The module's page views call those builders and pass the payload to the
+theme's server-rendered public templates; an older project's adopted React templates consume the
+managed JSON endpoints through `window.__QUICKSCALE__.publicPage`. The provider allowlist option
+and the option-declared layout variant shape the payload; YouTube and TikTok remain the only
+embed-capable providers.
 
 ### Upgrade expectations
 
-Tier 1 settings, services, payload shapes, and the seam survive normal module updates. Managed
+Tier 1 settings, services, payload shapes, and the managed JSON transport survive normal module
+updates. Managed
 files under `<package>/quickscale_managed/` are never edited; `quickscale update` refuses a
 local edit under `modules/social/` unless `--allow-local-changes`, and managed wiring and seam
 files are regenerated.
