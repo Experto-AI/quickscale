@@ -11,6 +11,7 @@ from django.db import IntegrityError
 from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseGone
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.cache import patch_vary_headers
 from django.utils.html import escape
 from django.views.generic import DetailView, ListView
 from markdownx.utils import markdownify
@@ -26,6 +27,11 @@ from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_modules_orgs.sanitization import sanitize_rendered_html
+from quickscale_ui.htmx import (  # type: ignore[import-untyped]
+    HX_REQUEST,
+    fragment_response,
+    is_htmx_request,
+)
 
 from . import _storage
 from .exceptions import (
@@ -311,7 +317,40 @@ def _list_seo(
     )
 
 
-class PostListView(BlogPublicReadMixin, ListView):
+#: The template partial an htmx list request receives instead of the page.
+RESULTS_PARTIAL = "results"
+
+
+class BlogResultsFragmentMixin:
+    """Answer the blog's list, category and tag pages with an htmx fragment.
+
+    The design-system htmx rulebook serves a same-page fragment from the page
+    URL: an htmx GET gets the ``results`` partial (the page's content region),
+    while a plain GET or a history restore gets the full page so every list
+    URL stays directly loadable.  Both branches vary on ``HX-Request``, so a
+    fragment response is never served from the page cache.
+    """
+
+    request: HttpRequest
+    template_name: str
+
+    def render_to_response(self, context: Any, **response_kwargs: Any) -> HttpResponse:
+        """Answer htmx with the results partial, every request with the page."""
+        if is_htmx_request(self.request):
+            return fragment_response(
+                self.request,
+                self.template_name,
+                partial=RESULTS_PARTIAL,
+                context=context,
+            )
+        response: HttpResponse = super().render_to_response(  # type: ignore[misc]
+            context, **response_kwargs
+        )
+        patch_vary_headers(response, (HX_REQUEST,))
+        return response
+
+
+class PostListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
     """Display paginated list of published blog posts"""
 
     model = Post
@@ -414,7 +453,7 @@ class PostDetailView(BlogPublicReadMixin, DetailView):
         return context
 
 
-class CategoryListView(BlogPublicReadMixin, ListView):
+class CategoryListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
     """Display posts filtered by category"""
 
     model = Post
@@ -449,7 +488,7 @@ class CategoryListView(BlogPublicReadMixin, ListView):
         return context
 
 
-class TagListView(BlogPublicReadMixin, ListView):
+class TagListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
     """Display posts filtered by tag"""
 
     model = Post

@@ -8,6 +8,7 @@ from django.urls import reverse
 from PIL import Image
 from quickscale_modules_blog.models import Category, Post, Tag
 from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
+from quickscale_ui.testing import htmx_request
 
 
 def _create_published_posts(
@@ -892,6 +893,227 @@ class TestTagListView:
         response = client.get(reverse("quickscale_blog:tag_list", args=["nonexistent"]))
 
         assert response.status_code == 404
+
+
+@pytest.mark.django_db
+class TestBlogHtmxFragments:
+    """List, category and tag pages answer htmx with the results fragment."""
+
+    def test_post_list_htmx_request_returns_the_results_fragment(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """An htmx GET answers with the page's results fragment, not the shell."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Fragment Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        url = reverse("quickscale_blog:post_list")
+        with blog_org_scope(None):
+            response = htmx_request(
+                client,
+                "get",
+                url,
+                current_url=url,
+                target="blog-root",
+            )
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Fragment Post" in html
+        assert 'id="blog-results"' in html
+        assert 'id="blog-root"' not in html
+        assert "<html" not in html
+
+    def test_post_list_plain_get_returns_the_full_page(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A request without htmx headers gets the page that owns the fragment."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Full Page Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:post_list"))
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Full Page Post" in html
+        assert 'id="blog-results"' in html
+
+    def test_history_restore_returns_the_full_page(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A history restore misses the fragment and must get the full page."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Restored Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = htmx_request(
+                client,
+                "get",
+                reverse("quickscale_blog:post_list"),
+                history_restore=True,
+            )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Restored Post" in html
+
+    def test_htmx_request_without_posts_returns_the_empty_state_fragment(
+        self, client, db
+    ):
+        """The empty state belongs to the results fragment too."""
+        response = htmx_request(
+            client,
+            "get",
+            reverse("quickscale_blog:post_list"),
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'class="qs-empty"' in html
+        assert "No blog posts available." in html
+        assert "<html" not in html
+
+    def test_pagination_links_swap_the_results_and_push_the_page_url(
+        self,
+        client,
+        author_user,
+        system_org,
+        settings,
+        blog_org_scope,
+    ):
+        """Pagination links are plain anchors enhanced with htmx."""
+        settings.QS_BLOG_POSTS_PER_PAGE = 2
+        _create_published_posts(
+            author_user,
+            system_org,
+            count=3,
+            title_prefix="Paged Post",
+            blog_org_scope=blog_org_scope,
+        )
+
+        url = reverse("quickscale_blog:post_list")
+        with blog_org_scope(None):
+            full_page = client.get(url)
+            fragment = htmx_request(client, "get", f"{url}?page=2", current_url=url)
+
+        html = full_page.content.decode()
+        assert 'href="?page=2"' in html
+        assert 'hx-get="?page=2"' in html
+        assert 'hx-push-url="true"' in html
+
+        assert fragment.status_code == 200
+        fragment_html = fragment.content.decode()
+        assert "Paged Post 0" in fragment_html
+        assert "Paged Post 2" not in fragment_html
+        assert "<html" not in fragment_html
+
+    def test_tag_links_swap_the_results_and_push_the_tag_url(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """Tag links point at the tag page and carry the htmx swap attributes."""
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Fragment Tag", organization=system_org)
+            post = Post.objects.create(
+                title="Tagged Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        tag_url = reverse("quickscale_blog:tag_list", args=[tag.slug])
+        with blog_org_scope(None):
+            full_page = client.get(reverse("quickscale_blog:post_list"))
+
+        html = full_page.content.decode()
+        assert f'href="{tag_url}"' in html
+        assert f'hx-get="{tag_url}"' in html
+        assert 'hx-push-url="true"' in html
+
+    def test_tag_list_htmx_request_returns_the_results_fragment(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """The tag page serves its own fragment, heading included."""
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Fragment Tag", organization=system_org)
+            post = Post.objects.create(
+                title="Tagged Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        url = reverse("quickscale_blog:tag_list", args=[tag.slug])
+        with blog_org_scope(None):
+            response = htmx_request(client, "get", url, current_url=url)
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Tagged Post" in html
+        assert 'Posts tagged with "Fragment Tag"' in html
+        assert (
+            f'<a class="qs-btn qs-btn-link" href="{reverse("quickscale_blog:post_list")}">'
+            in html
+        )
+        assert "<html" not in html
+
+    def test_category_list_htmx_request_returns_the_results_fragment(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """The category page serves its own fragment, heading included."""
+        with blog_org_scope(system_org):
+            category = Category.objects.create(
+                name="Fragment Category", organization=system_org
+            )
+            Post.objects.create(
+                title="Categorized Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+
+        url = reverse("quickscale_blog:category_list", args=[category.slug])
+        with blog_org_scope(None):
+            response = htmx_request(client, "get", url, current_url=url)
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Categorized Post" in html
+        assert "Fragment Category" in html
+        assert (
+            f'<a class="qs-btn qs-btn-link" href="{reverse("quickscale_blog:post_list")}">'
+            in html
+        )
+        assert "<html" not in html
 
 
 @pytest.mark.django_db
