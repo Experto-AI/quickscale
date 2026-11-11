@@ -140,6 +140,27 @@ def test_compose_managed_urlpatterns_orders_shell_pre_social_post_spa() -> None:
     assert markers.index("blog/") < markers.index("quickscale_crm_shell")
 
 
+def test_social_bare_paths_redirect_to_the_slash_variants() -> None:
+    """The bare public paths redirect to the module's trailing-slash mount."""
+    root = _mount_shell_root()
+    set_urlconf(root)
+    clear_url_caches()
+    try:
+        for bare, canonical in (
+            ("/social", "/social/"),
+            ("/social/embeds", "/social/embeds/"),
+        ):
+            resolved = resolve(bare)
+            response = resolved.func(
+                RequestFactory().get(bare), *resolved.args, **resolved.kwargs
+            )
+            assert response.status_code == 301
+            assert response.url == canonical
+    finally:
+        set_urlconf(None)
+        clear_url_caches()
+
+
 def test_shell_routes_exclude_the_orgs_api_prefix() -> None:
     """The orgs shell regexes must let /orgs/api/... reach the module."""
     patterns = compose_managed_urlpatterns(

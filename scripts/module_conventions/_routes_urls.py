@@ -134,15 +134,17 @@ def _module_url_violations(module: Module) -> list[str]:
     packages = module_packages(module.name)
     targets = {f"{package}.urls" for package in packages}
     includes = _wiring_projection(module.manifest, "url_includes")
+    pre_home_includes = _wiring_projection(module.manifest, "pre_home_url_includes")
+    declared_includes = [*pre_home_includes, *includes]
     own = [
         entry
-        for entry in includes
+        for entry in declared_includes
         if isinstance(entry, list)
         and len(entry) == 2
         and isinstance(entry[1], str)
         and entry[1] in targets
     ]
-    for entry in includes:
+    for entry in declared_includes:
         if not isinstance(entry, list) or len(entry) != 2:
             violations.append(f"rule 7: {module.name}: malformed url_includes entry {entry!r}")
             continue
@@ -153,7 +155,8 @@ def _module_url_violations(module: Module) -> list[str]:
             )
     if "urls.py" in module.files and not own:
         violations.append(
-            f"rule 7: {module.name}: manifest url_includes does not mount {packages[0]}.urls"
+            f"rule 7: {module.name}: manifest url_includes or pre_home_url_includes "
+            f"does not mount {packages[0]}.urls"
         )
     adapter = module.files.get("adapter.py", "")
     if adapter:

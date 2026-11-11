@@ -109,9 +109,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
-Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ───────┘
+Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► ✓SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ───────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ──────────────────────────────┘
-Next ready work: SA376 (b) (Track 1), SA384 (d) (Track 2)
+Next ready work: SA376 (b) (Track 1); Track 2 waits on SA376 (b) for SA380 (e)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
 
@@ -125,8 +125,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (e), SA382 (c), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
-| 2 | SA384 (d) → SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only |
+| 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (e), SA382 (c), SA383 (b), SA384 (e) | generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
+| 2 | SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only; social module `urls.py`/`views.py`: SA384 (d) only |
 | 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (e); SA384 (e) ← SA379 (b), SA380 (e) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); error pages extend `base.html`, so after SA380 (e) |
 
 **Track states.**
@@ -134,11 +134,11 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA376 (b) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA384 (d) | yes | yes | social templates on kit partials | after review, serialized queue | — |
+| 2 | SA380 (e) | no | — | — | — | SA376 (b), Track 1 |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
 SA376 (b), SA377 and SA378 (b) all edit `base.html` or generated settings, so they serialize;
-SA379 (b) checks what they emit. SA384 (d) touches neither `base.html` nor settings, so it runs now; SA380 (e) needs the new `base.html` for `qs_head`. Slices with
+SA379 (b) checks what they emit. SA384 (d) touched neither `base.html` nor settings and landed; SA380 (e) needs the new `base.html` for `qs_head`. Slices with
 browser checks, error pages or generated templates wait on SA379 and SA380 (e); SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
 (SA379 (a) before SA377 (a); SA383 (b) after SA379 (b) and SA376 (b)) live in the task bodies and
@@ -273,7 +273,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   why → design system step 8
 
 - [ ] **SA384 — Move the remaining module templates. Tier 2-full; Track 3.**
-  **Scope:** step 10. (a) ✓ billing. (b) ✓ CRM. (c) ✓ forms. (d) Track 2: social link tree and embeds on kit partials instead of a React surface; their public URLs join the SA379 JS-off list (browser checks ride SA379 (b)). (e) error pages.
+  **Scope:** step 10. (a) ✓ billing. (b) ✓ CRM. (c) ✓ forms. (d) ✓ Track 2: social link tree and embeds on kit partials instead of a React surface; their public URLs join the SA379 JS-off list (browser checks ride SA379 (b)). (e) error pages.
   **Files:** per slice, the module's templates/static/tests; (d) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/social/`.
   **Acceptance:** each module's integration suite; no module CSS left; error pages render with the
   kit. **Dependencies:** (d) none; it keeps the current `base.html` blocks and moves with the SA376 (b) adoption step. (e) SA379, SA380 (e). **Sizing:** one slice per module.

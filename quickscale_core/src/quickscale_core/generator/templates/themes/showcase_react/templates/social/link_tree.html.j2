@@ -1,86 +1,79 @@
 {%raw%}{% extends "base.html" %}
 
-{% load static quickscale_seam %}
+{% load i18n qs_ui %}
 
-{% block title %}Social | {% endraw %}{{ project_name }}{% raw %}{% endblock %}
-
-{% block extra_css %}
-<style>
-    .qs-shell-main {
-        max-width: 1200px;
-        padding-top: 1.75rem;
-        padding-bottom: 2.5rem;
-    }
-    .qs-social-react-shell {
-        min-height: 70vh;
-    }
-    .qs-social-react-shell:empty::before {
-        content: 'Loading public social page...';
-        display: block;
-        width: 100%;
-        padding: 1rem 1.25rem;
-        border: 1px solid #cbd5e1;
-        border-radius: 1rem;
-        background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
-        color: #475569;
-        font-weight: 600;
-    }
-</style>
-{% endblock %}
+{% block title %}{% translate "Social" %} | {% endraw %}{{ project_name }}{% raw %}{% endblock %}
 
 {% block content %}
 {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED %}
-<div id="root" class="qs-social-react-shell"></div>
-<noscript>
-    <div class="qs-shell-alert qs-shell-alert-info">
-        JavaScript is required to render the managed public social link tree on this page.
-    </div>
-</noscript>
+    {% if social %}
+        {% if social.status == "error" %}
+            {% qs_alert variant="error" %}
+                {% qs_alert_title %}{% translate "Social link tree unavailable" %}{% endqs_alert_title %}
+                {% qs_alert_description %}{% if social.error %}{{ social.error }}{% else %}{% translate "The public link tree could not be prepared." %}{% endif %}{% endqs_alert_description %}
+            {% endqs_alert %}
+        {% elif social.status == "disabled" %}
+            {% qs_card %}
+                {% qs_card_header %}
+                    {% qs_card_title %}<h1>{% translate "Link tree paused" %}</h1>{% endqs_card_title %}
+                    {% qs_card_description %}{% translate "The route stays public, but link-tree publishing is paused in the managed social settings." %}{% endqs_card_description %}
+                {% endqs_card_header %}
+                {% qs_card_content %}
+                    <p class="text-sm text-muted-foreground">{% translate "When link-tree publishing is re-enabled, curated destinations appear here again." %}</p>
+                {% endqs_card_content %}
+            {% endqs_card %}
+        {% elif social.status == "empty" or not social.links %}
+            {% qs_empty %}
+                {% qs_empty_icon %}{% qs_icon "link-2" size=28 %}{% endqs_empty_icon %}
+                {% qs_empty_title %}{% translate "Ready for the first link" %}{% endqs_empty_title %}
+                {% qs_empty_description %}{% translate "The public route is live, but no curated destinations have been published yet." %}{% endqs_empty_description %}
+            {% endqs_empty %}
+        {% else %}
+            <section class="space-y-6">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    {% qs_badge variant="secondary" %}{% translate "Curated links" %}{% endqs_badge %}
+                    <span class="text-sm text-muted-foreground">{% blocktranslate count counter=social.total_links %}{{ counter }} published destination{% plural %}{{ counter }} published destinations{% endblocktranslate %}</span>
+                </div>
+                <div class="space-y-2">
+                    <h1 class="text-3xl font-bold tracking-tight">{% translate "Curated destinations" %}</h1>
+                    <p class="text-muted-foreground">{% translate "Follow the project across the places it publishes." %}</p>
+                </div>
+                <ul class="grid gap-4{% if social.layout_variant == 'cards' %} md:grid-cols-2{% elif social.layout_variant == 'grid' %} sm:grid-cols-2 xl:grid-cols-3{% endif %}">
+                    {% for link in social.links %}
+                        <li>
+                            {% qs_card %}
+                                {% qs_card_header %}
+                                    {% qs_badge variant="outline" %}{{ link.provider_display_name }}{% endqs_badge %}
+                                    {% qs_card_title %}<h2 class="text-xl">{{ link.title }}</h2>{% endqs_card_title %}
+                                    {% qs_card_description %}{% if link.description %}{{ link.description }}{% else %}{% translate "A curated public destination." %}{% endif %}{% endqs_card_description %}
+                                {% endqs_card_header %}
+                                {% qs_card_content %}
+                                    <p class="break-all text-sm text-muted-foreground">{{ link.url }}</p>
+                                    {% if link.source_url and link.source_url != link.url %}
+                                        <p class="mt-2 text-xs text-muted-foreground">{% blocktranslate with source=link.source_url %}Source: {{ source }}{% endblocktranslate %}</p>
+                                    {% endif %}
+                                {% endqs_card_content %}
+                                {% qs_card_footer %}
+                                    {% qs_button variant="outline" href=link.url %}{% blocktranslate with provider=link.provider_display_name %}Open {{ provider }}{% endblocktranslate %}{% endqs_button %}
+                                {% endqs_card_footer %}
+                            {% endqs_card %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </section>
+        {% endif %}
+    {% else %}
+        {% qs_alert variant="warning" %}
+            {% qs_alert_title %}{% translate "Social content unavailable" %}{% endqs_alert_title %}
+            {% qs_alert_description %}{% translate "The public social page received no content. Reload the page or check the social module configuration." %}{% endqs_alert_description %}
+        {% endqs_alert %}
+    {% endif %}
 {% else %}
 <section class="qs-social-card">
-  <h1>Social module not active</h1>
+  <h1>{% translate "Social module not active" %}</h1>
   <p>
-    This theme reserves <code>/social</code>, but the managed public social surface only hydrates
-    when the social module is installed and its <code>QS_SOCIAL_ENABLED</code> setting is
-    on.
+    {% blocktranslate %}This theme reserves <code>/social</code>, but the managed public social surface only renders when the social module is installed and its <code>QS_SOCIAL_ENABLED</code> setting is on.{% endblocktranslate %}
   </p>
 </section>
-{% endif %}
-{% endblock %}{% endraw %}
-
-{% raw %}{% block extra_js %}
-{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED %}
-<script>
-  window.__QUICKSCALE__ = {
-    projectName: "{% endraw %}{{ project_name }}{% raw %}",
-    modules: {
-{% seam_module_flags %}
-    },
-    modulePaths: {
-{% seam_module_paths %}
-    },
-    moduleApiPaths: {
-{% seam_module_api_paths %}
-    },
-    moduleDocumentPaths: {
-{% seam_module_document_paths %}
-    },
-    owner: {
-      mode: "solo",
-      currentOrgSlug: null,
-    },
-    publicPage: {
-      module: 'social',
-      surface: 'link_tree',
-      endpoint: "{{ settings.QS_SOCIAL_INTEGRATION_BASE_PATH }}",
-      navigation: {
-        home: '/',
-        linkTree: "{{ settings.QS_SOCIAL_LINK_TREE_PATH }}",
-        embeds: "{{ settings.QS_SOCIAL_EMBEDS_PATH }}",
-      },
-    },
-  }
-</script>
-<script type="module" src="{% static 'frontend/assets/index.js' %}"></script>
 {% endif %}
 {% endblock %}{% endraw %}

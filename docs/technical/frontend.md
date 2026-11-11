@@ -47,7 +47,7 @@ React outside such a promotion. Django admin stays as shipped. Public catalog
 and detail pages stay the React surface: Django serves their SPA document with
 the page's head (title, description, canonical link, and Open Graph tags) and a
 plain-HTML crawler summary filled per request from published listings, and a
-browser mounts React as usual (see § Public non-SPA React surfaces). This is the
+browser mounts React as usual. This is the
 shipped SPA design. The rewritten
 [decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241)
 (2026-11-07, templates first) retires it in the migration release; until then it is a known gap.
@@ -108,13 +108,14 @@ the CRM dashboard), each resolved from the document's named route through
 `quickscale_seam`'s sibling tag, so the document links follow a module's own URL names. `moduleApiPaths` resolves the same way (rule 41): each entry reverses a named route inside
 the module's `<mount>api/` subtree and is cut at that `api/` boundary, and a module that is absent
 or switched off resolves the always-present `home` route, so every field stays a non-empty string
-for the validator. The public social producers (`templates/social/link_tree.html.j2`,
-`templates/social/embeds.html.j2`) load and call the same tags, and
-the shared navigation applies the same installed-and-enabled
-social condition before hydrating or linking. The three-place rule below is unchanged.
+for the validator. The public social pages render their curated content server-side from the
+social module's page views (§ Public non-SPA social surfaces), and the shared navigation applies
+the same installed-and-enabled social condition before linking. The seam's `publicPage` field has
+no producer now; the dormant React social surfaces remain shipped state until the migration
+release. The three-place rule below is unchanged.
 | `owner.mode` | `"solo"` or `"saas"` — see [organizations.md](organizations.md) |
 | `owner.currentOrgSlug` | Current org slug, or `null` |
-| `publicPage` | Optional; present only on public non-SPA social surfaces |
+| `publicPage` | Optional; validated strictly when present. No template produces it since the public social pages moved server-side; older generated projects keep their React surface until they adopt the template change. |
 
 ### The validator is the contract
 
@@ -149,8 +150,8 @@ specification of who owns what:
 1. `healthcheck/`, `admin/` — user-owned `urls.py`
 2. **Managed URLconf** — `path("", include("<package>.urls_modules"))`, composed in the runtime's fixed order:
    1. **Shell reservations** — `/`, the reserved `^orgs...` routes (served by `orgs_react_shell_view`, `@login_required`), `^(?:profile|settings)/?$`, and `^forms/?$` / `^forms/<slug>/?$`
-   2. `PRE_HOME_MODULE_URLPATTERNS`
-   3. Public social surfaces — `^social/?$`, `^social/embeds/?$`
+   2. `PRE_HOME_MODULE_URLPATTERNS` — orgs' solo-mode `/orgs*` mount and, while social is installed and enabled, its server-rendered `social/` page mount
+   3. Public social surfaces — the theme's inactive fallback for `^social/?$` and `^social/embeds/?$`, used while social is absent or switched off
    4. `POST_HOME_MODULE_URLPATTERNS`
    5. **Module React shell routes** (`SPA_MODULE_URLPATTERNS`) — each installed and enabled module's manifest-declared `spa_routes`, rendered after the module's own includes
 3. **No SPA catch-all** — an unmatched URL reaches Django's 404 handling (`handler404` in production) instead of returning the SPA document with `200`
@@ -160,7 +161,7 @@ Consequences worth internalising:
 - A module's server-rendered index keeps its path: `^blog/?$` and `^listings/?$` are no longer reserved ahead of the module mounts, so `/blog/` resolves to `post_list` and `/listings/` to `listing_list`. The `^crm/?$` React shell route is CRM's manifest-declared `spa_routes` entry, rendered after the CRM include at step 2.5, and reverses as `quickscale_crm_shell`.
 - The React pages and the server-rendered indexes can coexist: `/blog` (no trailing slash) reaches the module's manifest-declared React shell route (`quickscale_blog_shell`), while `/blog/` serves the module index. They are different URLs, by design.
 - With no catch-all, **an unmatched path never renders the SPA**: it reaches Django's 404 handling, and `custom_404_view` serves the project's 404 page in production. A new React screen therefore declares its server-side route in its module manifest's `spa_routes` or in the theme's shell table, instead of relying on a fallback.
-- **`PRE_HOME` vs `POST_HOME` is how a module takes a URL away from the shell.** Modules declare this through `pre_home_url_includes` / `url_includes` on their wiring spec (`quickscale_core/src/quickscale_core/module_wiring.py`). The only current user is `orgs`: in **solo** mode it registers pre-home so Django owns `/orgs*`; in **saas** mode it registers post-home so the React org pages win (`quickscale_modules/orgs/module.yml`).
+- **`PRE_HOME` vs `POST_HOME` is how a module takes a URL away from the shell.** Modules declare this through `pre_home_url_includes` / `url_includes` on their wiring spec (`quickscale_core/src/quickscale_core/module_wiring.py`). The current users are `orgs` — in **solo** mode it registers pre-home so Django owns `/orgs*`; in **saas** mode it registers post-home so the React org pages win (`quickscale_modules/orgs/module.yml`) — and `social`, whose server-rendered `/social` and `/social/embeds` page views register pre-home so they win over the theme's inactive fallback while the module is installed and enabled.
 - The `^orgs*` shell reservations stay host-rendered because the tenancy mode decides which side owns the path (Module Conventions rule 41's stated exception). Forms' shallow reservations stay host-rendered for the same rule because the module's server entrypoint (`FormPageView`) renders a server-side mount-point card with no bundle or seam; `/blog/`, `/listings/`, and `/crm/` do not need that protection. Both ship in the versioned runtime URLconf, so a reservation change reaches a project without a hand edit.
 - `/orgs*` shell routes are served by `orgs_react_shell_view`, which is `@login_required`. Anonymous users are redirected by Django rather than hydrating an SPA that would immediately fail. The module's `/orgs/<slug>/select/` path is deliberately outside the shell reservations: it records the session's active organization and redirects, so the generated theme can change organizations through a document navigation instead of a client-side route change with a stale server session.
 - `SPA_MODULE_URLPATTERNS` is regenerated by `quickscale apply` from the embedded modules' manifests; a module that is absent or switched off contributes no shell route. Existing projects adopt the managed URLconf by replacing their project-owned `<package>/urls.py` route block with the one `include()` line, as the release notes describe.
@@ -272,9 +273,17 @@ Each module surface is in one of three states, and **this is the most important 
 
 `blog` and `listings` consequently have two user-facing presentations for different jobs, while both now read the same project design tokens.
 
-### Public non-SPA React surfaces
+### Public non-SPA social surfaces
 
-`social` is the one surface where React is mounted **outside** the SPA router. `templates/social/link_tree.html.j2` and `templates/social/embeds.html.j2` are separate Django-rendered pages that mount React via `renderQuickScaleRoot(surface)`. Given a `surface` argument and `modules.social`, the root renderer bypasses `BrowserRouter` entirely and lazy-renders a single public page. This is the mechanism to reuse for any future publicly-addressable, server-routed React surface.
+`social` is the one public surface mounted **outside** the SPA document, and it is now
+server-rendered. `templates/social/link_tree.html.j2` and `templates/social/embeds.html.j2` are
+Django-rendered pages on the `qs_ui` kit; the social module's page views resolve the public
+tenant context, call the module's payload services, and pass the payload the templates render in
+the first response. The module declares the `social/` page mount in its manifest and the
+versioned runtime URLconf keeps the theme's inactive fallback for an absent or switched-off
+module. The theme's `Social*PublicPage.tsx`, `usePublicSocialSurface.ts` and
+`renderQuickScaleRoot.tsx` files remain dormant shipped state and are removed in the migration
+release; no template mounts them.
 
 Public pages that must reach crawlers running no JavaScript stay the React surface: SA153's property catalog and detail pages are served by Django, which fills the SPA document's title, description, canonical link, Open Graph tags, and a plain-HTML summary of the content per request from the same published, organization-scoped listing data the JSON read API serves. A client that runs no JavaScript receives that content; a browser mounts React as usual — `createRoot`, with no hydration and no dehydrated state — which replaces the summary and fetches from the API. The mechanism adds no build step, no new frontend dependency, and no seam change. It is shipped behavior that the rewritten [decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241) replaces with full Django-rendered pages in the migration release.
 

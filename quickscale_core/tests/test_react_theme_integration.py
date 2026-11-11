@@ -1074,6 +1074,45 @@ class TestReactThemeAuthUrls:
             assert url in content, f"ProfilePage missing expected auth link: {url}"
 
 
+def _qs_ui_stub_module(monkeypatch: pytest.MonkeyPatch, name: str) -> str:
+    """Register a pass-through ``qs_ui`` tag library for template renders.
+
+    The kit's real tags render their partials through the global template
+    engine, which these source-render tests do not configure.  The stub keeps
+    the blocked content so a page's own markup, payload and static URLs remain
+    the thing under test.
+    """
+    from django.template import Library
+
+    def _passthrough(content: str, attrs: str = "", **kwargs: object) -> str:
+        return content
+
+    library = Library()
+    for tag_name in (
+        "qs_alert",
+        "qs_alert_title",
+        "qs_alert_description",
+        "qs_badge",
+        "qs_button",
+        "qs_card",
+        "qs_card_content",
+        "qs_card_description",
+        "qs_card_footer",
+        "qs_card_header",
+        "qs_card_title",
+        "qs_empty",
+        "qs_empty_description",
+        "qs_empty_icon",
+        "qs_empty_title",
+    ):
+        library.simple_block_tag(_passthrough, name=tag_name)
+    library.simple_tag(lambda *_args, **_kwargs: "", name="qs_icon")
+    module = types.ModuleType(name)
+    module.register = library
+    monkeypatch.setitem(sys.modules, name, module)
+    return name
+
+
 def _seam_urlconf() -> types.ModuleType:
     """A minimal URLconf resolving the seam's named routes for renders."""
     from django.urls import include, path
@@ -1575,8 +1614,8 @@ class TestReactThemeModuleActivationMatrix:
         assert "quickscale_backups" not in admin_index_template
         assert "Open backup ops" not in admin_index_template
 
-    def test_react_theme_reserves_public_social_pages(self, tmp_path):
-        """Generated React projects reserve /social routes in the managed URLconf."""
+    def test_react_theme_renders_public_social_pages_server_side(self, tmp_path):
+        """The public social pages render the module payload, not a React surface."""
         project_name = "react_social_public_routes"
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / project_name
@@ -1609,6 +1648,9 @@ class TestReactThemeModuleActivationMatrix:
             '            TemplateView.as_view(template_name="social/embeds.html"),'
         )
 
+        # The runtime URLconf keeps the theme's inactive fallback for an absent
+        # or switched-off module; the module's manifest mounts its page views
+        # ahead of it (covered by the social module's own tests).
         assert social_route in runtime_urls
         assert embeds_route in runtime_urls
         # The user-owned urls.py ships no catch-all: the managed URLconf's
@@ -1617,39 +1659,32 @@ class TestReactThemeModuleActivationMatrix:
         assert 're_path(r".*", react_shell_view)' not in urls_py
         assert 'href="{{ settings.QS_SOCIAL_LINK_TREE_PATH }}"' in base_template
         assert 'href="{{ settings.QS_SOCIAL_EMBEDS_PATH }}"' in base_template
-        assert 'id="root" class="qs-social-react-shell"' in link_tree_template
-        assert "Social module not active" in link_tree_template
-        assert "{% load static quickscale_seam %}" in link_tree_template
-        assert (
-            "{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and "
-            "settings.QS_SOCIAL_ENABLED %}"
-        ) in link_tree_template
-        assert "frontend/assets/index.css" not in link_tree_template
-        assert "frontend/assets/index.js" in link_tree_template
-        assert "surface: 'link_tree'" in link_tree_template
-        assert (
-            'endpoint: "{{ settings.QS_SOCIAL_INTEGRATION_BASE_PATH }}"'
-            in link_tree_template
-        )
-        assert 'id="root" class="qs-social-react-shell"' in embeds_template
-        assert "Social module not active" in embeds_template
-        assert "{% load static quickscale_seam %}" in embeds_template
-        assert (
-            "{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and "
-            "settings.QS_SOCIAL_ENABLED %}"
-        ) in embeds_template
-        assert "frontend/assets/index.css" not in embeds_template
-        assert "frontend/assets/index.js" in embeds_template
-        assert "surface: 'embeds'" in embeds_template
-        assert (
-            'endpoint: "{{ settings.QS_SOCIAL_INTEGRATION_EMBEDS_PATH }}"'
-            in embeds_template
-        )
 
-    def test_react_public_social_embeds_render_site_root_static_asset_urls(
+        for template, payload_key in (
+            (link_tree_template, "social.links"),
+            (embeds_template, "social.embeds"),
+        ):
+            assert '{% extends "base.html" %}' in template
+            assert "{% load i18n qs_ui %}" in template
+            assert '{% translate "' in template
+            assert payload_key in template
+            assert "settings.QS_SOCIAL_ENABLED" in template
+            assert "Social module not active" in template
+            assert "qs-social-card" in template
+            assert 'id="root"' not in template
+            assert "window.__QUICKSCALE__" not in template
+            assert "publicPage" not in template
+            assert "frontend/assets/index.js" not in template
+            assert "quickscale_seam" not in template
+        assert (
+            "{% blocktranslate with title=embed.title %}{{ title }} embed"
+            "{% endblocktranslate %}"
+        ) in embeds_template
+
+    def test_react_public_social_pages_render_site_root_static_asset_urls(
         self, tmp_path, monkeypatch
     ):
-        """Nested public social pages should render static asset URLs from site root."""
+        """Public social pages should render static asset URLs from site root."""
         from django.conf import settings as django_settings
         from django.template import Context, Engine, Library
 
@@ -1666,19 +1701,6 @@ class TestReactThemeModuleActivationMatrix:
                 USE_TZ=False,
             )
 
-        from django.urls import clear_url_caches
-
-        monkeypatch.setattr(
-            django_settings, "ROOT_URLCONF", _seam_urlconf(), raising=False
-        )
-        clear_url_caches()
-
-        settings_base = (
-            output_path / project_name / "settings" / "base.py"
-        ).read_text()
-        assert 'STATIC_URL = "/static/"' in settings_base
-        assert 'MEDIA_URL = "/media/"' in settings_base
-
         static_tags = Library()
 
         @static_tags.simple_tag
@@ -1688,12 +1710,14 @@ class TestReactThemeModuleActivationMatrix:
         static_module = types.ModuleType("_quickscale_test_static_tags")
         static_module.register = static_tags
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        qs_ui_module = _qs_ui_stub_module(monkeypatch, "_quickscale_test_qs_ui")
 
         engine = Engine(
             dirs=[str(output_path / "templates")],
             libraries={
+                "i18n": "django.templatetags.i18n",
                 "static": static_module.__name__,
-                "quickscale_seam": "quickscale_core.runtime.seam_tags",
+                "qs_ui": qs_ui_module,
             },
         )
         rendered = engine.get_template("social/embeds.html").render(
@@ -1702,28 +1726,44 @@ class TestReactThemeModuleActivationMatrix:
                     "messages": [],
                     "settings": types.SimpleNamespace(
                         INSTALLED_APPS=["quickscale_modules_social"],
+                        DEBUG=False,
                         QS_SOCIAL_ENABLED=True,
                         QS_SOCIAL_LINK_TREE_ENABLED=True,
                         QS_SOCIAL_EMBEDS_ENABLED=True,
-                        QS_SOCIAL_LINK_TREE_PATH="/social",
-                        QS_SOCIAL_EMBEDS_PATH="/social/embeds",
-                        QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                        QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
                     ),
+                    "social": {
+                        "status": "enabled",
+                        "total_embeds": 1,
+                        "embeds": [
+                            {
+                                "title": "QuickScale launch video",
+                                "description": "Launch announcement clip.",
+                                "provider_display_name": "YouTube",
+                                "url": "https://www.youtube.com/watch?v=abc123",
+                                "embed_url": "https://www.youtube.com/embed/abc123",
+                                "resolution_status": "resolved",
+                                "resolution_error": None,
+                                "display_order": 5,
+                            }
+                        ],
+                    },
                 }
             )
         )
 
         assert 'href="/static/frontend/assets/index.css"' in rendered
-        assert 'src="/static/frontend/assets/index.js"' in rendered
+        assert 'href="/static/frontend/favicon.svg"' in rendered
+        assert "https://www.youtube.com/embed/abc123" in rendered
+        assert "QuickScale launch video" in rendered
+        assert "frontend/assets/index.js" not in rendered
         assert "/social/static/" not in rendered
 
-    def test_react_public_social_pages_do_not_hydrate_when_social_disabled(
+    def test_react_public_social_pages_render_server_side_when_social_disabled(
         self, tmp_path, monkeypatch
     ):
-        """Rule 1 (D3)/rule 31: a switched-off social module leaves both public
-        pages on the disabled branch instead of hydrating against the transport
-        apply no longer mounts."""
+        """Rule 1 (D3): a switched-off module leaves both public pages on the
+        inactive branch, and an enabled module renders its payload without a
+        React mount."""
         from django.conf import settings as django_settings
         from django.template import Context, Engine, Library
 
@@ -1740,27 +1780,6 @@ class TestReactThemeModuleActivationMatrix:
                 USE_TZ=False,
             )
 
-        from django.urls import clear_url_caches
-
-        monkeypatch.setattr(
-            django_settings, "ROOT_URLCONF", _seam_urlconf(), raising=False
-        )
-        clear_url_caches()
-        # Rule 31: the seam tags resolve from the live settings, so the enabled
-        # render reports social only while the real settings say so.
-        monkeypatch.setattr(
-            django_settings,
-            "INSTALLED_APPS",
-            ["quickscale_modules_social"],
-            raising=False,
-        )
-        for name in (
-            "QS_SOCIAL_ENABLED",
-            "QS_SOCIAL_LINK_TREE_ENABLED",
-            "QS_SOCIAL_EMBEDS_ENABLED",
-        ):
-            monkeypatch.setattr(django_settings, name, True, raising=False)
-
         static_tags = Library()
 
         @static_tags.simple_tag
@@ -1770,38 +1789,76 @@ class TestReactThemeModuleActivationMatrix:
         static_module = types.ModuleType("_quickscale_test_static_tags_disabled")
         static_module.register = static_tags
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        qs_ui_module = _qs_ui_stub_module(
+            monkeypatch, "_quickscale_test_qs_ui_disabled"
+        )
 
         engine = Engine(
             dirs=[str(output_path / "templates")],
             libraries={
+                "i18n": "django.templatetags.i18n",
                 "static": static_module.__name__,
-                "quickscale_seam": "quickscale_core.runtime.seam_tags",
+                "qs_ui": qs_ui_module,
             },
         )
 
-        for template_name in ("social/link_tree.html", "social/embeds.html"):
+        payloads = {
+            "social/link_tree.html": {
+                "status": "enabled",
+                "total_links": 1,
+                "layout_variant": "list",
+                "links": [
+                    {
+                        "title": "QuickScale on LinkedIn",
+                        "description": "Company updates.",
+                        "provider_display_name": "LinkedIn",
+                        "url": "https://www.linkedin.com/company/quickscale",
+                        "source_url": "https://www.linkedin.com/company/quickscale",
+                        "display_order": 10,
+                    }
+                ],
+            },
+            "social/embeds.html": {
+                "status": "enabled",
+                "total_embeds": 1,
+                "embeds": [
+                    {
+                        "title": "QuickScale launch video",
+                        "description": "Launch announcement clip.",
+                        "provider_display_name": "YouTube",
+                        "url": "https://www.youtube.com/watch?v=abc123",
+                        "embed_url": "https://www.youtube.com/embed/abc123",
+                        "resolution_status": "resolved",
+                        "resolution_error": None,
+                        "display_order": 5,
+                    }
+                ],
+            },
+        }
+        markers = {
+            "social/link_tree.html": "QuickScale on LinkedIn",
+            "social/embeds.html": "QuickScale launch video",
+        }
+
+        for template_name, payload in payloads.items():
             disabled = engine.get_template(template_name).render(
                 Context(
                     {
                         "messages": [],
                         "settings": types.SimpleNamespace(
                             INSTALLED_APPS=["quickscale_modules_social"],
+                            DEBUG=False,
                             QS_SOCIAL_ENABLED=False,
                             QS_SOCIAL_LINK_TREE_ENABLED=True,
                             QS_SOCIAL_EMBEDS_ENABLED=True,
-                            QS_SOCIAL_LINK_TREE_PATH="/social",
-                            QS_SOCIAL_EMBEDS_PATH="/social/embeds",
-                            QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
                         ),
                     }
                 )
             )
             assert "Social module not active" in disabled
-            assert 'id="root" class="qs-social-react-shell"' not in disabled
+            assert 'id="root"' not in disabled
             assert "window.__QUICKSCALE__" not in disabled
             assert "frontend/assets/index.js" not in disabled
-            assert 'href="/social"' not in disabled
 
             enabled = engine.get_template(template_name).render(
                 Context(
@@ -1809,21 +1866,19 @@ class TestReactThemeModuleActivationMatrix:
                         "messages": [],
                         "settings": types.SimpleNamespace(
                             INSTALLED_APPS=["quickscale_modules_social"],
+                            DEBUG=False,
                             QS_SOCIAL_ENABLED=True,
                             QS_SOCIAL_LINK_TREE_ENABLED=True,
                             QS_SOCIAL_EMBEDS_ENABLED=True,
-                            QS_SOCIAL_LINK_TREE_PATH="/social",
-                            QS_SOCIAL_EMBEDS_PATH="/social/embeds",
-                            QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
                         ),
+                        "social": payload,
                     }
                 )
             )
-            assert 'id="root" class="qs-social-react-shell"' in enabled
-            assert "window.__QUICKSCALE__" in enabled
-            assert "social: true" in enabled
-            assert 'href="/social"' in enabled
+            assert markers[template_name] in enabled
+            assert 'id="root"' not in enabled
+            assert "window.__QUICKSCALE__" not in enabled
+            assert "frontend/assets/index.js" not in enabled
 
     def test_react_routes_cover_all_module_navigation_targets(self, tmp_path):
         """React router should include routes for every module link exposed by the UI."""

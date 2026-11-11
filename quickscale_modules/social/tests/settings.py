@@ -60,7 +60,7 @@ ROOT_URLCONF = "tests.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [str(Path(__file__).resolve().parent / "templates")],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -102,6 +102,10 @@ QS_SOCIAL_PROVIDER_ALLOWLIST = [
 QS_SOCIAL_CACHE_TTL_SECONDS = 300
 QS_SOCIAL_LINKS_PER_PAGE = 24
 QS_SOCIAL_EMBEDS_PER_PAGE = 12
+QS_SOCIAL_LINK_TREE_PATH = "/social"
+QS_SOCIAL_EMBEDS_PATH = "/social/embeds"
+QS_SOCIAL_INTEGRATION_BASE_PATH = "/_quickscale/social/"
+QS_SOCIAL_INTEGRATION_EMBEDS_PATH = "/_quickscale/social/embeds/"
 
 # Rule 3: the compiled option schema the generic startup check reads, derived
 # from the module's own manifest so it can never drift from the declarations.

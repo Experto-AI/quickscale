@@ -89,10 +89,10 @@ def _build_social_post_hook(project_package: str) -> Any:
     settings (fixed paths included), and managed-file inventory.  The hook
     contributes only what the declarative resolver cannot express: the
     embed-capable slice of the canonical provider allowlist, the
-    project-package-qualified mount, and the rendered content of each
-    rendered managed file.  Rule 1 (D3): off keeps the module installed —
+    project-package-qualified transport mount, and the rendered content of
+    each rendered managed file.  Rule 1 (D3): off keeps the module installed —
     app, admin, settings, and managed files — and mounts none of its public
-    URLs.
+    URLs, the server-rendered page mounts included.
     """
 
     def _social_post_hook(
@@ -114,8 +114,10 @@ def _build_social_post_hook(project_package: str) -> Any:
                 project_package,
                 managed_files=spec.managed_files,
             )
+            pre_home_url_includes = spec.pre_home_url_includes
         else:
             url_includes = ()
+            pre_home_url_includes = ()
 
         renderer_dispatch: dict[str, str] = {
             "social.managed_init": render_social_managed_init_module(),
@@ -140,7 +142,7 @@ def _build_social_post_hook(project_package: str) -> Any:
             apps=spec.apps,
             middleware=spec.middleware,
             settings=settings,
-            pre_home_url_includes=spec.pre_home_url_includes,
+            pre_home_url_includes=pre_home_url_includes,
             url_includes=url_includes,
             spa_routes=spec.spa_routes,
             managed_files=managed_content,
@@ -160,12 +162,12 @@ def _social_manifest_adapter(
     Settings: the manifest's ``QS_SOCIAL_*`` projections plus the
     embed-capable provider allowlist the hook derives from the canonical
     provider allowlist.
-    URL includes: the manifest-declared mount (``_quickscale/social/``) and
-    its project-relative managed URLconf target, qualified with
-    ``project_package`` into ``{project_package}.quickscale_managed.social_urls``.
-    Managed files: the manifest-declared ``managed_files`` inventory; the
-    post-resolution hook replaces each renderer-ID placeholder with the
-    rendered file content.
+    URL includes: the manifest-declared page mount (``social/``) and the
+    transport mount (``_quickscale/social/``); the transport target is
+    project-relative and qualified with ``project_package`` into
+    ``{project_package}.quickscale_managed.social_urls``.  Managed files: the
+    manifest-declared ``managed_files`` inventory; the post-resolution hook
+    replaces each renderer-ID placeholder with the rendered file content.
 
     Args:
         options: Module options (e.g. from ``quickscale.yml``).

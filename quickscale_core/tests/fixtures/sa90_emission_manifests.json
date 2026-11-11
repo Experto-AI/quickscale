@@ -74,7 +74,8 @@
       "sa376a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the form field wrapper and help-text classes used by the Django form renderer templates (SA376 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa372b": "Regenerated 2026-11-10 \u2014 backups settings and environment variables rename to QS_BACKUPS_* (SA372 slice b), with the dedicated backup URL merged into QS_BACKUPS_DB_URL and the old name refused. One fixture hash updated per affected variant: docker-compose.yml in react_default because the Compose backend environment list forwards the renamed remote-credential variables. All unrelated paths, hashes, and modes remain authoritative.",
       "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative."
+      "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa384d": "Regenerated 2026-11-11 \u2014 the public /social and /social/embeds pages render the social module's curated payload server-side on the qs_ui kit instead of mounting a React surface: templates/social/link_tree.html and templates/social/embeds.html now carry the payload loops and the inactive installed-and-enabled fallback, and no longer write window.__QUICKSCALE__.publicPage or load frontend/assets/index.js. 2 fixture hashes updated per variant: templates/social/link_tree.html and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -629,11 +630,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "d653cdae32e595f8710c8a4190c6ce1bf51cfdf5f59229bc44274e3a7a94bf14"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "8dc34f4570ec2028cde354a901eb2a8267336817c8e2bb1e30d4b5b69b084286"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1207,11 +1208,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "d653cdae32e595f8710c8a4190c6ce1bf51cfdf5f59229bc44274e3a7a94bf14"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "8dc34f4570ec2028cde354a901eb2a8267336817c8e2bb1e30d4b5b69b084286"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1785,11 +1786,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "d653cdae32e595f8710c8a4190c6ce1bf51cfdf5f59229bc44274e3a7a94bf14"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "8dc34f4570ec2028cde354a901eb2a8267336817c8e2bb1e30d4b5b69b084286"
     },
     "testproject/__init__.py": {
       "mode": "644",

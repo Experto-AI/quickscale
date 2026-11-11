@@ -64,6 +64,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     through a content-only `quickscale_blog/css/prose.css`. Pagination and tag links swap the
     blog page's content from the page URL with `hx-push-url`, and a plain GET still returns the
     full page.
+  - **Social pages render server-side on the kit.** The public `/social` and `/social/embeds`
+    pages render the social module's curated links and embeds in the first HTML response through
+    the `qs_ui` kit, and an absent or switched-off module keeps the theme's inactive fallback.
   - **Forms pages render on the kit.** The forms public page uses the `qs_ui` card and alert
     partials inside the kit's Tailwind layout, and the project-owned form renderer mounts into
     the preserved `#form-root` element.

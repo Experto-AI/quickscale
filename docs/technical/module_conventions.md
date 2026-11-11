@@ -190,10 +190,10 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   `projected_setting_names` in `checks.py` (harness rule 6).
 
 **7. URLs.**
-- ✅ The manifest's `url_includes` sets a module's mount (`blog/`, `accounts/` for auth, `orgs/`
-  for orgs) and is the only place; a module's `urls.py` holds no prefix and `adapter.py` declares
-  no URL include. The site root belongs to the project; no module mounts at `""`. A module's React
-  shell routes are declared by rule 41.
+- ✅ The manifest's `url_includes` — or `pre_home_url_includes` when the module's page must win
+  ahead of the shell or fallback — sets a module's mount (`blog/`, `accounts/`, `orgs/`,
+  `social/`) and is the only place; a module's `urls.py` holds no prefix and `adapter.py` declares
+  no URL include. The site root belongs to the project; no module mounts at `""`; React shell routes are rule 41.
 - ✅ Moving a public URL is a breaking change recorded in the release notes, with the operator
   step it needs (webhook endpoints registered with Stripe and Resend move with their module).
 - ✅ APIs at `<mount>api/<resource>/`; webhooks at `<mount>webhooks/<vendor>/`.
@@ -649,18 +649,17 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `before`/`after` override.
 - ✅ Core generator templates carry no module's setting (the theme is rule 31's surface): a template that reads `QS_<MODULE>_*` or the retired `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
 **31. The theme seam.**
-- ✅ The seam's producer is the versioned runtime library: the theme's `index.html.j2` and its two
-  public social pages render `window.__QUICKSCALE__.modules`, `modulePaths`,
-  `moduleDocumentPaths` (the module-owned server-rendered documents the launcher pages link to),
-  and — for the theme's API clients — `moduleApiPaths` (rule 41) through
-  `quickscale_core.runtime`'s `quickscale_seam` template tag, resolved at request time from the
-  discovered module set (rule 37) and the live settings, so `modules` carries a key for every
-  shipped module, as the seam validator requires through the generated key manifest
-  (`frontend/src/quickscaleSeam.keys.ts`, SA276). A key is `true` only when the module is installed
-  and its manifest-declared enabled setting is on (rule 1). A `modulePaths` entry is resolved from the
-  module's URL names when it is installed, never written as a literal (rule 7), and no
-  hand-written per-module line or `INSTALLED_APPS` test lives in `index.html.j2` (the two public
-  social pages keep their installed-and-enabled hydration guards). The seam itself is unchanged
+- ✅ The seam's producer is the versioned runtime library: the theme's `index.html.j2` renders
+  `window.__QUICKSCALE__.modules`, `modulePaths`, `moduleDocumentPaths` (the module-owned
+  server-rendered documents the launcher pages link to), and `moduleApiPaths` (rule 41) through
+  `quickscale_core.runtime`'s `quickscale_seam` tag, resolved at request time from the discovered
+  module set (rule 37) and live settings, so `modules` carries a key for every shipped module, as
+  the generated key manifest requires (`frontend/src/quickscaleSeam.keys.ts`, SA276). A key is
+  `true` only when the module is installed and its manifest-declared enabled setting is on (rule 1).
+  A `modulePaths` entry resolves from the module's URL names when installed, never as a literal
+  (rule 7), and no per-module line or `INSTALLED_APPS` test lives in `index.html.j2`; the
+  server-rendered social pages keep their installed-and-enabled guard but produce no seam. The
+  seam is unchanged
   (§[Frontend Theme Source De-Specialization](decisions.md#frontend-theme-despecialization-dormant-files)).
 - ✅ The theme's requests go through one client (`apiRequest`), which owns transport, CSRF, and
   the one QuickScale error shape — nothing else is parsed: the retired pre-convention
@@ -893,14 +892,15 @@ mapping that mirrors this section.
 - **Exceptions.** orgs' `/orgs*` React shell reservations stay host-rendered because the
   tenancy mode decides which side owns the path (solo mounts orgs before home, saas after);
   forms' shallow reservations (`/forms`, `/forms/<slug>/`) stay host-rendered until its module
-  entrypoint hydrates, because that entrypoint currently renders only a mount-point div;
-  social's public `/social` and `/social/embeds` pages are the theme's host-rendered pages
-  (flat route names `social-link-tree` and `social-embeds`), not a module mount: the manifest
-  declares social's `_quickscale/social/` transport include. The three reservations ship in the
-  versioned runtime URLconf (`quickscale_core.runtime.urls`), composed into the managed
-  `<package>/urls_modules.py`; `TenantMiddleware`'s exempt prefixes (`/accounts/`, `/admin/`,
-  `/healthcheck/`, `/ready/`) are not orgs paths; and the generated 404 hint's path tests are
-  diagnostics against a requested path, not route declarations.
+  entrypoint hydrates, because that entrypoint renders only a mount-point div;
+  social's public pages are the theme's host templates, served by the module's page views through
+  its `pre_home_url_includes` mount while installed and enabled; the inactive fallback stays for
+  an absent or switched-off module, and the flat `social-link-tree`/`social-embeds` names stay the
+  seam's targets; the manifest also declares the `_quickscale/social/` transport. The three
+  reservations ship in the versioned runtime URLconf (`quickscale_core.runtime.urls`), composed
+  into the managed `<package>/urls_modules.py`; `TenantMiddleware`'s exempt prefixes
+  (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`) are not orgs paths; and the 404 hint's
+  path tests are diagnostics, not route declarations.
 **42. Settings snapshots.**
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private
   `_settings.py` as a frozen dataclass with a `from_settings()` classmethod, reading each setting

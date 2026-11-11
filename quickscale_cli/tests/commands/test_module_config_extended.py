@@ -1213,7 +1213,8 @@ class TestModuleWiringSpecs:
         assert settings["QS_SOCIAL_PROVIDER_ALLOWLIST"] == ["x", "youtube"]
         assert settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == ["youtube"]
         assert urls == [
-            ("_quickscale/social/", "myproject.quickscale_managed.social_urls")
+            ("social/", "quickscale_modules_social.urls"),
+            ("_quickscale/social/", "myproject.quickscale_managed.social_urls"),
         ]
         assert "quickscale_managed/__init__.py" in social_spec.managed_files
         assert "quickscale_managed/social_urls.py" in social_spec.managed_files

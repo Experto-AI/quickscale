@@ -9,8 +9,10 @@ This directory comes from QuickScale's current `showcase_react` starter theme.
 (server-rendered HTML + CSS) secondary option was removed in SA94.
 
 Fresh `showcase_react` generations also include dormant PostHog starter support in
-`src/lib/analytics.ts` and Django-owned public social entrypoints at `/social` and
-`/social/embeds` that hydrate the shared React bundle outside the SPA router.
+`src/lib/analytics.ts` and Django-owned public social pages at `/social` and
+`/social/embeds` that render the social module's curated payload server-side on the `qs_ui`
+kit. The theme's React social page files remain dormant shipped state until the migration
+release.
 
 ## Tech Stack
 
@@ -135,8 +137,9 @@ that rendered it. `quickscale apply` and `quickscale update` regenerate both; do
 by hand.
 
 The generated Django project also includes `templates/social/link_tree.html` and
-`templates/social/embeds.html`, which keep those public routes under Django ownership while
-bootstrapping `window.__QUICKSCALE__.publicPage` for the shared React bundle.
+`templates/social/embeds.html`, which keep those public routes under Django ownership and render
+the social module's curated links and embeds server-side through the `qs_ui` kit. The social
+module's page views pass the payload; no template mounts the dormant React social pages.
 
 ## Adding shadcn/ui Components
 

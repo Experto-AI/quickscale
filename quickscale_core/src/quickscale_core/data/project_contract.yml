@@ -1131,3 +1131,18 @@ steps:
     title: "Adopt the declared kit contract and stamped kit stylesheet"
     adoption_steps:
       - "Re-run `quickscale apply` (or `quickscale update` when the project embeds modules): it rewrites the managed `frontend/src/quickscaleUi.css` with the stamp of the installed `quickscale-ui` version and records this step under the managed-file hash guard. `quickscale check` now fails while the stamp names a different version, so a project never renders kit classes from an older component contract unnoticed."
+
+  - id: sa384d-social-server-rendered-pages
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/social/link_tree.html"
+          contains: "social.links"
+        - path: "templates/social/embeds.html"
+          contains: "social.embeds"
+    minimum: "0.90.0"
+    title: "Adopt the server-rendered social public pages"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/social/link_tree.html and templates/social/embeds.html: both extend base.html, load the `qs_ui` kit, and render the social module's payload (`social.links`, `social.embeds`, and its status/error states) in the first HTML response instead of mounting `#root`, writing `window.__QUICKSCALE__.publicPage`, and loading `frontend/assets/index.js`. Keep the installed-and-enabled fallback (the `QS_SOCIAL_ENABLED` guard and the `qs-social-card` inactive state) so a switched-off module still renders its reserved route."
+      - "Adopt the kit first (the `sa388-ui-kit-lockstep` step): both pages load `{% load qs_ui %}`, so a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) after updating the embedded social module: it regenerates the managed `<package>/urls_modules.py` with the module's `social/` page mount ahead of the theme's inactive fallback, and the module's page views render the adopted templates with the curated payload."
