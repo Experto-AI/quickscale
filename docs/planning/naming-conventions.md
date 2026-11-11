@@ -1,8 +1,8 @@
 # Naming Conventions: Current State and Decisions
 
-Status: decided 2026-11-07 (sections marked "decided"); takes effect in the templates-first
-migration release ([shared-design-system.md](shared-design-system.md) § 5), one breaking release
-with no aliases. Until then the current convention below is what
+Status: decided 2026-11-07 (sections marked "decided"); takes effect in the migration release
+([shared-design-system.md](shared-design-system.md) § 5), one breaking release with no aliases;
+environment variables shipped first (SA372, SA373), and the frontend work does not wait on it. Until then the current convention below is what
 `scripts/check_module_conventions.py` enforces, and
 [module_conventions.md](../technical/module_conventions.md) rule 33 points here. Census taken
 2026-11-02 (prefixes) and 2026-11-07 (labels, paths) on branch `v90`, tracked files only.
