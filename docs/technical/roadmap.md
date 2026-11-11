@@ -85,16 +85,16 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA370 | Verify and document the combined release | 1 | — | Required |
-| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | — | Optional |
+| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | SA370 | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
-| SA378 | M2: htmx rulebook on `django-htmx` | 1 | — | Optional |
+| SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
 | SA380 | M2: SEO head, sitemaps, real 404s | 2 | SA376 | Optional |
 | SA381 | M2: blog on kit partials | 2 | SA379, SA380 | Optional |
 | SA382 | M2: listings on kit partials | 3 | SA379, SA380 | Optional |
 | SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
-| SA384 | M2: remaining module templates | 3 | SA382 | Optional |
-| SA385 | M2: verify and document the milestone | 1 | SA383, SA384 | Optional |
+| SA384 | M2: remaining module templates | 3 | SA379, SA380 | Optional |
+| SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384 | Optional |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -105,8 +105,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► (b) ──┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
-Track 3: ✓SA372 (a) ─► ✓SA372 (b) ─► ✓SA372 (c) ────┘     R: SA382 ─► SA384 ─────────────────────────┘
-Next ready work: SA380 (b) (Track 2) and SA370 (Track 1), in parallel; Track 3's v0.90 work is complete
+Track 3: ✓SA372 ─► SA384 (a) ─► (b) ─────────┘     R: SA382 ─► SA384 (c) ─► (d) ─────────────┘
+Next ready work: SA370 (Track 1), SA380 (b) (Track 2) and SA384 (a) (Track 3), in parallel
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,9 +119,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA383, SA384 | SA380 (c), SA381, SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c); `qs_ui.py`: SA380 (a) merges before SA376 (b) |
-| 2 | ✓SA380 (a) → (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382 | `qs_ui.py` with Track 1; listings views with SA382 (SA380 first) |
-| 3 | SA382 → SA384 | SA382 ← SA379, SA380 | — | listings and the other module templates; the v0.90 env work is complete |
+| 1 | SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (c), SA381, SA382, SA384 (c) | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c) |
+| 2 | SA380 (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382, SA384 (c) | `qs_ui.py` with Track 1 |
+| 3 | SA384 (a) → (b) → SA382 → SA384 (c) → (d) | SA382, SA384 (c) ← SA379, SA380 | — | billing/CRM templates only in (a), (b); error pages after SA380 (c) |
 
 **Track states.**
 
@@ -129,22 +129,19 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | — |
 | 2 | SA380 (b) | yes: SA380 (a) merged | yes | `quickscale_ui`, blog and listings tests | after review, serialized queue | — |
-| 3 | SA382 | no: waits on SA379, SA380 | — | — | after review, serialized queue | SA379, SA380 |
+| 3 | SA384 (a) | yes: partials and form renderer merged | yes | billing integration suite | after review, serialized queue | — |
 
-SA372 is complete: its two rename slices and the conventions-checker slice landed, and the module
-rename (SA373) is complete, so the ENV rules are enforced over the merged tree. SA370 consumes all
-v0.90 work. SA376 (a) and SA378 (a) write only `quickscale_ui/`, which no rename touches; the rest of M2
-starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
-serialize; SA379 checks what they emit. SA380 (a) and (b) are library, module and CLI code that no rename or Track 1 slice edits; (c) needs the
-new `base.html` for `qs_head`. Module steps need the partials, htmx rules and
-the JS-off URL list (SA379) and `qs_head` (SA380). SA381 → SA383 and SA382 → SA384 serialize per
-track only for capacity. SA385 consumes M2. These are the complete task dependencies.
+SA370 consumes all v0.90 work; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
+serialize; SA379 checks what they emit. SA380 (b) is CLI code; (c) needs the new `base.html` for `qs_head`. Module steps need the partials,
+htmx rules, the JS-off URL list (SA379) and `qs_head` (SA380). SA384 (a) and (b) need only the merged
+partials and form renderer, and SA379 lists their public URLs; (c) and (d) touch error pages and
+generated templates, so they wait. SA381 → SA383 serializes only for capacity. SA385 consumes M2. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: closeouts (SA370, SA385); `quickscale_ui`, theme base templates, generated settings (SA376–SA379).
 - Track 2 owns: SEO head, sitemaps, URL routing check (SA380); blog and auth templates (SA381, SA383).
-- Track 3 owns: conventions checker, core/CLI/deploy/backups env, CI workflows (SA372); listings, other modules (SA382, SA384).
+- Track 3 owns: listings, billing, CRM, forms and social templates (SA382, SA384).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -227,7 +224,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; Track 1.**
   **Scope:** global htmx error handler, JS-error and CSP-violation reporting (`report-to`), island
   mount-failure state, `data-qs-ready`, and four Playwright checks: JS-off public URL list, JS-on
-  errors, CSP violations, asset URLs return 200. **Files:** `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`, CSP report
+  errors, CSP violations, asset URLs return 200; the URL list includes modules already moved. **Files:** `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`, CSP report
   view, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/`, `ci.yml.j2`. **Acceptance:** each check fails on a seeded fault and passes on a
   fresh project; release gate green (CI touched). **Dependencies:** SA378.
   **Sizing:** CI infrastructure, so release gate. why → design system step 4
@@ -277,7 +274,8 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   tree and embeds rendered in templates instead of a React surface.
   **Files:** per slice, the module's templates/static/tests; (d) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/social/`.
   **Acceptance:** each module's integration suite; no module CSS left; error pages render with the
-  kit. **Dependencies:** SA382. **Sizing:** one slice per module. why → design system step 10
+  kit. **Dependencies:** (a), (b) none; (c), (d) SA379, SA380. **Sizing:** one slice per module.
+  why → design system step 10
 
 - [ ] **SA385 — Verify and document milestone M2. Tier 2-full; Track 1.**
   **Scope:** release gate, design-system plan status, CHANGELOG, roadmap. **Files:** CHANGELOG, this
