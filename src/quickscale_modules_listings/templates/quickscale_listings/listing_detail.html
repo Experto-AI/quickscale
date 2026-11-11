@@ -1,49 +1,52 @@
 {% extends "quickscale_listings/base.html" %}
+{% load qs_ui %}
 
 {% block title %}{{ listing.title }} - Listings{% endblock %}
 
 {% block listings_content %}
-<article>
-    <header>
-        <h1>{{ listing.title }}</h1>
-
-        {% if listing.featured_image %}
-        <img src="{{ listing.featured_image.url }}" alt="{{ listing.featured_image_alt }}">
-        {% endif %}
-
-        {% if listing.has_price %}
-        <p><strong>Price:</strong> ${{ listing.price }}</p>
-        {% else %}
-        <p><strong>Price:</strong> Contact for price</p>
-        {% endif %}
-
+{% url 'quickscale_listings:listing_list' as listings_url %}
+<div id="listings-root" data-view="detail" class="space-y-6">
+    <section class="space-y-3">
+        {% qs_badge variant="secondary" %}Listing{% endqs_badge %}
+        <h1 class="text-4xl font-bold tracking-tight">{{ listing.title }}</h1>
+        <div class="flex flex-wrap items-center gap-3">
+            <p class="text-2xl font-semibold tracking-tight">
+                {% if listing.has_price %}${{ listing.price }}{% else %}Contact for price{% endif %}
+            </p>
+            {% qs_badge variant="primary" %}{{ listing.get_status_display }}{% endqs_badge %}
+        </div>
         {% if listing.location %}
-        <p><strong>Location:</strong> {{ listing.location }}</p>
+            <p class="text-muted-foreground">{{ listing.location }}</p>
         {% endif %}
-
-        <p>
-            <strong>Status:</strong> {{ listing.get_status_display }}
+        <p class="text-sm text-muted-foreground">
+            Listed
+            <time datetime="{{ listing.published_at|date:'Y-m-d' }}">{{ listing.published_at|date:"F d, Y" }}</time>
         </p>
+    </section>
 
-        <p>
-            <strong>Listed:</strong>
-            <time datetime="{{ listing.published_at|date:'Y-m-d' }}">
-                {{ listing.published_at|date:"F d, Y" }}
-            </time>
-        </p>
-    </header>
+    {% if listing.featured_image %}
+        {% qs_card %}
+            {% qs_card_content %}
+                <img class="w-full rounded-md object-cover" src="{{ listing.featured_image.url }}" alt="{{ listing.featured_image_alt }}">
+            {% endqs_card_content %}
+        {% endqs_card %}
+    {% endif %}
 
     {% if listing.description %}
-    <section>
-        <h2>Description</h2>
-        <div class="listing-markdown-content">
-            {{ rendered_description|safe }}
-        </div>
-    </section>
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Description</h2>{% endqs_card_title %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <div class="space-y-3 text-sm leading-relaxed [&_a]:font-semibold [&_a]:text-primary [&_a]:underline [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6">
+                    {{ rendered_description|safe }}
+                </div>
+            {% endqs_card_content %}
+        {% endqs_card %}
     {% endif %}
 
     <footer>
-        <p><a href="{% url 'quickscale_listings:listing_list' %}">← Back to all listings</a></p>
+        {% qs_button variant="link" href=listings_url %}&larr; Back to all listings{% endqs_button %}
     </footer>
-</article>
+</div>
 {% endblock %}
