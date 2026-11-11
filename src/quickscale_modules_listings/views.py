@@ -16,6 +16,7 @@ from django.db import IntegrityError
 from django.db.models import Q, QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseGone
 from django.shortcuts import redirect
+from django.utils.cache import patch_vary_headers
 from django.utils.html import escape
 from django.views.generic import DetailView, ListView
 from markdownx.utils import markdownify
@@ -30,6 +31,11 @@ from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_modules_orgs.sanitization import sanitize_rendered_html
+from quickscale_ui.htmx import (  # type: ignore[import-untyped]
+    HX_REQUEST,
+    fragment_response,
+    is_htmx_request,
+)
 
 from .exceptions import (
     ListingPublishError,
@@ -41,6 +47,9 @@ from .services import create_published_listing_from_payload
 
 
 logger = logging.getLogger(__name__)
+
+#: The template partial an htmx filter request receives instead of the page.
+LIST_RESULTS_PARTIAL = "results"
 
 
 class ListingPublishAPIView(APIView):
@@ -221,6 +230,29 @@ class ListingListView(ListingsPublicReadMixin, ListView):
             noindex=filtered or page_number > 1,
         )
         return context
+
+    def render_to_response(  # type: ignore[override]
+        self, context: Any, **response_kwargs: Any
+    ) -> HttpResponse:
+        """Answer htmx with the results partial, every request with the page.
+
+        The design-system htmx rulebook serves a same-page fragment from the
+        page URL (rule 6): an htmx filter request gets the ``results`` partial,
+        while a plain GET or a history restore gets the full page so the
+        filtered URL stays directly loadable.  Both branches vary on
+        ``HX-Request``.  The partial needs ``request`` for ``{% querystring %}``;
+        ``fragment_response`` renders it through a ``RequestContext``.
+        """
+        if is_htmx_request(self.request):
+            return fragment_response(
+                self.request,
+                self.template_name,
+                partial=LIST_RESULTS_PARTIAL,
+                context=context,
+            )
+        response = super().render_to_response(context, **response_kwargs)
+        patch_vary_headers(response, (HX_REQUEST,))
+        return response
 
 
 class ListingDetailView(ListingsPublicReadMixin, DetailView):
