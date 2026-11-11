@@ -264,11 +264,6 @@ def test_module_stylesheets_use_shared_tokens(stylesheet: Path) -> None:
                 "list-style: decimal",
             ),
         ),
-        (
-            "quickscale_modules/crm/src/quickscale_modules_crm/static/"
-            "quickscale_crm/css/crm.css",
-            (".crm-content .api-list", "list-style: disc"),
-        ),
     ],
 )
 def test_semantic_module_lists_restore_markers_after_tailwind_preflight(

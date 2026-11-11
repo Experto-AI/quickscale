@@ -1,121 +1,173 @@
 {% extends "quickscale_crm/base.html" %}
+{% load qs_ui %}
 
 {% block title %}CRM Dashboard{% endblock %}
 
 {% block crm_content %}
-<h1>CRM Dashboard</h1>
-<p>
-    Operational overview for CRM activity, available to the organization's viewers. Session-authenticated API access
-    remains available separately under <a href="{{ crm_api_root_url }}">{{ crm_api_root_url }}</a>.
-</p>
-
-<section class="stats-grid">
-    <div class="card stat-card">
-        <h3>{{ total_contacts }}</h3>
-        <p>Total Contacts</p>
-    </div>
-    <div class="card stat-card">
-        <h3>{{ total_companies }}</h3>
-        <p>Total Companies</p>
-    </div>
-    <div class="card stat-card">
-        <h3>{{ total_deals }}</h3>
-        <p>Total Deals</p>
-    </div>
-    <div class="card stat-card">
-        <h3>${{ total_deal_value|floatformat:0|default:"0" }}</h3>
-        <p>Total Pipeline Value</p>
-    </div>
-</section>
-
-<section class="card">
-    <h2>Deals by Stage</h2>
-    {% if deals_by_stage %}
-    <table>
-        <thead>
-            <tr>
-                <th>Stage</th>
-                <th>Number of Deals</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for stage in deals_by_stage %}
-            <tr>
-                <td>{{ stage.name }}</td>
-                <td>{{ stage.deal_count }}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% else %}
-    <p>No stages configured yet. Add stages via the admin or API.</p>
-    {% endif %}
-</section>
-
-<div class="recent-grid">
-    <section class="card">
-        <h2>Recent Contacts</h2>
-        {% if recent_contacts %}
-        <table>
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Company</th>
-                    <th>Email</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for contact in recent_contacts %}
-                <tr>
-                    <td>{{ contact.first_name }} {{ contact.last_name }}</td>
-                    <td>{{ contact.display_company_name|default:"-" }}</td>
-                    <td>{{ contact.email|default:"-" }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        <p>No contacts yet. Create contacts via the API.</p>
-        {% endif %}
+<div id="crm-root" data-view="dashboard" class="space-y-6">
+    <section class="space-y-3">
+        {% qs_badge variant="secondary" %}QuickScale CRM{% endqs_badge %}
+        <h1 class="text-4xl font-bold tracking-tight">CRM Dashboard</h1>
+        <p class="text-muted-foreground">
+            Operational overview for CRM activity, available to the organization's viewers.
+            Session-authenticated API access remains available separately under
+            <a class="font-semibold text-primary underline-offset-4 hover:underline" href="{{ crm_api_root_url }}">{{ crm_api_root_url }}</a>.
+        </p>
     </section>
 
-    <section class="card">
-        <h2>Recent Deals</h2>
-        {% if recent_deals %}
-        <table>
-            <thead>
-                <tr>
-                    <th>Title</th>
-                    <th>Stage</th>
-                    <th>Amount</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for deal in recent_deals %}
-                <tr>
-                    <td>{{ deal.title }}</td>
-                    <td>{{ deal.display_stage_name|default:"-" }}</td>
-                    <td>${{ deal.amount|floatformat:0|default:"0" }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        <p>No deals yet. Create deals via the API.</p>
-        {% endif %}
+    <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="CRM totals">
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Total Contacts{% endqs_card_description %}
+                <p class="text-4xl font-bold tracking-tight" data-crm-stat="contacts">{{ total_contacts }}</p>
+            {% endqs_card_header %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Total Companies{% endqs_card_description %}
+                <p class="text-4xl font-bold tracking-tight" data-crm-stat="companies">{{ total_companies }}</p>
+            {% endqs_card_header %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Total Deals{% endqs_card_description %}
+                <p class="text-4xl font-bold tracking-tight" data-crm-stat="deals">{{ total_deals }}</p>
+            {% endqs_card_header %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Total Pipeline Value{% endqs_card_description %}
+                <p class="text-4xl font-bold tracking-tight" data-crm-stat="pipeline-value">${{ total_deal_value|floatformat:0|default:"0" }}</p>
+            {% endqs_card_header %}
+        {% endqs_card %}
     </section>
+
+    {% qs_card %}
+        {% qs_card_header %}
+            {% qs_card_description %}Pipeline{% endqs_card_description %}
+            {% qs_card_title %}<h2>Deals by Stage</h2>{% endqs_card_title %}
+        {% endqs_card_header %}
+        {% qs_card_content %}
+            {% if deals_by_stage %}
+                {% qs_table %}
+                    {% qs_table_header %}
+                        {% qs_table_row %}
+                            {% qs_table_head %}Stage{% endqs_table_head %}
+                            {% qs_table_head %}Number of Deals{% endqs_table_head %}
+                        {% endqs_table_row %}
+                    {% endqs_table_header %}
+                    {% qs_table_body %}
+                        {% for stage in deals_by_stage %}
+                            {% qs_table_row %}
+                                {% qs_table_cell %}{{ stage.name }}{% endqs_table_cell %}
+                                {% qs_table_cell %}{{ stage.deal_count }}{% endqs_table_cell %}
+                            {% endqs_table_row %}
+                        {% endfor %}
+                    {% endqs_table_body %}
+                {% endqs_table %}
+            {% else %}
+                {% qs_empty %}
+                    {% qs_empty_icon %}{% qs_icon "bar-chart-2" size=28 %}{% endqs_empty_icon %}
+                    {% qs_empty_title %}No stages configured yet{% endqs_empty_title %}
+                    {% qs_empty_description %}Add stages via the admin or API.{% endqs_empty_description %}
+                {% endqs_empty %}
+            {% endif %}
+        {% endqs_card_content %}
+    {% endqs_card %}
+
+    <div class="grid gap-4 lg:grid-cols-2">
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Latest activity{% endqs_card_description %}
+                {% qs_card_title %}<h2>Recent Contacts</h2>{% endqs_card_title %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% if recent_contacts %}
+                    {% qs_table %}
+                        {% qs_table_header %}
+                            {% qs_table_row %}
+                                {% qs_table_head %}Name{% endqs_table_head %}
+                                {% qs_table_head %}Company{% endqs_table_head %}
+                                {% qs_table_head %}Email{% endqs_table_head %}
+                            {% endqs_table_row %}
+                        {% endqs_table_header %}
+                        {% qs_table_body %}
+                            {% for contact in recent_contacts %}
+                                {% qs_table_row %}
+                                    {% qs_table_cell %}{{ contact.first_name }} {{ contact.last_name }}{% endqs_table_cell %}
+                                    {% qs_table_cell %}{{ contact.display_company_name|default:"-" }}{% endqs_table_cell %}
+                                    {% qs_table_cell %}{{ contact.email|default:"-" }}{% endqs_table_cell %}
+                                {% endqs_table_row %}
+                            {% endfor %}
+                        {% endqs_table_body %}
+                    {% endqs_table %}
+                {% else %}
+                    {% qs_empty %}
+                        {% qs_empty_icon %}{% qs_icon "users" size=28 %}{% endqs_empty_icon %}
+                        {% qs_empty_title %}No contacts yet{% endqs_empty_title %}
+                        {% qs_empty_description %}Create contacts via the API.{% endqs_empty_description %}
+                    {% endqs_empty %}
+                {% endif %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Latest activity{% endqs_card_description %}
+                {% qs_card_title %}<h2>Recent Deals</h2>{% endqs_card_title %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% if recent_deals %}
+                    {% qs_table %}
+                        {% qs_table_header %}
+                            {% qs_table_row %}
+                                {% qs_table_head %}Title{% endqs_table_head %}
+                                {% qs_table_head %}Stage{% endqs_table_head %}
+                                {% qs_table_head %}Amount{% endqs_table_head %}
+                            {% endqs_table_row %}
+                        {% endqs_table_header %}
+                        {% qs_table_body %}
+                            {% for deal in recent_deals %}
+                                {% qs_table_row %}
+                                    {% qs_table_cell %}{{ deal.title }}{% endqs_table_cell %}
+                                    {% qs_table_cell %}{{ deal.display_stage_name|default:"-" }}{% endqs_table_cell %}
+                                    {% qs_table_cell %}${{ deal.amount|floatformat:0|default:"0" }}{% endqs_table_cell %}
+                                {% endqs_table_row %}
+                            {% endfor %}
+                        {% endqs_table_body %}
+                    {% endqs_table %}
+                {% else %}
+                    {% qs_empty %}
+                        {% qs_empty_icon %}{% qs_icon "briefcase" size=28 %}{% endqs_empty_icon %}
+                        {% qs_empty_title %}No deals yet{% endqs_empty_title %}
+                        {% qs_empty_description %}Create deals via the API.{% endqs_empty_description %}
+                    {% endqs_empty %}
+                {% endif %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+    </div>
+
+    {% qs_card %}
+        {% qs_card_header %}
+            {% qs_card_description %}REST API{% endqs_card_description %}
+            {% qs_card_title %}<h2>API Endpoints</h2>{% endqs_card_title %}
+            {% qs_card_description %}The CRM module provides a REST API for managing your CRM data.{% endqs_card_description %}
+        {% endqs_card_header %}
+        {% qs_card_content %}
+            <ul class="list-disc space-y-1 pl-6">
+                <li><code>GET/POST {{ crm_api_prefix }}contacts/</code> - List/Create contacts</li>
+                <li><code>GET/POST {{ crm_api_prefix }}companies/</code> - List/Create companies</li>
+                <li><code>GET/POST {{ crm_api_prefix }}deals/</code> - List/Create deals</li>
+                <li><code>GET/POST {{ crm_api_prefix }}stages/</code> - List/Create pipeline stages</li>
+                <li><code>GET/POST {{ crm_api_prefix }}tags/</code> - List/Create tags</li>
+            </ul>
+        {% endqs_card_content %}
+        {% qs_card_footer %}
+            {% qs_button variant="link" href=crm_api_root_url %}Visit the API browser{% endqs_button %}
+        {% endqs_card_footer %}
+    {% endqs_card %}
 </div>
-
-<section class="card api-card">
-    <h2>API Endpoints</h2>
-    <p>The CRM module provides a REST API for managing your CRM data:</p>
-    <ul class="api-list">
-        <li><code>GET/POST {{ crm_api_prefix }}contacts/</code> - List/Create contacts</li>
-        <li><code>GET/POST {{ crm_api_prefix }}companies/</code> - List/Create companies</li>
-        <li><code>GET/POST {{ crm_api_prefix }}deals/</code> - List/Create deals</li>
-        <li><code>GET/POST {{ crm_api_prefix }}stages/</code> - List/Create pipeline stages</li>
-        <li><code>GET/POST {{ crm_api_prefix }}tags/</code> - List/Create tags</li>
-    </ul>
-    <p>Visit the <a href="{{ crm_api_root_url }}">API browser</a> to explore all endpoints.</p>
-</section>
 {% endblock %}

@@ -45,6 +45,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.
+  - **CRM pages render on the kit.** The CRM dashboard uses the `qs_ui` partials and kit classes
+    instead of a module stylesheet, so `quickscale_crm/css/crm.css` is no longer shipped.
   - **Django forms render on the kit classes.** Setting
     `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
