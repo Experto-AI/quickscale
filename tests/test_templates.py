@@ -1,8 +1,9 @@
 """Tests for the blog template contract.
 
 The blog pages extend the project shell through the module base and render
-through the ``qs_ui`` kit partials.  The module ships no stylesheet: the kit
-classes and Tailwind layout utilities carry the page.
+through the ``qs_ui`` kit partials.  The module ships no page or component
+stylesheet: the kit classes and Tailwind layout utilities carry the page, and
+a content-only prose stylesheet carries rendered Markdown.
 """
 
 from pathlib import Path
@@ -115,6 +116,9 @@ class TestChildTemplates:
 
         content = (STATIC_DIR / "css" / "prose.css").read_text()
         assert ".blog-prose" in content
+        assert ":is(h1, h2, h3, h4, h5, h6)" in content
+        assert ".blog-prose h5" in content
+        assert ".blog-prose h6" in content
         assert ".blog-prose ul" in content
         assert "list-style: disc" in content
         assert "list-style: decimal" in content

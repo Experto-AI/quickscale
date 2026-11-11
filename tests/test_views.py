@@ -386,7 +386,7 @@ class TestPostDetailView:
     def test_post_detail_renders_through_the_kit(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """The detail page renders kit cards and ships no module stylesheet."""
+        """The detail page renders kit cards and only the prose stylesheet."""
         with blog_org_scope(system_org):
             post = Post.objects.create(
                 title="Styled Post",
