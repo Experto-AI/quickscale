@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import textwrap
 from pathlib import Path
@@ -33,6 +34,7 @@ from test_generated_project_runtime import (
     _run_migrations,
     _start_dev_server,
     _stop_server,
+    _local_lockstep_wheel,
     _wait_for_server,
     _write_postgres_test_settings,
 )
@@ -146,6 +148,7 @@ def test_untouched_optional_fields_submit_from_the_browser(
     tmp_path: Path,
     postgres_url: str,
     playwright: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Empty optional email/URL/min-length/regex fields reach the API in Chromium."""
     from quickscale_cli.commands.module_config import (
@@ -193,6 +196,15 @@ def test_untouched_optional_fields_submit_from_the_browser(
         )
     )
 
+    # The embedded modules declare the unpublished quickscale-ui kit, so the
+    # sync must resolve both lockstep pins from the local wheels, exactly as a
+    # development install does.
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    for package in ("quickscale_core", "quickscale_ui"):
+        wheel = _local_lockstep_wheel(package)
+        shutil.copy2(wheel, wheelhouse / wheel.name)
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
     sync_project_module_dependencies(project_path, module_config)
     wiring_ok, wiring_message = regenerate_managed_wiring(project_path)
     assert wiring_ok, f"regenerate_managed_wiring failed: {wiring_message}"
