@@ -1,0 +1,10 @@
+{% if title %}<title>{{ title }}</title>{% endif %}
+{% if description %}<meta name="description" content="{{ description }}">{% endif %}
+{% if canonical %}<link rel="canonical" href="{{ canonical }}">{% endif %}
+{% if noindex %}<meta name="robots" content="noindex">{% endif %}
+<meta property="og:type" content="{{ og_type }}">
+{% if title %}<meta property="og:title" content="{{ title }}">{% endif %}
+{% if description %}<meta property="og:description" content="{{ description }}">{% endif %}
+{% if canonical %}<meta property="og:url" content="{{ canonical }}">{% endif %}
+{% if image %}<meta property="og:image" content="{{ image }}">{% endif %}
+{% if json_ld %}<script type="application/ld+json">{{ json_ld }}</script>{% endif %}

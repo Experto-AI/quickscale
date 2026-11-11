@@ -1,0 +1,145 @@
+"""Tests for the blog's SEO context objects."""
+
+from __future__ import annotations
+
+import pytest
+from django.urls import reverse
+from quickscale_modules_blog.models import Category, Post, Tag
+
+
+@pytest.mark.django_db
+class TestBlogSeo:
+    """Each public blog route passes a complete seo context."""
+
+    def test_post_list_seo(
+        self, client, author_user, system_org, blog_org_scope
+    ) -> None:
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Published Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:post_list"))
+
+        seo = response.context["seo"]
+        assert seo["title"] == "Blog"
+        assert seo["canonical"] == "http://testserver/blog/"
+        assert seo["noindex"] is False
+
+    def test_post_list_page_two_is_noindex(
+        self,
+        client,
+        author_user,
+        system_org,
+        settings,
+        blog_org_scope,
+    ) -> None:
+        settings.QS_BLOG_POSTS_PER_PAGE = 2
+        with blog_org_scope(system_org):
+            for index in range(3):
+                Post.objects.create(
+                    title=f"Post {index}",
+                    author=author_user,
+                    content="Content",
+                    status="published",
+                    organization=system_org,
+                )
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:post_list") + "?page=2")
+
+        seo = response.context["seo"]
+        assert seo["noindex"] is True
+        assert seo["canonical"] == "http://testserver/blog/"
+
+    def test_post_detail_seo(
+        self, client, author_user, system_org, blog_org_scope
+    ) -> None:
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="SEO Post",
+                author=author_user,
+                content="Content",
+                excerpt="A short summary",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        seo = response.context["seo"]
+        assert seo["title"] == "SEO Post"
+        assert seo["description"] == "A short summary"
+        assert seo["canonical"] == f"http://testserver{post.get_absolute_url()}"
+        assert seo["og_type"] == "article"
+        assert seo["noindex"] is False
+
+    def test_category_seo(self, client, system_org, blog_org_scope) -> None:
+        with blog_org_scope(system_org):
+            category = Category.objects.create(
+                name="Tech",
+                description="Technology posts",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:category_list", args=[category.slug])
+            )
+
+        seo = response.context["seo"]
+        assert seo["title"] == "Tech"
+        assert seo["description"] == "Technology posts"
+        assert seo["canonical"] == (f"http://testserver{category.get_absolute_url()}")
+        assert seo["noindex"] is False
+
+    def test_category_page_two_is_noindex(
+        self,
+        client,
+        author_user,
+        system_org,
+        settings,
+        blog_org_scope,
+    ) -> None:
+        settings.QS_BLOG_POSTS_PER_PAGE = 2
+        with blog_org_scope(system_org):
+            category = Category.objects.create(name="Tech", organization=system_org)
+            for index in range(3):
+                Post.objects.create(
+                    title=f"Tech Post {index}",
+                    author=author_user,
+                    content="Content",
+                    status="published",
+                    category=category,
+                    organization=system_org,
+                )
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:category_list", args=[category.slug])
+                + "?page=2"
+            )
+
+        seo = response.context["seo"]
+        assert seo["noindex"] is True
+        assert seo["canonical"] == (f"http://testserver{category.get_absolute_url()}")
+
+    def test_tag_seo(self, client, system_org, blog_org_scope) -> None:
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Python", organization=system_org)
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:tag_list", args=[tag.slug]))
+
+        seo = response.context["seo"]
+        assert seo["title"] == "Python"
+        assert seo["canonical"] == f"http://testserver{tag.get_absolute_url()}"
+        assert seo["noindex"] is False

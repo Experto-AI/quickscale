@@ -105,9 +105,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
-Track 2: ✓SA373 ─► SA380 (a) ─► (b) ──┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
+Track 2: ✓SA373 ─► ✓SA380 (a) ─► (b) ──┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
 Track 3: ✓SA372 (a) ─► ✓SA372 (b) ─► (c) ────┘     R: SA382 ─► SA384 ─────────────────────────┘
-Next ready work: SA380 (a) (Track 2) and SA372 (c) (Track 3), in parallel; Track 1 waits on SA372 for SA370
+Next ready work: SA380 (b) (Track 2) and SA372 (c) (Track 3), in parallel; Track 1 waits on SA372 for SA370
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -121,7 +121,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | ✓SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380 (c), SA381, SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c); `qs_ui.py`: SA380 (a) merges before SA376 (b) |
-| 2 | SA380 (a) → (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382 | `qs_ui.py` with Track 1; listings views with SA382 (SA380 first) |
+| 2 | ✓SA380 (a) → (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382 | `qs_ui.py` with Track 1; listings views with SA382 (SA380 first) |
 | 3 | SA372 (c) → SA382 → SA384 | SA382 ← SA379, SA380 | SA370 | Core/CLI/deploy/backups env, conventions checker, CI; starts from the merged SA373 tree |
 
 **Track states.**
@@ -129,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA370 (waits on SA372) | no: waits on SA372 | — | — | after review, serialized queue | SA372 |
-| 2 | SA380 (a) | yes: SA376 (a) merged | yes | `quickscale_ui`, blog and listings tests | after review, serialized queue | — |
+| 2 | SA380 (b) | yes: SA380 (a) merged | yes | `quickscale_ui`, blog and listings tests | after review, serialized queue | — |
 | 3 | SA372 (c) | yes: SA372 (b) met | yes | conventions accept/reject controls; `make check QUIET=1` | after review, serialized queue | — |
 
 SA372 (a) and (b) owned disjoint names and are complete; the module rename (SA373) is complete, so
@@ -234,12 +234,12 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Sizing:** CI infrastructure, so release gate. why → design system step 4
 
 - [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
-  **Scope:** (a) library and modules, no generated file: `qs_head` with the `seo` context (title,
+  **Scope:** (a) ✓ library and modules, no generated file: `qs_head` with the `seo` context (title,
   description, Open Graph, canonical, JSON-LD), `noindex` and canonical on filtered views, blog
   `sitemap.xml` next to listings. (b) `quickscale check` fails on overlapping module URL prefixes.
   (c) `base.html` renders `qs_head`; the SPA catch-all narrows to the declared shell routes, so an
   unmatched URL returns 404; unpublished objects 404/410, renamed slugs 301.
-  **Files:** `quickscale_ui/src/quickscale_ui/templatetags/`, blog/listings `sitemaps.py` and views, generated `urls.py` template,
+  **Files:** `quickscale_ui/src/quickscale_ui/templatetags/`, blog/listings `_sitemap.py` and views, generated `urls.py` template,
   `quickscale_cli` check, tests.
   **Acceptance:** (a) head fields per route under the kit test settings; (b) overlap rejected, disjoint
   accepted; (c) every shell route still serves the SPA and a random URL returns 404.

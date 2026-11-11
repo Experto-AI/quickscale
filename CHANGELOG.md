@@ -47,6 +47,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
     `{% qs_icon %}` inlines the vendored Lucide icon set on `currentColor` and rejects an unknown
     name.
+  - **Public pages carry SEO metadata and sitemaps.** Blog and listings views pass a `seo` context
+    (title, description, canonical URL, Open Graph fields and optional JSON-LD) that
+    `{% qs_head %}` renders; filtered and page-2+ lists are `noindex` with a canonical to the
+    unfiltered page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.

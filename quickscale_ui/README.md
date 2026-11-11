@@ -37,6 +37,7 @@ and per-widget effort estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-
 
 ```django
 {% load qs_ui %}
+{% qs_head %}
 {% qs_icon "check" size=16 %}
 {% qs_alert variant="info" %}{% qs_alert_title %}Notice{% endqs_alert_title %}{% endqs_alert %}
 {% qs_label for_id="id_email" %}Email{% endqs_label %}
@@ -86,6 +87,11 @@ Every partial writes only `qs-` classes. Card, alert, radio, dialog, tabs, table
 layout parts are nested block tags. Native checkbox and radio inputs carry their checked state
 through `:checked`; island components express the same state through Radix's `data-state` and
 `aria-*` attributes.
+
+`qs_head` renders the document head from the page's `seo` context object, built by
+`quickscale_core.runtime.seo.build_seo`: title, description, canonical link, Open Graph tags, an
+optional JSON-LD block and a noindex flag. A public page without the object is a template error; a
+noindex page may omit the title. Meta tags are emitted nowhere else.
 
 ## Widgets
 

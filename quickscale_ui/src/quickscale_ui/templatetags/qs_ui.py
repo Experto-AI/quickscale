@@ -8,7 +8,8 @@ The library covers the kit v1 component set: button, badge, card, alert,
 input, select, textarea, checkbox, radio, pagination, header, footer and the
 flash-message region; the interactive widgets (dialog, dropdown, tabs, toast);
 and the app set (table, empty state, loading indicator, avatar, breadcrumb).
-It also inlines the vendored Lucide icon set through ``{% qs_icon %}``.
+It also inlines the vendored Lucide icon set through ``{% qs_icon %}`` and
+renders the document head through ``{% qs_head %}``.
 Widgets express state through Radix's attributes (``data-state``,
 ``aria-selected``, …); their keyboard behavior lives in the kit's Alpine
 components.
@@ -17,6 +18,7 @@ components.
 from __future__ import annotations
 
 import itertools
+import json
 import re
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
@@ -392,6 +394,69 @@ def _classes(*names: str) -> str:
 def _render(template_name: str, **context: Any) -> SafeString:
     """Render a kit partial around already validated context."""
     return mark_safe(render_to_string(template_name, context))  # noqa: S308 - autoescaped template
+
+
+def _json_ld_payload(value: Any) -> SafeString:
+    """Serialize a JSON-LD block for an inline data script.
+
+    ``<``, ``>`` and ``&`` become JSON unicode escapes, so stored content can
+    never close the surrounding ``</script>`` while the payload stays valid
+    JSON.  A value that is not an object or a list of objects is a template
+    error instead of an unreadable block.
+    """
+    if not value:
+        return mark_safe("")
+    is_object = isinstance(value, Mapping)
+    is_object_list = isinstance(value, list) and all(
+        isinstance(item, Mapping) for item in value
+    )
+    if not is_object and not is_object_list:
+        raise TemplateSyntaxError(
+            "qs_head: json_ld must be a mapping or a list of mappings"
+        )
+    try:
+        payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError) as exc:
+        raise TemplateSyntaxError("qs_head: json_ld is not JSON-serializable") from exc
+    payload = (
+        payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    )
+    return mark_safe(payload)  # noqa: S308 - serialized JSON, markup delimiters escaped
+
+
+@register.simple_tag(takes_context=True)
+def qs_head(context: Context) -> SafeString:
+    """Render the document head from the page's ``seo`` context object.
+
+    The object is built by ``quickscale_core.runtime.seo.build_seo``: title,
+    description, canonical URL, image, an optional JSON-LD block, a noindex
+    flag and the Open Graph type.  A public page rendered without one is a
+    template error in every environment; a noindex page may omit the title.
+    """
+    seo = context.get("seo")
+    if seo is None:
+        raise TemplateSyntaxError(
+            "qs_head: the seo context object is required on a public page"
+        )
+    if not isinstance(seo, Mapping):
+        raise TemplateSyntaxError("qs_head: seo must be a mapping")
+
+    title = _optional_text(seo.get("title")).strip()
+    noindex = _truthy(seo.get("noindex", False))
+    if not title:
+        if not noindex:
+            raise TemplateSyntaxError("qs_head: seo.title is required")
+
+    return _render(
+        "qs_ui/head.html",
+        title=title,
+        description=_optional_text(seo.get("description")),
+        canonical=_optional_text(seo.get("canonical")),
+        image=_optional_text(seo.get("image")),
+        og_type=_optional_text(seo.get("og_type")) or "website",
+        noindex=noindex,
+        json_ld=_json_ld_payload(seo.get("json_ld")),
+    )
 
 
 @lru_cache(maxsize=1)

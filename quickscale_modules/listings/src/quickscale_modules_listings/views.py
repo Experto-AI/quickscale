@@ -24,7 +24,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from quickscale_core.runtime import QuickscaleSessionAuthentication
+from quickscale_core.runtime import QuickscaleSessionAuthentication, build_seo
 from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
@@ -140,6 +140,7 @@ class ListingListView(ListingsPublicReadMixin, ListView):
     template_name = "quickscale_listings/listing_list.html"
     context_object_name = "listings"
     filterset_class: type[Any] | None = None
+    seo_title = "Listings"
 
     def get_paginate_by(self, queryset):  # type: ignore[no-untyped-def]
         """Return the project's declared page size.
@@ -173,7 +174,11 @@ class ListingListView(ListingsPublicReadMixin, ListView):
         return self.filterset.qs
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        """Add filter values to context"""
+        """Add filter values and the SEO context to context.
+
+        A filtered or page-2+ list is not indexable; its canonical points at
+        the unfiltered first page, whose path carries no query state.
+        """
         context = super().get_context_data(**kwargs)
         context["filter_params"] = {
             "price_min": self.request.GET.get("price_min", ""),
@@ -181,6 +186,16 @@ class ListingListView(ListingsPublicReadMixin, ListView):
             "location": self.request.GET.get("location", ""),
             "status": self.request.GET.get("status", ""),
         }
+        page_obj = context.get("page_obj")
+        page_number = page_obj.number if page_obj is not None else 1
+        filterset = getattr(self, "filterset", None)
+        filter_names = getattr(filterset, "filters", {})
+        filtered = any(self.request.GET.get(name) for name in filter_names)
+        context["seo"] = build_seo(
+            self.seo_title,
+            canonical=self.request.build_absolute_uri(self.request.path),
+            noindex=filtered or page_number > 1,
+        )
         return context
 
 
@@ -202,8 +217,11 @@ class ListingDetailView(ListingsPublicReadMixin, DetailView):
         return self.model.objects.filter(status=self.model.Status.PUBLISHED)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        """Add rendered markdown description to context"""
+        """Add rendered markdown and the listing SEO context."""
         context = super().get_context_data(**kwargs)
         rendered = markdownify(escape(self.object.description or ""))
         context["rendered_description"] = sanitize_rendered_html(rendered)
+        seo = self.object.get_seo()
+        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        context["seo"] = seo
         return context
