@@ -4,8 +4,12 @@
  */
 
 document.addEventListener('DOMContentLoaded', function() {
-    // Auto-dismiss flash messages after 5 seconds.
-    const messages = document.querySelectorAll('.qs-shell-alert');
+    // Auto-dismiss flash messages after 5 seconds. The legacy shell class and
+    // the kit message region are both matched so an older user-owned base.html
+    // and the kit partials behave the same.
+    const messages = document.querySelectorAll(
+        '.qs-shell-alert, #qs-messages .qs-alert'
+    );
     messages.forEach(function(message) {
         setTimeout(function() {
             message.style.opacity = '0';
