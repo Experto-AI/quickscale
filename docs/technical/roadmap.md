@@ -12,7 +12,7 @@
 
 1. The env-var rename ships (SA372, SA373); naming slices N2+ stay out of scope.
 2. Milestone M2 (after SA370, not part of v0.90): design-system steps 4–8 and 10 — kit partials,
-   base, CSP, htmx, SEO head and module templates (SA375–SA385). Steps 11–14 stay out of scope.
+   base, CSP, htmx, SEO head and module templates (SA375–SA385, SA388). Steps 11–14 stay out of scope.
 3. SA339 production activation stays a watch until the first real upload or erasure.
 4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
@@ -84,7 +84,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | — | Optional |
+| SA388 | M2: ship `quickscale-ui` as a lockstep distribution | 1 | — | Required |
+| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | SA388 | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
@@ -93,7 +94,7 @@ scope, sizing, write ownership and acceptance.
 | SA382 | M2: listings on kit partials | 3 | SA379, SA380 | Optional |
 | SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
 | SA384 | M2: remaining module templates | 3 | SA379, SA380 | Optional |
-| SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384 | Optional |
+| SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384, SA388 | Optional |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -102,10 +103,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
-Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
+Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
 Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
-Next ready work: SA376 (b) (Track 1); SA383 (a) (Track 2); SA384 (c) (Track 3)
+Next ready work: SA388 (Track 1); SA383 (a) (Track 2); SA384 (c) (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -118,7 +119,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
+| 1 | SA388 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
 | 2 | ✓SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
 | 3 | ✓SA382 (a) → SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
 
@@ -126,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA376 (b) | yes | yes | base template, form renderer, generated settings | after review, serialized queue | — |
+| 1 | SA388 | yes | yes | `quickscale-ui` lockstep distribution, generated dependency and adoption step | after review, serialized queue | — |
 | 2 | SA383 (a) | yes | yes | blog/listings 404/410/301; auth templates on partials | after review, serialized queue | — |
 | 3 | SA384 (c) | yes | yes | forms templates on partials | after review, serialized queue | — |
 
@@ -181,6 +182,17 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [x] **SA375 — Build the kit partials.**
 
+- [ ] **SA388 — Ship `quickscale-ui` as a lockstep distribution. Tier 2-full; Track 1.**
+  **Scope:** add `quickscale-ui` to `scripts/publish.sh`, `scripts/prepare_publish.py`
+  (`DEFAULT_PACKAGES`), `scripts/check_release_published.py`, and the wheelhouse/runtime version
+  pin; give generated `pyproject.toml.j2` a lockstep `quickscale-ui` pin and generated settings
+  `quickscale_ui` in `INSTALLED_APPS`; every module whose templates load `qs_ui` declares the
+  dependency; add the vintage/adoption step in `project_contract.yml`.
+  **Files:** the scripts above, `quickscale_core/src/quickscale_core/generator/templates/pyproject.toml.j2`, the generated settings template, the affected module `pyproject.toml` files, `project_contract.yml`, and generator/release tests.
+  **Acceptance:** a fresh generate with listings boots and renders `/listings/` with the kit installed only from declared dependencies; with the kit dependency removed, the same project fails. Then `make ci-e2e`, then `make release-gate`. The first PyPI upload of `quickscale-ui` is an operator gate: wire it, don't upload it.
+  **Dependencies:** none.
+  **Sizing:** shared release infrastructure, so the release gate applies. why → design-system decision 9 (lockstep kit), unblocks step 4.
+
 - [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
   **Scope:** (a) ✓ library only, no generated file: `FORM_RENDERER` field templates on the partials
   (allauth included) and `{% qs_icon %}` with Lucide SVGs vendored from `lucide-static`.
@@ -192,7 +204,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   template, generator tests, `project_contract.yml`.
   **Acceptance:** (a) a test form and an allauth form render styled through the renderer; an unknown
   icon name raises. (b) fresh generate+boot; `{{ form }}` renders styled; an existing project gets a
-  manual adoption step that keeps its edits. **Dependencies:** (a) none; (b) SA370.
+  manual adoption step that keeps its edits. **Dependencies:** (a) none; (b) SA370, SA388.
   **Sizing:** user-owned file transition, isolated from CSP and htmx. why → design system step 4
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
@@ -289,7 +301,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 - [ ] **SA385 — Verify and document milestone M2. Tier 2-full; Track 1.**
   **Scope:** release gate, design-system plan status, CHANGELOG, roadmap. **Files:** CHANGELOG, this
   roadmap, `shared-design-system.md`. **Acceptance:** `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA383, SA384. why → milestone closeout
+  **Dependencies:** SA383, SA384, SA388. why → milestone closeout
 
 ### Track 2 — Module service and model behavior
 
@@ -326,7 +338,7 @@ in generated projects.
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
-| Templates-first design system | Steps 4–8 and 10 are M2 (SA375–SA385). Steps 11–14 (SPA retirement, islands, dark mode, drift guard) are decided and wait for ticketing after M2. Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | M2 (SA385) |
+| Templates-first design system | Steps 4–8 and 10 are M2 (SA375–SA385, SA388). Steps 11–14 (SPA retirement, islands, dark mode, drift guard) are decided and wait for ticketing after M2. Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | M2 (SA385) |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), theme switching on existing projects, story ID. | design-system release; headless decision batch |
 | bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 
