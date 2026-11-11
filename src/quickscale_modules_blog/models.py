@@ -475,6 +475,8 @@ class Post(TenantModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     published_at = models.DateTimeField(null=True, blank=True)
+    ever_published = models.BooleanField(default=False, editable=False)
+    slug_history = models.JSONField(default=list, editable=False)
 
     class Meta(TenantModel.Meta):
         ordering = ["-published_at", "-created_at"]
@@ -498,9 +500,55 @@ class Post(TenantModel):
         if not self.slug:
             self.slug = slugify(self.title)
 
-        # Set published_at when status changes to published
-        if self.status == self.Status.PUBLISHED and not self.published_at:
-            self.published_at = timezone.now()
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+
+        previous_slug = None
+        previous_published_at = None
+        if self.pk is not None and (
+            update_fields is None or "slug" in update_fields or not self.ever_published
+        ):
+            previous = (
+                type(self)
+                .all_objects.filter(pk=self.pk)
+                .values("slug", "published_at")
+                .first()
+            )
+            if previous is not None:
+                previous_slug = previous["slug"]
+                previous_published_at = previous["published_at"]
+
+        # Keep every previous slug so an old public URL can redirect (301).
+        if previous_slug and previous_slug != self.slug:
+            history = list(self.slug_history or [])
+            if previous_slug not in history:
+                history.append(previous_slug)
+                self.slug_history = history
+                if update_fields is not None:
+                    update_fields.add("slug_history")
+
+        # Persist the publication markers even when only ``status`` is saved.
+        if self.status == self.Status.PUBLISHED:
+            if not self.published_at:
+                self.published_at = timezone.now()
+                if update_fields is not None:
+                    update_fields.add("published_at")
+            if not self.ever_published:
+                self.ever_published = True
+                if update_fields is not None:
+                    update_fields.add("ever_published")
+
+        # A pre-marker row carries its publication timestamp but not the marker.
+        if not self.ever_published and (
+            self.published_at is not None or previous_published_at is not None
+        ):
+            self.ever_published = True
+            if update_fields is not None:
+                update_fields.add("ever_published")
+
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
 
         # Auto-generate excerpt from content if not provided
         if not self.excerpt and self.content:

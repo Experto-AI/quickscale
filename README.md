@@ -99,7 +99,9 @@ latest 20 published posts with full metadata.
 The `blog/sitemap.xml` route lists the blog index, category and tag pages, and every published
 post. Each public view passes a `seo` context object (title, description, canonical URL, Open
 Graph fields and optional JSON-LD) to the shared `{% qs_head %}` head tag. Pages after the first
-carry `noindex` and point their canonical at the page-1 URL.
+carry `noindex` and point their canonical at the page-1 URL. A post detail page returns 404 for a
+slug that was never published, 410 Gone for a post that was published and then withdrawn, and 301
+to the current URL for a slug the post previously used.
 
 ## URLs
 
