@@ -82,6 +82,13 @@ class TestBlogSeo:
         assert seo["og_type"] == "article"
         assert seo["noindex"] is False
 
+        json_ld = seo["json_ld"]
+        assert json_ld["@type"] == "BlogPosting"
+        assert json_ld["headline"] == "SEO Post"
+        assert json_ld["url"] == f"http://testserver{post.get_absolute_url()}"
+        assert json_ld["author"]["name"] == "Test Author"
+        assert json_ld["datePublished"] == post.published_at.isoformat()
+
     def test_category_seo(self, client, system_org, blog_org_scope) -> None:
         with blog_org_scope(system_org):
             category = Category.objects.create(

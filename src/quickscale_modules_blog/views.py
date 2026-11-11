@@ -265,6 +265,30 @@ class BlogPublicReadMixin(PublicSystemOrgReadMixin):
         return super().get_public_org()
 
 
+def _post_json_ld(post: Post, seo: Seo) -> dict[str, Any]:
+    """Build the detail page's ``BlogPosting`` JSON-LD payload."""
+    payload: dict[str, Any] = {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "headline": post.title,
+        "url": seo["canonical"],
+        "mainEntityOfPage": {"@type": "WebPage", "@id": seo["canonical"]},
+        "dateModified": post.updated_at.isoformat(),
+    }
+    if seo["description"]:
+        payload["description"] = seo["description"]
+    if post.published_at is not None:
+        payload["datePublished"] = post.published_at.isoformat()
+    if post.author is not None:
+        payload["author"] = {
+            "@type": "Person",
+            "name": post.author.get_full_name() or post.author.get_username(),
+        }
+    if seo["image"]:
+        payload["image"] = seo["image"]
+    return payload
+
+
 def _page_number(context: Mapping[str, Any]) -> int:
     """Return the current page number for a paginated list context."""
     page_obj = context.get("page_obj")
@@ -385,6 +409,7 @@ class PostDetailView(BlogPublicReadMixin, DetailView):
         seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
         if seo["image"]:
             seo["image"] = self.request.build_absolute_uri(seo["image"])
+        seo["json_ld"] = _post_json_ld(self.object, seo)
         context["seo"] = seo
         return context
 
