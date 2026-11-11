@@ -24,7 +24,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from quickscale_core.runtime import QuickscaleSessionAuthentication
-from quickscale_modules_orgs import services
 from quickscale_modules_orgs._view_context import (
     OrganizationContextMixin,
     _is_saas_mode,
@@ -48,6 +47,11 @@ from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import (
     is_platform_operator,
     user_has_org_role,
+)
+from quickscale_modules_orgs.services import (
+    organization_member_count,
+    remove_member,
+    revoke_invitation,
 )
 
 
@@ -129,7 +133,7 @@ class OrgApiDetailView(OrgApiBaseView):
                     role=(
                         None if acting_membership is None else acting_membership.role
                     ),
-                    member_count=services.organization_member_count(
+                    member_count=organization_member_count(
                         organization=organization,
                     ),
                 ),
@@ -240,7 +244,7 @@ class OrgApiMemberRemoveView(OrgApiBaseView, MemberManagementContextMixin):
         acting_membership = self.get_acting_membership()
         removed_member_id = membership.pk
         try:
-            services.remove_member(
+            remove_member(
                 organization=self.get_organization(),
                 membership=membership,
                 actor_role=(
@@ -268,7 +272,7 @@ class OrgApiRevokeInvitationView(OrgApiBaseView, MemberManagementContextMixin):
     ) -> Response:
         del request, args
         try:
-            revoked_id = services.revoke_invitation(
+            revoked_id = revoke_invitation(
                 organization=self.get_organization(),
                 invitation_id=kwargs["invitation_id"],
             )

@@ -107,7 +107,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► SA386 ┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
 Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     R: SA382 ─► SA384 (c) ─► (d) ─────────────┘
-Next ready work: SA386 (Track 2), which clears SA370's remaining quality finding; the split-facade debt still needs its own authorized repair; SA382 waits on SA379 and SA380, SA380 (c) on SA376 (b)
+Next ready work: SA386 (Track 2), which clears SA370's remaining quality finding; SA382 waits on SA379 and SA380, SA380 (c) on SA376 (b)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -128,7 +128,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | release-gate debt: 4 split-facade imports, 1 quality finding (SA386) |
+| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | release-gate debt: 1 quality finding (SA386) |
 | 2 | SA386 | yes | yes | quality gate, `quickscale_ui` suite | after review, serialized queue | — |
 | 3 | SA382 | no: waits on SA379, SA380 | yes | listings integration, JS-off filter URLs | after review, serialized queue | SA379, SA380 |
 
@@ -179,13 +179,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Dependencies:** SA386; SA387 met.
   **Progress (2026-11-11):** the v0.90.0 release note, CHANGELOG summary and audit statuses are
   reconciled; the focused docs-index, authority-line-cap and roadmap-consistency suites pass, and
-  the misplaced Package Structure rules moved to their owning `repository_layout.md`. `make ci`
-  exits 2 at its static fan-out on debt that fails identically on base `d215f02e`:
-  `make check-split-facade-imports` reports four orgs private modules importing the `services`
-  facade, and `make quality` reports the 1,559-line `quickscale_ui/templatetags/qs_ui.py`; the four
-  over-limit convention-guard functions were repaired under SA387. The large-file repair is SA386;
-  the split-facade violations still need their own authorized repair before SA370 can close. This
-  ticket's documentation reconciliation is otherwise complete.
+  the misplaced Package Structure rules moved to their owning `repository_layout.md`. The orgs
+  private view modules now import the service names the module defines, so
+  `make check-split-facade-imports` passes and the orgs integration suite is green. `make quality`
+  now reports only the 1,559-line `quickscale_ui/templatetags/qs_ui.py`; the four over-limit
+  convention-guard functions were repaired under SA387. The large-file repair is SA386, the
+  remaining blocker before SA370 can close. This ticket's documentation reconciliation is
+  otherwise complete.
   why → release closeout
 
 #### Milestone M2 — kit and base (design system steps 4–5)
