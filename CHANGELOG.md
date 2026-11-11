@@ -234,6 +234,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     membership, invitation, and settings rules behind the HTML pages and JSON API — including the
     invitation acceptance transaction and its post-commit email — live in
     `quickscale_modules_orgs.services`, so views and forms validate input and render results.
+  - **Private org views resolve services through their defining module.** The orgs module's
+    private view modules import each service name they call from the module that defines it,
+    so no private module imports the `services` facade as a module.
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.

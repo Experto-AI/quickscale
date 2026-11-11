@@ -56,6 +56,9 @@ INSTALLED_APPS = [
     "quickscale_modules_auth",
     "quickscale_modules_orgs",
     "quickscale_modules_billing",
+    # The billing pricing page the orgs create flow follows renders through
+    # the kit's ``qs_ui`` tags, so the kit app must be installed here too.
+    "quickscale_ui",
     "quickscale_modules_social",
     "quickscale_modules_forms",
     "quickscale_modules_listings",

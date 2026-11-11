@@ -20,7 +20,6 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import FormView, ListView, TemplateView
 
-from quickscale_modules_orgs import services
 from quickscale_modules_orgs._view_context import (
     OrganizationContextMixin,
     SaasModeRequiredMixin,
@@ -41,6 +40,15 @@ from quickscale_modules_orgs.models import (
     OrgRole,
 )
 from quickscale_modules_orgs.permissions import OrgRoleMixin, is_platform_operator
+from quickscale_modules_orgs.services import (
+    can_manage_member,
+    organization_member,
+    organization_members,
+    pending_invitations,
+    remove_member,
+    revoke_invitation,
+    user_organizations,
+)
 
 _MEMBERS_TEMPLATE_NAME = "quickscale_orgs/members.html"
 
@@ -49,10 +57,10 @@ class MemberManagementContextMixin(OrganizationContextMixin):
     """Shared helpers for the organization members admin surface."""
 
     def get_memberships(self) -> QuerySet[OrganizationMembership]:
-        return services.organization_members(organization=self.get_organization())
+        return organization_members(organization=self.get_organization())
 
     def get_pending_invitations(self) -> QuerySet[OrganizationInvitation]:
-        return services.pending_invitations(organization=self.get_organization())
+        return pending_invitations(organization=self.get_organization())
 
     def get_invite_form(self, *, data: Any | None = None) -> InviteForm:
         return InviteForm(
@@ -77,7 +85,7 @@ class MemberManagementContextMixin(OrganizationContextMixin):
             raise ValidationError({"membership_id": ["Invalid member selection."]})
 
         try:
-            return services.organization_member(
+            return organization_member(
                 organization=self.get_organization(),
                 membership_id=parsed_membership_id,
             )
@@ -121,7 +129,7 @@ class MemberManagementContextMixin(OrganizationContextMixin):
         current role outranks theirs.  Platform operators bypass the check.
         """
         acting_membership = self.get_acting_membership()
-        return services.can_manage_member(
+        return can_manage_member(
             target_role=target_role,
             actor_role=(
                 acting_membership.role if acting_membership is not None else None
@@ -200,7 +208,7 @@ class MemberListView(
         """Apply the remove action, returning an error response on refusal."""
         acting_membership = self.get_acting_membership()
         try:
-            services.remove_member(
+            remove_member(
                 organization=self.get_organization(),
                 membership=membership,
                 actor_role=(
@@ -230,7 +238,7 @@ class MemberListView(
             return self._render_member_error("Invalid member selection.")
 
         try:
-            membership = services.organization_member(
+            membership = organization_member(
                 organization=organization,
                 membership_id=membership_id,
             )
@@ -272,7 +280,7 @@ class RevokeInvitationView(
     ) -> HttpResponse:
         del request, args
         try:
-            services.revoke_invitation(
+            revoke_invitation(
                 organization=self.get_organization(),
                 invitation_id=kwargs["invitation_id"],
             )
@@ -323,7 +331,7 @@ class OrgListView(SaasModeRequiredMixin, LoginRequiredMixin, ListView):
     context_object_name = "organizations"
 
     def get_queryset(self) -> QuerySet[Organization]:
-        return services.user_organizations(user=self.request.user)
+        return user_organizations(user=self.request.user)
 
 
 def _remember_active_org(

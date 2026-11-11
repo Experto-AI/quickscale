@@ -127,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | release-gate debt: 4 split-facade imports, 5 quality findings |
+| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | release-gate debt: 5 quality findings |
 | 2 | SA380 (c) | no: waits on SA376 (b) | — | — | after review, serialized queue | SA376 (b) |
 | 3 | SA384 (b) | yes: partials and form renderer merged | yes | CRM integration suite | after review, serialized queue | — |
 
@@ -178,12 +178,12 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Dependencies:** none; the v0.90 env-var rename (SA372) is merged.
   **Progress (2026-11-11):** the v0.90.0 release note, CHANGELOG summary and audit statuses are
   reconciled; the focused docs-index, authority-line-cap and roadmap-consistency suites pass, and
-  the misplaced Package Structure rules moved to their owning `repository_layout.md`. `make ci`
-  exits 2 at its static fan-out on debt that fails identically on base `d215f02e`:
-  `make check-split-facade-imports` reports four orgs private modules importing the `services`
-  facade, and `make quality` reports four functions at CC >= 21 in `scripts/module_conventions/`
-  plus the 1,559-line `quickscale_ui/templatetags/qs_ui.py`. Both need their own authorized repair
-  before SA370 can close; this ticket's documentation reconciliation is otherwise complete.
+  the misplaced Package Structure rules moved to their owning `repository_layout.md`. The orgs
+  private view modules now import the service names the module defines, so
+  `make check-split-facade-imports` passes and the orgs integration suite is green. `make quality`
+  still reports four functions at CC >= 21 in `scripts/module_conventions/` plus the 1,559-line
+  `quickscale_ui/templatetags/qs_ui.py`; that repair is the remaining blocker before SA370 can
+  close. This ticket's documentation reconciliation is otherwise complete.
   why → release closeout
 
 #### Milestone M2 — kit and base (design system steps 4–5)
