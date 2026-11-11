@@ -211,6 +211,203 @@ class TestListingDetailView:
         )
         assert response.status_code == 404
 
+    @pytest.mark.parametrize("hidden_status", ["draft", "sold", "archived"])
+    def test_listing_detail_previously_published_hidden_returns_410(
+        self, client, listing_factory, hidden_status
+    ):
+        """A listing published once and made non-public returns 410 Gone."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Withdrawn Listing", status="published")
+        with org_scope(listing.organization):
+            listing.status = hidden_status
+            listing.save()
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 410
+
+    def test_listing_detail_renamed_slug_redirects_permanently(
+        self, client, listing_factory
+    ):
+        """Every previous slug of a published listing permanently redirects."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(
+            title="Renamed Listing",
+            slug="first-listing-slug",
+            status="published",
+        )
+        with org_scope(listing.organization):
+            listing.slug = "second-listing-slug"
+            listing.save()
+            listing.slug = "third-listing-slug"
+            listing.save()
+
+        for old_slug in ("first-listing-slug", "second-listing-slug"):
+            response = client.get(reverse("concrete_listing_detail", args=[old_slug]))
+
+            assert response.status_code == 301
+            assert response["Location"] == listing.get_absolute_url()
+
+    def test_listing_detail_renamed_slug_of_hidden_listing_returns_410(
+        self, client, listing_factory
+    ):
+        """An old slug of a withdrawn listing returns 410, never a redirect."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(
+            title="Hidden Renamed Listing",
+            slug="hidden-old-listing-slug",
+            status="published",
+        )
+        with org_scope(listing.organization):
+            listing.slug = "hidden-new-listing-slug"
+            listing.save()
+            listing.status = "archived"
+            listing.save()
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["hidden-old-listing-slug"])
+        )
+
+        assert response.status_code == 410
+
+    def test_listing_detail_current_slug_wins_over_an_older_alias(
+        self, client, listing_factory
+    ):
+        """A new listing at an old slug serves its own page instead of a redirect."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        first = listing_factory(
+            title="First Renamed Listing",
+            slug="shared-listing-slug",
+            status="published",
+        )
+        with org_scope(first.organization):
+            first.slug = "first-renamed-listing-slug"
+            first.save()
+        listing_factory(
+            title="Second Listing",
+            slug="shared-listing-slug",
+            status="published",
+        )
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["shared-listing-slug"])
+        )
+
+        assert response.status_code == 200
+        assert "Second Listing" in response.content.decode()
+
+    def test_listing_detail_partial_publish_keeps_the_410_after_timestamp_clear(
+        self, client, listing_factory
+    ):
+        """A partial publish and a cleared timestamp still identify a withdrawn listing."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Partially Published Listing", status="draft")
+        with org_scope(listing.organization):
+            listing.status = "published"
+            listing.save(update_fields=["status"])
+            listing.refresh_from_db()
+            assert listing.published_at is not None
+            assert listing.ever_published is True
+
+            listing.status = "draft"
+            listing.save(update_fields=["status"])
+            listing.published_at = None
+            listing.save(update_fields=["published_at"])
+            listing.refresh_from_db()
+            assert listing.published_at is None
+            assert listing.ever_published is True
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 410
+
+    def test_listing_detail_pre_marker_published_row_returns_410(
+        self, client, listing_factory
+    ):
+        """A row written before ever_published existed stays 410-eligible."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Pre-Marker Listing", status="published")
+        with org_scope(listing.organization):
+            # Simulate an upgraded row: the column exists, the row predates it,
+            # and only the retained publication timestamp identifies it.
+            type(listing).objects.filter(pk=listing.pk).update(
+                ever_published=False,
+                status="archived",
+            )
+            listing.refresh_from_db()
+            assert listing.ever_published is False
+            assert listing.published_at is not None
+
+            # The first post-upgrade save clears the timestamp; the persisted
+            # value must still set the marker.
+            listing.published_at = None
+            listing.save(update_fields=["published_at"])
+            listing.refresh_from_db()
+            assert listing.published_at is None
+            assert listing.ever_published is True
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 410
+
+    def test_listing_detail_published_alias_wins_over_a_draft_reuse(
+        self, client, listing_factory
+    ):
+        """A never-published draft history must not mask a published alias."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        published = listing_factory(
+            title="Published Alias Listing",
+            slug="reused-listing-alias",
+            status="published",
+        )
+        with org_scope(published.organization):
+            published.slug = "published-current-listing-slug"
+            published.save()
+        draft = listing_factory(
+            title="Draft Alias Listing",
+            slug="reused-listing-alias",
+            status="draft",
+        )
+        with org_scope(draft.organization):
+            draft.slug = "draft-current-listing-slug"
+            draft.save()
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["reused-listing-alias"])
+        )
+
+        assert response.status_code == 301
+        assert response["Location"] == published.get_absolute_url()
+
+    def test_listing_detail_renamed_slug_is_org_scoped(
+        self, client, listing_factory, org
+    ):
+        """An anonymous reader cannot follow another organization's alias."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(
+            title="Other Org Renamed Listing",
+            slug="other-org-old-listing-slug",
+            status="published",
+            organization=org,
+        )
+        with org_scope(org):
+            listing.slug = "other-org-new-listing-slug"
+            listing.save()
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["other-org-old-listing-slug"])
+        )
+
+        assert response.status_code == 404
+
     def test_listing_detail_displays_price(self, client, published_listing):
         """Test detail view displays price"""
         response = client.get(

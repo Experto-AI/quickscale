@@ -50,6 +50,8 @@ organization it is given and never resolves the ambient context or the System or
 | `created_at` | DateTimeField | Auto-set on creation |
 | `updated_at` | DateTimeField | Auto-set on update |
 | `published_at` | DateTimeField | Set when the status becomes PUBLISHED |
+| `ever_published` | BooleanField | Set once on the first publish; withdrawn listings stay distinguishable |
+| `slug_history` | JSONField | Previous slugs, kept for permanent redirects |
 
 ### Publish API
 
@@ -95,7 +97,9 @@ The list view supports query parameters:
 
 Filtered and page-2+ list views carry `noindex` and a canonical URL without query state. Each
 public view passes a `seo` context object (title, description, canonical URL, Open Graph fields
-and optional JSON-LD) to the shared `{% qs_head %}` head tag.
+and optional JSON-LD) to the shared `{% qs_head %}` head tag. A listing detail page returns 404
+for a slug that was never published, 410 Gone for a listing that was published and then made
+non-public, and 301 to the current URL for a previously used slug.
 
 Project-owned verticals typically override the list, detail and sitemap views with subclasses
 that set their own concrete model and mount them under their own paths (for example
@@ -194,6 +198,12 @@ class PropertyListing(AbstractListing):
         verbose_name = "Property Listing"
         verbose_name_plural = "Property Listings"
 ```
+
+An existing project-owned concrete model needs its own additive migration after this update: the
+`slug_history` and `ever_published` fields are inherited from `AbstractListing`, and the module
+migration changes only its own `Listing` table. Existing rows need no data backfill: a non-null
+`published_at` still identifies a published row, and the first save after the upgrade also sets
+`ever_published`.
 
 Ship the FORCE RLS migration through orgs' `apply_force_rls`, classify every non-relational
 `*_id` field in `provider_id_classification`, and point project views, URLs, filters, and admin

@@ -13,8 +13,9 @@ from typing import Any
 
 from django.conf import settings
 from django.db import IntegrityError
-from django.db.models import QuerySet
-from django.http import HttpRequest
+from django.db.models import Q, QuerySet
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseGone
+from django.shortcuts import redirect
 from django.utils.html import escape
 from django.views.generic import DetailView, ListView
 from markdownx.utils import markdownify
@@ -215,6 +216,49 @@ class ListingDetailView(ListingsPublicReadMixin, DetailView):
         filters to the correct organization.
         """
         return self.model.objects.filter(status=self.model.Status.PUBLISHED)
+
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        """Serve the listing, or the 410/301 answer a hidden or renamed slug earns."""
+        slug = str(self.kwargs[self.slug_url_kwarg])
+        listing = self.get_queryset().filter(slug=slug).first()
+        if listing is not None:
+            self.object = listing
+            context = self.get_context_data(object=listing)
+            return self.render_to_response(context)
+
+        response = self._hidden_or_renamed_response(slug)
+        if response is not None:
+            return response
+        raise Http404("No listing matches the given query.")
+
+    def _hidden_or_renamed_response(self, slug: str) -> HttpResponse | None:
+        """Return 410 for hidden content and 301 for a renamed slug, else ``None``."""
+        hidden = (
+            self.model.objects.filter(slug=slug)
+            .only("pk", "ever_published", "published_at")
+            .first()
+        )
+        if hidden is not None:
+            was_published = hidden.ever_published or hidden.published_at is not None
+            return HttpResponseGone() if was_published else None
+
+        renamed = self.model.objects.filter(slug_history__contains=[slug])
+        published = (
+            renamed.filter(status=self.model.Status.PUBLISHED)
+            .only("pk", "slug")
+            .order_by("-updated_at", "-pk")
+            .first()
+        )
+        if published is not None:
+            return redirect(published.get_absolute_url(), permanent=True)
+        withdrawn = (
+            renamed.filter(Q(ever_published=True) | Q(published_at__isnull=False))
+            .only("pk")
+            .first()
+        )
+        if withdrawn is not None:
+            return HttpResponseGone()
+        return None
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         """Add rendered markdown and the listing SEO context."""
