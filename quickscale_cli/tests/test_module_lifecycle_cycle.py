@@ -460,6 +460,10 @@ def _generate_minimal_project(
     (package_dir / "settings").mkdir(parents=True, exist_ok=True)
     (package_dir / "__init__.py").write_text("")
     (package_dir / "urls.py").write_text("urlpatterns = []\n")
+    if "backups" in qs_config.modules:
+        (package_dir / "settings" / "modules.py").write_text(
+            "MODULE_SETTINGS = {'QS_BACKUPS_ENABLED': True}\n"
+        )
     (output_path / "manage.py").write_text("# manage\n")
 
 
