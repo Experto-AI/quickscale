@@ -31,6 +31,9 @@ INSTALLED_APPS = [
     "django_filters",
     "quickscale_modules_orgs",
     "quickscale_modules_crm",
+    # CRM page templates render through the kit's ``qs_ui`` tags, so the kit
+    # app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
 
 MIDDLEWARE = [
