@@ -104,8 +104,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► SA380 (c) ─► SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
-Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     SA382 (a) ─► SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ─────────────────┘
-Next ready work: SA376 (b) (Track 1); SA380 (c), SA381 (a), SA383 (a) (Track 2); SA382 (a), SA384 (c) (Track 3)
+Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
+Next ready work: SA376 (b) (Track 1); SA380 (c), SA381 (a), SA383 (a) (Track 2); SA384 (c) (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,7 +120,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
 | 2 | SA380 (c) → SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
-| 3 | SA382 (a) → SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
+| 3 | ✓SA382 (a) → SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
 
 **Track states.**
 
@@ -128,7 +128,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA376 (b) | yes | yes | base template, form renderer, generated settings | after review, serialized queue | — |
 | 2 | SA380 (c), then SA381 (a), SA383 (a) | yes | yes | blog/listings 404/410/301; blog and auth templates on partials | after review, serialized queue | — |
-| 3 | SA382 (a), then SA384 (c) | yes | yes | listings and forms templates on partials | after review, serialized queue | — |
+| 3 | SA384 (c) | yes | yes | forms templates on partials | after review, serialized queue | — |
 
 SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
 serialize; SA379 checks what they emit. SA380 (c) is module views only; (d) needs the new `base.html` for `qs_head`. Template-only module
@@ -230,14 +230,16 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Scope:** (a) ✓ library and modules, no generated file: `qs_head` with the `seo` context (title,
   description, Open Graph, canonical, JSON-LD), `noindex` and canonical on filtered views, blog
   `sitemap.xml` next to listings. (b) ✓ `quickscale check` fails on overlapping module URL prefixes.
-  (c) module views only: blog and listings unpublished objects 404/410, renamed slugs 301.
-  (d) `base.html` renders `qs_head`; the SPA catch-all narrows to the declared shell routes, so an
-  unmatched URL returns 404.
+  (c) module views only: blog and listings unpublished objects 404/410, renamed slugs 301, and each
+  detail page's JSON-LD payload. (d) `base.html` renders `qs_head` (title, description, Open Graph,
+  canonical, JSON-LD); the SPA catch-all narrows to the declared shell routes, so an unmatched URL
+  returns 404.
   **Files:** `quickscale_ui/src/quickscale_ui/templatetags/`, blog/listings `_sitemap.py` and views, generated `urls.py` template,
   `quickscale_cli` check, tests; (c) blog/listings `views.py`, `models.py` and tests only.
   **Acceptance:** (a) head fields per route under the kit test settings; (b) overlap rejected, disjoint
-  accepted; (c) an unpublished object returns 404/410 and a renamed slug 301, a published one 200;
-  (d) every shell route still serves the SPA and a random URL returns 404.
+  accepted; (c) an unpublished object returns 404/410 and a renamed slug 301, a published one 200,
+  and each detail `seo` carries its JSON-LD; (d) every shell route still serves the SPA, a random
+  URL returns 404, and the head renders the page's `seo` including JSON-LD.
   **Dependencies:** (a), (b), (c) none; (d) SA376 (b).
   **Sizing:** (d) changes routing for every page, so it is its own slice; (c) may need a slug-history
   migration (append only) — discovery decides. why → design system step 5
@@ -257,9 +259,10 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   why → design system step 6
 
 - [ ] **SA382 — Move listings onto kit partials. Tier 2-full; Track 3.**
-  **Scope:** step 7. (a) templates and static only: index and detail on partials, detail JSON-LD
-  through the `qs_head` library, delete `listings.css`; plain GET filter form. (b) htmx filters with
-  `hx-push-url`, gallery via Alpine and `<dialog>`, public URLs in the SA379 list.
+  **Scope:** step 7. (a) ✓ templates and static only: index and detail on partials, delete
+  `listings.css`; plain GET filter form; detail JSON-LD payload rides SA380 (c), and the base
+  head renders it in SA380 (d). (b) htmx filters with `hx-push-url`, gallery via Alpine and
+  `<dialog>`, public URLs in the SA379 list.
   **Files:** `quickscale_modules/listings/src/` templates, static; (b) also views; tests.
   **Acceptance:** listings integration; no module CSS; (a) filter URLs work as plain GETs; (b) Back
   after a pushed URL returns the full page; gallery passes axe and keyboard.

@@ -1,95 +1,128 @@
 {% extends "quickscale_listings/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Listings{% endblock %}
 
 {% block listings_content %}
-<section>
-    <h1>Listings</h1>
+{% url 'quickscale_listings:listing_list' as listings_url %}
+<div id="listings-root" data-view="index" class="space-y-6">
+    <section class="space-y-3">
+        {% qs_badge variant="secondary" %}QuickScale listings{% endqs_badge %}
+        <h1 class="text-4xl font-bold tracking-tight">Listings</h1>
+        <p class="text-muted-foreground">
+            Browse published listings. Filter by price, location or status; the form
+            submits a plain GET request, so every result has its own URL.
+        </p>
+    </section>
 
-    <!-- Filter Form -->
-    <form method="get" action="">
-        <fieldset>
-            <legend>Filter Listings</legend>
-            <label>
-                Min Price:
-                <input type="number" name="price_min" value="{{ filter_params.price_min }}" step="0.01" min="0">
-            </label>
-            <label>
-                Max Price:
-                <input type="number" name="price_max" value="{{ filter_params.price_max }}" step="0.01" min="0">
-            </label>
-            <label>
-                Location:
-                <input type="text" name="location" value="{{ filter_params.location }}">
-            </label>
-            <label>
-                Status:
-                <select name="status">
-                    <option value="">All</option>
-                    <option value="published" {% if filter_params.status == 'published' %}selected{% endif %}>Published</option>
-                    <option value="sold" {% if filter_params.status == 'sold' %}selected{% endif %}>Sold</option>
-                </select>
-            </label>
-            <button type="submit">Apply Filters</button>
-            <a href="{% url 'quickscale_listings:listing_list' %}">Clear Filters</a>
-        </fieldset>
-    </form>
+    {% qs_card %}
+        {% qs_card_header %}
+            {% qs_card_description %}Filters{% endqs_card_description %}
+            {% qs_card_title %}<h2>Filter listings</h2>{% endqs_card_title %}
+        {% endqs_card_header %}
+        {% qs_card_content %}
+            <form method="get" action="" class="grid gap-4 sm:grid-cols-2">
+                <div class="space-y-2">
+                    {% qs_label for_id="listing-filter-price-min" %}Min price{% endqs_label %}
+                    {% qs_input type="number" name="price_min" id="listing-filter-price-min" value=filter_params.price_min step="0.01" min="0" %}
+                </div>
+                <div class="space-y-2">
+                    {% qs_label for_id="listing-filter-price-max" %}Max price{% endqs_label %}
+                    {% qs_input type="number" name="price_max" id="listing-filter-price-max" value=filter_params.price_max step="0.01" min="0" %}
+                </div>
+                <div class="space-y-2">
+                    {% qs_label for_id="listing-filter-location" %}Location{% endqs_label %}
+                    {% qs_input type="text" name="location" id="listing-filter-location" value=filter_params.location %}
+                </div>
+                <div class="space-y-2">
+                    {% qs_label for_id="listing-filter-status" %}Status{% endqs_label %}
+                    {% qs_select name="status" id="listing-filter-status" %}
+                        <option value="">All</option>
+                        <option value="published" {% if filter_params.status == 'published' %}selected{% endif %}>Published</option>
+                        <option value="sold" {% if filter_params.status == 'sold' %}selected{% endif %}>Sold</option>
+                    {% endqs_select %}
+                </div>
+                <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
+                    {% qs_button type="submit" %}Apply filters{% endqs_button %}
+                    {% qs_button variant="link" href=listings_url %}Clear filters{% endqs_button %}
+                </div>
+            </form>
+        {% endqs_card_content %}
+    {% endqs_card %}
 
     {% if listings %}
-        <ul>
+        <ul class="grid gap-4 md:grid-cols-2">
             {% for listing in listings %}
-            <li>
-                <article>
-                    <h2><a href="{{ listing.get_absolute_url }}">{{ listing.title }}</a></h2>
-
-                    {% if listing.featured_image %}
-                    <img src="{{ listing.featured_image.url }}" alt="{{ listing.featured_image_alt }}">
-                    {% endif %}
-
-                    {% if listing.has_price %}
-                    <p><strong>Price:</strong> ${{ listing.price }}</p>
-                    {% else %}
-                    <p><strong>Price:</strong> Contact for price</p>
-                    {% endif %}
-
-                    {% if listing.location %}
-                    <p><strong>Location:</strong> {{ listing.location }}</p>
-                    {% endif %}
-
-                    {% if listing.description %}
-                    <p>{{ listing.description|truncatewords:30 }}</p>
-                    {% endif %}
-
-                    <footer>
-                        <p>
-                            <time datetime="{{ listing.published_at|date:'Y-m-d' }}">
-                                {{ listing.published_at|date:"F d, Y" }}
-                            </time>
-                        </p>
-                    </footer>
-                </article>
-            </li>
+                <li>
+                    {% qs_card %}
+                        {% qs_card_header %}
+                            {% if listing.featured_image %}
+                                <img class="mb-3 aspect-video w-full rounded-md object-cover" src="{{ listing.featured_image.url }}" alt="{{ listing.featured_image_alt }}">
+                            {% endif %}
+                            {% qs_card_title %}<h2><a class="hover:underline" href="{{ listing.get_absolute_url }}">{{ listing.title }}</a></h2>{% endqs_card_title %}
+                            <p class="text-2xl font-semibold tracking-tight">
+                                {% if listing.has_price %}${{ listing.price }}{% else %}Contact for price{% endif %}
+                            </p>
+                            {% if listing.location %}
+                                {% qs_card_description %}{{ listing.location }}{% endqs_card_description %}
+                            {% endif %}
+                        {% endqs_card_header %}
+                        {% if listing.description %}
+                            {% qs_card_content %}
+                                <p class="text-sm text-muted-foreground">{{ listing.description|truncatewords:30 }}</p>
+                            {% endqs_card_content %}
+                        {% endif %}
+                        {% qs_card_footer %}
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <time class="text-sm text-muted-foreground" datetime="{{ listing.published_at|date:'Y-m-d' }}">
+                                    {{ listing.published_at|date:"F d, Y" }}
+                                </time>
+                                {% qs_button variant="link" href=listing.get_absolute_url %}View listing &rarr;{% endqs_button %}
+                            </div>
+                        {% endqs_card_footer %}
+                    {% endqs_card %}
+                </li>
             {% endfor %}
         </ul>
 
-        <!-- Pagination -->
         {% if is_paginated %}
-        <nav>
-            {% if page_obj.has_previous %}
-            <a href="?page=1{% for key, value in filter_params.items %}{% if value %}&{{ key }}={{ value }}{% endif %}{% endfor %}">First</a>
-            <a href="?page={{ page_obj.previous_page_number }}{% for key, value in filter_params.items %}{% if value %}&{{ key }}={{ value }}{% endif %}{% endfor %}">Previous</a>
-            {% endif %}
-
-            <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-
-            {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}{% for key, value in filter_params.items %}{% if value %}&{{ key }}={{ value }}{% endif %}{% endfor %}">Next</a>
-            <a href="?page={{ page_obj.paginator.num_pages }}{% for key, value in filter_params.items %}{% if value %}&{{ key }}={{ value }}{% endif %}{% endfor %}">Last</a>
-            {% endif %}
-        </nav>
+            {% qs_pagination %}
+                {% if page_obj.has_previous %}
+                    {% querystring page=1 as first_page_query %}
+                    {% querystring page=page_obj.previous_page_number as previous_page_query %}
+                    {% qs_pagination_link href=first_page_query %}First{% endqs_pagination_link %}
+                    {% qs_pagination_link href=previous_page_query %}Previous{% endqs_pagination_link %}
+                {% else %}
+                    {% qs_pagination_link disabled=True %}Previous{% endqs_pagination_link %}
+                {% endif %}
+                {% qs_pagination_link current=True %}Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}{% endqs_pagination_link %}
+                {% if page_obj.has_next %}
+                    {% querystring page=page_obj.next_page_number as next_page_query %}
+                    {% querystring page=page_obj.paginator.num_pages as last_page_query %}
+                    {% qs_pagination_link href=next_page_query %}Next{% endqs_pagination_link %}
+                    {% qs_pagination_link href=last_page_query %}Last{% endqs_pagination_link %}
+                {% else %}
+                    {% qs_pagination_link disabled=True %}Next{% endqs_pagination_link %}
+                {% endif %}
+            {% endqs_pagination %}
         {% endif %}
     {% else %}
-        <p>No listings available.</p>
+        {% qs_empty %}
+            {% qs_empty_icon %}{% qs_icon "search-x" size=28 %}{% endqs_empty_icon %}
+            {% qs_empty_title %}No listings available.{% endqs_empty_title %}
+            {% qs_empty_description %}
+                {% if filter_params.price_min or filter_params.price_max or filter_params.location or filter_params.status %}
+                    No listing matches these filters. Clear them to see every published listing.
+                {% else %}
+                    Published listings appear here as soon as they are created.
+                {% endif %}
+            {% endqs_empty_description %}
+            {% if filter_params.price_min or filter_params.price_max or filter_params.location or filter_params.status %}
+                {% qs_empty_actions %}
+                    {% qs_button href=listings_url %}Clear filters{% endqs_button %}
+                {% endqs_empty_actions %}
+            {% endif %}
+        {% endqs_empty %}
     {% endif %}
-</section>
+</div>
 {% endblock %}

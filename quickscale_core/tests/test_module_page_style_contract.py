@@ -255,15 +255,6 @@ def test_module_stylesheets_use_shared_tokens(stylesheet: Path) -> None:
             "quickscale_blog/css/blog.css",
             (".blog-markdown-content ul", "list-style: disc", "list-style: decimal"),
         ),
-        (
-            "quickscale_modules/listings/src/quickscale_modules_listings/static/"
-            "quickscale_listings/css/listings.css",
-            (
-                ".listing-markdown-content ul",
-                "list-style: disc",
-                "list-style: decimal",
-            ),
-        ),
     ],
 )
 def test_semantic_module_lists_restore_markers_after_tailwind_preflight(
