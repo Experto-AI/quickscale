@@ -209,21 +209,15 @@ def _add_project_app(project: Path, name: str, *, label: str | None = None) -> N
 
 
 def _mount_app_in_package_urls(project: Path, package: str, app_name: str) -> None:
-    """Add the app include to the generated package urls before its catch-all."""
+    """Add the app include to the generated package urls after its route list."""
     urls_path = project / package / "urls.py"
-    lines = urls_path.read_text().splitlines(keepends=True)
-    catch_all_index = next(
-        index for index, line in enumerate(lines) if 're_path(r".*"' in line
-    )
-    block_index = catch_all_index
-    while not lines[block_index].strip().startswith("urlpatterns += ["):
-        block_index -= 1
+    text = urls_path.read_text()
+    anchor = f'    path("", include("{package}.urls_modules")),\n]\n'
+    assert anchor in text
     include_line = (
-        f'urlpatterns += [path("api/{app_name}/", include("{app_name}.urls"))]\n'
+        f'\nurlpatterns += [path("api/{app_name}/", include("{app_name}.urls"))]\n'
     )
-    urls_path.write_text(
-        "".join(lines[:block_index] + [include_line] + lines[block_index:])
-    )
+    urls_path.write_text(text.replace(anchor, anchor + include_line, 1))
 
 
 def _add_frontend_dependencies(

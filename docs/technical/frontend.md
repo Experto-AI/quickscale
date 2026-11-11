@@ -139,9 +139,10 @@ There is no token auth and no separate API origin. Session cookies plus CSRF is 
 ## URL ownership
 
 URL inclusion runs through managed URLconfs only. The user-owned `<package>/urls.py` holds the
-fixed project routes, one `include()` line, and the SPA catch-all; the managed
-`<package>/urls_modules.py` that `quickscale apply` regenerates carries the module-derived
-includes and composes every module-facing route through
+fixed project routes and one `include()` line; it ships no SPA catch-all, so Django's URL
+resolver answers every request. The managed `<package>/urls_modules.py` that `quickscale apply`
+regenerates carries the module-derived includes and composes every declared shell and
+module-facing route through
 `quickscale_core.runtime.urls.compose_managed_urlpatterns`. Order matters and is the actual
 specification of who owns what:
 
@@ -152,13 +153,13 @@ specification of who owns what:
    3. Public social surfaces — `^social/?$`, `^social/embeds/?$`
    4. `POST_HOME_MODULE_URLPATTERNS`
    5. **Module React shell routes** (`SPA_MODULE_URLPATTERNS`) — each installed and enabled module's manifest-declared `spa_routes`, rendered after the module's own includes
-3. **React SPA catch-all** — `re_path(r".*", react_shell_view)` — user-owned `urls.py`
+3. **No SPA catch-all** — an unmatched URL reaches Django's 404 handling (`handler404` in production) instead of returning the SPA document with `200`
 
 Consequences worth internalising:
 
 - A module's server-rendered index keeps its path: `^blog/?$` and `^listings/?$` are no longer reserved ahead of the module mounts, so `/blog/` resolves to `post_list` and `/listings/` to `listing_list`. The `^crm/?$` React shell route is CRM's manifest-declared `spa_routes` entry, rendered after the CRM include at step 2.5, and reverses as `quickscale_crm_shell`.
-- The React pages and the server-rendered indexes can coexist: `/blog` (no trailing slash) falls through to the React shell route or the catch-all, while `/blog/` serves the module index. They are different URLs, by design.
-- The catch-all at step 3 means **404s from unmatched paths render the SPA**, not `handler404`. `custom_404_view` fires only for explicit `Http404` raises inside a matched view.
+- The React pages and the server-rendered indexes can coexist: `/blog` (no trailing slash) reaches the module's manifest-declared React shell route (`quickscale_blog_shell`), while `/blog/` serves the module index. They are different URLs, by design.
+- With no catch-all, **an unmatched path never renders the SPA**: it reaches Django's 404 handling, and `custom_404_view` serves the project's 404 page in production. A new React screen therefore declares its server-side route in its module manifest's `spa_routes` or in the theme's shell table, instead of relying on a fallback.
 - **`PRE_HOME` vs `POST_HOME` is how a module takes a URL away from the shell.** Modules declare this through `pre_home_url_includes` / `url_includes` on their wiring spec (`quickscale_core/src/quickscale_core/module_wiring.py`). The only current user is `orgs`: in **solo** mode it registers pre-home so Django owns `/orgs*`; in **saas** mode it registers post-home so the React org pages win (`quickscale_modules/orgs/module.yml`).
 - The `^orgs*` shell reservations stay host-rendered because the tenancy mode decides which side owns the path (Module Conventions rule 41's stated exception). Forms' shallow reservations stay host-rendered for the same rule because the module's server entrypoint (`FormPageView`) renders a server-side mount-point card with no bundle or seam; `/blog/`, `/listings/`, and `/crm/` do not need that protection. Both ship in the versioned runtime URLconf, so a reservation change reaches a project without a hand edit.
 - `/orgs*` shell routes are served by `orgs_react_shell_view`, which is `@login_required`. Anonymous users are redirected by Django rather than hydrating an SPA that would immediately fail. The module's `/orgs/<slug>/select/` path is deliberately outside the shell reservations: it records the session's active organization and redirects, so the generated theme can change organizations through a document navigation instead of a client-side route change with a stale server session.

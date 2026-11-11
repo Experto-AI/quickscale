@@ -29,6 +29,7 @@ import pytest
 from django.conf import settings as django_settings
 from django.http import HttpRequest, HttpResponse
 from django.urls import (
+    Resolver404,
     clear_url_caches,
     include,
     path,
@@ -200,6 +201,30 @@ def test_module_root_url_names_resolve_to_their_own_views(
         assert reverse("quickscale_crm_shell") == "/crm"
         assert resolve("/crm/").func is _shell_view
         assert resolve("/crm/dashboard/").func is _crm_dashboard_view
+    finally:
+        set_urlconf(None)
+        clear_url_caches()
+
+
+def test_declared_shell_routes_serve_the_spa_and_unmatched_urls_404(
+    generated_urls: types.ModuleType,
+) -> None:
+    """SA380 (d): declared shell routes serve the SPA; every other URL is a 404."""
+    set_urlconf(generated_urls)
+    clear_url_caches()
+    try:
+        shell_paths = (
+            "/",
+            "/profile",
+            "/settings/",
+            "/orgs/",
+            "/orgs/acme/blog/",
+            "/crm/",
+        )
+        for shell_path in shell_paths:
+            assert resolve(shell_path).func is _shell_view, shell_path
+        with pytest.raises(Resolver404):
+            resolve("/this-path-is-not-declared/")
     finally:
         set_urlconf(None)
         clear_url_caches()

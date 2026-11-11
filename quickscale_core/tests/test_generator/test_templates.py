@@ -901,20 +901,23 @@ class TestTemplateRendering:
         assert 'importlib.import_module("debug_toolbar")' in output
         assert "except ImportError" in output
 
-    def test_react_urls_include_spa_catch_all_in_production(
+    def test_react_urls_have_no_spa_catch_all(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """React theme should include SPA catch-all outside DEBUG-only block."""
+        """The generated URLconf lets Django 404 an undeclared URL."""
         template = jinja_env.get_template("project_name/urls.py.j2")
         output = template.render({**test_context, "theme": "showcase_react"})
 
-        assert 're_path(r".*", react_shell_view)' in output
-
-        # The comment should be top-level (not indented under if settings.DEBUG).
-        react_catchall_comment = next(
-            line for line in output.splitlines() if "React SPA catch-all" in line
+        assert 'path("", include("testproject.urls_modules")),' in output
+        assert 're_path(r".*", react_shell_view)' not in output
+        assert "react_shell_view" not in output
+        # The public-entry comment is top-level (not under the DEBUG block).
+        public_entry_comment = next(
+            line
+            for line in output.splitlines()
+            if "Unmatched URLs return Django's real 404" in line
         )
-        assert react_catchall_comment.startswith("#")
+        assert public_entry_comment.startswith("#")
 
     def test_wsgi_renders(
         self, jinja_env: Environment, test_context: dict[str, str]

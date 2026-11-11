@@ -1576,7 +1576,7 @@ class TestReactThemeModuleActivationMatrix:
         assert "Open backup ops" not in admin_index_template
 
     def test_react_theme_reserves_public_social_pages(self, tmp_path):
-        """Generated React projects should reserve /social routes ahead of the SPA catch-all."""
+        """Generated React projects reserve /social routes in the managed URLconf."""
         project_name = "react_social_public_routes"
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / project_name
@@ -1611,11 +1611,10 @@ class TestReactThemeModuleActivationMatrix:
 
         assert social_route in runtime_urls
         assert embeds_route in runtime_urls
-        # The generated urls.py includes the managed URLconf before the SPA
-        # catch-all, so the public social pages keep precedence over it.
-        assert urls_py.index('path("", include(') < urls_py.index(
-            're_path(r".*", react_shell_view)'
-        )
+        # The user-owned urls.py ships no catch-all: the managed URLconf's
+        # declared routes are the whole public entry.
+        assert 'path("", include(' in urls_py
+        assert 're_path(r".*", react_shell_view)' not in urls_py
         assert 'href="{{ settings.QS_SOCIAL_LINK_TREE_PATH }}"' in base_template
         assert 'href="{{ settings.QS_SOCIAL_EMBEDS_PATH }}"' in base_template
         assert 'id="root" class="qs-social-react-shell"' in link_tree_template

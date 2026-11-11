@@ -344,8 +344,8 @@ steps:
   - id: sa235-module-shell-routes
     class: manual
     content_check:
-      path: "{package}/urls.py"
-      contains: "from {package}.views import react_shell_view"
+      path: "{package}/views.py"
+      contains: 'react_shell_view = TemplateView.as_view(template_name="index.html")'
     minimum: "0.89.0"
     title: "Adopt manifest-declared module React shell routes"
     adoption_steps:
@@ -1114,3 +1114,13 @@ steps:
       - "Add the kit to the project's runtime dependencies: `quickscale-ui = \">=X.Y.Z,<X.Y+1.0\"` alongside the `quickscale-core` lockstep pin in pyproject.toml, then run `poetry lock` and `poetry install`. The kit is a declared dependency of every module whose templates load `qs_ui` (auth, billing, blog, crm, forms and listings), so an existing project that already renders those pages needs it after the next embedded-module update."
       - "Add `\"quickscale_ui\"` to `INSTALLED_APPS` in `<package>/settings/base.py`. Without the app Django cannot find the `qs_ui` tag library or the kit partials, and every migrated module page fails with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Update the embedded auth, billing, blog, crm, forms and listings modules (`quickscale update`, or `quickscale apply` when they are not embedded) so their pyproject and manifest declare the kit dependency; a plain `apply`/`update` records this step once the settings carry the app, and its dependency sync adds the lockstep pin when the project lacks it."
+
+  - id: sa380d-spa-public-entry
+    class: manual
+    content_check:
+      path: "{package}/urls.py"
+      contains: "Unmatched URLs return Django's real 404"
+    minimum: "0.90.0"
+    title: "Adopt the public entry: serve the declared shell routes and 404 the rest"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/urls.py tail: remove the final `urlpatterns += [re_path(r\".*\", react_shell_view)]` block and the now-unused `react_shell_view` import (and `re_path` from the `django.urls` import when nothing else uses it), and leave the current public-entry comment in their place. Django's URL resolver then serves the React shell only at the declared shell routes in the managed URLconf and answers every other URL with a real 404 (`handler404` in production) instead of returning the SPA document with 200. Keep adding project-owned routes to `urlpatterns`; do not reintroduce a catch-all."

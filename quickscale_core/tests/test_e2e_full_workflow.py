@@ -2098,16 +2098,12 @@ LOGGING = {{
                 assert response.status == 200, f"CSS file failed to load: {href}"
 
     def _test_react_routes_render(self, port: int = 8000):
-        """Test React SPA routes return index template and built asset references."""
+        """Declared SPA routes render the shell; an undeclared URL returns 404."""
+        import urllib.error
         import urllib.request
 
-        urls = [
-            f"http://localhost:{port}/",
-            f"http://localhost:{port}/settings",
-            f"http://localhost:{port}/this-route-does-not-exist",
-        ]
-
-        for url in urls:
+        for path in ("/", "/settings"):
+            url = f"http://localhost:{port}{path}"
             response = urllib.request.urlopen(url, timeout=10)
             assert response.status == 200, f"Route failed: {url}"
 
@@ -2118,6 +2114,12 @@ LOGGING = {{
             assert "frontend/assets/index" in html, (
                 f"React JS bundle not referenced for route: {url}"
             )
+
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            urllib.request.urlopen(
+                f"http://localhost:{port}/this-route-does-not-exist", timeout=10
+            )
+        assert excinfo.value.code == 404
 
 
 def test_collect_static_uses_isolated_poetry_env(

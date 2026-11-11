@@ -104,9 +104,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA370 ─► ✓SA388 ─► SA389 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
-Track 2: ✓SA381 (b) ─► SA380 (d) ─► SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ───────┘
+Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ──────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ──────────────────────────────┘
-Next ready work: SA389 (Track 1), SA380 (d) and SA384 (d) (Track 2)
+Next ready work: SA389 (Track 1), SA384 (d) (Track 2)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,7 +120,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA389 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384, SA389 | SA380 (e), SA382 (c), SA383 (b), SA384 (d), (e) | `project_contract.yml`, module manifests: SA389; generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
-| 2 | SA380 (d) → SA384 (d) → SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only |
+| 2 | SA384 (d) → SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only |
 | 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (e); SA384 (e) ← SA379 (b), SA380 (e) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); error pages extend `base.html`, so after SA380 (e) |
 
 **Track states.**
@@ -128,11 +128,11 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA389 | yes | yes | module kit version declaration and kit stylesheet stamp | after review, serialized queue | — |
-| 2 | SA380 (d), then SA384 (d) | yes | yes | SPA catch-all narrowed to shell routes; social templates on kit partials | after review, serialized queue | — |
+| 2 | SA384 (d) | yes | yes | social templates on kit partials | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
 SA376 (b), SA377 and SA378 (b) all edit `base.html` or generated settings, so they serialize;
-SA379 (b) checks what they emit. SA380 (d) and SA384 (d) touch neither `base.html` nor settings, so they run now; SA380 (e) needs the new `base.html` for `qs_head`. Slices with
+SA379 (b) checks what they emit. SA384 (d) touches neither `base.html` nor settings, so it runs now; SA380 (e) needs the new `base.html` for `qs_head`. Slices with
 browser checks, error pages or generated templates wait on SA379 and SA380 (e); SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
 (SA379 (a) before SA377 (a); SA383 (b) after SA379 (b) and SA376 (b)) live in the task bodies and
@@ -239,7 +239,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
   **Scope:** (a) ✓ `qs_head` library and sitemaps. (b) ✓ URL-prefix overlap check. (c) ✓ module
-  404/410/301 and JSON-LD payloads. (d) the SPA catch-all narrows to the declared shell routes, so an
+  404/410/301 and JSON-LD payloads. (d) ✓ the SPA catch-all narrows to the declared shell routes, so an
   unmatched URL returns 404. (e) `base.html` renders `qs_head` (title, description, Open Graph,
   canonical, JSON-LD).
   **Files:** (d) generated `urls.py` template, generator tests. (e) `base.html.j2`, generator tests.
