@@ -4,6 +4,7 @@
 
 name: auth
 version: "0.90.0"
+ui_contract: v1
 description: "Production-ready authentication module using django-allauth"
 
 config:

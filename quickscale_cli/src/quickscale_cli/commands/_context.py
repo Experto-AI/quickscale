@@ -55,6 +55,7 @@ import quickscale_core.utils.git_repo as _git_repo
 import quickscale_core.manifest.loader as _loader
 import quickscale_cli.utils.module_wiring_manager as _module_wiring_manager
 import quickscale_core.project_state_hashes as _project_state_hashes
+import quickscale_core.generator.kit_styles as _kit_styles
 import quickscale_core.config as _config_2
 from quickscale_cli.commands._context_contract import (
     _enforce_apply_contract_vintage_preflight as _enforce_apply_contract_vintage_preflight,
@@ -676,13 +677,29 @@ def _context_has_region_refresh(ctx: Any) -> bool:
     )
 
 
+def _context_has_stale_kit_styles(ctx: Any) -> bool:
+    """Return whether the managed kit stylesheet needs re-rendering.
+
+    A project upgraded to a new QuickScale release can keep a stylesheet
+    stamped by the old one while its configuration matches applied state.  A
+    plain ``apply`` would otherwise take its no-op path and never rewrite the
+    managed file, leaving ``quickscale check`` failing with no repair the
+    operator can reach (SA389).
+    """
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return _kit_styles.kit_styles_are_stale(output_path)
+
+
 def _context_needs_adoption_refresh(ctx: Any) -> bool:
     """Return whether a no-delta apply has contract or region work to do.
 
     The confirmation flag always takes the path so it can verify and record
     even when nothing is pending; a plain run takes it when a managed,
-    region, package, verified-manual, or informational step is pending, or a
-    present managed region needs refreshing (SA336c4).
+    region, package, verified-manual, or informational step is pending, a
+    present managed region needs refreshing (SA336c4), or the managed kit
+    stylesheet is stamped with another QuickScale version (SA389).
     """
     return (
         _context_confirms_contract_adoption(ctx)
@@ -690,6 +707,7 @@ def _context_needs_adoption_refresh(ctx: Any) -> bool:
         or _context_has_pending_package_adoption(ctx)
         or _context_has_pending_automatic_adoption(ctx)
         or _context_has_region_refresh(ctx)
+        or _context_has_stale_kit_styles(ctx)
     )
 
 

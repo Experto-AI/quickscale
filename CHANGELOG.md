@@ -36,6 +36,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
     the design tokens through Radix state attributes; the theme entry imports it, and the shell
     keeps its own classes until the base-template migration uses the kit.
+  - **Modules declare the kit contract and the stylesheet is checked.** Every module manifest
+    declares `ui_contract: v1`, generation refuses a missing or unsupported contract, and
+    `quickscale check` fails while the managed `frontend/src/quickscaleUi.css` stamp differs from
+    the installed `quickscale-ui` version; `quickscale apply` rewrites the managed file.
   - **Kit partials render the component set.** The `qs_ui` template tags and Alpine widgets
     render buttons, badges, cards, alerts, form fields, pagination, header, footer, flash messages,
     dialog, dropdown, tabs, toast, table, empty state, loading indicator, avatar and breadcrumb on

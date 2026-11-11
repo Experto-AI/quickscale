@@ -22,7 +22,10 @@ from quickscale_core.manifest.derivation import (
     DerivedSetting,
     build_schema_from_manifest,
 )
-from quickscale_core.manifest.loader import load_manifest_from_path
+from quickscale_core.manifest.loader import (
+    load_manifest_from_path,
+    require_ui_contract,
+)
 from quickscale_core.manifest.resolver import resolve_module_config
 from quickscale_core.manifest.resolver_derived import _ENV_VAR_SETTING_SUFFIX
 
@@ -41,11 +44,17 @@ def load_module_manifest_with_fallback(module_name: str) -> Any:
 
     Fail-hard is preserved: when neither source resolves, the underlying
     ``ImproperlyConfigured``/load error propagates rather than yielding a
-    silently empty or defaulted manifest.
+    silently empty or defaulted manifest.  A shipped manifest must also declare
+    a supported ``ui_contract`` (SA389): generation and option consumers read
+    the kit compatibility contract through this one seam, so a module that
+    omits it or names another release's contract refuses here instead of
+    rendering against the wrong kit.
     """
-    return load_manifest_from_path(
+    manifest = load_manifest_from_path(
         resolve_manifest_base_path() / module_name / "module.yml"
     )
+    require_ui_contract(manifest, module_name)
+    return manifest
 
 
 def raise_for_retired_options(manifest: Any, options: Mapping[str, Any]) -> None:

@@ -1,5 +1,6 @@
 name: orgs
 version: "0.90.0"
+ui_contract: v1
 description: "Organizations and multi-tenant foundations with memberships and invitations"
 
 config:

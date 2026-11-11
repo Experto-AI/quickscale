@@ -1114,3 +1114,10 @@ steps:
       - "Add the kit to the project's runtime dependencies: `quickscale-ui = \">=X.Y.Z,<X.Y+1.0\"` alongside the `quickscale-core` lockstep pin in pyproject.toml, then run `poetry lock` and `poetry install`. The kit is a declared dependency of every module whose templates load `qs_ui` (auth, billing, blog, crm, forms and listings), so an existing project that already renders those pages needs it after the next embedded-module update."
       - "Add `\"quickscale_ui\"` to `INSTALLED_APPS` in `<package>/settings/base.py`. Without the app Django cannot find the `qs_ui` tag library or the kit partials, and every migrated module page fails with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Update the embedded auth, billing, blog, crm, forms and listings modules (`quickscale update`, or `quickscale apply` when they are not embedded) so their pyproject and manifest declare the kit dependency; a plain `apply`/`update` records this step once the settings carry the app, and its dependency sync adds the lockstep pin when the project lacks it."
+
+  - id: sa389-ui-contract-kit-stamp
+    class: managed
+    minimum: "0.90.0"
+    title: "Adopt the declared kit contract and stamped kit stylesheet"
+    adoption_steps:
+      - "Re-run `quickscale apply` (or `quickscale update` when the project embeds modules): it rewrites the managed `frontend/src/quickscaleUi.css` with the stamp of the installed `quickscale-ui` version and records this step under the managed-file hash guard. `quickscale check` now fails while the stamp names a different version, so a project never renders kit classes from an older component contract unnoticed."

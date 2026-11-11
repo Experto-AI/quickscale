@@ -1,5 +1,6 @@
 name: billing
 version: "0.90.0"
+ui_contract: v1
 description: "Credits-first billing module with Django-owned ledger models and Stripe-backed checkout services"
 
 config:
