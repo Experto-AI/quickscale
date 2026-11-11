@@ -26,9 +26,7 @@ from django.db import Error as DatabaseError
 from django.db import connections
 from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpRequest, HttpResponse
-from django.urls import include, path, re_path
-
-from {{ package_name }}.views import react_shell_view
+from django.urls import include, path
 
 
 def healthcheck(request: HttpRequest) -> HttpResponse:
@@ -92,9 +90,6 @@ if settings.DEBUG:  # pragma: no cover - dev-only media/debug-toolbar branch
     except ImportError:
         pass
 
-# React SPA catch-all: serve index.html for client-side routing.
-# This must be enabled in both local and production environments so
-# direct navigation to routes like /settings works on Railway.
-urlpatterns += [
-    re_path(r".*", react_shell_view),
-]
+# Unmatched URLs return Django's real 404: the React shell is served only at
+# the declared shell routes in the managed URLconf above. Add project-owned
+# routes to urlpatterns; do not add a catch-all.

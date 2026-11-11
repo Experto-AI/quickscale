@@ -77,6 +77,16 @@ class TestProjectSurface:
         response = client.get("/")
         assert response.status_code == 200
 
+    def test_declared_shell_route_renders(self, client):
+        """A declared shell route keeps serving the React shell template."""
+        response = client.get("/settings/")
+        assert response.status_code == 200
+
+    def test_unknown_url_returns_404(self, client):
+        """An undeclared URL gets a real 404 instead of the SPA document."""
+        response = client.get("/this-path-is-not-declared/")
+        assert response.status_code == 404
+
     def test_application_entry_points_import(self):
         """The WSGI and ASGI entry points import cleanly."""
         importlib.import_module("{{ package_name }}.asgi")

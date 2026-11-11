@@ -120,7 +120,8 @@
     "sa349": "Regenerated 2026-11-06 \u2014 the organization list API returns one bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE instead of the organizations envelope, and the generated theme follows pages until the empty page (SA349). 10 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/quickscaleSeam.hooks.ts, frontend/src/test/App.test.tsx, frontend/src/test/AppRoutes.test.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx, frontend/src/test/useOrgs.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
     "sa372a": "Regenerated 2026-11-10 on the merged v0.90 tree \u2014 core, CLI and deploy environment variables move to the QS_ namespace (SA372a): RUNTIME_DATABASE_URL/RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_URL/QS_RUNTIME_DB_ROLE/QS_RUNTIME_DB_PASSWORD, and the core command-mode, bypass, media, module-check, isolation, frontend and image/resource names become their QS_ forms. The core-rename paths are: .env.example, .github/workflows/ci.yml, Dockerfile, Makefile, OPERATIONS.md, README.md, docker-compose.yml, frontend/src/test/viteAssetRouting.test.ts, frontend/vite.config.ts, manage.py, predeploy.sh, start.sh, templates/base.html, templates/index.html, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py. Module-setting hashes from SA373 are regenerated on the same merged tree; all unrelated paths, hashes and modes remain authoritative.",
-    "sa372a-changed-paths": []
+    "sa372a-changed-paths": [],
+    "sa380d": "Regenerated 2026-11-11 \u2014 SA380 (d) removes the generated SPA catch-all so an unmatched URL gets Django's real 404: testproject/urls.py drops the unconditional re_path catch-all and its now-unused re_path/react_shell_view imports and documents the public entry; tests/test_example.py gains a declared-shell-route render check and an undeclared-URL 404 check. 2 fixture hashes updated per variant: testproject/urls.py and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -669,7 +670,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "f81f6a564c69b83c37431e7f5e137edb85a2553ed6222b2c3c45b7378d7baf51"
+      "sha256": "c186b8ac891f5db894a80db740097c50a18b62ebda747c594c7f5592f9ffc46d"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -693,7 +694,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "d07b5bca5376ffdd9e9c26e38e3f0f28efad09b743026974b6c436a6e625d359"
+      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -1247,7 +1248,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "f81f6a564c69b83c37431e7f5e137edb85a2553ed6222b2c3c45b7378d7baf51"
+      "sha256": "c186b8ac891f5db894a80db740097c50a18b62ebda747c594c7f5592f9ffc46d"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -1271,7 +1272,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "d07b5bca5376ffdd9e9c26e38e3f0f28efad09b743026974b6c436a6e625d359"
+      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -1825,7 +1826,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "f81f6a564c69b83c37431e7f5e137edb85a2553ed6222b2c3c45b7378d7baf51"
+      "sha256": "c186b8ac891f5db894a80db740097c50a18b62ebda747c594c7f5592f9ffc46d"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -1849,7 +1850,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "d07b5bca5376ffdd9e9c26e38e3f0f28efad09b743026974b6c436a6e625d359"
+      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",

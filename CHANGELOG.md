@@ -85,6 +85,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Unpublished content returns real HTTP statuses.** A blog post or listing that was never
     published returns 404, a previously published one returns 410 Gone, and a renamed slug
     permanently redirects to the object's current URL.
+  - **Unmatched URLs return a real 404.** The generated URLconf serves the React shell only at
+    the declared shell routes and lets Django answer every other URL, so direct navigation to an
+    undeclared path returns the 404 page instead of the SPA document with 200; an existing project
+    adopts the public-entry change as a manual contract step.
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.

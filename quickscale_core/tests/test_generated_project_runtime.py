@@ -1888,10 +1888,10 @@ def _stop_start_sh(server_process: subprocess.Popen[str]) -> None:
 def _assert_healthcheck_ok(url: str, timeout: int = 30) -> None:
     """Assert the artifact's healthcheck answers ``200`` ``text/plain`` ``OK``.
 
-    The generated SPA catch-all answers ``200`` with HTML for an unknown path,
-    so the body and content type are asserted, not just the status. 4xx/5xx
-    responses fail immediately: they mean the server is up but the route is
-    broken.
+    The body and content type are asserted, not just the status: another route
+    answering ``200`` with HTML must not be mistaken for the healthcheck.
+    4xx/5xx responses fail immediately: they mean the server is up but the
+    route is broken.
     """
     start = time.time()
     last_error: Exception | None = None
