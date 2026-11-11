@@ -1,5 +1,6 @@
 name: analytics
 version: "0.90.0"
+ui_contract: v1
 description: "Service-style PostHog analytics foundation with flat settings, capture helpers, and manual template-tag support"
 
 config:
