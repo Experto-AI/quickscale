@@ -23,7 +23,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 
 ## Releases
 
-- v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies and consolidates the post-0.89 fixes across contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
+- v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
     undici 8.12.3 and minimatch 11.0.3, and the form schema uses the zod 4 API; a fresh
     `showcase_react` project reports no known vulnerabilities from `pnpm audit`.
@@ -138,8 +138,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     missing marker pair or a modified region body as region drift, and a plain `quickscale apply`
     (or `quickscale update` when the project embeds modules) refreshes and records the region; the
     region warnings no longer direct the operator to the adoption flag.
-  - **The docs index links the naming-conventions draft.** Every tracked document under `docs/` is
-    reachable from `docs/index.md`, including the naming census and its open decisions.
+  - **The docs index links the naming-conventions plan.** Every tracked document under `docs/` is
+    reachable from `docs/index.md`, including the naming census and its decided rules.
   - **Uploaded media is owner-scoped.** New blog, listing, avatar, and Markdown editor uploads are
     stored under an `org/<organization-uuid>/` or `user/<id>/` prefix, and object keys written
     before this change remain readable.

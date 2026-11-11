@@ -288,7 +288,7 @@ All **17** earlier IDs are retained because the invoker explicitly requested con
 - Missing general upgrade/adoption seam — killed by executing content witnesses, per-target checks, pin proof, deterministic region refresh and source of the real update acceptance probe. A text witness is not semantic equivalence, but that limit alone is not a new finding.
 - Smoke/release wheel rebuild — actual publication artifacts are inspected and promoted unchanged; shared builder and immutable checkout contain separate smoke build. No growing consequence was established; environment protection remains external.
 - Notification crash gaps — explicit best-effort post-commit delivery policy (`decisions.md:680–681`) holds; no promised durable worker or exactly-once effect. Adding an outbox is not justified by architecture preference alone.
-- **`backups-restore-gate-env-coupling` (coherence hand-off)** — target-state ADR asks for explicit policy, actual recovery still centrally reads `QUICKSCALE_BACKUPS_ALLOW_RESTORE` (`recovery.py:628–638,939–946`). `allow_production` expresses intent rather than bypass. Both adapters share one consistent fail-closed gate; no new host/per-operation policy consumer demonstrates compounding today. ADR drift alone fails the load-bearing consequence gate; revisit if a second embedded host needs independently scoped policy.
+- **`backups-restore-gate-env-coupling` (coherence hand-off)** — target-state ADR asks for explicit policy, actual recovery still centrally reads `QS_BACKUPS_ALLOW_RESTORE` (`recovery.py:628–638,939–946`). `allow_production` expresses intent rather than bypass. Both adapters share one consistent fail-closed gate; no new host/per-operation policy consumer demonstrates compounding today. ADR drift alone fails the load-bearing consequence gate; revisit if a second embedded host needs independently scoped policy.
 - Managed output collision / avatar cleanup — first has one current producer (social's three managed files), second one external file-deletion executor. Last-writer collision and callback loss are bounded technical leads; a second conflicting producer or a durable personal-erasure requirement supplies a structural trigger. Avatar remains under the existing removal watch, not another ranked symptom.
 - Unsupported scale/performance/cost claims — no measured live traffic, per-tenant budget pressure, shared-control-plane outage or retention bill supports a structural indictment. Source resource ownership includes media relay spooling with a 64-MiB in-memory rollover threshold and disk spill, cleanup on error, staged local publication and capture/restore checksum checks.
 
@@ -460,3 +460,9 @@ The historical entries below are preserved verbatim as the previous artifact's a
   append publication. Disposition: retain three purpose-specific locks (state mutations,
   backup/restore exclusion, journal publication); a fourth implementation or a shared-abstraction
   need reopens consolidation. The 2026-11-04 entry remains historical.
+- 2026-11-11 — v0.90 release reconciliation: no ranked, accepted or watchlist item changes
+  status. `media-ownership-unmodeled` remains open with production replay disabled under the SA339
+  activation watch; `production-local-media-flag` remains accepted; the three-lock watch retains
+  its recorded disposition. The release's env-var rename is reflected in the
+  `backups-restore-gate-env-coupling` rejection, now naming `QS_BACKUPS_ALLOW_RESTORE`; resolved
+  mechanisms were not re-audited and no new finding is asserted.

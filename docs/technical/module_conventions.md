@@ -1,5 +1,4 @@
 <!-- Authoritative. Rules 1-N are parsed by scripts/module_conventions/registry.py: keep the H1 heading and the `**N. ` rule form; add no other heading in this file. -->
-
 # Module Conventions {#module-conventions}
 
 **Rule:** Every first-party module follows one convention for its settings, its identity names,
