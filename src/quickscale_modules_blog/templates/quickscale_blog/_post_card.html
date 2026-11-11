@@ -1,0 +1,29 @@
+{% load qs_ui %}
+{% qs_card %}
+    {% qs_card_header %}
+        {% if post.featured_image %}
+            <img class="mb-3 aspect-video w-full rounded-md object-cover" src="{{ post.get_thumbnail_url }}" alt="{{ post.featured_image_alt }}">
+        {% endif %}
+        {% qs_card_title %}<h2><a class="hover:underline" href="{{ post.get_absolute_url }}">{{ post.title }}</a></h2>{% endqs_card_title %}
+        <p class="text-sm text-muted-foreground">
+            {% if post.author %}By {{ post.author.get_full_name|default:post.author.username }} on {% endif %}
+            <time datetime="{{ post.published_at|date:'Y-m-d' }}">{{ post.published_at|date:"F d, Y" }}</time>
+        </p>
+        {% if post.category %}
+            {% qs_card_description %}<a class="font-medium text-primary hover:underline" href="{% url 'quickscale_blog:category_list' post.category.slug %}">{{ post.category.name }}</a>{% endqs_card_description %}
+        {% endif %}
+    {% endqs_card_header %}
+    {% if post.excerpt %}
+        {% qs_card_content %}<p class="text-sm text-muted-foreground">{{ post.excerpt }}</p>{% endqs_card_content %}
+    {% endif %}
+    {% if post.tags.all %}
+        {% qs_card_footer %}
+            <div class="flex flex-wrap gap-2">
+                {% for tag in post.tags.all %}
+                    {% url 'quickscale_blog:tag_list' tag.slug as tag_url %}
+                    {% qs_badge variant="outline" %}<a class="hover:underline" href="{{ tag_url }}" hx-get="{{ tag_url }}" hx-push-url="true">{{ tag.name }}</a>{% endqs_badge %}
+                {% endfor %}
+            </div>
+        {% endqs_card_footer %}
+    {% endif %}
+{% endqs_card %}

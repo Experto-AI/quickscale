@@ -38,6 +38,9 @@ INSTALLED_APPS = [
     "quickscale_modules_orgs",
     "quickscale_modules_storage",
     "quickscale_modules_blog",
+    # Blog page templates render through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
 
 QS_ORGS_ENABLED = True
@@ -54,6 +57,11 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # The blog list pages answer htmx requests through the kit helpers, which
+    # read ``request.htmx``; the kit middleware attaches messages and turns
+    # login redirects and 403s into htmx answers.
+    "django_htmx.middleware.HtmxMiddleware",
+    "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "quickscale_modules_orgs.middleware.TenantMiddleware",
 ]
