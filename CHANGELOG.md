@@ -59,6 +59,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.
+  - **The convention guards meet the complexity ceiling.** The ENV-naming, corpus-loading and
+    package-surface guard modules are split into focused helpers, so `make quality` reports no
+    function at cyclomatic complexity 21 or above while every guard keeps its exact findings.
   - **Module settings use the `QS_` stem.** Analytics, auth, billing, blog, crm, forms,
     listings, notifications, orgs, social and storage read `QS_ANALYTICS_*`, `QS_AUTH_*`,
     `QS_BILLING_*`, `QS_BLOG_*`, `QS_CRM_*`, `QS_FORMS_*`, `QS_LISTINGS_*`,

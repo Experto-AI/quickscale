@@ -234,8 +234,8 @@ def _read_manifest(path: Path, root: Path) -> Mapping[str, Any]:
     return parsed
 
 
-def load_corpus(repo_root: Path) -> Corpus:
-    """Load the module, core, and CLI populations or fail closed."""
+def _modules_root(repo_root: Path) -> Path:
+    """Return the modules directory after proving it exists and is a directory."""
     modules_root = repo_root / MODULES_DIR_NAME
     try:
         modules_stat = modules_root.stat()
@@ -243,78 +243,88 @@ def load_corpus(repo_root: Path) -> Corpus:
         raise AuthorityError(f"Modules directory not found: {modules_root}: {exc}") from exc
     if not stat.S_ISDIR(modules_stat.st_mode):
         raise AuthorityError(f"Modules directory not found: {modules_root}")
+    return modules_root
 
+
+def _read_optional(path: Path) -> str:
+    """Return a text file's contents, or an empty string when it is absent."""
+    if not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _module_package_dir(module_dir: Path, name: str, repo_root: Path) -> Path:
+    """Return a module's one package directory or fail closed."""
+    candidates = [module_dir / "src" / package for package in module_packages(name)]
+    existing = [candidate for candidate in candidates if candidate.is_dir()]
+    if not existing:
+        raise AuthorityError(
+            "Module package missing: "
+            + " or ".join(_display(candidate, repo_root) for candidate in candidates)
+        )
+    if len(existing) > 1:
+        raise AuthorityError(
+            "Module package is ambiguous: "
+            + ", ".join(_display(candidate, repo_root) for candidate in existing)
+        )
+    return existing[0]
+
+
+def _module_root_files(module_dir: Path) -> dict[str, str]:
+    """Return a module directory's shipped root files."""
+    root_files: dict[str, str] = {}
+    for filename in ("pyproject.toml", "README.md", "poetry.toml"):
+        candidate = module_dir / filename
+        if candidate.is_file():
+            root_files[filename] = candidate.read_text(encoding="utf-8", errors="replace")
+    return root_files
+
+
+def _load_module(entry: os.DirEntry[str], repo_root: Path) -> Module | None:
+    """Return one modules-directory entry's module, or None when it has no manifest."""
+    manifest_path = Path(entry.path) / MANIFEST_NAME
+    if not manifest_path.is_file():
+        return None
+    module_dir = manifest_path.parent
+    manifest = _read_manifest(manifest_path, repo_root)
+    name = cast(str, manifest["name"])
+    if name != module_dir.name:
+        raise AuthorityError(
+            f"{_display(manifest_path, repo_root)} declares {name!r}, not its directory name"
+        )
+    package_dir = _module_package_dir(module_dir, name, repo_root)
+    return Module(
+        name=name,
+        manifest=manifest,
+        files=_read_tree(package_dir, repo_root),
+        root_files=_module_root_files(module_dir),
+        tests=_read_tree(module_dir / "tests", repo_root),
+        manifest_text=manifest_path.read_text(encoding="utf-8", errors="replace"),
+    )
+
+
+def _load_modules(modules_root: Path, repo_root: Path) -> tuple[list[Module], list[str]]:
+    """Return every module and every module directory name under ``modules_root``."""
     try:
         entries = sorted(os.scandir(modules_root), key=lambda entry: entry.name)
     except OSError as exc:
         raise AuthorityError(f"Cannot enumerate {modules_root}: {exc}") from exc
-
     modules: list[Module] = []
     dir_names: list[str] = []
     for entry in entries:
         if not entry.is_dir(follow_symlinks=True):
             continue
         dir_names.append(entry.name)
-        manifest_path = Path(entry.path) / MANIFEST_NAME
-        if not manifest_path.is_file():
-            continue
-        module_dir = manifest_path.parent
-        manifest = _read_manifest(manifest_path, repo_root)
-        name = cast(str, manifest["name"])
-        if name != module_dir.name:
-            raise AuthorityError(
-                f"{_display(manifest_path, repo_root)} declares {name!r}, not its directory name"
-            )
-        candidates = [module_dir / "src" / package for package in module_packages(name)]
-        existing = [candidate for candidate in candidates if candidate.is_dir()]
-        if not existing:
-            raise AuthorityError(
-                "Module package missing: "
-                + " or ".join(_display(candidate, repo_root) for candidate in candidates)
-            )
-        if len(existing) > 1:
-            raise AuthorityError(
-                "Module package is ambiguous: "
-                + ", ".join(_display(candidate, repo_root) for candidate in existing)
-            )
-        package_dir = existing[0]
-        root_files: dict[str, str] = {}
-        for filename in ("pyproject.toml", "README.md", "poetry.toml"):
-            candidate = module_dir / filename
-            if candidate.is_file():
-                root_files[filename] = candidate.read_text(encoding="utf-8", errors="replace")
-        modules.append(
-            Module(
-                name=name,
-                manifest=manifest,
-                files=_read_tree(package_dir, repo_root),
-                root_files=root_files,
-                tests=_read_tree(module_dir / "tests", repo_root),
-                manifest_text=manifest_path.read_text(encoding="utf-8", errors="replace"),
-            )
-        )
-
+        module = _load_module(entry, repo_root)
+        if module is not None:
+            modules.append(module)
     if not modules:
         raise AuthorityError(f"No source manifests found under {modules_root}")
+    return modules, dir_names
 
-    mypy_ini_path = repo_root / MYPY_INI_NAME
-    mypy_ini = (
-        mypy_ini_path.read_text(encoding="utf-8", errors="replace")
-        if mypy_ini_path.is_file()
-        else ""
-    )
-    conventions_path_doc = repo_root / CONVENTIONS_DOC_RELATIVE_PATH
-    conventions_text = (
-        conventions_path_doc.read_text(encoding="utf-8", errors="replace")
-        if conventions_path_doc.is_file()
-        else ""
-    )
-    conventions_path = repo_root / CORE_PACKAGE / CORE_CONVENTIONS_RELATIVE_PATH
-    core_conventions_text = (
-        conventions_path.read_text(encoding="utf-8", errors="replace")
-        if conventions_path.is_file()
-        else ""
-    )
+
+def _read_product_files(repo_root: Path) -> dict[str, str]:
+    """Return the shipped non-core, non-CLI package sources keyed by repo path."""
     product_files: dict[str, str] = {}
     for package in ("quickscale_ui", "quickscale_devtools", "quickscale"):
         package_src = repo_root / package / "src"
@@ -322,12 +332,11 @@ def load_corpus(repo_root: Path) -> Corpus:
             continue
         for relative, text in _read_tree(package_src, repo_root).items():
             product_files[f"{package}/src/{relative}"] = text
-    makefile_path = repo_root / "Makefile"
-    makefile_text = (
-        makefile_path.read_text(encoding="utf-8", errors="replace")
-        if makefile_path.is_file()
-        else ""
-    )
+    return product_files
+
+
+def _read_test_files(repo_root: Path) -> dict[str, str]:
+    """Return the shipped packages' test populations keyed by repo path."""
     test_files: dict[str, str] = {}
     for package in ("quickscale_core", "quickscale_cli", "quickscale_ui", "quickscale_devtools"):
         tests_dir = repo_root / package / "tests"
@@ -335,17 +344,26 @@ def load_corpus(repo_root: Path) -> Corpus:
             continue
         for relative, text in _read_tree(tests_dir, repo_root).items():
             test_files[f"{package}/tests/{relative}"] = text
+    return test_files
+
+
+def load_corpus(repo_root: Path) -> Corpus:
+    """Load the module, core, and CLI populations or fail closed."""
+    modules_root = _modules_root(repo_root)
+    modules, dir_names = _load_modules(modules_root, repo_root)
     return Corpus(
         modules=tuple(modules),
         module_dir_names=tuple(dir_names),
         core_files=_read_tree(repo_root / CORE_PACKAGE, repo_root),
         cli_files=_read_tree(repo_root / CLI_PACKAGE, repo_root),
         script_files=_read_tree(repo_root / "scripts", repo_root),
-        mypy_ini=mypy_ini,
-        conventions_text=conventions_text,
-        core_conventions_text=core_conventions_text,
-        product_files=product_files,
+        mypy_ini=_read_optional(repo_root / MYPY_INI_NAME),
+        conventions_text=_read_optional(repo_root / CONVENTIONS_DOC_RELATIVE_PATH),
+        core_conventions_text=_read_optional(
+            repo_root / CORE_PACKAGE / CORE_CONVENTIONS_RELATIVE_PATH
+        ),
+        product_files=_read_product_files(repo_root),
         workflow_files=_read_tree(repo_root / ".github" / "workflows", repo_root),
-        makefile_text=makefile_text,
-        test_files=test_files,
+        makefile_text=_read_optional(repo_root / "Makefile"),
+        test_files=_read_test_files(repo_root),
     )

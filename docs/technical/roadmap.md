@@ -84,9 +84,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA370 | Verify and document the combined release | 1 | SA386, SA387 | Required |
+| SA370 | Verify and document the combined release | 1 | SA386 | Required |
 | SA386 | Split `qs_ui.py` under the large-file limit | 2 | — | Required |
-| SA387 | Bring the convention guards under CC 21 | 3 | — | Required |
 | SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | SA370 | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
@@ -107,8 +106,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► SA386 ┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
-Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► SA387 ┘     R: SA382 ─► SA384 (c) ─► (d) ─────────────┘
-Next ready work: SA386 (Track 2) and SA387 (Track 3), which clear SA370's release-gate debt; SA382 waits on SA379 and SA380, SA380 (c) on SA376 (b)
+Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     R: SA382 ─► SA384 (c) ─► (d) ─────────────┘
+Next ready work: SA386 (Track 2), which clears SA370's remaining quality finding; the split-facade debt still needs its own authorized repair; SA382 waits on SA379 and SA380, SA380 (c) on SA376 (b)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -123,15 +122,15 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (c), SA381, SA382, SA384 (c) | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c) |
 | 2 | SA386 → SA380 (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA370, SA382, SA384 (c) | `qs_ui.py` with Track 1: SA386 lands before SA376 (b) and SA380 (c) edit the tag library |
-| 3 | SA387 → SA382 → SA384 (c) → (d) | SA382, SA384 (c) ← SA379, SA380 | SA370 | billing/CRM templates only in (a), (b); error pages after SA380 (c) |
+| 3 | ✓ SA387 → SA382 → SA384 (c) → (d) | SA382, SA384 (c) ← SA379, SA380 | — | billing/CRM templates only in (a), (b); error pages after SA380 (c) |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | release-gate debt: 5 quality findings |
+| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | release-gate debt: 4 split-facade imports, 1 quality finding (SA386) |
 | 2 | SA386 | yes | yes | quality gate, `quickscale_ui` suite | after review, serialized queue | — |
-| 3 | SA387 | yes | yes | quality gate, convention-guard suite | after review, serialized queue | — |
+| 3 | SA382 | no: waits on SA379, SA380 | yes | listings integration, JS-off filter URLs | after review, serialized queue | SA379, SA380 |
 
 SA370 consumes all v0.90 work and remains open on the release-gate debt recorded in its body; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
 serialize; SA379 checks what they emit. SA380 (b) is merged; (c) needs the new `base.html` for `qs_head`. Module steps need the partials,
@@ -177,15 +176,16 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** none; the v0.90 env-var rename (SA372) is merged.
+  **Dependencies:** SA386; SA387 met.
   **Progress (2026-11-11):** the v0.90.0 release note, CHANGELOG summary and audit statuses are
   reconciled; the focused docs-index, authority-line-cap and roadmap-consistency suites pass, and
   the misplaced Package Structure rules moved to their owning `repository_layout.md`. `make ci`
   exits 2 at its static fan-out on debt that fails identically on base `d215f02e`:
   `make check-split-facade-imports` reports four orgs private modules importing the `services`
-  facade, and `make quality` reports four functions at CC >= 21 in `scripts/module_conventions/`
-  plus the 1,559-line `quickscale_ui/templatetags/qs_ui.py`. Both need their own authorized repair
-  before SA370 can close; this ticket's documentation reconciliation is otherwise complete.
+  facade, and `make quality` reports the 1,559-line `quickscale_ui/templatetags/qs_ui.py`; the four
+  over-limit convention-guard functions were repaired under SA387. The large-file repair is SA386;
+  the split-facade violations still need their own authorized repair before SA370 can close. This
+  ticket's documentation reconciliation is otherwise complete.
   why → release closeout
 
 #### Milestone M2 — kit and base (design system steps 4–5)
@@ -310,14 +310,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
-- [ ] **SA387 — Bring the convention guards under CC 21. Tier 2-fast; Track 3.**
-  **Scope:** refactor `env_name_violations` (30) and `_environment_reads` (23) in `_env_names.py`,
-  `load_corpus` (28) in `_core_corpus.py` and `_private_member_accesses` (21) in
-  `_package_surfaces.py` below CC 21 with no change in what the guards report.
-  **Files:** those three modules under `scripts/module_conventions/`, their tests.
-  **Acceptance:** `make quality` reports no CC >= 21 function; the convention-guard tests pass and
-  `make check-module-conventions` output is identical before and after on `v90`.
-  **Dependencies:** none. **Sizing:** repo tooling, no emitted contract. why → SA370 release-gate debt
+- [x] **SA387 — Bring the convention guards under CC 21.**
 
 - [x] **SA369 — Decompose the `qs` naming migration.**
 
