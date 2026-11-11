@@ -35,15 +35,18 @@ def clear_forms_test_cache():
 
 @pytest.mark.django_db
 def test_form_page_renders_inside_the_module_base(client):
-    """The public form page extends the flat forms module base and shell."""
+    """The public form page renders on the kit and keeps the renderer mount."""
     response = client.get(
         reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"})
     )
 
     assert response.status_code == 200
     content = response.content.decode()
+    assert 'id="form-root"' in content
     assert 'data-form-slug="test-contact"' in content
-    assert 'class="forms-content"' in content
+    assert 'class="qs-card"' in content
+    assert 'class="qs-alert qs-alert-info"' in content
+    assert 'class="forms-content"' not in content
     assert "<style" not in content.lower()
 
 

@@ -1,4 +1,17 @@
 {% extends "quickscale_forms/base.html" %}
+{% load qs_ui %}
+
+{% block title %}Form{% endblock %}
+
 {% block forms_content %}
-<div id="form-root" data-form-slug="{{ slug }}"></div>
+{% qs_card %}
+    {% qs_card_content %}
+        <div id="form-root" data-form-slug="{{ slug }}"></div>
+        <noscript>
+            {% qs_alert variant="info" %}
+                This form needs JavaScript to render. Enable JavaScript and reload the page.
+            {% endqs_alert %}
+        </noscript>
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

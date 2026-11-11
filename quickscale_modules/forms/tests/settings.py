@@ -45,6 +45,9 @@ INSTALLED_APPS = [
     "quickscale_modules_orgs",
     "quickscale_modules_forms",
     "quickscale_modules_notifications",
+    # The public form page renders through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
 
 # required settings; AppConfig.ready() will fail startup otherwise.
