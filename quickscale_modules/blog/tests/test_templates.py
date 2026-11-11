@@ -99,6 +99,17 @@ class TestChildTemplates:
             assert "{% qs_empty %}" in content, name
             assert "{% qs_empty_title %}" in content, name
 
+    def test_list_pages_define_a_same_page_results_partial(self):
+        """Each list page answers htmx from its own URL with the results region."""
+        for name in ["post_list.html", "category_list.html", "tag_list.html"]:
+            content = (CHILD_DIR / name).read_text()
+            assert 'id="blog-root"' in content, name
+            assert 'hx-target="#blog-root"' in content, name
+            assert 'hx-swap="innerHTML"' in content, name
+            assert "{% partialdef results inline %}" in content, name
+            assert "{% endpartialdef %}" in content, name
+            assert 'id="blog-results"' in content, name
+
     def test_detail_renders_the_post_through_kit_cards(self):
         content = (CHILD_DIR / "post_detail.html").read_text()
         assert "{% qs_card %}" in content
@@ -140,3 +151,25 @@ class TestSharedPartials:
         assert "{% load qs_ui %}" in content
         assert "{% qs_pagination %}" in content
         assert "{% querystring page=1" in content
+
+    def test_pagination_links_are_plain_anchors_enhanced_with_htmx(self):
+        """The hrefs stay; htmx adds a same-page swap and a pushed URL."""
+        content = (CHILD_DIR / "_pagination.html").read_text()
+        for query in (
+            "first_page_query",
+            "previous_page_query",
+            "next_page_query",
+            "last_page_query",
+        ):
+            assert f"{{% qs_pagination_link href={query}" in content, query
+            assert f"{query.split('_page_query')[0]}_page_attrs" in content, query
+        assert 'hx-get="' in content
+        assert 'hx-push-url="true"' in content
+
+    def test_tag_links_are_plain_anchors_enhanced_with_htmx(self):
+        """Card tag links keep their href and swap the results region."""
+        content = (CHILD_DIR / "_post_card.html").read_text()
+        assert "{% url 'quickscale_blog:tag_list' tag.slug as tag_url %}" in content
+        assert 'href="{{ tag_url }}"' in content
+        assert 'hx-get="{{ tag_url }}"' in content
+        assert 'hx-push-url="true"' in content

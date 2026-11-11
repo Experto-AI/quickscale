@@ -20,7 +20,8 @@
         {% qs_card_footer %}
             <div class="flex flex-wrap gap-2">
                 {% for tag in post.tags.all %}
-                    {% qs_badge variant="outline" %}<a class="hover:underline" href="{% url 'quickscale_blog:tag_list' tag.slug %}">{{ tag.name }}</a>{% endqs_badge %}
+                    {% url 'quickscale_blog:tag_list' tag.slug as tag_url %}
+                    {% qs_badge variant="outline" %}<a class="hover:underline" href="{{ tag_url }}" hx-get="{{ tag_url }}" hx-push-url="true">{{ tag.name }}</a>{% endqs_badge %}
                 {% endfor %}
             </div>
         {% endqs_card_footer %}
