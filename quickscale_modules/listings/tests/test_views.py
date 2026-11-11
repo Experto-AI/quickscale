@@ -24,6 +24,7 @@ class TestListingListView:
         response = client.get(reverse("concrete_listing_list"))
         assert response.status_code == 200
         assert "No listings available" in str(response.content)
+        assert 'class="qs-empty"' in str(response.content)
 
     def test_listing_list_uses_runtime_listings_per_page_setting(
         self,
@@ -42,6 +43,27 @@ class TestListingListView:
         assert response.context["paginator"].per_page == 2
         assert len(response.context["page_obj"].object_list) == 2
         assert response.context["is_paginated"] is True
+        assert 'class="qs-pagination"' in response.content.decode()
+
+    def test_pagination_links_preserve_the_plain_get_filters(
+        self, client, listing_factory, settings
+    ):
+        """Pagination links keep the active filter values in the query string."""
+        settings.QS_LISTINGS_PER_PAGE = 2
+        for index in range(3):
+            listing_factory(
+                title=f"Listing {index}",
+                status="published",
+                price=Decimal("150.00"),
+            )
+
+        response = client.get(reverse("concrete_listing_list") + "?price_min=100")
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "page=2" in html
+        assert "price_min=100" in html
+        assert 'href="?price_min=100&amp;page=2"' in html
 
     # An invalid QS_LISTINGS_PER_PAGE is refused by the generic startup check
     # (rule 3) before a request runs; that behavior is covered by the core
@@ -442,10 +464,8 @@ class TestListingDetailView:
         assert response.status_code == 200
         assert "Contact for price" in str(response.content)
 
-    def test_listing_detail_styling_hooks_present_when_rendered(
-        self, client, listing_factory
-    ):
-        """Test listing detail includes markdown wrapper"""
+    def test_listing_detail_renders_through_the_kit(self, client, listing_factory):
+        """The detail page renders kit cards and ships no module stylesheet."""
         listing = listing_factory(
             title="Styled Listing",
             status="published",
@@ -456,8 +476,10 @@ class TestListingDetailView:
 
         assert response.status_code == 200
         html = response.content.decode()
-        assert 'class="listing-markdown-content"' in html
-        assert "quickscale_listings/css/listings.css" in html
+        assert 'class="qs-card"' in html
+        assert 'class="qs-card-content"' in html
+        assert "Styled content" in html
+        assert "quickscale_listings/css/listings.css" not in html
 
     def test_anonymous_detail_shows_system_org_listing(self, client, published_listing):
         """Anonymous detail must show System-org published listings."""

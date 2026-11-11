@@ -10,7 +10,7 @@ for marketplace verticals (real estate, jobs, events, products).
 - Rich listing fields: title, slug, description, price, location, status, and featured image.
 - Filtering by price range, location, and status through django-filter.
 - Status lifecycle: draft, published, sold, archived.
-- Semantic, zero-style HTML templates and SEO-friendly slugs.
+- Semantic HTML templates on the shared `qs_ui` kit partials and SEO-friendly slugs.
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `listings`.
 
 Dependencies: Django >= 6.0, Django REST Framework >= 3.18.2, django-filter >= 26.1,
@@ -128,9 +128,14 @@ captures the module options in `quickscale.yml`.
 A manual installation embeds the orgs baseline first (the models need `quickscale_orgs` and
 `TenantMiddleware`), then adds `rest_framework`, `django_filters`, `markdownx`, storage (the
 required module that mounts the shared staff-guarded Markdownx editor endpoints at `markdownx/`),
-and `quickscale_modules_listings` to `INSTALLED_APPS`, mounts the module URLs under `listings/`,
-composes `REST_FRAMEWORK` through the runtime helper so the shared error handler, core's default
-throttle classes, and the proxy state are installed, and runs `python manage.py migrate`.
+`quickscale_ui` (the lockstep `quickscale-ui` package's app, which supplies the `qs_ui` tag
+library and partials the listings pages render through), and `quickscale_modules_listings` to
+`INSTALLED_APPS`, mounts the module URLs under `listings/`, composes `REST_FRAMEWORK` through the
+runtime helper so the shared error handler, core's default throttle classes, and the proxy state
+are installed, and runs `python manage.py migrate`. The pages render through the kit's Tailwind
+component classes, so the project's `frontend/src/index.css` must import the kit stylesheet
+(`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the managed
+`frontend/src/quickscaleSources.css` `@source` list).
 Pass every module-contributed key — such as this module's
 `quickscale_listings_api` throttle rate from `QS_LISTINGS_API_RATE_LIMIT` — as the
 helper's contribution; replacing the dict drops them:
@@ -151,8 +156,9 @@ REST_FRAMEWORK = compose_rest_framework(
 
 Template customization: all templates extend `quickscale_listings/base.html`.
 Override the base at `templates/quickscale_listings/base.html` or individual pages at
-`templates/quickscale_listings/<page>.html`. The module ships zero-style semantic
-templates; add your own CSS in the project.
+`templates/quickscale_listings/<page>.html`. The module renders through the shared
+`qs_ui` kit partials and Tailwind layout utilities, so it ships no module stylesheet;
+add project-specific styling through the project design layer.
 
 ## Extending
 
