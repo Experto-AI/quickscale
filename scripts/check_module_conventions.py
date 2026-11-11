@@ -19,6 +19,15 @@ declares, so no rule can be silently omitted.
 Each covered rule is enforced over the statically checkable clauses of the
 rule; SA215 extends the harness to the rules and clauses still open.
 
+The check also runs the ENV-naming guard (SA372 (c)): every environment read in
+shipped ``src/`` and in repo tooling follows the decided ``QS_`` product /
+``_QS_`` tooling split, retired ``QUICKSCALE_``, ``RUNTIME_*`` and
+``_DATABASE_`` names are refused outside refusal declarations, and
+``DATABASE_URL`` stays the only platform-provided exception.  The guard is
+repository-population code, not a Module Conventions rule number, so it runs
+beside the numbered rules and carries its own control cases in
+``scripts/tests_module_conventions/test_env_names.py``.
+
 Exit codes:
     0: every covered rule's detector found no violation.
     1: one or more violations were found.
@@ -37,6 +46,9 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.module_conventions._env_names import (
+    env_name_violations,
+)
 from scripts.module_conventions.core import (
     CREDENTIAL_REFERENCE_NAMES,
     MODULE_LAYERS,
@@ -149,6 +161,7 @@ __all__ = [
     "core_capabilities",
     "conventions_layer_table",
     "conventions_rule_numbers",
+    "env_name_violations",
     "layer_table_findings",
     "load_corpus",
     "main",
@@ -219,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     delegated = "; ".join(f"{number} ({carrier})" for number, carrier in DELEGATED_RULES)
     print(
         f"All {len(RULES)} covered module conventions pass (rules {covered}); "
-        f"delegated: {delegated}."
+        f"delegated: {delegated}; the ENV-naming guard passes."
     )
     return 0
 

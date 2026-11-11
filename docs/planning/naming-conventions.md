@@ -74,7 +74,8 @@ The boundary is now documented and enforced: the product uses `QS_*`, repo tooli
 
 ### G2. No closed list of core and CLI names (resolved)
 
-SA372(a) declares the core, CLI and deploy names in `project_contract.yml`; the conventions checker enforces the naming rules once SA372(c) lands.
+SA372(a) declares the core, CLI and deploy names in `project_contract.yml`; SA372(c) makes the
+conventions checker enforce rules 1-4 with `DATABASE_URL` as the only exception.
 
 ### G3. `QUICKSCALE_BACKUP_DATABASE_URL` near-collision (resolved)
 
@@ -193,8 +194,12 @@ module's product settings).
    `QS_RADON_*`, `QS_VULTURE_*` (for example `make test JOBS=8`).
 2. **Prefix the rest with `_QS_`**, the leading underscore marking "internal, not product":
    `_QS_E2E_BASE_URL`, `_QS_BACKUPS_DB_HOST`, `_QS_DRILL_*`, `_QS_SMOKE_*`.
-3. **Guard:** a conventions check fails on a `_QS_` read in shipped `src/` and on a `QS_` read in
-   repo tooling, so a dropped underscore is caught.
+3. **Guard (enforced 2026-11-11, SA372 (c)):** `scripts/check_module_conventions.py` fails on a
+   `_QS_` environment read in shipped `src/` and on a `QS_` read in repo tooling that is not a
+   product variable, so a dropped underscore is caught. It also refuses the retired
+   `QUICKSCALE_*`/`RUNTIME_*` reads, a `_DATABASE_` database name, and another module's variable
+   read from a module; `DATABASE_URL` is the only platform-provided exception. The guard's
+   accept/reject controls live in `scripts/tests_module_conventions/test_env_names.py`.
 
 Rejected: `QS_DEV_*` (long, still reads as product), `QSX_*`/`QSDEV_*` (arbitrary tag), tool
 names without a prefix (`E2E_*`, `PYLINT_*`: clash with other tools).

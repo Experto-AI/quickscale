@@ -17,11 +17,12 @@ from scripts.module_conventions.core import (
     VENDOR_CREDENTIAL_DEFAULTS,
     Module,
     accepted_prefix,
+    module_env_prefix,
 )
 
 
 def _migration_name(name: str) -> str | None:
-    """Return the ``qs`` spelling a current ``QUICKSCALE_`` name migrates to."""
+    """Return the ``qs`` spelling a retired ``QUICKSCALE_`` name migrates to."""
     prefix = "QUICKSCALE_"
     if not name.startswith(prefix):
         return None
@@ -88,9 +89,7 @@ def _option_name_violations(
     violations: list[str] = []
     _setting_stem_violations(module_name, key, option, prefixes, violations)
     _suffix_type_violations(module_name, key, option, violations)
-    _env_var_default_violations(
-        module_name, key, option, prefixes, approved, credential_options, violations
-    )
+    _env_var_default_violations(module_name, key, option, approved, credential_options, violations)
     return violations
 
 
@@ -133,7 +132,6 @@ def _env_var_default_violations(
     module_name: str,
     key: str,
     option: Mapping[str, Any],
-    prefixes: tuple[str, str],
     approved: Mapping[str, Mapping[str, str]],
     credential_options: set[str],
     violations: list[str],
@@ -149,7 +147,7 @@ def _env_var_default_violations(
         )
     elif key in approved:
         expected = approved[key]["default"]
-        if default != expected and default != _migration_name(expected):
+        if default != expected:
             violations.append(
                 f"rule 1: {module_name}: option {key!r} default {default} is "
                 f"authorized as {expected}; update the recorded exception to "
@@ -158,10 +156,15 @@ def _env_var_default_violations(
     elif key in VENDOR_CREDENTIAL_DEFAULTS.get(module_name, {}):
         _check_vendor_default(module_name, key, default, violations)
     elif accepted_prefix(default, ("QUICKSCALE_", "QS_")) is not None:
-        if accepted_prefix(default, prefixes) is None:
+        if default.startswith("QUICKSCALE_"):
+            violations.append(
+                f"rule 1: {module_name}: option {key!r} default {default} uses the "
+                f"retired QUICKSCALE_ prefix; use {_migration_name(default)}"
+            )
+        elif not default.startswith(module_env_prefix(module_name)):
             violations.append(
                 f"rule 1: {module_name}: option {key!r} default {default} "
-                f"lacks the {prefixes[0]} stem"
+                f"lacks the {module_env_prefix(module_name)} stem"
             )
     elif key in credential_options:
         _check_vendor_default(module_name, key, default, violations)

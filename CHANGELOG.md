@@ -60,6 +60,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     variables, `make test-integration JOBS=N` and `make ci CI_PARALLEL=0` replace the
     tooling `QS_*` knobs, and no tooling reads `QS_`; the shipped generator keeps its
     product read of `QS_SKIP_POETRY_LOCK`.
+  - **The convention gate enforces the env-var split.** `make check` fails on a `_QS_`
+    environment read in shipped source and on a non-product `QS_` read in repo tooling, and it
+    refuses retired `QUICKSCALE_*`/`RUNTIME_*` reads, `_DATABASE_` database names and another
+    module's variable read from a module; `DATABASE_URL` stays the only platform-provided
+    exception.
   - **Core, CLI and deploy variables use the `QS_` namespace.** Generated projects and the
     CLI deploy read and write `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE`,
     `QS_RUNTIME_DB_PASSWORD`, `QS_PRIVILEGED_COMMAND`, `QS_NON_DB_COMMAND`,

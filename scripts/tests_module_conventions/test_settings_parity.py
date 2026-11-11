@@ -61,7 +61,7 @@ def _credential_module() -> Module:
         "api_key_env_var",
         {
             "type": "string",
-            "default": "QUICKSCALE_DEMO_API_KEY",
+            "default": "QS_DEMO_API_KEY",
             "django_setting": "QUICKSCALE_DEMO_API_KEY_ENV_VAR",
             "description": "Environment variable name holding the demo API key.",
             "validation": {"pattern": "^(?:[A-Z][A-Z0-9_]*)?$"},
@@ -370,11 +370,15 @@ CASES: dict[str, tuple[object, str]] = {
         "rule_1_settings_names",
     ),
     "rule1_credential_operator_stem": (
+        lambda: _corpus(_credential_with_default("QS_DEMO_OPERATOR_KEY")),
+        "rule_1_settings_names",
+    ),
+    "rule1_credential_retired_stem": (
         lambda: _corpus(_credential_with_default("QUICKSCALE_DEMO_OPERATOR_KEY")),
         "rule_1_settings_names",
     ),
     "rule1_credential_foreign_stem": (
-        lambda: _corpus(_credential_with_default("QUICKSCALE_OTHER_API_KEY")),
+        lambda: _corpus(_credential_with_default("QS_OTHER_API_KEY")),
         "rule_1_settings_names",
     ),
     # rule 3: reading settings
@@ -863,12 +867,23 @@ EXACT_FINDINGS = (
     ("rule1_credential_listed_vendor", "rule_1_settings_names", ()),
     ("rule1_credential_operator_stem", "rule_1_settings_names", ()),
     (
+        "rule1_credential_retired_stem",
+        "rule_1_settings_names",
+        (
+            (
+                "rule 1: demo: option 'api_key_env_var' default "
+                "QUICKSCALE_DEMO_OPERATOR_KEY uses the retired QUICKSCALE_ prefix; use "
+                "QS_DEMO_OPERATOR_KEY"
+            ),
+        ),
+    ),
+    (
         "rule1_credential_foreign_stem",
         "rule_1_settings_names",
         (
             (
-                "rule 1: demo: option 'api_key_env_var' default QUICKSCALE_OTHER_API_KEY lacks the "
-                "QUICKSCALE_DEMO_ stem"
+                "rule 1: demo: option 'api_key_env_var' default QS_OTHER_API_KEY lacks the "
+                "QS_DEMO_ stem"
             ),
         ),
     ),

@@ -84,8 +84,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA372 | Core, CLI, deploy and backups env-var rename | 3 | — | Required |
-| SA370 | Verify and document the combined release | 1 | SA372 | Required |
+| SA370 | Verify and document the combined release | 1 | — | Required |
 | SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | — | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | — | Optional |
@@ -106,8 +105,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► SA370 ◄┐ ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► SA380 (a) ─► (b) ──┤ ─► SA380 (c) (after SA376 (b)) ─► R: SA381 ─► SA383 ─┘
-Track 3: ✓SA372 (a) ─► ✓SA372 (b) ─► (c) ────┘     R: SA382 ─► SA384 ─────────────────────────┘
-Next ready work: SA380 (a) (Track 2) and SA372 (c) (Track 3), in parallel; Track 1 waits on SA372 for SA370
+Track 3: ✓SA372 ──────────────────────────────┘     R: SA382 ─► SA384 ─────────────────────────┘
+Next ready work: SA380 (a) (Track 2) and SA370 (Track 1), in parallel; Track 3's v0.90 work is complete
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,20 +119,20 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA370 ← SA372; SA385 ← SA383, SA384 | SA380 (c), SA381, SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c); `qs_ui.py`: SA380 (a) merges before SA376 (b) |
+| 1 | ✓SA378 (a) → SA370 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA383, SA384 | SA380 (c), SA381, SA382 | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (c); `qs_ui.py`: SA380 (a) merges before SA376 (b) |
 | 2 | SA380 (a) → (b) → (c) → SA381 → SA383 | SA380 (c) ← SA376 (b); SA381 ← SA379 | SA382 | `qs_ui.py` with Track 1; listings views with SA382 (SA380 first) |
-| 3 | SA372 (c) → SA382 → SA384 | SA382 ← SA379, SA380 | SA370 | Core/CLI/deploy/backups env, conventions checker, CI; starts from the merged SA373 tree |
+| 3 | SA382 → SA384 | SA382 ← SA379, SA380 | — | listings and the other module templates; the v0.90 env work is complete |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA370 (waits on SA372) | no: waits on SA372 | — | — | after review, serialized queue | SA372 |
+| 1 | SA370 | yes: SA372 merged | yes | release gate, audit reconciliation, CHANGELOG | after review, serialized queue | — |
 | 2 | SA380 (a) | yes: SA376 (a) merged | yes | `quickscale_ui`, blog and listings tests | after review, serialized queue | — |
-| 3 | SA372 (c) | yes: SA372 (b) met | yes | conventions accept/reject controls; `make check QUIET=1` | after review, serialized queue | — |
+| 3 | SA382 | no: waits on SA379, SA380 | — | — | after review, serialized queue | SA379, SA380 |
 
-SA372 (a) and (b) owned disjoint names and are complete; the module rename (SA373) is complete, so
-SA372 (c) starts from the merged tree and turns enforcement on after every rename. SA370 consumes all
+SA372 is complete: its two rename slices and the conventions-checker slice landed, and the module
+rename (SA373) is complete, so the ENV rules are enforced over the merged tree. SA370 consumes all
 v0.90 work. SA376 (a) and SA378 (a) write only `quickscale_ui/`, which no rename touches; the rest of M2
 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
 serialize; SA379 checks what they emit. SA380 (a) and (b) are library, module and CLI code that no rename or Track 1 slice edits; (c) needs the
@@ -179,7 +178,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA370 — Verify and document the combined release. Tier 2-full; Track 1.**
   **Scope:** release gate, audit status reconciliation, CHANGELOG, roadmap. **Files:** CHANGELOG,
   audits, this roadmap. **Acceptance:** `make ci` or `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA372. why → release closeout
+  **Dependencies:** none; the v0.90 env-var rename (SA372) is merged. why → release closeout
 
 #### Milestone M2 — kit and base (design system steps 4–5)
 
@@ -299,18 +298,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 
 - [x] **SA374 — Move repo tooling env vars off `QS_`.**
 
-- [ ] **SA372 — Rename core, CLI, deploy and backups env vars. Tier 2-full; Track 3.**
-  **Scope:** ENV rules 1–4, no fallback reads. (a) ✓ core/CLI/deploy. (b) ✓ backups/DR names,
-  `QS_BACKUPS_DB_URL` merge with a fail-hard read and `_SNAPSHOT_DB_DIRECTORY_NAME`. (c) the
-  conventions checker enforces rules 1–4 with `DATABASE_URL` as the only exception, rejects a
-  `_QS_` read in shipped `src/` and a `QS_` read in tooling, plus accept/reject controls.
-  **Files:** as listed per slice; their tests and docs.
-  **Acceptance:** (b) backups integration and a restore drill pass.
-  (c) `git grep -E 'QUICKSCALE_[A-Z]|RUNTIME_(DATABASE_URL|DB_)|_DATABASE_URL'` finds only
-  `DATABASE_URL` and history docs; `make check QUIET=1` passes; vintage gate assessed with adoption steps.
-  **Dependencies:** (c) after (b).
-  **Sizing:** mechanical rename split by owner; the Railway update is an operator gate at release.
-  why → naming ENV
+- [x] **SA372 — Rename core, CLI, deploy and backups env vars.**
 
 ## Out of scope for this release
 
