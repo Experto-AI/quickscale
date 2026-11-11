@@ -94,6 +94,13 @@ former bearer-token scheme (`BLOG_API_TOKENS`) is removed.
 The default `blog/feed/` route exists only when `QS_BLOG_RSS_ENABLED` is true; it publishes the
 latest 20 published posts with full metadata.
 
+### Sitemap and SEO
+
+The `blog/sitemap.xml` route lists the blog index, category and tag pages, and every published
+post. Each public view passes a `seo` context object (title, description, canonical URL, Open
+Graph fields and optional JSON-LD) to the shared `{% qs_head %}` head tag. Pages after the first
+carry `noindex` and point their canonical at the page-1 URL.
+
 ## URLs
 
 `quickscale apply` mounts the module at `blog/` (its manifest `url_includes` entry); the
@@ -102,6 +109,7 @@ module's routes are:
 | URL name | Path | Purpose |
 |----------|------|---------|
 | `quickscale_blog:post_list` | `blog/` | Paginated post list |
+| `quickscale_blog:sitemap` | `blog/sitemap.xml` | Sitemap of the blog index, categories, tags and published posts |
 | `quickscale_blog:post_detail` | `blog/post/<slug>/` | Post detail |
 | `quickscale_blog:category_list` | `blog/category/<slug>/` | Posts by category |
 | `quickscale_blog:tag_list` | `blog/tag/<slug>/` | Posts by tag |

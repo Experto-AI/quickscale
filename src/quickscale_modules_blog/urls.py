@@ -7,7 +7,7 @@ The module's mount lives in its manifest's ``url_includes`` entry
 from django.conf import settings
 from django.urls import path
 
-from . import views
+from . import _sitemap, views
 from .feeds import LatestPostsFeed
 
 app_name = "quickscale_blog"
@@ -34,6 +34,7 @@ def _blog_rss_enabled() -> bool:
 
 urlpatterns = [
     path("", views.PostListView.as_view(), name="post_list"),
+    path("sitemap.xml", _sitemap.BlogSitemapView.as_view(), name="sitemap"),
     path("post/<slug:slug>/", views.PostDetailView.as_view(), name="post_detail"),
     path("api/media/", views.MediaUploadAPIView.as_view(), name="api_upload_media"),
     path("api/publish/", views.PostPublishAPIView.as_view(), name="api_publish_post"),
