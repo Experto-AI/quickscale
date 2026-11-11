@@ -25,7 +25,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from quickscale_core.runtime import QuickscaleSessionAuthentication, build_seo
+from quickscale_core.runtime import QuickscaleSessionAuthentication, Seo, build_seo
 from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
@@ -132,6 +132,29 @@ class ListingsPublicReadMixin(PublicSystemOrgReadMixin):
         if user is not None and user.is_authenticated:
             return getattr(self.request, "org", None)
         return super().get_public_org()
+
+
+def _listing_json_ld(listing: Listing, seo: Seo) -> dict[str, Any]:
+    """Build the detail page's ``Product`` JSON-LD payload."""
+    payload: dict[str, Any] = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": listing.title,
+        "url": seo["canonical"],
+    }
+    if seo["description"]:
+        payload["description"] = seo["description"]
+    if seo["image"]:
+        payload["image"] = seo["image"]
+    if listing.has_price:
+        payload["offers"] = {
+            "@type": "Offer",
+            "price": str(listing.price),
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/InStock",
+            "url": seo["canonical"],
+        }
+    return payload
 
 
 class ListingListView(ListingsPublicReadMixin, ListView):
@@ -267,5 +290,10 @@ class ListingDetailView(ListingsPublicReadMixin, DetailView):
         context["rendered_description"] = sanitize_rendered_html(rendered)
         seo = self.object.get_seo()
         seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        if self.object.featured_image:
+            seo["image"] = self.request.build_absolute_uri(
+                self.object.featured_image.url
+            )
+        seo["json_ld"] = _listing_json_ld(self.object, seo)
         context["seo"] = seo
         return context

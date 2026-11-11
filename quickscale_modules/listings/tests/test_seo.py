@@ -48,3 +48,25 @@ class TestListingSeo:
             f"http://testserver{published_listing.get_absolute_url()}"
         )
         assert seo["noindex"] is False
+
+        json_ld = seo["json_ld"]
+        assert json_ld["@type"] == "Product"
+        assert json_ld["name"] == published_listing.title
+        assert json_ld["url"] == (
+            f"http://testserver{published_listing.get_absolute_url()}"
+        )
+        assert json_ld["offers"]["price"] == "250.00"
+        assert json_ld["offers"]["priceCurrency"] == "USD"
+
+    def test_detail_json_ld_omits_offers_without_a_price(
+        self, client, listing_factory
+    ) -> None:
+        listing = listing_factory(
+            title="Contact Listing",
+            status="published",
+            price=None,
+        )
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert "offers" not in response.context["seo"]["json_ld"]
