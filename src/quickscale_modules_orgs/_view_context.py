@@ -12,9 +12,9 @@ from django.conf import settings
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
 
-from quickscale_modules_orgs import services
 from quickscale_modules_orgs.models import Organization, OrganizationMembership
 from quickscale_modules_orgs.permissions import is_platform_operator
+from quickscale_modules_orgs.services import acting_membership, is_owner_like
 
 
 def _is_saas_mode() -> bool:
@@ -88,7 +88,7 @@ class OrganizationContextMixin:
             self._acting_membership = None
             return None
 
-        self._acting_membership = services.acting_membership(
+        self._acting_membership = acting_membership(
             organization=self.get_organization(),
             user=self.request.user,
         )
@@ -96,7 +96,7 @@ class OrganizationContextMixin:
         return self._acting_membership
 
     def acting_user_is_owner_like(self) -> bool:
-        return services.is_owner_like(
+        return is_owner_like(
             user=self.request.user,
             membership=self.get_acting_membership(),
         )

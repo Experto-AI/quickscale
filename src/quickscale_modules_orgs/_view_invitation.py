@@ -16,7 +16,6 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from quickscale_modules_orgs import services
 from quickscale_modules_orgs._view_context import (
     SaasModeRequiredMixin,
     _is_saas_mode,
@@ -24,6 +23,7 @@ from quickscale_modules_orgs._view_context import (
 from quickscale_modules_orgs._constants import PENDING_ORG_INVITATION_TOKEN_SESSION_KEY
 from quickscale_modules_orgs.exceptions import InvitationNotFoundError
 from quickscale_modules_orgs.models import OrganizationInvitation, OrgRole
+from quickscale_modules_orgs.services import accept_invitation, invitation_state
 
 _INVITATION_PAGE_COPY = {
     "accepted": {
@@ -75,7 +75,7 @@ class OrgInvitationAcceptView(SaasModeRequiredMixin, LoginRequiredMixin, Templat
             self._clear_pending_invitation_token(session)
             raise
 
-        terminal_state = services.invitation_state(invitation)
+        terminal_state = invitation_state(invitation)
         if terminal_state is not None:
             self._clear_pending_invitation_token(session)
             return self.render_invitation_page(
@@ -86,7 +86,7 @@ class OrgInvitationAcceptView(SaasModeRequiredMixin, LoginRequiredMixin, Templat
 
         if request.user.is_authenticated:
             try:
-                acceptance = services.accept_invitation(
+                acceptance = accept_invitation(
                     token=self.kwargs["token"],
                     user=request.user,
                 )
