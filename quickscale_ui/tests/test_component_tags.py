@@ -6,7 +6,7 @@ import re
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-from django.template import Context, Template, TemplateSyntaxError
+from django.template import Context, Engine, Template, TemplateSyntaxError
 from django.test import override_settings
 
 from quickscale_ui.templatetags.qs_ui import (
@@ -508,3 +508,32 @@ def test_extra_variants_refuse_an_unknown_component() -> None:
 def test_extra_variants_refuse_a_duplicate() -> None:
     with pytest.raises(ImproperlyConfigured, match="duplicate"):
         render("{% load qs_ui %}{% qs_button %}Save{% endqs_button %}")
+
+
+def test_layout_block_tags_keep_nested_blocks_visible_to_inheritance(tmp_path) -> None:
+    """A block nested in qs_header/qs_main keeps block.super in a child template."""
+    (tmp_path / "layout_parent.html").write_text(
+        "{% load qs_ui %}"
+        "{% qs_header %}{% block nav %}{% qs_header_nav %}"
+        "default nav{% endqs_header_nav %}{% endblock %}{% endqs_header %}"
+        "{% qs_main %}{% block content %}default content{% endblock %}{% endqs_main %}",
+        encoding="utf-8",
+    )
+    (tmp_path / "layout_child.html").write_text(
+        '{% extends "layout_parent.html" %}'
+        "{% block nav %}{{ block.super }} child nav{% endblock %}"
+        "{% block content %}{{ block.super }} child content{% endblock %}",
+        encoding="utf-8",
+    )
+
+    engine = Engine(
+        dirs=[str(tmp_path)],
+        libraries={"qs_ui": "quickscale_ui.templatetags.qs_ui"},
+    )
+    rendered = engine.get_template("layout_child.html").render(Context({}))
+
+    assert "qs-header-nav" in rendered
+    assert "default nav" in rendered
+    assert "child nav" in rendered
+    assert "default content" in rendered
+    assert "child content" in rendered

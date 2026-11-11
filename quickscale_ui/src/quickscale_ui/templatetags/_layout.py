@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import itertools
+from functools import wraps
+from inspect import getfullargspec, unwrap
 from typing import Any
 
 from django.template import TemplateSyntaxError
+from django.template.library import SimpleBlockNode, parse_bits
+from django.utils.inspect import lazy_annotations
 from django.utils.safestring import SafeString, mark_safe
 
 from quickscale_ui.templatetags._core import (
@@ -31,7 +35,71 @@ _DROPDOWN_IDS = itertools.count(1)
 _DIALOG_IDS = itertools.count(1)
 
 
-@register.simple_block_tag
+class _BlockVisibilityNode(SimpleBlockNode):
+    """A block tag whose nested blocks template inheritance can discover.
+
+    Django's ``SimpleBlockNode`` hides its nodelist from
+    ``ExtendsNode.get_nodes_by_type``, so a ``{% block %}`` nested inside a
+    component tag cannot be overridden with ``{{ block.super }}``.  The layout
+    tags opt in to traversal so ``base.html`` can nest the nav and content
+    blocks inside them while a child template still extends the parent block.
+    """
+
+    child_nodelists = ("nodelist",)
+
+
+def _layout_block_tag(func: Any) -> Any:
+    """Register a layout block tag that exposes its inner blocks to inheritance."""
+    with lazy_annotations():
+        (
+            params,
+            varargs,
+            varkw,
+            defaults,
+            kwonly,
+            kwonly_defaults,
+            _,
+        ) = getfullargspec(unwrap(func))
+    function_name = func.__name__
+    end_name = f"end{function_name}"
+
+    @wraps(func)
+    def compile_func(parser: Any, token: Any) -> _BlockVisibilityNode:
+        tag_params = params.copy()
+        if not tag_params or tag_params[0] != "content":
+            raise TemplateSyntaxError(
+                f"'{function_name}' must have a first argument of 'content'"
+            )
+        del tag_params[0]
+
+        bits = token.split_contents()[1:]
+        target_var = None
+        if len(bits) >= 2 and bits[-2] == "as":
+            target_var = bits[-1]
+            bits = bits[:-2]
+
+        nodelist = parser.parse((end_name,))
+        parser.delete_first_token()
+
+        args, kwargs = parse_bits(
+            parser,
+            bits,
+            tag_params,
+            varargs,
+            varkw,
+            defaults,
+            kwonly,
+            kwonly_defaults,
+            False,
+            function_name,
+        )
+        return _BlockVisibilityNode(nodelist, func, False, args, kwargs, target_var)
+
+    register.tag(function_name, compile_func)
+    return func
+
+
+@_layout_block_tag
 def qs_header(content: str, attrs: str = "") -> SafeString:
     """Render the page header landmark and its inner layout row."""
     return _render(
@@ -92,7 +160,7 @@ def qs_header_actions(content: str, attrs: str = "") -> SafeString:
     )
 
 
-@register.simple_block_tag
+@_layout_block_tag
 def qs_footer(content: str, attrs: str = "") -> SafeString:
     """Render the page footer landmark and its inner layout row."""
     return _render(
@@ -102,7 +170,7 @@ def qs_footer(content: str, attrs: str = "") -> SafeString:
     )
 
 
-@register.simple_block_tag
+@_layout_block_tag
 def qs_main(content: str, id: str = "", attrs: str = "") -> SafeString:
     """Render the page's main landmark."""
     return _render(

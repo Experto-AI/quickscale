@@ -24,14 +24,15 @@ textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer, f
 table, empty state, loading indicator, toast, avatar and breadcrumb. They are emitted into a
 generated project as the managed, version-stamped `frontend/src/quickscaleUi.css` (SA367) and
 imported by the theme entry. The form renderer templates and the `qs_ui` partials use them; the
-generated shell keeps its own classes until the base-template migration.
+generated shell renders its header, main region, flash messages and footer through those partials.
 
 The `qs_ui` tag library renders the kit v1 set. The static components cover button, badge, card,
 alert, input, select, textarea, checkbox, radio, pagination, header, footer and the
 `qs_messages` region; the interactive widgets cover dialog, dropdown, tabs and toast; the app set
-covers table, empty state, loading indicator, avatar and breadcrumb. No page uses them yet, because
-the generated shell keeps its own classes until the base-template migration. The result, evidence
-and per-widget effort estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
+covers table, empty state, loading indicator, avatar and breadcrumb. The generated shell and every
+migrated module page use them, and an existing project adopts the kit shell through the
+`sa376b-kit-base-shell-form-renderer` contract step. The result, evidence and per-widget effort
+estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 
 ## Tags
 
@@ -136,8 +137,9 @@ and an undeclared project selector fails loudly.
 
 ## Forms
 
-Point Django's form renderer at the kit and every form rendered through Django's form API comes
-out on the kit classes:
+A fresh generated project points Django's form renderer at the kit in `settings/base.py`; an
+existing project adds the same line, and every form rendered through Django's form API comes out
+on the kit classes:
 
 ```python
 FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"

@@ -14,10 +14,8 @@ from quickscale_modules_social._contracts import (
     DEFAULT_SOCIAL_EMBED_PROVIDER_ALLOWLIST,
     DEFAULT_SOCIAL_PROVIDER_ALLOWLIST,
     SOCIAL_EMBEDS_CACHE_KEY,
-    SOCIAL_EMBEDS_PATH,
     SocialEmbedResolution,
     SOCIAL_LINKS_CACHE_KEY,
-    SOCIAL_LINK_TREE_PATH,
     SOCIAL_STATUS_DISABLED,
     SOCIAL_STATUS_EMPTY,
     SOCIAL_STATUS_ENABLED,
@@ -307,7 +305,7 @@ def _link_tree_payload(
         surface="link_tree",
         status=status,
         enabled=enabled,
-        public_path=SOCIAL_LINK_TREE_PATH,
+        public_path=settings.QS_SOCIAL_LINK_TREE_PATH,
         runtime_settings=runtime_settings,
         error=error,
     )
@@ -340,7 +338,7 @@ def _embeds_payload(
         surface="embeds",
         status=status,
         enabled=enabled,
-        public_path=SOCIAL_EMBEDS_PATH,
+        public_path=settings.QS_SOCIAL_EMBEDS_PATH,
         runtime_settings=runtime_settings,
         error=error,
     )

@@ -34,8 +34,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The UI kit ships component classes.** A fresh `showcase_react` project emits the
     version-stamped managed `frontend/src/quickscaleUi.css` with the kit's `@layer components`
     classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
-    the design tokens through Radix state attributes; the theme entry imports it, and the shell
-    keeps its own classes until the base-template migration uses the kit.
+    the design tokens through Radix state attributes; the theme entry imports it.
+  - **The generated shell renders on the kit.** A fresh `showcase_react` project's
+    `templates/base.html` renders its header, main region, flash messages and footer through the
+    `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
+    sets `FORM_RENDERER` so `{{ form }}` and allauth forms render on the kit field templates.
   - **Modules declare the kit contract and the stylesheet is checked.** Every module manifest
     declares `ui_contract: v1`, generation refuses a missing or unsupported contract, and
     `quickscale check` fails while the managed `frontend/src/quickscaleUi.css` stamp differs from

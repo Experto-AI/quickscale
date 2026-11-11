@@ -34,8 +34,11 @@ environment variable from the per-environment list in the Railway guide.
 - **The UI kit ships component classes.** A fresh `showcase_react` project emits the
   version-stamped managed `frontend/src/quickscaleUi.css`, carrying the QuickScale UI kit's
   `@layer components` classes for the v1 component set on the design tokens, with widget state
-  expressed only through Radix's attributes; the theme entry imports it, and the shell keeps its
-  own classes until the base-template migration uses the kit.
+  expressed only through Radix's attributes; the theme entry imports it.
+- **The generated shell renders on the kit.** A fresh `showcase_react` project's
+  `templates/base.html` renders its header, main region, flash messages and footer through the
+  `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
+  sets `FORM_RENDERER` so `{{ form }}` and allauth forms render on the kit field templates.
 - **Modules declare the kit contract and the stylesheet is checked.** Every module manifest
   declares `ui_contract: v1`, generation refuses a missing or unsupported contract, and
   `quickscale check` fails while the managed `frontend/src/quickscaleUi.css` stamp differs from
@@ -45,8 +48,8 @@ environment variable from the per-environment list in the Railway guide.
   dropdown, tabs, toast, table, empty state, loading indicator, avatar and breadcrumb on the kit
   classes, with Radix state attributes and WAI-ARIA keyboard behavior; `QS_UI_EXTRA_VARIANTS` adds
   project-declared variants that a sync test checks against the stylesheets.
-- **Django forms and icons render on the kit.** Setting
-  `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
+- **Django forms and icons render on the kit.** A fresh project sets
+  `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"`, which renders `{{ form }}`,
   `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
   `{% qs_icon %}` inlines the vendored Lucide icon set on `currentColor` and rejects an unknown
   name.
@@ -202,7 +205,9 @@ environment variable from the per-environment list in the Railway guide.
    `@import "./quickscaleUi.css";` to `frontend/src/index.css` after the `quickscaleSources.css`
    import, commit the edits, then run `quickscale apply` (or `quickscale update` when the project
    embeds modules) so `frontend/src/quickscaleUi.css` is written and the
-   `sa367-kit-component-classes` step is recorded; rebuild with `pnpm build`.
+   `sa367-kit-component-classes` step is recorded; rebuild with `pnpm build`. A project that
+   adopts the kit base shell (step 16) skips the shell-class rename; that step replaces those
+   classes with the `qs_ui` partials.
 8. Compare and adopt the current `frontend/src/components/forms/FormRenderer.tsx` so an untouched
    optional field submits its empty string while required blanks and invalid non-empty values still
    fail, then rebuild the frontend with `pnpm build`.
@@ -233,3 +238,12 @@ environment variable from the per-environment list in the Railway guide.
     against an unmigrated project table fails with an undefined column. Existing rows need no
     data backfill: a non-null `published_at` is still treated as published, and the first save
     after the upgrade also sets `ever_published`.
+16. Compare and adopt the current `templates/base.html` and `<package>/settings/base.py`: the shell
+    renders its header, main region, flash messages and footer through `{% qs_header %}`,
+    `{% qs_main %}`, `{% qs_messages %}` and `{% qs_footer %}`, keeps the `title`, `extra_css`,
+    `content` and `extra_js` blocks plus the project-owned `nav`, and adds `FORM_RENDERER =
+    "quickscale_ui.forms.QuickScaleFormRenderer"` so forms render on the kit field templates; add
+    any Social or Embeds navigation links by hand. Also compare and adopt
+    `templates/social/link_tree.html` and `templates/social/embeds.html`: load `qs_ui`, render the
+    enabled page's `<noscript>` notice with `{% qs_alert variant="info" %}`, and remove the
+    retired `.qs-shell-main` override. Rebuild the frontend with `pnpm build`.
