@@ -33,6 +33,7 @@ EXAMPLES: dict[str, str] = {
         "quickscale apply myapp/quickscale.yml\n"
         "quickscale apply --force --no-docker"
     ),
+    "quickscale check": "quickscale check",
     "quickscale deploy": (
         "quickscale deploy railway\nquickscale deploy railway --project-name my-app"
     ),

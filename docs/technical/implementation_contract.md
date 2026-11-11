@@ -187,6 +187,11 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 - `quickscale remove <module>` - Remove an embedded module, its managed `pyproject.toml` path dependency and its wiring, and refresh `poetry.lock`; a failed lock refresh rolls the removal back. `--force` skips the confirmation and `--yes` takes its declared (declining) default.
 - `quickscale push --module <name>` - Contribute module improvements.
 
+**Project Validation Commands:**
+- `quickscale check` - Read the project's embedded module manifests and fail when a module
+  contributes a new include target under another module's URL prefix, or when a prefix is nested
+  inside another module's prefix.
+
 **Not currently shipped:**
 - `quickscale validate` - YAML configuration validation.
 - `quickscale generate` - Generate directly from config.
