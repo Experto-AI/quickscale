@@ -821,9 +821,7 @@ action in its README's Public surface (rule 19).
   module together with its dependant. Lockstep versions
   (§[Module Version Lockstep](release_gates_policy.md#module-version-lockstep)) make version floors meaningless.
 - ✅ `dependencies` lists bare package names only — one per runtime package of the module's
-  `pyproject.toml`, which carries the Poetry specs — and every module declares `quickscale-core`.
-  A module whose templates load the `qs_ui` tag library also declares the lockstep `quickscale-ui`
-  kit, so the kit is installed from the generated project's declared dependencies.
+  `pyproject.toml`, which carries the Poetry specs; every module declares `quickscale-core`, and a `qs_ui` consumer `quickscale-ui`.
 - ❌ A version specifier in `required_modules` or `dependencies`; the `implies` key (orgs'
   `implies: notifications` is a requirement under rule 20); a declared dependency name with no
   package spec in the module `pyproject.toml`.
