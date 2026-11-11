@@ -4,28 +4,35 @@
 {% block title %}Blog Posts{% endblock %}
 
 {% block blog_content %}
-<div id="blog-root" data-view="index" class="space-y-6">
-    <section class="space-y-3">
-        {% qs_badge variant="secondary" %}QuickScale blog{% endqs_badge %}
-        <h1 class="text-4xl font-bold tracking-tight">Blog posts</h1>
-        <p class="text-muted-foreground">
-            Published posts, newest first. Every post, category and tag page has its own URL.
-        </p>
-    </section>
+<div id="blog-root" aria-live="polite"
+     hx-target="#blog-root" hx-swap="innerHTML">
+    {% partialdef results inline %}
+    <div data-view="index" class="space-y-6">
+        <section class="space-y-3">
+            {% qs_badge variant="secondary" %}QuickScale blog{% endqs_badge %}
+            <h1 class="text-4xl font-bold tracking-tight">Blog posts</h1>
+            <p class="text-muted-foreground">
+                Published posts, newest first. Every post, category and tag page has its own URL.
+            </p>
+        </section>
 
-    {% if posts %}
-        <ul class="grid gap-4 md:grid-cols-2">
-            {% for post in posts %}
-                <li>{% include "quickscale_blog/_post_card.html" %}</li>
-            {% endfor %}
-        </ul>
-        {% include "quickscale_blog/_pagination.html" %}
-    {% else %}
-        {% qs_empty %}
-            {% qs_empty_icon %}{% qs_icon "book-open" size=28 %}{% endqs_empty_icon %}
-            {% qs_empty_title %}No blog posts available.{% endqs_empty_title %}
-            {% qs_empty_description %}Published posts appear here as soon as they are published.{% endqs_empty_description %}
-        {% endqs_empty %}
-    {% endif %}
+        <div id="blog-results">
+            {% if posts %}
+                <ul class="grid gap-4 md:grid-cols-2">
+                    {% for post in posts %}
+                        <li>{% include "quickscale_blog/_post_card.html" %}</li>
+                    {% endfor %}
+                </ul>
+                {% include "quickscale_blog/_pagination.html" %}
+            {% else %}
+                {% qs_empty %}
+                    {% qs_empty_icon %}{% qs_icon "book-open" size=28 %}{% endqs_empty_icon %}
+                    {% qs_empty_title %}No blog posts available.{% endqs_empty_title %}
+                    {% qs_empty_description %}Published posts appear here as soon as they are published.{% endqs_empty_description %}
+                {% endqs_empty %}
+            {% endif %}
+        </div>
+    </div>
+    {% endpartialdef %}
 </div>
 {% endblock %}

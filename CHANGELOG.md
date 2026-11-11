@@ -57,7 +57,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
     `qs_ui` partials and kit classes instead of a module stylesheet, so
     `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling
-    through a content-only `quickscale_blog/css/prose.css`.
+    through a content-only `quickscale_blog/css/prose.css`. Pagination and tag links swap the
+    blog page's content from the page URL with `hx-push-url`, and a plain GET still returns the
+    full page.
   - **Forms pages render on the kit.** The forms public page uses the `qs_ui` card and alert
     partials inside the kit's Tailwind layout, and the project-owned form renderer mounts into
     the preserved `#form-root` element.

@@ -124,6 +124,10 @@ There are no `/orgs/<slug>/blog/...` paths: the active organization is resolved 
 `request.org` at runtime (the System organization for anonymous readers, the session or personal
 organization for authenticated readers).
 
+The list, category and tag pages are ordinary pages enhanced with htmx: pagination links and tag
+links swap the page's content region from the page URL and push the new URL (`hx-push-url`), so a
+copied or reloaded link returns the full page. Without htmx, the same links navigate normally.
+
 ## Management commands
 
 This module ships no management commands.
@@ -151,7 +155,9 @@ A manual installation embeds the orgs baseline first, then adds `rest_framework`
 `quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the blog pages
 render through), and `quickscale_modules_blog` to `INSTALLED_APPS`, adds
 `quickscale_modules_orgs.middleware.TenantMiddleware` after the session and authentication
-middleware, sets the required `MEDIA_URL` (non-trivial) and `QS_BLOG_RSS_ENABLED` settings,
+middleware, adds `django_htmx.middleware.HtmxMiddleware` followed by
+`quickscale_ui.middleware.QuickScaleHtmxMiddleware` (the list pages read `request.htmx`), sets the
+required `MEDIA_URL` (non-trivial) and `QS_BLOG_RSS_ENABLED` settings,
 relies on storage's shared staff-guarded Markdownx editor mount, and composes DRF through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler, core's
 default throttle classes, the proxy state, and the `quickscale_blog_api` throttle rate shown
