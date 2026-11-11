@@ -302,8 +302,8 @@ class TestReactThemeGeneration:
         assert "postcss" not in dev_deps
 
         assert "hsl(var(" not in shell
-        assert "color: var(--foreground);" in shell
-        assert "color-mix(in oklab, var(--destructive)" in shell
+        assert "<style>" not in shell
+        assert "{% qs_main %}" in shell
 
     def test_react_theme_tsconfig_correct(self, tmp_path):
         """TypeScript config should have correct settings"""
@@ -841,6 +841,63 @@ class TestReactThemeBaseTemplate:
                 f"required by auth module templates"
             )
 
+    def test_react_base_nav_block_keeps_parent_navigation(self, tmp_path, monkeypatch):
+        """An extending template keeps the shell's default nav with block.super."""
+        from django.conf import settings as django_settings
+        from django.template import Context, Engine, Library
+
+        if not django_settings.configured:
+            django_settings.configure(
+                DEBUG=False,
+                SECRET_KEY="quickscale-test-key",
+                USE_I18N=False,
+                USE_TZ=False,
+            )
+
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_nav_super_test"
+        output_path = tmp_path / project_name
+        generator.generate(project_name, output_path)
+
+        static_tags = Library()
+
+        @static_tags.simple_tag
+        def static(path):
+            return f"/static/{path}"
+
+        static_module = types.ModuleType("_quickscale_nav_static_tags")
+        static_module.register = static_tags
+        monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
+
+        engine = Engine(
+            dirs=[str(output_path / "templates"), str(_kit_template_dir())],
+            libraries={
+                "static": static_module.__name__,
+                "qs_ui": "quickscale_ui.templatetags.qs_ui",
+            },
+        )
+        child = engine.from_string(
+            '{% extends "base.html" %}'
+            "{% block nav %}{{ block.super }}"
+            '<a href="/account">Account</a>{% endblock %}'
+        )
+        rendered = child.render(
+            Context(
+                {
+                    "messages": [],
+                    "settings": types.SimpleNamespace(
+                        DEBUG=False, QS_FRONTEND_ORIGIN=""
+                    ),
+                }
+            )
+        )
+
+        assert "qs-header-nav" in rendered
+        assert ">App</a>" in rendered
+        assert ">Account</a>" in rendered
+        assert "qs-main" in rendered
+
     def test_react_base_html_is_valid_html(self, tmp_path):
         """base.html should be a valid standalone HTML document"""
         generator = ProjectGenerator(theme="showcase_react")
@@ -868,10 +925,10 @@ class TestReactThemeBaseTemplate:
         generator.generate(project_name, output_path)
 
         content = (output_path / "templates" / "base.html").read_text()
-        assert "{% load static %}" in content
+        assert "{% load static qs_ui %}" in content
 
     def test_react_base_html_has_messages_support(self, tmp_path):
-        """base.html should display Django messages"""
+        """base.html should display Django messages through the kit region."""
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "react_messages_test"
         output_path = tmp_path / project_name
@@ -879,8 +936,20 @@ class TestReactThemeBaseTemplate:
         generator.generate(project_name, output_path)
 
         content = (output_path / "templates" / "base.html").read_text()
-        assert "{% if messages %}" in content
-        assert "{% for message in messages %}" in content
+        assert "{% load static qs_ui %}" in content
+        assert "{% qs_messages %}" in content
+        assert "qs-shell-alert" not in content
+
+    def test_react_base_settings_configure_the_kit_form_renderer(self, tmp_path):
+        """Generated settings should render forms through the kit renderer."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_form_renderer_test"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        content = (output_path / project_name / "settings" / "base.py").read_text()
+        assert 'FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"' in content
 
     def test_react_base_html_has_back_to_app_link(self, tmp_path):
         """base.html should have navigation back to React app"""
@@ -1072,6 +1141,36 @@ class TestReactThemeAuthUrls:
 
         for url in expected_urls:
             assert url in content, f"ProfilePage missing expected auth link: {url}"
+
+
+def _kit_template_dir() -> Path:
+    """Return the installed kit's template directory."""
+    import quickscale_ui
+
+    return Path(quickscale_ui.__file__).resolve().parent / "templates"
+
+
+def _patch_kit_partial_rendering(monkeypatch) -> None:
+    """Render kit partials through a local engine instead of a Django backend.
+
+    The generated-project tests configure a bare Django settings object without
+    ``INSTALLED_APPS`` or ``TEMPLATES``.  A real project resolves ``qs_ui``
+    partials through the default engine; here a local engine over the kit's
+    template directory does the same so the shell can be rendered hermetically.
+    """
+    from django.template import Context, Engine
+
+    from quickscale_ui.templatetags import _core
+
+    engine = Engine(
+        dirs=[str(_kit_template_dir())],
+        libraries={"qs_ui": "quickscale_ui.templatetags.qs_ui"},
+    )
+
+    def render_to_string(template_name, context=None, request=None, using=None):
+        return engine.get_template(template_name).render(Context(context or {}))
+
+    monkeypatch.setattr(_core, "render_to_string", render_to_string)
 
 
 def _seam_urlconf() -> types.ModuleType:
@@ -1616,11 +1715,13 @@ class TestReactThemeModuleActivationMatrix:
         assert urls_py.index('path("", include(') < urls_py.index(
             're_path(r".*", react_shell_view)'
         )
-        assert 'href="{{ settings.QS_SOCIAL_LINK_TREE_PATH }}"' in base_template
-        assert 'href="{{ settings.QS_SOCIAL_EMBEDS_PATH }}"' in base_template
+        # The shell's navigation is project-owned and carries no module slot;
+        # the public social pages keep their own setting reads.
+        assert "{% qs_header %}" in base_template
+        assert "settings.QS_SOCIAL" not in base_template
         assert 'id="root" class="qs-social-react-shell"' in link_tree_template
         assert "Social module not active" in link_tree_template
-        assert "{% load static quickscale_seam %}" in link_tree_template
+        assert "{% load static quickscale_seam qs_ui %}" in link_tree_template
         assert (
             "{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and "
             "settings.QS_SOCIAL_ENABLED %}"
@@ -1634,7 +1735,7 @@ class TestReactThemeModuleActivationMatrix:
         )
         assert 'id="root" class="qs-social-react-shell"' in embeds_template
         assert "Social module not active" in embeds_template
-        assert "{% load static quickscale_seam %}" in embeds_template
+        assert "{% load static quickscale_seam qs_ui %}" in embeds_template
         assert (
             "{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and "
             "settings.QS_SOCIAL_ENABLED %}"
@@ -1691,12 +1792,15 @@ class TestReactThemeModuleActivationMatrix:
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
 
         engine = Engine(
-            dirs=[str(output_path / "templates")],
+            dirs=[str(output_path / "templates"), str(_kit_template_dir())],
             libraries={
                 "static": static_module.__name__,
                 "quickscale_seam": "quickscale_core.runtime.seam_tags",
+                "qs_ui": "quickscale_ui.templatetags.qs_ui",
             },
         )
+        _patch_kit_partial_rendering(monkeypatch)
+
         rendered = engine.get_template("social/embeds.html").render(
             Context(
                 {
@@ -1773,12 +1877,15 @@ class TestReactThemeModuleActivationMatrix:
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
 
         engine = Engine(
-            dirs=[str(output_path / "templates")],
+            dirs=[str(output_path / "templates"), str(_kit_template_dir())],
             libraries={
                 "static": static_module.__name__,
                 "quickscale_seam": "quickscale_core.runtime.seam_tags",
+                "qs_ui": "quickscale_ui.templatetags.qs_ui",
             },
         )
+
+        _patch_kit_partial_rendering(monkeypatch)
 
         for template_name in ("social/link_tree.html", "social/embeds.html"):
             disabled = engine.get_template(template_name).render(
@@ -1793,7 +1900,9 @@ class TestReactThemeModuleActivationMatrix:
                             QS_SOCIAL_LINK_TREE_PATH="/social",
                             QS_SOCIAL_EMBEDS_PATH="/social/embeds",
                             QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
+                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH=(
+                                "/_quickscale/social/embeds/"
+                            ),
                         ),
                     }
                 )
@@ -1802,7 +1911,6 @@ class TestReactThemeModuleActivationMatrix:
             assert 'id="root" class="qs-social-react-shell"' not in disabled
             assert "window.__QUICKSCALE__" not in disabled
             assert "frontend/assets/index.js" not in disabled
-            assert 'href="/social"' not in disabled
 
             enabled = engine.get_template(template_name).render(
                 Context(
@@ -1816,7 +1924,9 @@ class TestReactThemeModuleActivationMatrix:
                             QS_SOCIAL_LINK_TREE_PATH="/social",
                             QS_SOCIAL_EMBEDS_PATH="/social/embeds",
                             QS_SOCIAL_INTEGRATION_BASE_PATH="/_quickscale/social/",
-                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH="/_quickscale/social/embeds/",
+                            QS_SOCIAL_INTEGRATION_EMBEDS_PATH=(
+                                "/_quickscale/social/embeds/"
+                            ),
                         ),
                     }
                 )
@@ -1824,7 +1934,6 @@ class TestReactThemeModuleActivationMatrix:
             assert 'id="root" class="qs-social-react-shell"' in enabled
             assert "window.__QUICKSCALE__" in enabled
             assert "social: true" in enabled
-            assert 'href="/social"' in enabled
 
     def test_react_routes_cover_all_module_navigation_targets(self, tmp_path):
         """React router should include routes for every module link exposed by the UI."""

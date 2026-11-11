@@ -317,9 +317,6 @@ RULE_37_ALLOWED_TEMPLATE_CONSTANTS: dict[tuple[str, str, str], str] = {
         "imports the orgs module to skip when it is not installed (test "
         "scaffolding, not application wiring)"
     ),
-    ("core", "generator/templates/themes/showcase_react/templates/base.html.j2", "social"): (
-        "the theme's declared module surface (rule 31)"
-    ),
     (
         "core",
         "generator/templates/themes/showcase_react/templates/index.html.j2",

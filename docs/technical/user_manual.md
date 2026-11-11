@@ -311,9 +311,10 @@ following project-owned changes before recording adoption or using
    React host and the Django-rendered shell.
 6. Do not edit `frontend/src/quickscaleSources.css` or `frontend/src/quickscaleUi.css` by hand.
    `quickscale apply` and `quickscale update` regenerate them from the embedded module set and
-   the installed QuickScale version. The kit classes are compiled into the theme entry, but no
-   template uses them yet: the generated shell keeps its own `qs-shell-*` classes until the
-   base-template migration in design-system step 4.
+   the installed QuickScale version. The kit classes are compiled into the theme entry, and the
+   generated `templates/base.html` renders its header, main region, flash messages and footer
+   through the `qs_ui` partials; an existing project adopts that shell and the kit
+   `FORM_RENDERER` through the `sa376b-kit-base-shell-form-renderer` contract step.
 
 Both stylesheet paths originate from the project-owned `frontend/design/tokens.css`: change colors and
 radii there once, then keep Vite running for local development or rebuild for deployment. Module

@@ -43,9 +43,9 @@ library `qs_ui` and tags `qs_<component>`, per
 - ✅ `quickscale_ui` ships the kit partials and template tags. The kit stylesheet is the managed
   theme file `frontend/src/quickscaleUi.css`, rendered by `quickscale apply`/`update` under the
   managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)) and
-  imported by the theme entry; the generated shell keeps its own classes until the base-template
-  migration, while module templates moved onto the kit (billing, CRM, listings, forms, auth and the
-  blog) already use them.
+  imported by the theme entry; the generated shell renders its header, main region, flash
+  messages and footer through the kit partials, and module templates moved onto the kit (billing,
+  CRM, listings, forms, auth and the blog) use them too.
 - ✅ Layout partials (header, footer, main) style themselves with their own component classes
   (`.qs-header`, …), like every other kit partial.
 - ❌ HSL-triplet or hex values in `design/tokens.css`; a hand edit to the managed kit stylesheet.

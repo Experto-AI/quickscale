@@ -84,11 +84,10 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | — | Optional |
-| SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
+| SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | — | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
-| SA380 | M2: SEO head, sitemaps, real 404s | 2 | SA376 | Optional |
+| SA380 | M2: SEO head, sitemaps, real 404s | 2 | — | Optional |
 | SA381 | M2: blog on kit partials | 2 | SA379, SA380 | Optional |
 | SA382 | M2: listings on kit partials | 3 | SA379, SA380 | Optional |
 | SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
@@ -102,10 +101,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Q (M2 base)                                              R (M2 modules)
-Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
+Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► ✓SA376 ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
 Track 2: ✓SA381 (b) ─► SA380 (d) ─► SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ───────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ──────────────────────────────┘
-Next ready work: SA376 (b) (Track 1), SA380 (d) and SA384 (d) (Track 2)
+Next ready work: SA380 (d) and SA384 (d) (Track 2); Track 1 waits on SA379 (a)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -118,7 +117,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (e), SA382 (c), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
+| 1 | SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (e), SA382 (c), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
 | 2 | SA380 (d) → SA384 (d) → SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only |
 | 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (e); SA384 (e) ← SA379 (b), SA380 (e) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); error pages extend `base.html`, so after SA380 (e) |
 
@@ -126,11 +125,11 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA376 (b) | yes | yes | — | after review, serialized queue | — |
+| 1 | SA377 (a) | no | no | — | after review, serialized queue | SA379 (a) |
 | 2 | SA380 (d), then SA384 (d) | yes | yes | SPA catch-all narrowed to shell routes; social templates on kit partials | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
-SA376 (b), SA377 and SA378 (b) all edit `base.html` or generated settings, so they serialize;
+SA377 and SA378 (b) both edit `base.html` or generated settings, so they serialize;
 SA379 (b) checks what they emit. SA380 (d) and SA384 (d) touch neither `base.html` nor settings, so they run now; SA380 (e) needs the new `base.html` for `qs_head`. Slices with
 browser checks, error pages or generated templates wait on SA379 and SA380 (e); SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
@@ -185,16 +184,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [x] **SA389 — Declare the kit version and stamp the kit stylesheet.**
 
-- [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
-  **Scope:** (a) ✓ form renderer and `qs_icon` library.
-  (b) `base.html` with named blocks and project-owned nav, no module slots, header/main/alert
-  partials instead of the inline `<style>`; the generated settings set `FORM_RENDERER`. SPA pages
-  unchanged.
-  **Files:** (b) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, generated settings
-  template, generator tests, `project_contract.yml`.
-  **Acceptance:** (b) fresh generate+boot; `{{ form }}` renders styled; an existing project gets a
-  manual adoption step that keeps its edits. **Dependencies:** (b) SA388.
-  **Sizing:** user-owned file transition, isolated from CSP and htmx. why → design system step 4
+- [x] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`.**
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
   **Scope:** (a) list every inline script and style on generated pages and the SPA shell, remove

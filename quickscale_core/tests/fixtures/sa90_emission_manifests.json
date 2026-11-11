@@ -74,7 +74,8 @@
       "sa376a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the form field wrapper and help-text classes used by the Django form renderer templates (SA376 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa372b": "Regenerated 2026-11-10 \u2014 backups settings and environment variables rename to QS_BACKUPS_* (SA372 slice b), with the dedicated backup URL merged into QS_BACKUPS_DB_URL and the old name refused. One fixture hash updated per affected variant: docker-compose.yml in react_default because the Compose backend environment list forwards the renamed remote-credential variables. All unrelated paths, hashes, and modes remain authoritative.",
       "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative."
+      "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa376b": "Regenerated 2026-11-11 \u2014 the generated templates/base.html renders through the QuickScale UI kit's qs_ui header, main, messages and footer tags with a project-owned nav, no inline <style> block and no module navigation slot; testproject/settings/base.py sets FORM_RENDERER to the kit's QuickScaleFormRenderer; and the public social pages' no-JavaScript notice renders the kit alert instead of the retired shell classes (SA376 slice b). 4 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, templates/social/link_tree.html, and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -620,7 +621,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
+      "sha256": "48880bb0f265833e534f361703cc8996d120a4e6cc4d8f96110a834c23d15a01"
     },
     "templates/index.html": {
       "mode": "644",
@@ -628,11 +629,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "2ad121307e8dfbbab5b7a14d7b456b484388bbe243a09c3fb654f15f88e12d90"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "b5f278b74df7db963759a9e94c4b8c337ea80e2078c5882a03011a58272b0b52"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -652,7 +653,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "ab2d53329c695575a1fb4e7680a7deaaad37c55be8e8a4636c0ae12a64a9c389"
+      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1198,7 +1199,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
+      "sha256": "48880bb0f265833e534f361703cc8996d120a4e6cc4d8f96110a834c23d15a01"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1206,11 +1207,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "2ad121307e8dfbbab5b7a14d7b456b484388bbe243a09c3fb654f15f88e12d90"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "b5f278b74df7db963759a9e94c4b8c337ea80e2078c5882a03011a58272b0b52"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1230,7 +1231,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "ab2d53329c695575a1fb4e7680a7deaaad37c55be8e8a4636c0ae12a64a9c389"
+      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1776,7 +1777,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
+      "sha256": "48880bb0f265833e534f361703cc8996d120a4e6cc4d8f96110a834c23d15a01"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1784,11 +1785,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "2ad121307e8dfbbab5b7a14d7b456b484388bbe243a09c3fb654f15f88e12d90"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "b5f278b74df7db963759a9e94c4b8c337ea80e2078c5882a03011a58272b0b52"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1808,7 +1809,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "ab2d53329c695575a1fb4e7680a7deaaad37c55be8e8a4636c0ae12a64a9c389"
+      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
     },
     "testproject/settings/local.py": {
       "mode": "644",
