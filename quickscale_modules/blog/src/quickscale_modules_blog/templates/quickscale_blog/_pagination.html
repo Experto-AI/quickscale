@@ -1,0 +1,22 @@
+{% load qs_ui %}
+{% if is_paginated %}
+    {% qs_pagination %}
+        {% if page_obj.has_previous %}
+            {% querystring page=1 as first_page_query %}
+            {% querystring page=page_obj.previous_page_number as previous_page_query %}
+            {% qs_pagination_link href=first_page_query %}First{% endqs_pagination_link %}
+            {% qs_pagination_link href=previous_page_query %}Previous{% endqs_pagination_link %}
+        {% else %}
+            {% qs_pagination_link disabled=True %}Previous{% endqs_pagination_link %}
+        {% endif %}
+        {% qs_pagination_link current=True %}Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}{% endqs_pagination_link %}
+        {% if page_obj.has_next %}
+            {% querystring page=page_obj.next_page_number as next_page_query %}
+            {% querystring page=page_obj.paginator.num_pages as last_page_query %}
+            {% qs_pagination_link href=next_page_query %}Next{% endqs_pagination_link %}
+            {% qs_pagination_link href=last_page_query %}Last{% endqs_pagination_link %}
+        {% else %}
+            {% qs_pagination_link disabled=True %}Next{% endqs_pagination_link %}
+        {% endif %}
+    {% endqs_pagination %}
+{% endif %}

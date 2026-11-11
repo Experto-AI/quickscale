@@ -1,66 +1,31 @@
 {% extends "quickscale_blog/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Blog Posts{% endblock %}
 
 {% block blog_content %}
-<article>
-    <h1>Blog Posts</h1>
+<div id="blog-root" data-view="index" class="space-y-6">
+    <section class="space-y-3">
+        {% qs_badge variant="secondary" %}QuickScale blog{% endqs_badge %}
+        <h1 class="text-4xl font-bold tracking-tight">Blog posts</h1>
+        <p class="text-muted-foreground">
+            Published posts, newest first. Every post, category and tag page has its own URL.
+        </p>
+    </section>
 
     {% if posts %}
-        {% for post in posts %}
-        <article>
-            <h2><a href="{% url 'quickscale_blog:post_detail' post.slug %}">{{ post.title }}</a></h2>
-
-            {% if post.featured_image %}
-            <img src="{{ post.get_thumbnail_url }}" alt="{{ post.featured_image_alt }}">
-            {% endif %}
-
-            <p>{{ post.excerpt }}</p>
-
-            <footer>
-                <p>
-                    {% if post.author %}
-                        By
-                        {{ post.author.get_full_name|default:post.author.username }}
-                        on
-                    {% endif %}
-                    <time datetime="{{ post.published_at|date:'Y-m-d' }}">
-                        {{ post.published_at|date:"Y-m-d" }}
-                    </time>
-                </p>
-                {% if post.category %}
-                <p>Category: <a href="{% url 'quickscale_blog:category_list' post.category.slug %}">{{ post.category.name }}</a></p>
-                {% endif %}
-                {% if post.tags.all %}
-                <p>
-                    Tags:
-                    {% for tag in post.tags.all %}
-                        <a href="{% url 'quickscale_blog:tag_list' tag.slug %}">{{ tag.name }}</a>{% if not forloop.last %}, {% endif %}
-                    {% endfor %}
-                </p>
-                {% endif %}
-            </footer>
-        </article>
-        {% endfor %}
-
-        <!-- Pagination -->
-        {% if is_paginated %}
-        <nav>
-            {% if page_obj.has_previous %}
-            <a href="?page=1">First</a>
-            <a href="?page={{ page_obj.previous_page_number }}">Previous</a>
-            {% endif %}
-
-            <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-
-            {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}">Next</a>
-            <a href="?page={{ page_obj.paginator.num_pages }}">Last</a>
-            {% endif %}
-        </nav>
-        {% endif %}
+        <ul class="grid gap-4 md:grid-cols-2">
+            {% for post in posts %}
+                <li>{% include "quickscale_blog/_post_card.html" %}</li>
+            {% endfor %}
+        </ul>
+        {% include "quickscale_blog/_pagination.html" %}
     {% else %}
-        <p>No blog posts available.</p>
+        {% qs_empty %}
+            {% qs_empty_icon %}{% qs_icon "book-open" size=28 %}{% endqs_empty_icon %}
+            {% qs_empty_title %}No blog posts available.{% endqs_empty_title %}
+            {% qs_empty_description %}Published posts appear here as soon as they are published.{% endqs_empty_description %}
+        {% endqs_empty %}
     {% endif %}
-</article>
+</div>
 {% endblock %}

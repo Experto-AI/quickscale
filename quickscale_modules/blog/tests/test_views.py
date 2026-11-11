@@ -71,6 +71,15 @@ class TestPostListView:
         assert response.status_code == 200
         assert "Published Post" in str(response.content)
         assert "Draft Post" not in str(response.content)
+        assert 'class="qs-card"' in response.content.decode()
+
+    def test_post_list_empty_renders_the_kit_empty_state(self, client):
+        """An empty blog index renders the kit's empty-state region."""
+        response = client.get(reverse("quickscale_blog:post_list"))
+
+        assert response.status_code == 200
+        assert 'class="qs-empty"' in response.content.decode()
+        assert "No blog posts available." in response.content.decode()
 
     def test_post_list_uses_runtime_posts_per_page_setting(
         self,
@@ -93,6 +102,9 @@ class TestPostListView:
         assert response.context["paginator"].per_page == 2
         assert len(response.context["page_obj"].object_list) == 2
         assert response.context["is_paginated"] is True
+        html = response.content.decode()
+        assert 'class="qs-pagination"' in html
+        assert "?page=2" in html
 
     # An invalid QS_BLOG_POSTS_PER_PAGE is refused by the generic startup check
     # (rule 3) before a request runs; the view reads the value directly and
@@ -371,10 +383,10 @@ class TestPostDetailView:
 
         assert response.status_code == 404
 
-    def test_post_detail_styling_hooks_present_when_rendered(
+    def test_post_detail_renders_through_the_kit(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """Test post detail includes markdown wrapper and module stylesheet"""
+        """The detail page renders kit cards and only the prose stylesheet."""
         with blog_org_scope(system_org):
             post = Post.objects.create(
                 title="Styled Post",
@@ -391,8 +403,12 @@ class TestPostDetailView:
 
         assert response.status_code == 200
         html = response.content.decode()
-        assert 'class="blog-markdown-content"' in html
-        assert "quickscale_blog/css/blog.css" in html
+        assert 'class="qs-card"' in html
+        assert 'class="qs-card-content"' in html
+        assert 'class="blog-prose"' in html
+        assert "quickscale_blog/css/prose.css" in html
+        assert "Styled content" in html
+        assert "quickscale_blog/css/blog.css" not in html
 
     def test_post_detail_escapes_inline_html_in_markdown(
         self, client, author_user, system_org, blog_org_scope
@@ -765,6 +781,7 @@ class TestCategoryListView:
         assert response.status_code == 200
         assert "Tech Post" in str(response.content)
         assert "Draft Tech Post" not in str(response.content)
+        assert 'class="qs-card"' in response.content.decode()
         assert response.context["category"] == category
 
     def test_category_list_uses_runtime_posts_per_page_setting(
@@ -839,6 +856,7 @@ class TestTagListView:
         assert response.status_code == 200
         assert "Python Post" in str(response.content)
         assert "Draft Python" not in str(response.content)
+        assert 'class="qs-card"' in response.content.decode()
         assert response.context["tag"] == tag
 
     def test_tag_list_uses_runtime_posts_per_page_setting(

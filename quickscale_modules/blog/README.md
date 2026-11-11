@@ -13,11 +13,12 @@ categories, tags, and optional RSS feeds.
 - A two-step automation API: upload images over HTTP, then publish Markdown posts with a
   featured-image reference.
 - An RSS feed of the latest 20 published posts when enabled.
-- Semantic, zero-style HTML templates and SEO-friendly slugs.
+- Semantic HTML templates on the shared `qs_ui` kit partials, a content-only prose stylesheet for
+  rendered Markdown, and SEO-friendly slugs.
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `blog`.
 
-Dependencies: Django >= 6.0, djangorestframework >= 3.18.2, django-markdownx >= 4.0.11, and
-Pillow >= 13.0.0,<14.0.0.
+Dependencies: Django >= 6.0, djangorestframework >= 3.18.2, django-markdownx >= 4.0.11,
+Pillow >= 13.0.0,<14.0.0, and the lockstep `quickscale-ui` kit package.
 
 ## Configuration
 
@@ -140,16 +141,25 @@ quickscale apply
 `quickscale apply` embeds the module into `modules/blog/`, configures settings and URLs, and
 captures the module options in `quickscale.yml`.
 
+The pages render through the kit's `qs_ui` tag library, so the project needs the lockstep
+`quickscale-ui` package and `quickscale_ui` in `INSTALLED_APPS`. `quickscale apply` does not wire
+the kit app yet: adding both is a current adoption step for a generated project that installs or
+upgrades the blog.
+
 A manual installation embeds the orgs baseline first, then adds `rest_framework`, `markdownx`,
-`quickscale_modules_orgs`, `quickscale_modules_storage`, and `quickscale_modules_blog` to
-`INSTALLED_APPS`, adds
+`quickscale_modules_orgs`, `quickscale_modules_storage`, `quickscale_ui` (the lockstep
+`quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the blog pages
+render through), and `quickscale_modules_blog` to `INSTALLED_APPS`, adds
 `quickscale_modules_orgs.middleware.TenantMiddleware` after the session and authentication
 middleware, sets the required `MEDIA_URL` (non-trivial) and `QS_BLOG_RSS_ENABLED` settings,
 relies on storage's shared staff-guarded Markdownx editor mount, and composes DRF through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler, core's
 default throttle classes, the proxy state, and the `quickscale_blog_api` throttle rate shown
 under Configuration), mounts the module at `blog/`, and runs `python manage.py migrate
-quickscale_blog` plus `python manage.py collectstatic`.
+quickscale_blog` plus `python manage.py collectstatic`. The pages render through the kit's
+Tailwind component classes, so the project's `frontend/src/index.css` must import the kit
+stylesheet (`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the
+managed `frontend/src/quickscaleSources.css` `@source` list).
 
 ```python
 urlpatterns = [
@@ -167,8 +177,10 @@ Creating posts:
 
 Template customization: all templates extend `quickscale_blog/base.html`. Override the
 base at `templates/quickscale_blog/base.html` or individual pages at
-`templates/quickscale_blog/<page>.html`. The module ships zero-style semantic templates;
-add your own CSS in the project.
+`templates/quickscale_blog/<page>.html`. The module renders through the shared
+`qs_ui` kit partials and Tailwind layout utilities; a content-only
+`quickscale_blog/css/prose.css` styles rendered Markdown, so the module ships no page or
+component stylesheet. Add project-specific styling through the project design layer.
 
 Troubleshooting:
 
@@ -184,7 +196,7 @@ Troubleshooting:
 ### What QuickScale owns
 
 The module package under `modules/blog/` — models, migrations, admin, views, API, feed,
-templates, and static assets — its manifest options, and the managed wiring and seam files
+templates, and the content-only prose stylesheet — its manifest options, and the managed wiring and seam files
 `quickscale apply` regenerates (`<package>/settings/modules.py`, `<package>/urls_modules.py`,
 `frontend/src/quickscaleSeam.hooks.ts`).
 
