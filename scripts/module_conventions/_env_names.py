@@ -37,6 +37,7 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 
 from scripts.module_conventions.core import (
     Corpus,
@@ -89,6 +90,17 @@ def _environment_reads(text: str) -> list[tuple[int, str]] | None:
         tree = _parse(text)
     except SyntaxError:
         return None
+    aliases = _environment_import_aliases(tree)
+    reads: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        read = _environment_read(node, aliases)
+        if read is not None:
+            reads.append(read)
+    return reads
+
+
+def _environment_import_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
+    """Return the names bound to ``os``, ``environ`` and ``getenv`` by the imports."""
     os_names = {"os"}
     environ_names = {"environ"}
     getenv_names = {"getenv"}
@@ -103,22 +115,26 @@ def _environment_reads(text: str) -> list[tuple[int, str]] | None:
                     environ_names.add(alias.asname or alias.name)
                 elif alias.name == "getenv":
                     getenv_names.add(alias.asname or alias.name)
-    reads: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Subscript):
-            chain = _attribute_chain(node.value)
-            if chain is None or not _is_environ_path(chain, os_names, environ_names):
-                continue
-            name = _literal(node.slice)
-            if isinstance(name, str):
-                reads.append((node.lineno, name))
-        elif isinstance(node, ast.Call) and node.args:
-            if not _is_environment_call(node.func, os_names, environ_names, getenv_names):
-                continue
-            name = _literal(node.args[0])
-            if isinstance(name, str):
-                reads.append((node.lineno, name))
-    return reads
+    return os_names, environ_names, getenv_names
+
+
+def _environment_read(
+    node: ast.AST, aliases: tuple[set[str], set[str], set[str]]
+) -> tuple[int, str] | None:
+    """Return the ``(line, name)`` one AST node reads from the environment, if any."""
+    os_names, environ_names, getenv_names = aliases
+    if isinstance(node, ast.Subscript):
+        chain = _attribute_chain(node.value)
+        if chain is None or not _is_environ_path(chain, os_names, environ_names):
+            return None
+        name = _literal(node.slice)
+        return (node.lineno, name) if isinstance(name, str) else None
+    if not isinstance(node, ast.Call) or not node.args:
+        return None
+    if not _is_environment_call(node.func, os_names, environ_names, getenv_names):
+        return None
+    name = _literal(node.args[0])
+    return (node.lineno, name) if isinstance(name, str) else None
 
 
 def _is_environ_path(chain: tuple[str, ...], os_names: set[str], environ_names: set[str]) -> bool:
@@ -259,13 +275,20 @@ def _tooling_populations(
         yield f"quickscale_modules/{module.name}/tests", module.tests, True
 
 
+@dataclass(frozen=True)
+class _EnvRules:
+    """The product namespace and module prefixes one scan compares against."""
+
+    product_names: frozenset[str]
+    module_prefixes: tuple[str, ...]
+
+
 def _violation(
     name: str,
     *,
     shipped: bool,
     module: str | None,
-    product_names: frozenset[str],
-    module_prefixes: tuple[str, ...],
+    rules: _EnvRules,
 ) -> str | None:
     """Return the ENV-rule message for one referenced name, or None when accepted."""
     if name in PLATFORM_ENV_NAMES:
@@ -287,106 +310,147 @@ def _violation(
     if module is not None:
         if name.startswith(module_env_prefix(module)):
             return None
-        if name.startswith(module_prefixes):
+        if name.startswith(rules.module_prefixes):
             return (
                 f"reads {name}, another module's variable; module variables are "
                 "QS_<MODULE>_* (ENV rule 3)"
             )
-        if name in product_names:
+        if name in rules.product_names:
             return None
         return f"reads {name}, which no shipped declaration names (ENV rule 3)"
-    if name in product_names or name.startswith(module_prefixes):
+    if name in rules.product_names or name.startswith(rules.module_prefixes):
         return None
     if shipped:
         return f"reads {name}, which no shipped declaration names (ENV rule 1)"
     return f"reads {name}; tooling variables use _QS_* (ENV rule 4)"
 
 
+def _python_file_violations(
+    label: str,
+    relative: str,
+    text: str,
+    *,
+    shipped: bool,
+    module: str | None,
+    rules: _EnvRules,
+    unparsable: str,
+) -> list[str]:
+    """Return one Python file's ENV findings, or its unparsable-source finding."""
+    reads = _environment_reads(text)
+    if reads is None:
+        return [f"ENV: {label} {relative}: {unparsable}"]
+    violations: list[str] = []
+    for line, name in reads:
+        message = _violation(name, shipped=shipped, module=module, rules=rules)
+        if message is not None:
+            violations.append(f"ENV: {label} {relative}:{line} {message}")
+    return violations
+
+
+def _is_shipped_token_reference(name: str) -> bool:
+    """Return whether a non-Python shipped-file token needs the ENV-rule check."""
+    return (
+        name.startswith(RETIRED_ENV_PREFIX)
+        or name in RETIRED_ENV_NAMES
+        or name.startswith(TOOLING_ENV_PREFIX)
+        or (name.startswith("QS_") and DATABASE_NAME_MARKER in name)
+    )
+
+
+def _shipped_text_violations(
+    label: str,
+    relative: str,
+    text: str,
+    module: str | None,
+    rules: _EnvRules,
+) -> list[str]:
+    """Return one non-Python shipped file's ENV findings."""
+    violations: list[str] = []
+    for name in _template_env_reads(text):
+        message = _violation(name, shipped=True, module=module, rules=rules)
+        if message is not None:
+            violations.append(f"ENV: {label} {relative} {message}")
+    for match in _ENV_TOKEN.finditer(text):
+        name = match.group(1)
+        if not _is_shipped_token_reference(name):
+            continue
+        message = _violation(name, shipped=True, module=module, rules=rules)
+        if message is not None:
+            violations.append(f"ENV: {label} {relative} {message}")
+    return violations
+
+
+def _internal_token_violations(label: str, relative: str, text: str) -> list[str]:
+    """Return every repo-internal reference found in a shipped file's text."""
+    return [
+        f"ENV: {label} {relative} references {match.group(1)}; "
+        "_QS_* is not readable from shipped src (ENV rule 4)"
+        for match in _INTERNAL_ENV_TOKEN.finditer(text)
+    ]
+
+
+def _shipped_file_violations(
+    label: str,
+    relative: str,
+    text: str,
+    is_module: bool,
+    rules: _EnvRules,
+) -> list[str]:
+    """Return one shipped file's ENV findings."""
+    module = label if is_module else None
+    if relative.endswith(".py"):
+        return _python_file_violations(
+            label,
+            relative,
+            text,
+            shipped=True,
+            module=module,
+            rules=rules,
+            unparsable="unparsable module source",
+        )
+    violations: list[str] = []
+    if not relative.endswith(("project_contract.yml", "module.yml")):
+        violations.extend(_shipped_text_violations(label, relative, text, module, rules))
+    violations.extend(_internal_token_violations(label, relative, text))
+    return violations
+
+
+def _tooling_file_violations(
+    label: str,
+    relative: str,
+    text: str,
+    python_only: bool,
+    rules: _EnvRules,
+) -> list[str]:
+    """Return one tooling file's ENV findings."""
+    if relative.endswith(".py"):
+        return _python_file_violations(
+            label,
+            relative,
+            text,
+            shipped=False,
+            module=None,
+            rules=rules,
+            unparsable="unparsable tooling source",
+        )
+    if python_only:
+        return []
+    violations: list[str] = []
+    for match in _ENV_TOKEN.finditer(text):
+        message = _violation(match.group(1), shipped=False, module=None, rules=rules)
+        if message is not None:
+            violations.append(f"ENV: {label} {relative} {message}")
+    return violations
+
+
 def env_name_violations(corpus: Corpus) -> list[str]:
     """Return every ENV-naming violation over the shipped and tooling populations."""
-    product_names = _product_env_names(corpus)
-    module_prefixes = _module_env_prefixes(corpus)
+    rules = _EnvRules(_product_env_names(corpus), _module_env_prefixes(corpus))
     violations: list[str] = []
     for label, files, is_module in _shipped_populations(corpus):
         for relative, text in files.items():
-            if relative.endswith(".py"):
-                reads = _environment_reads(text)
-                if reads is None:
-                    violations.append(f"ENV: {label} {relative}: unparsable module source")
-                    continue
-                for line, name in reads:
-                    message = _violation(
-                        name,
-                        shipped=True,
-                        module=label if is_module else None,
-                        product_names=product_names,
-                        module_prefixes=module_prefixes,
-                    )
-                    if message is not None:
-                        violations.append(f"ENV: {label} {relative}:{line} {message}")
-                continue
-            if not relative.endswith(("project_contract.yml", "module.yml")):
-                for name in _template_env_reads(text):
-                    message = _violation(
-                        name,
-                        shipped=True,
-                        module=label if is_module else None,
-                        product_names=product_names,
-                        module_prefixes=module_prefixes,
-                    )
-                    if message is not None:
-                        violations.append(f"ENV: {label} {relative} {message}")
-                for match in _ENV_TOKEN.finditer(text):
-                    name = match.group(1)
-                    if not (
-                        name.startswith(RETIRED_ENV_PREFIX)
-                        or name in RETIRED_ENV_NAMES
-                        or name.startswith(TOOLING_ENV_PREFIX)
-                        or (name.startswith("QS_") and DATABASE_NAME_MARKER in name)
-                    ):
-                        continue
-                    message = _violation(
-                        name,
-                        shipped=True,
-                        module=label if is_module else None,
-                        product_names=product_names,
-                        module_prefixes=module_prefixes,
-                    )
-                    if message is not None:
-                        violations.append(f"ENV: {label} {relative} {message}")
-            for match in _INTERNAL_ENV_TOKEN.finditer(text):
-                violations.append(
-                    f"ENV: {label} {relative} references {match.group(1)}; "
-                    "_QS_* is not readable from shipped src (ENV rule 4)"
-                )
+            violations.extend(_shipped_file_violations(label, relative, text, is_module, rules))
     for label, files, python_only in _tooling_populations(corpus):
         for relative, text in files.items():
-            if relative.endswith(".py"):
-                reads = _environment_reads(text)
-                if reads is None:
-                    violations.append(f"ENV: {label} {relative}: unparsable tooling source")
-                    continue
-                for line, name in reads:
-                    message = _violation(
-                        name,
-                        shipped=False,
-                        module=None,
-                        product_names=product_names,
-                        module_prefixes=module_prefixes,
-                    )
-                    if message is not None:
-                        violations.append(f"ENV: {label} {relative}:{line} {message}")
-                continue
-            if python_only:
-                continue
-            for match in _ENV_TOKEN.finditer(text):
-                message = _violation(
-                    match.group(1),
-                    shipped=False,
-                    module=None,
-                    product_names=product_names,
-                    module_prefixes=module_prefixes,
-                )
-                if message is not None:
-                    violations.append(f"ENV: {label} {relative} {message}")
+            violations.extend(_tooling_file_violations(label, relative, text, python_only, rules))
     return sorted(set(violations))
