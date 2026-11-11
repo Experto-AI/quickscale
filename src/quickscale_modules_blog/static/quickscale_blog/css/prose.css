@@ -1,0 +1,101 @@
+/*
+ * Content-only prose styles for rendered blog Markdown.
+ *
+ * The module ships no page or component styling: kit components come from
+ * `qs_ui` partials and layout comes from Tailwind utilities.  This file only
+ * restores the vertical rhythm and list markers of Markdown output.
+ *
+ * The rules stay unlayered on purpose.  The generated shell's base.html
+ * applies an unlayered `*` margin/padding reset, and unlayered author styles
+ * outrank Tailwind's layered utilities; scoping these rules to the Markdown
+ * wrapper keeps the content readable until the base-template migration moves
+ * the shell reset into a layer.
+ */
+.blog-prose {
+    line-height: 1.7;
+}
+
+.blog-prose :is(h1, h2, h3, h4) {
+    margin-top: 1.5rem;
+    margin-bottom: 0.75rem;
+    font-weight: 600;
+}
+
+.blog-prose h1 {
+    font-size: 1.875rem;
+}
+
+.blog-prose h2 {
+    font-size: 1.5rem;
+}
+
+.blog-prose h3 {
+    font-size: 1.25rem;
+}
+
+.blog-prose h4 {
+    font-size: 1.125rem;
+}
+
+.blog-prose p,
+.blog-prose ul,
+.blog-prose ol,
+.blog-prose blockquote,
+.blog-prose pre {
+    margin-bottom: 1rem;
+}
+
+.blog-prose ul,
+.blog-prose ol {
+    padding-left: 1.5rem;
+}
+
+.blog-prose ul {
+    list-style: disc;
+}
+
+.blog-prose ol {
+    list-style: decimal;
+}
+
+.blog-prose li {
+    margin-bottom: 0.25rem;
+}
+
+.blog-prose a {
+    font-weight: 600;
+    text-decoration: underline;
+}
+
+.blog-prose blockquote {
+    border-left: 2px solid var(--border);
+    padding-left: 1rem;
+    font-style: italic;
+}
+
+.blog-prose code {
+    font-family: ui-monospace, monospace;
+    font-size: 0.875em;
+    border-radius: calc(var(--radius) - 0.125rem);
+    background: var(--muted);
+    padding: 0.125rem 0.35rem;
+}
+
+.blog-prose pre {
+    overflow-x: auto;
+    border-radius: var(--radius);
+    background: var(--muted);
+    padding: 1rem;
+}
+
+.blog-prose pre code {
+    background: transparent;
+    padding: 0;
+}
+
+.blog-prose img {
+    max-width: 100%;
+    height: auto;
+    margin: 1rem 0;
+    border-radius: var(--radius);
+}
