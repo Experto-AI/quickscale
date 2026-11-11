@@ -18,6 +18,7 @@ djangorestframework = "^3.18.2"
 django-filter = "^26.1"
 sqlparse = ">=0.6.0"
 quickscale-core = {path = "../../quickscale_core", develop = true}
+quickscale-ui = {path = "../../quickscale_ui", develop = true}
 
 [tool.poetry.group.dev.dependencies]
 pytest-django = "^4.11.1"
