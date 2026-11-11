@@ -103,10 +103,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
-Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
+Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
-Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► ✓SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
-Next ready work: SA388 (Track 1); SA383 (a) (Track 2)
+Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► ✓SA384 (c) ─► SA379 (a) ─► SA382 (b) ─► (c) ─► SA384 (d) ─► (e) ─┘
+Next ready work: SA388 (Track 1); SA383 (a) (Track 2); SA379 (a), then SA382 (b) (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,19 +119,19 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA388 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
-| 2 | ✓SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
-| 3 | ✓SA382 (a) → ✓SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
+| 1 | SA388 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (c), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
+| 2 | ✓SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
+| 3 | ✓SA382 (a) → ✓SA384 (c) → SA379 (a) → SA382 (b) → (c) → SA384 (d) → (e) | SA382 (c), SA384 (d), (e) ← SA379 (b), SA380 (d) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); SA382 (b) is listings views/templates only; social and error pages extend `base.html`, so after SA380 (d) |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA388 | yes | yes | `quickscale-ui` lockstep distribution, generated dependency and adoption step | after review, serialized queue | — |
-| 2 | SA383 (a) | yes | yes | blog/listings 404/410/301; auth templates on partials | after review, serialized queue | — |
-| 3 | SA382 (b) | no: waits on SA379, SA380 | — | — | after review, serialized queue | SA379, SA380 |
+| 2 | SA383 (a) | yes | yes | auth templates on partials | after review, serialized queue | — |
+| 3 | SA379 (a) | yes | yes | kit failure-detection library; then SA382 (b) server-side htmx filters | after review, serialized queue | — |
 
-SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
+SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA379 (a) and SA382 (b) are library/server-side only and run on Track 3 while it waits. SA377 and SA378 (b) both edit `base.html` and settings, so they
 serialize; SA379 checks what they emit. SA380 (c) is module views only; (d) needs the new `base.html` for `qs_head`. Template-only module
 slices (SA381 (a), SA382 (a), SA383 (a), SA384 (a)–(c)) need only the merged partials, form renderer
 and `qs_head` library, like SA384 (a) and (b); SA379 lists their public URLs when it lands. Slices with
@@ -140,9 +140,9 @@ SA380 (d). SA381 → SA383 serializes only for capacity. SA385 consumes M2. Thes
 
 ### Ownership and merge coordination
 
-- Track 1 owns: closeouts (SA370, SA385); `quickscale_ui`, theme base templates, generated settings (SA376–SA379).
+- Track 1 owns: closeouts (SA370, SA385); `quickscale_ui`, theme base templates, generated settings (SA376–SA378, SA379 (b)).
 - Track 2 owns: SEO head, sitemaps, URL routing check (SA380); blog and auth templates (SA381, SA383).
-- Track 3 owns: listings, billing, CRM, forms and social templates (SA382, SA384).
+- Track 3 owns: listings, billing, CRM, forms and social templates (SA382, SA384); the SA379 (a) kit failure-detection library.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -204,7 +204,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   template, generator tests, `project_contract.yml`.
   **Acceptance:** (a) a test form and an allauth form render styled through the renderer; an unknown
   icon name raises. (b) fresh generate+boot; `{{ form }}` renders styled; an existing project gets a
-  manual adoption step that keeps its edits. **Dependencies:** (a) none; (b) SA370, SA388.
+  manual adoption step that keeps its edits. **Dependencies:** (a) none; (b) SA388.
   **Sizing:** user-owned file transition, isolated from CSP and htmx. why → design system step 4
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
@@ -230,12 +230,16 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   (a) against the kit test settings, in (b) on a fresh generated project.
   **Dependencies:** (a) after SA376 (a) on Track 1; (b) SA377. **Sizing:** settled rule text, one owner. why → design system step 4
 
-- [ ] **SA379 — Detect JS failures (P10). Tier 2-full; Track 1.**
-  **Scope:** global htmx error handler, JS-error and CSP-violation reporting (`report-to`), island
-  mount-failure state, `data-qs-ready`, and four Playwright checks: JS-off public URL list, JS-on
-  errors, CSP violations, asset URLs return 200; the URL list includes modules already moved. **Files:** `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`, CSP report
-  view, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/`, `ci.yml.j2`. **Acceptance:** each check fails on a seeded fault and passes on a
-  fresh project; release gate green (CI touched). **Dependencies:** SA378.
+- [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b) Track 1.**
+  **Scope:** (a) library only, no generated file: global htmx error handler, JS-error and
+  CSP-violation reporting (`report-to`) with its report view, island mount-failure state,
+  `data-qs-ready`, tested under `quickscale_ui/tests/settings.py`. (b) four Playwright checks: JS-off
+  public URL list, JS-on errors, CSP violations, asset URLs return 200; the URL list includes modules
+  already moved. **Files:** (a) `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`, CSP report
+  view, `quickscale_ui/tests/`. (b) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/`, `ci.yml.j2`. **Acceptance:** (a) each handler and
+  report path has a rejecting control under the kit test settings; (b) each check fails on a seeded
+  fault and passes on a fresh project; release gate green (CI touched). **Dependencies:** (a) SA378 (a),
+  and lands before SA377 (a) (shared kit JS); (b) SA379 (a), SA378 (b).
   **Sizing:** CI infrastructure, so release gate. why → design system step 4
 
 - [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
@@ -275,11 +279,14 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   **Scope:** step 7. (a) ✓ templates and static only: index and detail on partials, delete
   `listings.css`; plain GET filter form; detail JSON-LD payload rides SA380 (c), and the base
   head renders it in SA380 (d). (b) htmx filters with `hx-push-url`, gallery via Alpine and
-  `<dialog>`, public URLs in the SA379 list.
+  `<dialog>`, public URLs in the SA379 list. Split: (b) server side only: views return the results
+  fragment on htmx requests via `quickscale_ui.htmx`, filter form gets `hx-get`/`hx-push-url`; inert
+  without htmx. (c) gallery via Alpine and `<dialog>`, browser checks, public URLs in the SA379 list.
   **Files:** `quickscale_modules/listings/src/` templates, static; (b) also views; tests.
-  **Acceptance:** listings integration; no module CSS; (a) filter URLs work as plain GETs; (b) Back
-  after a pushed URL returns the full page; gallery passes axe and keyboard.
-  **Dependencies:** (a) none; (b) SA379, SA380 (c), SA380 (d). **Sizing:** history and gallery behavior need discovery. why → design system step 7
+  **Acceptance:** listings integration; no module CSS; (a) filter URLs work as plain GETs; (b) an htmx
+  request returns the fragment, a plain GET the full page (test client); (c) Back after a pushed URL
+  returns the full page; gallery passes axe and keyboard.
+  **Dependencies:** (a) none; (b) SA380 (c), SA378 (a); (c) SA379 (b), SA380 (d), SA377 (b). **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [ ] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
   **Scope:** step 8. (a) allauth templates on partials and the SA376 (a) form renderer; delete
@@ -301,7 +308,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 - [ ] **SA385 — Verify and document milestone M2. Tier 2-full; Track 1.**
   **Scope:** release gate, design-system plan status, CHANGELOG, roadmap. **Files:** CHANGELOG, this
   roadmap, `shared-design-system.md`. **Acceptance:** `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA383, SA384, SA388. why → milestone closeout
+  **Dependencies:** SA382, SA383, SA384, SA388. why → milestone closeout
 
 ### Track 2 — Module service and model behavior
 
