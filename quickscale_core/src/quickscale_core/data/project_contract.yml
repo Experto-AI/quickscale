@@ -1134,17 +1134,11 @@ steps:
           contains: "{% qs_header %}"
         - path: "{package}/settings/base.py"
           contains: 'FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"'
-        - path: "templates/social/link_tree.html"
-          contains: '{% qs_alert variant="info" %}'
-          optional: true
-        - path: "templates/social/embeds.html"
-          contains: '{% qs_alert variant="info" %}'
-          optional: true
     minimum: "0.90.0"
     title: "Adopt the kit base shell and the QuickScale form renderer"
     adoption_steps:
       - "Compare and manually adopt the current templates/base.html: the shell renders its header, main region, flash messages and footer through the `qs_ui` kit tags (`{% qs_header %}`, `{% qs_main %}`, `{% qs_messages %}`, `{% qs_footer %}`) instead of an inline `<style>` block and module-specific navigation. Keep the blocks `title`, `extra_css`, `content`, `extra_js` and the new `head_extra`, `header`, `nav`, `footer` and `scripts` hooks, put the project's own navigation in the `nav` block, and add any Social or Embeds links by hand: a module no longer contributes a header or nav entry. This supersedes the shell-class part of `sa367-kit-component-classes` and the shell module-setting reads in `sa373-module-qs-settings`."
-      - "Compare and manually adopt the current templates/social/link_tree.html and templates/social/embeds.html: the enabled page's JavaScript-disabled (`<noscript>`) notice renders the kit alert tag (`{% qs_alert variant=\"info\" %}`) instead of the retired shell alert classes, and the public pages no longer carry the shell's `.qs-shell-main` override. The disabled-module `qs-social-card` branch is unchanged, and a project that kept its own social pages only needs this where it keeps the generated notice. The `sa384d-social-server-rendered-pages` step supersedes this social-page guidance: the server-rendered pages carry no `<noscript>` notice."
+      - "The public social pages are owned by the `sa384d-social-server-rendered-pages` step: adopt them there. They are server-rendered, carry no `<noscript>` notice, and no longer override the shell's `.qs-shell-main`."
       - "Add `FORM_RENDERER = \"quickscale_ui.forms.QuickScaleFormRenderer\"` to `<package>/settings/base.py` so `{{ form }}`, `{{ field.as_field_group }}` and allauth's forms render on the kit field templates; the renderer ships with the `quickscale-ui` lockstep dependency added by `sa388-ui-kit-lockstep`."
       - "Rebuild the frontend (`pnpm build`) after the edits: the kit classes come from the managed `frontend/src/quickscaleUi.css` that `quickscale apply`/`update` renders, and no inline style block remains in the shell."
 
