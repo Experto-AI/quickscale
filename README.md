@@ -14,7 +14,8 @@ for marketplace verticals (real estate, jobs, events, products).
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `listings`.
 
 Dependencies: Django >= 6.0, Django REST Framework >= 3.18.2, django-filter >= 26.1,
-django-markdownx >= 4.0.11, and Pillow >= 13.0.0,<14.0.0.
+django-markdownx >= 4.0.11, Pillow >= 13.0.0,<14.0.0, and the lockstep
+`quickscale-ui` kit whose `qs_ui` tags render the pages.
 
 ## Configuration
 

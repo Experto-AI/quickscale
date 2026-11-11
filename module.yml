@@ -48,6 +48,7 @@ dependencies:
   - Pillow
   - sqlparse
   - quickscale-core
+  - quickscale-ui
 
 # Retired option keys are refused by name with the message declared here.
 retired_options:
