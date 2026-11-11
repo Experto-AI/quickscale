@@ -735,7 +735,7 @@ less shared.
 
 ### Decision log
 
-Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10, round 14 on 2026-11-10, round 15 on 2026-11-11. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
 round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
@@ -801,6 +801,12 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 13 | Performance: blocking asset rule and query cap; Web Vitals and TTFB start as warnings (P15) | Below, "Performance budgets" |
 | 13 | Caching: off by default; on needs the project setting and a per-view public marker; `max-age=300`, `stale-while-revalidate=86400` | Section 4, "Caching" |
 | 14 | Naming renames (step 0 packages, labels, folders) block no frontend step; module templates move under current names and the rename moves them in one mechanical pass. Kit versioning checks (`ui_contract`, kit stylesheet stamp) ship in M2 as SA389 | Section 5, "Migration"; [roadmap](../technical/roadmap.md) |
+| 15 | Steps 11–14 get coarse roadmap tickets now (SA390–SA393, M4), queued behind SA385 and filled out at M2 close | [roadmap](../technical/roadmap.md) |
+| 15 | No effort estimate for the release or SPA retirement; finish M2 and look | Section 6 |
+| 15 | Emails stay plain Django templates with inline CSS; no MJML | Section 6, "Not solved" |
+| 15 | Single language stays, but template strings written or moved from M2 on are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddleware` stays off (P17 unchanged) | Section 4, "Cross-cutting rules" |
+| 15 | Pip-installed module CSS: P2 stands; nothing is designed until a real pip module exists | Step 2 |
+| 15 | `headless`: DRF kept, theme switching refused permanently, parked until a real consumer (closes the round 7 ninja question) | [headless-theme.md](headless-theme.md) |
 
 Decisions not described elsewhere:
 
@@ -970,14 +976,12 @@ htmx rulebook in round 12, P11–P15 and cache lifetimes in round 13 (decision l
 
 **Later or elsewhere**
 
-- Effort estimate for the release and for SPA retirement: after the spike (step 1).
-- Emails: whether they need MJML. When to lift the single-language limit.
 - bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
-  partials as a project-level app (belongs in bap-web planning).
+  partials as a project-level app (belongs in bap-web planning; decided when bap-web migrates).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
   SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, SA388, 2026-11-10; steps 2–3 shipped as SA365 and SA367);
-  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 can now get IDs.
+  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 got IDs SA390–SA393 in round 15 (2026-11-11).
 
 ## 8. Module contract changes
 
