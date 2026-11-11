@@ -252,8 +252,8 @@ def test_module_stylesheets_use_shared_tokens(stylesheet: Path) -> None:
     [
         (
             "quickscale_modules/blog/src/quickscale_modules_blog/static/"
-            "quickscale_blog/css/blog.css",
-            (".blog-markdown-content ul", "list-style: disc", "list-style: decimal"),
+            "quickscale_blog/css/prose.css",
+            (".blog-prose ul", "list-style: disc", "list-style: decimal"),
         ),
     ],
 )

@@ -212,7 +212,7 @@ Context processors `project_settings` and `installed_modules` expose `settings` 
 
 ## Styling ownership
 
-There is one project-owned token source with two rendering systems. The project-owned design layer at `frontend/design/tokens.css` is the Tailwind 4 entry: it holds `oklch()` custom properties on `:root` and `.dark` (`--background`, `--primary`, `--border`, `--radius`, chart and sidebar ramps), maps them to utilities through `@theme inline`, and carries the class-based dark variant. The React entry `frontend/src/index.css` imports that file, the managed `frontend/src/quickscaleSources.css` `@source` list, and the managed `frontend/src/quickscaleUi.css` kit component classes (SA367); `@tailwindcss/vite` compiles them, so there is no `tailwind.config.js` or PostCSS config. The generated shell keeps its own `qs-shell-*` classes until the base-template migration, while migrated module surfaces — billing, CRM and listings — already render through the `qs_ui` partials. The layer also holds `fonts/` and `brand/` for project-owned webfonts and brand assets, and no upgrade or `quickscale apply` run overwrites it. The generated React host and `base.html` both load the entry (and so the same tokens) from Vite while DEBUG is enabled and load compiled `static/frontend/assets/index.css` otherwise. React consumes the properties through the generated utilities; shell CSS plus module styles consume them as `var(--token)` values. Dark mode remains class-based, with `base.html` restoring React's persisted light/dark class before either stylesheet loads. React primitives live in `src/components/ui/`; Django modules provide ordinary CSS components, and Tailwind scans project and embedded-module templates through the managed `@source` list so utilities written there are emitted.
+There is one project-owned token source with two rendering systems. The project-owned design layer at `frontend/design/tokens.css` is the Tailwind 4 entry: it holds `oklch()` custom properties on `:root` and `.dark` (`--background`, `--primary`, `--border`, `--radius`, chart and sidebar ramps), maps them to utilities through `@theme inline`, and carries the class-based dark variant. The React entry `frontend/src/index.css` imports that file, the managed `frontend/src/quickscaleSources.css` `@source` list, and the managed `frontend/src/quickscaleUi.css` kit component classes (SA367); `@tailwindcss/vite` compiles them, so there is no `tailwind.config.js` or PostCSS config. The generated shell keeps its own `qs-shell-*` classes until the base-template migration, while migrated module surfaces — billing, CRM, listings and the blog — already render through the `qs_ui` partials. The layer also holds `fonts/` and `brand/` for project-owned webfonts and brand assets, and no upgrade or `quickscale apply` run overwrites it. The generated React host and `base.html` both load the entry (and so the same tokens) from Vite while DEBUG is enabled and load compiled `static/frontend/assets/index.css` otherwise. React consumes the properties through the generated utilities; shell CSS plus module styles consume them as `var(--token)` values. Dark mode remains class-based, with `base.html` restoring React's persisted light/dark class before either stylesheet loads. React primitives live in `src/components/ui/`; Django modules provide ordinary CSS components, and Tailwind scans project and embedded-module templates through the managed `@source` list so utilities written there are emitted.
 
 Current server-rendered surfaces:
 
@@ -220,7 +220,7 @@ Current server-rendered surfaces:
 | --- | --- |
 | `auth` | Extends `base.html` through `quickscale_auth/base.html`, adds token-based `quickscale_auth/css/auth.css` via `{{ block.super }}` — **the reference pattern** |
 | `billing` | Extends `base.html` through `quickscale_billing/base.html`; all pricing, dashboard, checkout-return, and portal-return pages render through the `qs_ui` kit partials with Tailwind layout utilities and ship no module stylesheet |
-| `blog` | Extends `base.html` through `quickscale_blog/base.html`; content-only `quickscale_blog/css/blog.css`; children fill `{% block blog_content %}` |
+| `blog` | Extends `base.html` through `quickscale_blog/base.html`; the index, category, tag and detail pages render through the `qs_ui` kit partials with Tailwind layout utilities, and a content-only `quickscale_blog/css/prose.css` styles rendered Markdown |
 | `listings` | Extends `base.html` through `quickscale_listings/base.html`; the index and detail pages render through the `qs_ui` kit partials with Tailwind layout utilities and ship no module stylesheet |
 | `crm` | Extends `base.html` through `quickscale_crm/base.html`; the dashboard renders through the `qs_ui` kit partials with Tailwind layout utilities and ships no module stylesheet |
 | `orgs` | Extends `base.html` through `quickscale_orgs/base.html`; children fill `{% block orgs_content %}` |
@@ -234,8 +234,8 @@ Current server-rendered surfaces:
 footer, link colour — is defined once for those surfaces and never restated by them. Admin-owned
 backups pages follow the Django admin shell and the `admin/` template exception instead.
 
-The pattern, established by `auth` and still used by `blog` and the other module surfaces that
-still ship a stylesheet:
+The pattern, established by `auth` and still used by the module surfaces that style their pages
+with a module stylesheet:
 
 ```django
 {% extends "base.html" %}
@@ -259,13 +259,14 @@ still ship a stylesheet:
 `billing`, `crm` and `listings` are the migrated surfaces: their bases keep the same
 `{% block content %}` and `<module>_content` contracts but drop `extra_css` and the module
 wrapper, and their pages render through `qs_ui` tags inside a Tailwind layout container with no
-module stylesheet.
+module stylesheet. The blog's base does the same and keeps only a content-only prose stylesheet
+for rendered Markdown.
 
 Two constraints make this work:
 
 1. **The module base occupies `{% block content %}`, so child templates fill a module-specific block** (`auth_content`, `billing_content`, `blog_content`, `listings_content`, `crm_content`, `orgs_content`, `analytics_content`, `forms_content`) rather than `content`.
 2. **Only blocks that `base.html` already defines may be used** — `title`, `extra_css`, `content`, `extra_js`. `templates/base.html` is user-owned **category U3** ([generated_file_ownership.md](generated_file_ownership.md)) and is never rewritten by `quickscale update` ([user_manual.md](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)), so a module template that depends on a *new* block would silently render nothing on any already-generated project — Django ignores a child block the parent does not define. The generated-file ownership rules therefore require the existing block contract rather than a new frozen project-file dependency.
-3. **A stylesheet-based module base wraps the child block in a `<div class="<name>-content">`.** (A migrated kit base such as `billing`'s, `crm`'s or `listings`'s uses a Tailwind layout wrapper instead.) `base.html` applies a `*, *::before, *::after { margin: 0; padding: 0 }` reset, so module content written as plain semantic HTML (`<article>`, `<h1>`, `<p>`) has **no default spacing**. The wrapper gives the module stylesheet a scope to restore its own vertical rhythm without leaking rules into the shell or other modules. `auth` uses `.auth-container` / `.auth-main` for the same purpose.
+3. **A stylesheet-based module base wraps the child block in a `<div class="<name>-content">`.** (A migrated kit base — `billing`, `crm`, `listings` or the blog — uses a Tailwind layout wrapper instead.) `base.html` applies a `*, *::before, *::after { margin: 0; padding: 0 }` reset, so module content written as plain semantic HTML (`<article>`, `<h1>`, `<p>`) has **no default spacing**. The wrapper gives the module stylesheet a scope to restore its own vertical rhythm without leaking rules into the shell or other modules. `auth` uses `.auth-container` / `.auth-main` for the same purpose.
 
 A module stylesheet therefore contains **content styling only** and reads the project tokens instead of declaring colors or radii. If a rule would style the page shell, it belongs in `base.html`, not in the module. This is the split [user_manual.md](user_manual.md#what-quickscale-update-changes-and-what-stays-yours) already promises project owners: *change the look — colors, fonts, header — through the project token source and `base.html`, and leave each page's own styling to the module so updates keep delivering it.*
 

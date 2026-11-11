@@ -103,9 +103,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
-Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
+Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
 Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
-Next ready work: SA376 (b) (Track 1); SA381 (a), SA383 (a) (Track 2); SA384 (c) (Track 3)
+Next ready work: SA376 (b) (Track 1); SA383 (a) (Track 2); SA384 (c) (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,7 +119,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | `base.html.j2`, generated settings: SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
-| 2 | SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
+| 2 | ✓SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
 | 3 | ✓SA382 (a) → SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
 
 **Track states.**
@@ -127,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA376 (b) | yes | yes | base template, form renderer, generated settings | after review, serialized queue | — |
-| 2 | SA381 (a), then SA383 (a) | yes | yes | blog/listings 404/410/301; blog and auth templates on partials | after review, serialized queue | — |
+| 2 | SA383 (a) | yes | yes | blog/listings 404/410/301; auth templates on partials | after review, serialized queue | — |
 | 3 | SA384 (c) | yes | yes | forms templates on partials | after review, serialized queue | — |
 
 SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
@@ -250,9 +250,10 @@ Each step moves module templates onto kit partials, deletes the module CSS, adds
 to the SA379 JS-off list and assesses the module's vintage gate.
 
 - [ ] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
-  **Scope:** step 6. (a) templates on partials, delete `blog.css`, prose styles only, `BlogPosting`
-  JSON-LD through the `qs_head` library. (b) htmx pagination and tag filters; add the public URLs to
-  the SA379 JS-off list. **Files:** `quickscale_modules/blog/src/quickscale_modules_blog/`
+  **Scope:** step 6. (a) ✓ templates on partials, delete `blog.css`, prose styles only; `BlogPosting`
+  JSON-LD payload rides SA380 (c), and the base head renders it in SA380 (d). (b) htmx pagination
+  and tag filters; add the public URLs to the SA379 JS-off list.
+  **Files:** `quickscale_modules/blog/src/quickscale_modules_blog/`
   templates, static, views; tests. **Acceptance:** blog integration suite; no module CSS; (b) JS-off
   pages complete. **Dependencies:** (a) after SA380 (c) on Track 2; (b) SA379, SA380 (d).
   **Sizing:** one module, set pattern.

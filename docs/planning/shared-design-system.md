@@ -67,6 +67,9 @@ library (SPA) mode, `tailwindcss` 4.3 through `@tailwindcss/vite`, Vite 8. Pytho
 
 ## 3. Current state
 
+> **Baseline note:** this inventory records the pre-M2 state that justified the plan; the
+> option-1 design system steps have since replaced the duplicated CSS and markup it lists.
+
 What is already shared:
 
 - `themes/showcase_react/templates/base.html.j2:24-26` loads the SPA's compiled `index.css`, so

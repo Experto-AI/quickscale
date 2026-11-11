@@ -54,6 +54,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     partials and kit classes instead of a module stylesheet, so
     `quickscale_listings/css/listings.css` is no longer shipped; filters submit as plain GET
     requests.
+  - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
+    `qs_ui` partials and kit classes instead of a module stylesheet, so
+    `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling
+    through a content-only `quickscale_blog/css/prose.css`.
   - **Django forms render on the kit classes.** Setting
     `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;

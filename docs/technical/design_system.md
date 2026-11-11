@@ -44,7 +44,8 @@ library `qs_ui` and tags `qs_<component>`, per
   theme file `frontend/src/quickscaleUi.css`, rendered by `quickscale apply`/`update` under the
   managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)) and
   imported by the theme entry; the generated shell keeps its own classes until the base-template
-  migration, while module templates moved in design-system step 10 (billing, CRM and listings) already use them.
+  migration, while module templates moved onto the kit (billing, CRM, listings and the blog)
+  already use them.
 - ✅ Layout partials (header, footer, main) style themselves with their own component classes
   (`.qs-header`, …), like every other kit partial.
 - ❌ HSL-triplet or hex values in `design/tokens.css`; a hand edit to the managed kit stylesheet.
@@ -93,7 +94,7 @@ library `qs_ui` and tags `qs_<component>`, per
   variant.
 - ❌ django-cotton, django-components, Jinja2 macros, or a registry API for extending pages.
 - ✅ Tailwind utilities MAY be used in templates for layout and spacing.
-- ✅ A module stylesheet carries content styling only (for example prose inside a blog post).
+- ✅ A module stylesheet carries content styling only (for example the blog's rendered-Markdown prose).
 - ❌ A component class name (`.qs-btn`, `.qs-card`, …) or a third-party kit class written directly in a
   module template.
 - ❌ A module stylesheet that styles buttons, cards, forms, alerts, navigation, or page chrome.
