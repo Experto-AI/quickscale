@@ -42,6 +42,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the kit classes, with Radix state attributes and WAI-ARIA keyboard behavior;
     `QS_UI_EXTRA_VARIANTS` adds project-declared variants that a sync test checks against the
     stylesheets.
+  - **The UI kit's template tags live in private modules.** The `qs_ui` library keeps its name and
+    every tag, filter and signature while the implementation is split so each source file stays
+    under the quality gate's large-file limit.
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.
