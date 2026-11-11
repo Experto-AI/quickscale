@@ -104,9 +104,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
-Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
+Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► ✓SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
 Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► ✓SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
-Next ready work: SA388 (Track 1); SA383 (a) (Track 2)
+Next ready work: SA388 (Track 1)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,7 +120,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA388 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
-| 2 | ✓SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
+| 2 | ✓SA381 (a) → ✓SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
 | 3 | ✓SA382 (a) → ✓SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
 
 **Track states.**
@@ -128,7 +128,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA388 | yes | yes | `quickscale-ui` lockstep distribution, generated dependency and adoption step | after review, serialized queue | — |
-| 2 | SA383 (a) | yes | yes | blog/listings 404/410/301; auth templates on partials | after review, serialized queue | — |
+| 2 | SA380 (d) | no: waits on SA376 (b) | — | — | after review, serialized queue | SA376 (b) |
 | 3 | SA382 (b) | no: waits on SA379, SA380 | — | — | after review, serialized queue | SA379, SA380 |
 
 SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
@@ -282,7 +282,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   **Dependencies:** (a) none; (b) SA379, SA380 (c), SA380 (d). **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [ ] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
-  **Scope:** step 8. (a) allauth templates on partials and the SA376 (a) form renderer; delete
+  **Scope:** step 8. (a) ✓ allauth templates on partials and the SA376 (a) form renderer; delete
   `auth.css`. (b) login, signup, reset, verify and MFA browser flows JS-off and JS-on on a generated
   project. **Files:** `quickscale_modules/auth/src/quickscale_modules_auth/templates/`, static; tests.
   **Acceptance:** (a) auth integration; every flow renders through the kit; no module CSS. (b) flows

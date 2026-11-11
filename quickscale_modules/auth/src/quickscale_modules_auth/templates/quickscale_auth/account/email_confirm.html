@@ -1,0 +1,38 @@
+{% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
+{% block title %}Confirm Email Address - QuickScale{% endblock %}
+
+{% block auth_content %}
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Confirm Email Address</h1>
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        {% if confirmation %}
+            {% if can_confirm %}
+                <p class="text-sm text-muted-foreground">
+                    Please confirm that
+                    <a class="underline underline-offset-4" href="mailto:{{ confirmation.email_address.email }}">{{ confirmation.email_address.email }}</a>
+                    is an email address for {{ confirmation.email_address.user.get_display_name }}.
+                </p>
+                <form method="post" action="{% url 'account_confirm_email' confirmation.key %}" class="mt-6">
+                    {% csrf_token %}
+                    {{ redirect_field }}
+                    {% qs_button type="submit" %}Confirm{% endqs_button %}
+                </form>
+            {% else %}
+                {% qs_alert variant="warning" %}
+                    Unable to confirm {{ confirmation.email_address.email }} because it is already confirmed by a different account.
+                {% endqs_alert %}
+            {% endif %}
+        {% else %}
+            <p class="text-sm text-muted-foreground">
+                This email confirmation link expired or is invalid.
+            </p>
+            {% url 'account_email' as email_url %}
+            {% qs_button href=email_url %}Request a new confirmation email{% endqs_button %}
+        {% endif %}
+    {% endqs_card_content %}
+{% endqs_card %}
+{% endblock %}

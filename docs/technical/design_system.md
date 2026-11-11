@@ -44,7 +44,7 @@ library `qs_ui` and tags `qs_<component>`, per
   theme file `frontend/src/quickscaleUi.css`, rendered by `quickscale apply`/`update` under the
   managed-file hash guard ([generated_file_ownership.md](generated_file_ownership.md)) and
   imported by the theme entry; the generated shell keeps its own classes until the base-template
-  migration, while module templates moved onto the kit (billing, CRM, listings, forms and the
+  migration, while module templates moved onto the kit (billing, CRM, listings, forms, auth and the
   blog) already use them.
 - ✅ Layout partials (header, footer, main) style themselves with their own component classes
   (`.qs-header`, …), like every other kit partial.

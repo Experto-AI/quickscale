@@ -32,7 +32,7 @@ Source: `docs/technical/module_conventions.md` rules 1, 25, and 33. Enforcement:
 | Management commands | `quickscale_<module>_<verb>` | `quickscale_backups_create` |
 | Constraints | `quickscale_<module>_<model>_<purpose>` | uniqueness ends in `_unique` |
 | Indexes | `qs_<module>_<model>_<field>_idx` | `qs_blog_post_slug_idx` (Django's 30-character limit) |
-| Static files | `static/quickscale_<module>/` | `static/quickscale_auth/css/` |
+| Static files | `static/quickscale_<module>/` | `static/quickscale_auth/js/` |
 | Third-party names | keep their own name, as listed exceptions | `ACCOUNT_*`, `AWS_*`, `MEDIA_URL` |
 
 Rule 33 also covers cache keys, session keys, reverse accessors, analytics events, throttle scopes, removal-obligation names, database functions, and advisory-lock keys. Rule 6 forbids aliases: a rename lands in one release, with no fallback read.
