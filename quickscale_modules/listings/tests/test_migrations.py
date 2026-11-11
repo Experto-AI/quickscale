@@ -21,7 +21,7 @@ pytestmark = [
 ]
 
 APP_LABEL = "quickscale_listings"
-MIG_LEAF = (APP_LABEL, "0002_alter_listing_featured_image")
+MIG_LEAF = (APP_LABEL, "0003_listing_slug_history")
 
 
 def _shipped_models() -> list[type[Model]]:
@@ -33,13 +33,17 @@ def _shipped_models() -> list[type[Model]]:
     ]
 
 
-def test_module_ships_the_frozen_initial_and_the_owner_migration() -> None:
-    """The chain keeps the frozen ``0001_initial`` and appends one migration."""
+def test_module_ships_the_frozen_initial_and_appended_migrations() -> None:
+    """The chain keeps the frozen ``0001_initial`` and appends later migrations."""
     loader = MigrationLoader(connection=connection, ignore_no_migrations=True)
     names = sorted(
         name for (app_label, name) in loader.disk_migrations if app_label == APP_LABEL
     )
-    assert names == ["0001_initial", MIG_LEAF[1]]
+    assert names == [
+        "0001_initial",
+        "0002_alter_listing_featured_image",
+        MIG_LEAF[1],
+    ]
 
 
 def test_latest_migration_reproduces_the_current_models() -> None:

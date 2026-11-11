@@ -8,8 +8,9 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.db import IntegrityError
-from django.http import HttpRequest
-from django.shortcuts import get_object_or_404
+from django.db.models import Q
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseGone
+from django.shortcuts import get_object_or_404, redirect
 from django.utils.html import escape
 from django.views.generic import DetailView, ListView
 from markdownx.utils import markdownify
@@ -331,6 +332,49 @@ class PostDetailView(BlogPublicReadMixin, DetailView):
             .select_related("author", "category")
             .prefetch_related("tags")
         )
+
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        """Serve the post, or the 410/301 answer a hidden or renamed slug earns."""
+        slug = str(self.kwargs[self.slug_url_kwarg])
+        post = self.get_queryset().filter(slug=slug).first()
+        if post is not None:
+            self.object = post
+            context = self.get_context_data(object=post)
+            return self.render_to_response(context)
+
+        response = self._hidden_or_renamed_response(slug)
+        if response is not None:
+            return response
+        raise Http404("No post matches the given query.")
+
+    def _hidden_or_renamed_response(self, slug: str) -> HttpResponse | None:
+        """Return 410 for hidden content and 301 for a renamed slug, else ``None``."""
+        hidden = (
+            Post.objects.filter(slug=slug)
+            .only("pk", "ever_published", "published_at")
+            .first()
+        )
+        if hidden is not None:
+            was_published = hidden.ever_published or hidden.published_at is not None
+            return HttpResponseGone() if was_published else None
+
+        renamed = Post.objects.filter(slug_history__contains=[slug])
+        published = (
+            renamed.filter(status=Post.Status.PUBLISHED)
+            .only("pk", "slug")
+            .order_by("-updated_at", "-pk")
+            .first()
+        )
+        if published is not None:
+            return redirect(published.get_absolute_url(), permanent=True)
+        withdrawn = (
+            renamed.filter(Q(ever_published=True) | Q(published_at__isnull=False))
+            .only("pk")
+            .first()
+        )
+        if withdrawn is not None:
+            return HttpResponseGone()
+        return None
 
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
         """Add rendered markdown content and the post SEO context."""

@@ -139,6 +139,238 @@ class TestPostDetailView:
             )
         assert response.status_code == 404
 
+    def test_post_detail_previously_published_draft_returns_410(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A post published once and withdrawn returns 410 Gone."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Withdrawn Post",
+                author=author_user,
+                content="Withdrawn content",
+                status="published",
+                organization=system_org,
+            )
+            post.status = "draft"
+            post.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_renamed_slug_redirects_permanently(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """Every previous slug of a published post permanently redirects."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Renamed Post",
+                author=author_user,
+                content="Renamed content",
+                slug="first-slug",
+                status="published",
+                organization=system_org,
+            )
+            post.slug = "second-slug"
+            post.save()
+            post.slug = "third-slug"
+            post.save()
+
+        with blog_org_scope(None):
+            for old_slug in ("first-slug", "second-slug"):
+                response = client.get(
+                    reverse("quickscale_blog:post_detail", args=[old_slug])
+                )
+                assert response.status_code == 301
+                assert response["Location"] == post.get_absolute_url()
+
+    def test_post_detail_renamed_slug_of_hidden_post_returns_410(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """An old slug of a withdrawn post returns 410, never a redirect."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Hidden Renamed Post",
+                author=author_user,
+                content="Hidden content",
+                slug="hidden-old-slug",
+                status="published",
+                organization=system_org,
+            )
+            post.slug = "hidden-new-slug"
+            post.save()
+            post.status = "draft"
+            post.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["hidden-old-slug"])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_current_slug_wins_over_an_older_alias(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A new post at an old slug serves its own page instead of a redirect."""
+        with blog_org_scope(system_org):
+            first = Post.objects.create(
+                title="First Renamed Post",
+                author=author_user,
+                content="First content",
+                slug="shared-slug",
+                status="published",
+                organization=system_org,
+            )
+            first.slug = "first-renamed-slug"
+            first.save()
+            Post.objects.create(
+                title="Second Post",
+                author=author_user,
+                content="Second content",
+                slug="shared-slug",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["shared-slug"])
+            )
+
+        assert response.status_code == 200
+        assert "Second Post" in response.content.decode()
+
+    def test_post_detail_partial_publish_keeps_the_410_after_timestamp_clear(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A partial publish and a cleared timestamp still identify a withdrawn post."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Partially Published Post",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=system_org,
+            )
+            post.status = "published"
+            post.save(update_fields=["status"])
+            post.refresh_from_db()
+            assert post.published_at is not None
+            assert post.ever_published is True
+
+            post.status = "draft"
+            post.save(update_fields=["status"])
+            post.published_at = None
+            post.save(update_fields=["published_at"])
+            post.refresh_from_db()
+            assert post.published_at is None
+            assert post.ever_published is True
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_pre_marker_published_row_returns_410(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A row written before ever_published existed stays 410-eligible."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Pre-Marker Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            # Simulate an upgraded row: the column exists, the row predates it,
+            # and only the retained publication timestamp identifies it.
+            Post.objects.filter(pk=post.pk).update(
+                ever_published=False,
+                status="draft",
+            )
+            post.refresh_from_db()
+            assert post.ever_published is False
+            assert post.published_at is not None
+
+            # The first post-upgrade save clears the timestamp; the persisted
+            # value must still set the marker.
+            post.published_at = None
+            post.save(update_fields=["published_at"])
+            post.refresh_from_db()
+            assert post.published_at is None
+            assert post.ever_published is True
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_published_alias_wins_over_a_draft_reuse(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A never-published draft history must not mask a published alias."""
+        with blog_org_scope(system_org):
+            published = Post.objects.create(
+                title="Published Alias Post",
+                author=author_user,
+                content="Content",
+                slug="reused-alias",
+                status="published",
+                organization=system_org,
+            )
+            published.slug = "published-current-slug"
+            published.save()
+            draft = Post.objects.create(
+                title="Draft Alias Post",
+                author=author_user,
+                content="Content",
+                slug="reused-alias",
+                status="draft",
+                organization=system_org,
+            )
+            draft.slug = "draft-current-slug"
+            draft.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["reused-alias"])
+            )
+
+        assert response.status_code == 301
+        assert response["Location"] == published.get_absolute_url()
+
+    def test_post_detail_renamed_slug_is_org_scoped(
+        self, client, org_a, org_a_admin, blog_org_scope
+    ):
+        """An anonymous reader cannot follow another organization's alias."""
+        with blog_org_scope(org_a):
+            post = Post.objects.create(
+                title="Org A Renamed Post",
+                author=org_a_admin,
+                content="Org A content",
+                slug="org-a-old-slug",
+                status="published",
+                organization=org_a,
+            )
+            post.slug = "org-a-new-slug"
+            post.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["org-a-old-slug"])
+            )
+
+        assert response.status_code == 404
+
     def test_post_detail_styling_hooks_present_when_rendered(
         self, client, author_user, system_org, blog_org_scope
     ):

@@ -59,6 +59,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     (title, description, canonical URL, Open Graph fields and optional JSON-LD) that
     `{% qs_head %}` renders; filtered and page-2+ lists are `noindex` with a canonical to the
     unfiltered page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
+  - **Unpublished content returns real HTTP statuses.** A blog post or listing that was never
+    published returns 404, a previously published one returns 410 Gone, and a renamed slug
+    permanently redirects to the object's current URL.
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.

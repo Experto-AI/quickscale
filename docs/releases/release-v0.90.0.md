@@ -222,3 +222,10 @@ environment variable from the per-environment list in the Railway guide.
 14. Update automation that invokes `quickscale_billing_reconcile_checkouts`: a provider lookup
     failure or malformed response exits nonzero after the retained progress and summary, while a
     live or pending reservation and a successful dry run remain successful outcomes.
+15. If a project app subclasses `AbstractListing` (for example a `PropertyListing`), generate and
+    apply an additive migration for its concrete model after updating the embedded listings
+    module. The inherited `slug_history` and `ever_published` fields add columns to that table,
+    and the module's migration covers only its own `Listing` model; serving the updated views
+    against an unmigrated project table fails with an undefined column. Existing rows need no
+    data backfill: a non-null `published_at` is still treated as published, and the first save
+    after the upgrade also sets `ever_published`.
