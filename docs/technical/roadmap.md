@@ -105,8 +105,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
-Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
-Next ready work: SA388 (Track 1); SA381 (a), SA383 (a) (Track 2); SA384 (c) (Track 3)
+Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► ✓SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
+Next ready work: SA388 (Track 1); SA381 (a), SA383 (a) (Track 2)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -121,7 +121,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA388 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
 | 2 | SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
-| 3 | ✓SA382 (a) → SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
+| 3 | ✓SA382 (a) → ✓SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
 
 **Track states.**
 
@@ -129,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA388 | yes | yes | `quickscale-ui` lockstep distribution, generated dependency and adoption step | after review, serialized queue | — |
 | 2 | SA381 (a), then SA383 (a) | yes | yes | blog/listings 404/410/301; blog and auth templates on partials | after review, serialized queue | — |
-| 3 | SA384 (c) | yes | yes | forms templates on partials | after review, serialized queue | — |
+| 3 | SA382 (b) | no: waits on SA379, SA380 | — | — | after review, serialized queue | SA379, SA380 |
 
 SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA377 and SA378 (b) both edit `base.html` and settings, so they
 serialize; SA379 checks what they emit. SA380 (c) is module views only; (d) needs the new `base.html` for `qs_head`. Template-only module
@@ -290,7 +290,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
 
 - [ ] **SA384 — Move the remaining module templates. Tier 2-full; Track 3.**
   **Scope:** step 10. (a) ✓ billing pricing, dashboard and checkout results; delete `billing.css`.
-  (b) ✓ CRM templates; delete `crm.css`. (c) forms `form_page.html` on partials and the form renderer.
+  (b) ✓ CRM templates; delete `crm.css`. (c) ✓ forms `form_page.html` on partials and the form renderer.
   (d) social link tree and embeds rendered in templates instead of a React surface. (e) error pages.
   **Files:** per slice, the module's templates/static/tests; (d) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/social/`.
   **Acceptance:** each module's integration suite; no module CSS left; error pages render with the

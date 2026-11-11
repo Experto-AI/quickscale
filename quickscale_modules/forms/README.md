@@ -143,8 +143,10 @@ quickscale apply
 ```
 
 A manual installation adds `rest_framework`, `django_filters`, `quickscale_modules_analytics`
-and `quickscale_modules_notifications` (forms requires both), and `quickscale_modules_forms` to
-`INSTALLED_APPS`, defines their declared settings (including `QS_FORMS_*`,
+and `quickscale_modules_notifications` (forms requires both), `quickscale_ui` (the lockstep
+`quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the public form
+page renders through), and `quickscale_modules_forms` to `INSTALLED_APPS`, defines their declared
+settings (including `QS_FORMS_*`,
 `QS_ANALYTICS_*`, and `QS_NOTIFICATIONS_*`), mounts the module's
 URLs, composes `REST_FRAMEWORK` through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler and core's
