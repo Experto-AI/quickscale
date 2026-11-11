@@ -529,7 +529,7 @@ poetry lock --no-update && poetry install
 
 A package's runtime dependency goes in that package's `pyproject.toml`; the root
 `pyproject.toml` resolves everything into one `poetry.lock`
-([decisions.md § Package Structure](decisions.md#package-structure)).
+([repository_layout.md § Package Structure](repository_layout.md#package-structure)).
 
 ### Local wheelhouse resolution
 

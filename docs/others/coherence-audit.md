@@ -48,7 +48,7 @@ Source module discovery admits all twelve names; no placeholder or retired direc
 | Release gates, global station IDs | Registry → local/hosted/publish projections | All 25 rows, policy implication and consumers read |
 | Adopted steps and managed-region keys | Contract declaration → loader/checks → state/status, `path::title` hashes | 75 IDs, five ownership classes; no duplicate step ID observed; actual adoption unrun |
 
-Settings/route/event renames are consumer changes. Rule 6 rejects retired names rather than retaining arbitrary aliases; migration/release sequencing must follow the recorded rule. Naming variety alone was never called a collision. `QUICKSCALE_BACKUP_DATABASE_URL` versus the backups family, and `QS_` versus `QUICKSCALE_`, remain questions from an explicitly undecided naming draft, not findings.
+Settings/route/event renames are consumer changes. Rule 6 rejects retired names rather than retaining arbitrary aliases; migration/release sequencing follows the decided naming plan. Naming variety alone was never called a collision. The naming questions are settled: every QuickScale-defined variable uses `QS_`; the retired `QUICKSCALE_*` environment names are no longer read; retired module settings and the retired `QUICKSCALE_BACKUP_DATABASE_URL`/`QS_BACKUP_DATABASE_URL` spellings are refused; and the package/label slices remain unscheduled, so the conformance check accepts both package spellings until they land.
 
 Reference members: CRM/forms illustrate paged collections and tenant tests; billing/notifications illustrate vendor/webhook boundaries; backups/orgs illustrate operator commands; blog/listings illustrate public-read context and tenant extension bases. The extension guide sends authors to architecture and convention rules. References were compared to decisions rather than used as majority law. The 12-month history exists, but bulk/subtree sweeps were not sufficiently normalized for a reliable churn ranking; no quantitative churn ranking is used.
 
@@ -202,7 +202,7 @@ items:
     last_verified: "2026-11-06"
     regressed: true
     reopening_basis: "prior closure missed orgs; no new source regression asserted"
-    resolution: "OrgApiListCreateView returns a bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE with a deterministic order and an empty past-end page; the generated useOrgs hook follows pages and both consumers read the array. The module-convention detector now discovers collection routes before validating declarations and closes gap 37."
+    resolution: "OrgApiListCreateView returns a bare page sized by QS_ORGS_ORGANIZATIONS_PER_PAGE with a deterministic order and an empty past-end page; the generated useOrgs hook follows pages and both consumers read the array. The module-convention detector now discovers collection routes before validating declarations and closes gap 37."
   - id: saas-workspace-selection-policy
     kind: rule-violation
     status: resolved
@@ -875,7 +875,7 @@ All 25 partition 20+1+1+2+1. **Already consistent:** generated projections follo
 | present mandatory manifest and no-fallback admission rule | architecture guide / 1 | `module_architecture.md:192,206,353-358` |
 | manifest/adapter required, no fallback | extension checklist / 1 | `module-extension.md:540-546`, linked architecture rule owner at :409 |
 
-**Already consistent:** required outlines, indexed naming draft, generic loader admission, and the architecture guide's mandatory manifest rule. **Resolved:** `module-manifest-absence-guidance` (SA358). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run. Historical navigation repair stays source-observed; the index guard is now implemented and its focused suite passes, while the historical item's verification is unchanged. No team decision is changed by this audit.
+**Already consistent:** required outlines, indexed naming plan, generic loader admission, and the architecture guide's mandatory manifest rule. **Resolved:** `module-manifest-absence-guidance` (SA358). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run. Historical navigation repair stays source-observed; the index guard is now implemented and its focused suite passes, while the historical item's verification is unchanged. No team decision is changed by this audit.
 
 **Probe (historical) — add a peer / inspect an incomplete embed:** before SA358, an author following the checklist reached an authoritative page promising all-immutable behavior without a manifest, while the supported loader always errors for a present directory missing its manifest. The corrected guide and the named admission-contract review now hold the four cases; an absent directory with non-strict inspection and a historical manifest lacking a vintage ID remain explicitly different contexts.
 
@@ -985,7 +985,7 @@ Denominator 75 IDs, 138 nested adoption instructions; no extrapolation from inde
 
 **ID / kind / status:** `http-api-shape` · rule-violation · resolved (2026-11-06) · `regressed: true`. Stable historical ID, first seen 2026-09-26; `regressed` records the missed-member closure, not a claim a new commit caused the behavior. **Population/context:** twelve first-class JSON collections; Table H.1.
 
-**Current state — resolved.** `OrgApiListCreateView` returns one bare page sized by `QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE`, ordered by organization name then id, and answers `[]` past the end. The generated `useOrgs` hook follows pages until the empty page, and `OrgListPage`/`OrgSwitcher` read the bare array, so no organization is silently dropped. The manifest no longer declares the envelope type; a user-owned page that imported `OrgListResponse` adopts `OrgSummary[]` through the project-contract step and release note.
+**Current state — resolved.** `OrgApiListCreateView` returns one bare page sized by `QS_ORGS_ORGANIZATIONS_PER_PAGE`, ordered by organization name then id, and answers `[]` past the end. The generated `useOrgs` hook follows pages until the empty page, and `OrgListPage`/`OrgSwitcher` read the bare array, so no organization is silently dropped. The manifest no longer declares the envelope type; a user-owned page that imported `OrgListResponse` adopts `OrgSummary[]` through the project-contract step and release note.
 
 **Declared/recommended rule (existing):** Every first-class resource collection GET uses a module paginator subclassing core's `PlainListPagination`, naming its manifest-owned page-size setting: bare page arrays and empty results beyond the end. Detail/composite/schema documents are outside this collection role; embedded arrays alone do not classify an endpoint.
 
@@ -1065,7 +1065,7 @@ Controls reach `.github/workflows/ci.yml:541-567` through `make check-module-con
 - Abstract model index naming and frozen migration helper copies have explicit extension/history exceptions. New migrations should follow current shared helpers without editing frozen applied files.
 - Core/CLI's listed vocabulary exceptions remain accepted under `core-cli-module-knowledge`, original decision 2026-10-13 and current rule 37. Thirteenth module/new module-named apply step remains the review trigger; neither fired in this population.
 - Module English-only policy, root-only module mypy configuration, stricter backups typing, recorded narrower Ruff selection, and different release paths for different artifact classes are settled variations.
-- Naming-conventions planning is explicitly undecided. No majority or recent reference member is used to settle its prefix questions.
+- Naming conventions are decided (2026-11-07): product names use `qs`, every QuickScale-defined variable uses `QS_`, and the package/label rename slices remain unscheduled; the conformance check accepts both package spellings until those slices land. The former undecided-draft questions are settled, not carried.
 
 ## 9. Hand-offs
 
@@ -1101,7 +1101,7 @@ No new aspect letter: all findings fit A–V. New populations make CLI terminal 
 | cli-inert-mypy-override | Root mypy ignores the CLI-local override; module-only prohibition does not govern CLI. No concrete cost established |
 | SeamModule.app_label / auth account-template nesting | Context/exemption evidence, no demonstrated independent cost; external consumers/full template workflow not closed |
 | leaf tenant-admin organization reassignment | Existing operator/leaf context can justify variation; project-owned child references change applicability and need a new review |
-| naming-prefix-boundary / runtime-env-names / backup-database-url-near-collision | No settled draft rule or supported namespace collision demonstrated; do not infer a collision from similar spelling |
+| naming-prefix-boundary / runtime-env-names / backup-database-url-near-collision | Settled 2026-11-07: every QuickScale-defined variable uses `QS_`, `QUICKSCALE_*` is retired, and the retired backup URL spelling is refused; package/label slices remain unscheduled. No namespace collision is inferred from similar spelling |
 | runtime dependency set equality | One detector checks declared→runtime names; inverse guard coverage not fully traced. Search other gates/consumers and model a missing manifest dependency before claiming an unguarded rule |
 | analytics initialization recovery | Same-settings initialization failure caches disabled client. Intended process-lifetime recovery promise unknown; standalone question, not sibling drift |
 | command transaction placement | Storage read-scope helper opens atomic in a command module; literal rule wording is broad, but distinct purpose and no concrete additional cost prevented a fresh item. Clarify applicability during rule review; prior off/atomic ID remains unverified |
@@ -1188,6 +1188,8 @@ The archived report's voice/ordering and stable IDs are retained in this structu
 New item/lead promotions this run: `deploy-cancellation-exit-code` (prior standalone lead); `command-failure-exit-contract`, `publish-context-conformance`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance`, `saas-organization-creation-cardinality`. No new item was marked accepted or resolved during the 2026-11-04 audit run; the 2026-11-06 resolutions of `deploy-cancellation-exit-code`, `publish-context-conformance`, `command-failure-exit-contract`, `saas-organization-creation-cardinality`, `saas-workspace-selection-policy`, `module-manifest-absence-guidance` and `http-api-shape` are recorded in §12.
 
 **2026-11-06 — gaps 32 and 34:** closed with the discovered command-tree prompt scan and the tracked-doc index check; the focused CLI and documentation suites pass, with rejecting orphan/unreviewed-prompt fixtures and accepting manifest-default, operator-command, release-archive and agent-include controls.
+
+**2026-11-11 — v0.90 release reconciliation:** the decided ENV rules replace the undecided-draft prose in §1 and §8, the current org collection resolution names `QS_ORGS_ORGANIZATIONS_PER_PAGE`, and the retired `QUICKSCALE_BACKUP_DATABASE_URL` spelling is recorded as refused. No item or gap status changed; original `last_verified` values are retained.
 
 ### Retained historical reconciliation (verbatim archival context)
 

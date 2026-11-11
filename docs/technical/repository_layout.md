@@ -44,6 +44,21 @@ Notes:
 - `quickscale_modules/` is the first-party module workspace used by maintainers.
 - Package-local READMEs describe local responsibilities, but root docs remain authoritative.
 
+<a id="package-structure"></a>
+## Package Structure
+
+Individual `quickscale_modules/*` packages are never installed or resolved outside the monorepo;
+they run wired together by `quickscale plan`/`quickscale apply`.
+
+- ✅ The root `pyproject.toml` is the single dependency-resolution source: every module is a
+  `path = "...", develop = true` dependency resolved into one `poetry.lock`
+- ✅ `quickscale_modules/` is a PEP 420 namespace (no `__init__.py` at the namespace root;
+  CI fails the build if one exists); `quickscale_core` is a regular package
+- ✅ `src/` layout, tests in a parallel `tests/` directory; no nested package names
+- ❌ Per-module `poetry.lock` files, sibling-module version-range dependencies, or any other
+  standalone-install machinery for a module package
+- ❌ Treating a package `README.md` as authoritative over root docs or decisions.md
+
 ## Optional Extraction / Personal Monorepo Pattern
 
 Advanced users may keep a personal QuickScale-flavored monorepo for extracted reusable code. This is a workflow pattern, not generated output.
