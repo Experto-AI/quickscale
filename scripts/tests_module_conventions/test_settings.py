@@ -35,7 +35,7 @@ def _credential_module() -> Module:
         "api_key_env_var",
         {
             "type": "string",
-            "default": "QUICKSCALE_DEMO_API_KEY",
+            "default": "QS_DEMO_API_KEY",
             "django_setting": "QUICKSCALE_DEMO_API_KEY_ENV_VAR",
             "description": "Environment variable name holding the demo API key.",
             "validation": {"pattern": "^(?:[A-Z][A-Z0-9_]*)?$"},
@@ -365,9 +365,19 @@ def test_env_var_default_vendor_vocabulary_controls() -> None:
         },
     )
     assert _violations(checker.rule_1_settings_names, listed_vendor) == []
-    # The shipped default carries the module stem; an operator still supplies
-    # their own value at apply time, which this manifest-level clause never bans.
+    # The shipped default carries the target module stem; an operator still
+    # supplies their own value at apply time, which this manifest-level clause
+    # never bans.
     operator_stem = _with_option(
+        module,
+        "api_key_env_var",
+        {
+            **module.manifest["config"]["mutable"]["api_key_env_var"],  # type: ignore[index]
+            "default": "QS_DEMO_OPERATOR_KEY",
+        },
+    )
+    assert _violations(checker.rule_1_settings_names, operator_stem) == []
+    retired_stem = _with_option(
         module,
         "api_key_env_var",
         {
@@ -375,7 +385,11 @@ def test_env_var_default_vendor_vocabulary_controls() -> None:
             "default": "QUICKSCALE_DEMO_OPERATOR_KEY",
         },
     )
-    assert _violations(checker.rule_1_settings_names, operator_stem) == []
+    assert any(
+        "default QUICKSCALE_DEMO_OPERATOR_KEY uses the retired QUICKSCALE_ prefix; "
+        "use QS_DEMO_OPERATOR_KEY" in violation
+        for violation in _violations(checker.rule_1_settings_names, retired_stem)
+    )
 
 
 def test_quickscale_credential_default_exception_controls() -> None:
@@ -385,18 +399,18 @@ def test_quickscale_credential_default_exception_controls() -> None:
         "webhook_secret_env_var",
         {
             "type": "string",
-            "default": "QUICKSCALE_OTHER_WEBHOOK_SECRET",
+            "default": "QS_OTHER_WEBHOOK_SECRET",
             "django_setting": "QUICKSCALE_DEMO_WEBHOOK_SECRET_ENV_VAR",
             "description": "Environment variable name holding the demo webhook secret.",
             "validation": {"pattern": "^(?:[A-Z][A-Z0-9_]*)?$"},
         },
     )
     assert any(
-        "lacks the QUICKSCALE_DEMO_ stem" in violation
+        "lacks the QS_DEMO_ stem" in violation
         for violation in _violations(checker.rule_1_settings_names, module)
     )
     checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.setdefault("demo", {})["webhook_secret_env_var"] = {
-        "default": "QUICKSCALE_OTHER_WEBHOOK_SECRET",
+        "default": "QS_OTHER_WEBHOOK_SECRET",
         "why": "control fixture: the demo module's own shared namespace",
     }
     try:
@@ -406,11 +420,11 @@ def test_quickscale_credential_default_exception_controls() -> None:
             "webhook_secret_env_var",
             {
                 **module.manifest["config"]["mutable"]["webhook_secret_env_var"],  # type: ignore[index]
-                "default": "QUICKSCALE_DRIFTED_WEBHOOK_SECRET",
+                "default": "QS_DRIFTED_WEBHOOK_SECRET",
             },
         )
         assert any(
-            "is authorized as QUICKSCALE_OTHER_WEBHOOK_SECRET" in violation
+            "is authorized as QS_OTHER_WEBHOOK_SECRET" in violation
             for violation in _violations(checker.rule_1_settings_names, drifted)
         )
     finally:
@@ -422,7 +436,7 @@ def test_recorded_credential_exceptions_are_reasoned() -> None:
     for module_name, options in checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.items():
         for option_key, entry in options.items():
             assert entry["why"].strip(), f"{module_name}.{option_key} needs a reason"
-            assert entry["default"].startswith(("QUICKSCALE_", "QS_")), (
+            assert entry["default"].startswith("QS_"), (
                 f"{module_name}.{option_key} records a non-QuickScale default"
             )
 

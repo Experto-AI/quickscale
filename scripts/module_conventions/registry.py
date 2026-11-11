@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.module_conventions._env_names import env_name_violations
 from scripts.module_conventions.core import (
     CONVENTIONS_DOC_RELATIVE_PATH,
     Corpus,
@@ -215,12 +216,16 @@ def partition_violations(recorded: Iterable[int]) -> list[str]:
 
 
 def check_conventions(repo_root: Path) -> list[str]:
-    """Return sorted violations for every covered rule."""
+    """Return sorted violations for every covered rule and the ENV-naming guard."""
     corpus = load_corpus(repo_root)
     # Rule 5's layer table is a repository-wide clause, not a per-module
     # source scan: every shipped module has a layer and module_conventions.md declares
     # the same table (SA296 (c)).
     violations = layer_table_findings(corpus)
+    # The ENV-naming guard is a repository-population rule (SA372 (c)), not a
+    # Module Conventions rule number: module_conventions.md declares no ENV
+    # rule heading, so it runs beside the numbered rules.
+    violations.extend(env_name_violations(corpus))
     for rule in RULES:
         try:
             violations.extend(rule.detector(corpus))

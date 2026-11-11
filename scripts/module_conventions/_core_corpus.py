@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -46,6 +46,11 @@ def module_setting_prefixes(module_name: str) -> tuple[str, str]:
     """Return the accepted setting and env-var prefixes for one module."""
     upper = module_name.upper()
     return (f"QUICKSCALE_{upper}_", f"QS_{upper}_")
+
+
+def module_env_prefix(module_name: str) -> str:
+    """Return the target ``QS_<MODULE>_`` prefix for a module's environment variables."""
+    return f"QS_{module_name.upper()}_"
 
 
 def accepted_prefix(value: str, prefixes: tuple[str, str]) -> str | None:
@@ -136,6 +141,19 @@ class Corpus:
     #: capability vocabulary is parsed from (SA296 (d)); empty when the file
     #: is absent, which the rule reports as unreadable.
     core_conventions_text: str = ""
+    #: Shipped packages beyond core and the CLI (the UI kit, the devtools and
+    #: the umbrella package), keyed by repo-relative path.  The ENV-naming
+    #: guard reads them for environment references (SA372 (c)).
+    product_files: Mapping[str, str] = field(default_factory=dict)
+    #: Repo tooling populations for the ENV-naming guard (SA372 (c)): the
+    #: GitHub workflows and the root Makefile.  ``script_files`` completes the
+    #: tooling population.
+    workflow_files: Mapping[str, str] = field(default_factory=dict)
+    makefile_text: str = ""
+    #: The shipped packages' test populations, keyed by repo-relative path.
+    #: Tests are repo tooling for the ENV-naming guard; only their Python
+    #: environment reads are scanned, so fixture data keeps its old-name text.
+    test_files: Mapping[str, str] = field(default_factory=dict)
 
 
 def _credential_reference_options(module: Module) -> set[str]:
@@ -297,6 +315,26 @@ def load_corpus(repo_root: Path) -> Corpus:
         if conventions_path.is_file()
         else ""
     )
+    product_files: dict[str, str] = {}
+    for package in ("quickscale_ui", "quickscale_devtools", "quickscale"):
+        package_src = repo_root / package / "src"
+        if not package_src.is_dir():
+            continue
+        for relative, text in _read_tree(package_src, repo_root).items():
+            product_files[f"{package}/src/{relative}"] = text
+    makefile_path = repo_root / "Makefile"
+    makefile_text = (
+        makefile_path.read_text(encoding="utf-8", errors="replace")
+        if makefile_path.is_file()
+        else ""
+    )
+    test_files: dict[str, str] = {}
+    for package in ("quickscale_core", "quickscale_cli", "quickscale_ui", "quickscale_devtools"):
+        tests_dir = repo_root / package / "tests"
+        if not tests_dir.is_dir():
+            continue
+        for relative, text in _read_tree(tests_dir, repo_root).items():
+            test_files[f"{package}/tests/{relative}"] = text
     return Corpus(
         modules=tuple(modules),
         module_dir_names=tuple(dir_names),
@@ -306,4 +344,8 @@ def load_corpus(repo_root: Path) -> Corpus:
         mypy_ini=mypy_ini,
         conventions_text=conventions_text,
         core_conventions_text=core_conventions_text,
+        product_files=product_files,
+        workflow_files=_read_tree(repo_root / ".github" / "workflows", repo_root),
+        makefile_text=makefile_text,
+        test_files=test_files,
     )

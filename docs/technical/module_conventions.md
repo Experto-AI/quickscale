@@ -14,10 +14,10 @@ dependencies, and defines its read-only admin surface. A conformance test enforc
 
 **Why:** without module ↔ module rules each module invented its own naming, settings reader and coupling (an `auth ↔ orgs` cycle, cross-module settings reads, undeclared settings, duplicated defaults).
 
-**Migration note.** The naming migration release renames every `quickscale_<module>` form in these rules to `qs_<module>`, the Python package `quickscale_modules_<module>` (and package-qualified tooling such as mypy sections) to `qs_<module>`, and `QUICKSCALE_` to `QS_`; the conformance check accepts both until each rename slice lands. The forms below are the current tree's.
+**Migration note.** The naming migration release renames every `quickscale_<module>` form in these rules to `qs_<module>`, the Python package `quickscale_modules_<module>` (and package-qualified tooling such as mypy sections) to `qs_<module>`, and `QUICKSCALE_` to `QS_`. The environment-variable rename is complete: the checker rejects a `QUICKSCALE_*` read or `_ENV_VAR` default. The package and label slices are unscheduled, so the conformance check still accepts both spellings for those stems. The forms below are the current tree's.
 
 **1. Settings names.**
-- ✅ Every first-party setting is `QS_<MODULE>_<NAME>` (the env-var rename target; the conformance check also accepts the current `QUICKSCALE_<MODULE>_<NAME>` until it lands, per [naming-conventions.md](../planning/naming-conventions.md)), `<MODULE>` being the module name in upper case (`QS_BLOG_POSTS_PER_PAGE`, `QS_ORGS_MODE`).
+- ✅ Every first-party setting is `QS_<MODULE>_<NAME>`, `<MODULE>` being the module name in upper case (`QS_BLOG_POSTS_PER_PAGE`, `QS_ORGS_MODE`). The conformance check still accepts the pre-rename `QUICKSCALE_<MODULE>_<NAME>` setting spelling; environment variables and `_ENV_VAR` defaults are enforced.
 - ✅ A setting read by Django or a third-party library keeps the name that library reads; the
   exceptions are listed, not implied: auth's `ACCOUNT_ALLOW_REGISTRATION`,
   `ACCOUNT_EMAIL_VERIFICATION`, `SESSION_COOKIE_AGE`; storage's `MEDIA_URL` and django-storages
@@ -34,11 +34,11 @@ dependencies, and defines its read-only admin surface. A conformance test enforc
   | `_RATE_LIMIT` | throttle, `"<count>/<period>"`, parsed by DRF's throttle (rule 9) | string |
   | `_RETENTION_DAYS` | days before deletion or anonymization; `0` keeps forever | integer |
   | `_TTL_SECONDS` | lifetime of a cache entry or signed token | integer |
-  | `_ENV_VAR` | the *name* of an environment variable holding a secret, never the secret (rule 35); the mapped option also projects the suffix-stripped secret setting through the generic `__QS_ENV__` boundary | string |
+  | `_ENV_VAR` | the *name* of an environment variable holding a secret, never the secret (rule 35); the mapped option also projects the suffix-stripped secret setting through the generic `__QS_ENV__` boundary. A QuickScale-defined default is `QS_<MODULE>_<NAME>`; a `QUICKSCALE_*` default is refused | string |
 
   Booleans that describe behavior rather than switch a feature keep a descriptive name
   (`QS_ANALYTICS_EXCLUDE_DEBUG`).
-- ✅ Every module has `QS_<MODULE>_ENABLED` (the current `QUICKSCALE_<MODULE>_ENABLED` is accepted until the env-var rename slice lands). Off keeps the module's apps, middleware,
+- ✅ Every module has `QS_<MODULE>_ENABLED`. Off keeps the module's apps, middleware,
   settings, admin, and template tags installed; the adapter drops only its public `url_includes`
   and `spa_routes`, and a webhook endpoint stays mounted and answers 404 (rule 26). The module's
   `.env.example` block is kept while off. A scheduled command refuses only a run marked
@@ -713,7 +713,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `adapter.py` fails harness rule 12); a table created by `RunSQL` (blog's
   throttle-counter table goes with its hand-written limiter, rule 9).
 
-**33. Shared-namespace stems.** (Target: `qs_<module>` / `QS_<MODULE>_`, per [naming-conventions.md](../planning/naming-conventions.md); the conformance check accepts the current `quickscale_<module>` / `QUICKSCALE_<MODULE>_` spelling until the rename slices land.)
+**33. Shared-namespace stems.** (Target: `qs_<module>` / `QS_<MODULE>_`, per [naming-conventions.md](../planning/naming-conventions.md); the env-var half is enforced and the package/label slices are unscheduled, so the conformance check still accepts the current `quickscale_<module>` spelling for those.)
 - ✅ Every name a module places in a namespace shared with the project or other modules carries the
   `qs_<module>` stem, and rule 2's table lists the namespace: labels, URL namespaces,
   template folders, commands, cache keys, session keys, constraints, reverse accessors on

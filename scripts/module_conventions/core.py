@@ -191,6 +191,9 @@ from scripts.module_conventions._core_corpus import (
     load_corpus as load_corpus,
 )
 from scripts.module_conventions._core_corpus import (
+    module_env_prefix as module_env_prefix,
+)
+from scripts.module_conventions._core_corpus import (
     module_packages as module_packages,
 )
 from scripts.module_conventions._core_corpus import (
@@ -263,13 +266,13 @@ QS_ENV_VAR_DEFAULT_EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     },
     "billing": {
         "webhook_secret_env_var": {
-            "default": "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+            "default": "QS_BILLING_WEBHOOK_SECRET",
             "why": "the webhook secret is QuickScale-defined, not a vendor name",
         },
     },
     "notifications": {
         "webhook_secret_env_var": {
-            "default": "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+            "default": "QS_NOTIFICATIONS_WEBHOOK_SECRET",
             "why": "the webhook secret is QuickScale-defined, not a vendor name",
         },
     },
