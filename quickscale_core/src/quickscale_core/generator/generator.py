@@ -544,6 +544,13 @@ class ProjectGenerator:
         output_path: Path,
     ) -> None:
         """Generate project structure in specified directory"""
+        # Refuse a selected module without the supported kit contract (SA389).
+        from quickscale_core.generator.ui_contract import (
+            validate_selected_module_ui_contracts,
+        )
+
+        validate_selected_module_ui_contracts(self.selected_modules)
+
         # The managed theme seam declaration, key manifest, and module hooks
         # (SA276, SA320) render from the shipped module tables and manifests
         # the runtime seam owns — the same content ``apply`` and ``update``

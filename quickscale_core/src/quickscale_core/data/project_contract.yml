@@ -1124,3 +1124,10 @@ steps:
     title: "Adopt the public entry: serve the declared shell routes and 404 the rest"
     adoption_steps:
       - "Compare and manually adopt the current <package>/urls.py tail: remove the final `urlpatterns += [re_path(r\".*\", react_shell_view)]` block and the now-unused `react_shell_view` import (and `re_path` from the `django.urls` import when nothing else uses it), and leave the current public-entry comment in their place. Django's URL resolver then serves the React shell only at the declared shell routes in the managed URLconf and answers every other URL with a real 404 (`handler404` in production) instead of returning the SPA document with 200. Keep adding project-owned routes to `urlpatterns`; do not reintroduce a catch-all."
+
+  - id: sa389-ui-contract-kit-stamp
+    class: managed
+    minimum: "0.90.0"
+    title: "Adopt the declared kit contract and stamped kit stylesheet"
+    adoption_steps:
+      - "Re-run `quickscale apply` (or `quickscale update` when the project embeds modules): it rewrites the managed `frontend/src/quickscaleUi.css` with the stamp of the installed `quickscale-ui` version and records this step under the managed-file hash guard. `quickscale check` now fails while the stamp names a different version, so a project never renders kit classes from an older component contract unnoticed."

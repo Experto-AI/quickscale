@@ -9,6 +9,7 @@ from pathlib import Path
 from quickscale_core.generator.kit_styles import (
     KIT_STYLES_RELATIVE_PATH,
     KIT_STYLES_SOURCE_PATH,
+    parse_kit_styles_stamp,
     render_kit_styles,
 )
 from quickscale_core.project_state_hashes import DEFAULT_MANAGED_PROJECT_PATHS
@@ -41,6 +42,19 @@ def test_rendered_stylesheet_starts_with_the_version_stamp() -> None:
         f"/* QuickScale UI kit v{__version__} - rendered from quickscale-ui; "
         "do not edit. */\n"
     )
+
+
+def test_stamp_parser_reads_the_rendered_stamp() -> None:
+    """The checker parses the one stamp line the renderer emits (SA389)."""
+    assert parse_kit_styles_stamp(render_kit_styles()) == __version__
+    assert parse_kit_styles_stamp(render_kit_styles("9.8.7")) == "9.8.7"
+
+
+def test_stamp_parser_rejects_an_unstamped_stylesheet() -> None:
+    """A hand edit or an older file without the stamp is not treated as current."""
+    assert parse_kit_styles_stamp("/* hand edited */\n.qs-btn {}\n") is None
+    assert parse_kit_styles_stamp("") is None
+    assert parse_kit_styles_stamp(render_kit_styles().splitlines()[0]) is None
 
 
 def test_rendered_stylesheet_is_a_component_layer_with_the_v1_set() -> None:

@@ -84,7 +84,6 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA389 | M2: module kit version declaration and kit stylesheet stamp | 1 | — | Optional |
 | SA376 | M2: new `base.html`, form renderer, `qs_icon` | 1 | — | Optional |
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | SA376 | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
@@ -94,7 +93,7 @@ scope, sizing, write ownership and acceptance.
 | SA382 | M2: listings on kit partials | 3 | SA379, SA380 | Optional |
 | SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
 | SA384 | M2: remaining module templates | 3 | SA379, SA380 | Optional |
-| SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384, SA389 | Optional |
+| SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384 | Optional |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -103,10 +102,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Q (M2 base)                                              R (M2 modules)
-Track 1: ✓SA370 ─► ✓SA388 ─► SA389 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
-Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ──────┘
+Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
+Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ───────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ──────────────────────────────┘
-Next ready work: SA389 (Track 1), SA384 (d) (Track 2)
+Next ready work: SA376 (b) (Track 1), SA384 (d) (Track 2)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,7 +118,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA389 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384, SA389 | SA380 (e), SA382 (c), SA383 (b), SA384 (d), (e) | `project_contract.yml`, module manifests: SA389; generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
+| 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (e), SA382 (c), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
 | 2 | SA384 (d) → SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only |
 | 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (e); SA384 (e) ← SA379 (b), SA380 (e) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); error pages extend `base.html`, so after SA380 (e) |
 
@@ -127,7 +126,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA389 | yes | yes | module kit version declaration and kit stylesheet stamp | after review, serialized queue | — |
+| 1 | SA376 (b) | yes | yes | — | after review, serialized queue | — |
 | 2 | SA384 (d) | yes | yes | social templates on kit partials | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
@@ -184,17 +183,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [x] **SA388 — Ship `quickscale-ui` as a lockstep distribution.**
 
-- [ ] **SA389 — Declare the kit version and stamp the kit stylesheet. Tier 2-full; Track 1.**
-  **Scope:** every module manifest declares `ui_contract: v1`; generation fails on a missing or
-  unsupported value. The managed kit stylesheet that `apply`/`update` writes into `frontend/`
-  carries the `quickscale_ui` version; `quickscale check` fails when it differs from the
-  installed package. Add the vintage/adoption step (re-run `apply`).
-  **Files:** manifest schema/validation, module `module.yml` files, the kit stylesheet renderer,
-  `quickscale_cli` check, `project_contract.yml`, generator/CLI tests.
-  **Acceptance:** generation rejects a module without `ui_contract` and one with `v2`, accepts
-  `v1`; `quickscale check` fails on a stale stamp and passes after `apply`.
-  **Dependencies:** SA388. **Sizing:** manifest contract plus a managed-file check across modules.
-  why → design system § 8 and decision 9 (kit versioning)
+- [x] **SA389 — Declare the kit version and stamp the kit stylesheet.**
 
 - [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
   **Scope:** (a) ✓ form renderer and `qs_icon` library.

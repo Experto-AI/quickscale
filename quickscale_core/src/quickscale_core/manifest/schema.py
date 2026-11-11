@@ -30,6 +30,15 @@ CONTRACT_STEP_CLASSES = frozenset(
 #: these is not blocked: the deterministic write is the adoption.
 MECHANICAL_CONTRACT_STEP_CLASSES = frozenset({"managed", "region"})
 
+#: The kit compatibility contracts this QuickScale release supports (SA389).
+#: A module declares exactly one as the manifest's top-level ``ui_contract``
+#: field.  The value is an opaque ``vN`` identifier bumped only when the kit
+#: removes or renames a component, variant, or tag argument; each release
+#: supports exactly one contract, and a module declaring another fails
+#: generation (design system § 8, decision 9).
+CURRENT_UI_CONTRACT = "v1"
+SUPPORTED_UI_CONTRACTS = frozenset({CURRENT_UI_CONTRACT})
+
 
 @dataclass(frozen=True)
 class ManagedFileDeclaration:
@@ -377,6 +386,15 @@ class ModuleManifest:
     name: str
     version: str
     description: str = ""
+    ui_contract: str | None = None
+    """The kit compatibility contract this module renders against (SA389).
+
+    Declared as the top-level ``ui_contract: v1`` in ``module.yml``.  A shipped
+    manifest must declare a supported value (:data:`SUPPORTED_UI_CONTRACTS`);
+    generation refuses one that is missing or unsupported, because a module's
+    templates may use only the kit contract the embedding release supports.
+    ``None`` marks a manifest authored before the field or an embedded
+    historical copy, which stays readable for status and upgrade."""
     mutable_options: dict[str, ConfigOption] = field(default_factory=dict)
     immutable_options: dict[str, ConfigOption] = field(default_factory=dict)
     required_modules: list[str] = field(default_factory=list)

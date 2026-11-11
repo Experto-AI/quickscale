@@ -1,5 +1,6 @@
 name: notifications
 version: "0.90.0"
+ui_contract: v1
 description: "Transactional email foundation with read-only operational settings, recipient-granular delivery tracking, and signed webhook ingestion"
 
 config:

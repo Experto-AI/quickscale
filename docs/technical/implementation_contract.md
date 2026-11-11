@@ -190,7 +190,8 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 **Project Validation Commands:**
 - `quickscale check` - Read the project's embedded module manifests and fail when a module
   contributes a new include target under another module's URL prefix, or when a prefix is nested
-  inside another module's prefix.
+  inside another module's prefix. Fail when the managed `frontend/src/quickscaleUi.css` stamp
+  names a different `quickscale-ui` version than the installed package.
 
 **Not currently shipped:**
 - `quickscale validate` - YAML configuration validation.

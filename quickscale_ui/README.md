@@ -233,5 +233,6 @@ The page is served at `/` and uses the built assets in `spike/dist/`.
 QuickScale packages. Generated projects declare the bounded `quickscale-ui` pin and install
 `quickscale_ui` in `INSTALLED_APPS`; every module whose templates load `qs_ui` declares the kit as a
 dependency. The managed stylesheet carries the version stamp of the QuickScale release that
-rendered it. The compatibility contract (`ui_contract`) is not declared yet; it arrives with the
-step-4 integration that also adopts the kit's form renderer and base template.
+rendered it. Every module manifest declares the compatibility contract `ui_contract: v1`; a module
+that omits it or names another contract fails generation, and `quickscale check` fails while the
+managed stylesheet's stamp differs from the installed `quickscale-ui` version.
