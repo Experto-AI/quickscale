@@ -277,6 +277,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     login redirects, no-swap 403 permission messages, 422 invalid forms and parent-page
     redirects for fragment URLs; a kit script sets htmx's `responseHandling` table and
     `quickscale_ui.testing.htmx_request` sends the browser's headers from tests.
+  - **The CLI reports overlapping module URL prefixes.** `quickscale check` reads a project's
+    embedded module manifests and fails when a module adds an include target under another
+    module's prefix, or one module's mount sits inside another's, before `apply` writes the
+    managed URLconf.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
