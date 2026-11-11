@@ -1,5 +1,6 @@
 """Unit tests for CRM module API views"""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -152,6 +153,19 @@ class TestCRMDashboardView:
         response = client.get(reverse("quickscale_crm:dashboard"))
 
         assert response.status_code == status.HTTP_200_OK
+        content = response.content.decode("utf-8")
+        assert "{{" not in content
+        assert 'class="qs-card"' in content
+        assert 'class="qs-empty"' in content
+        assert "list-disc" in content
+        assert "quickscale_crm/css/crm.css" not in content
+        for heading in (
+            "Deals by Stage",
+            "Recent Contacts",
+            "Recent Deals",
+            "API Endpoints",
+        ):
+            assert re.search(rf"<h2>\s*{re.escape(heading)}\s*</h2>", content), heading
 
 
 @pytest.mark.django_db
@@ -1288,9 +1302,11 @@ class TestF1110SoloDashboardNullOwnedCoverage:
         content = response.content.decode("utf-8")
 
         # total_deals should include only the personal deal.
-        deals_section = content.split("Total Deals")[0]
-        deals_value = deals_section.rsplit("<h3>", 1)[-1].split("</h3>")[0].strip()
-        assert deals_value == "1", f"Expected total_deals=1, got {deals_value!r}"
+        deals_match = re.search(
+            r'data-crm-stat="deals"[^>]*>\s*(?P<value>\d+)\s*<', content
+        )
+        assert deals_match is not None, "dashboard must render the deals total"
+        assert deals_match.group("value") == "1"
 
         # total_deal_value should include the personal amount.
         assert "1,000" in content or "1000" in content
