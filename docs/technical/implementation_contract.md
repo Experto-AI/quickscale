@@ -405,15 +405,17 @@ The generator is a standalone Python toolchain with no Django or PostgreSQL runt
 | `quickscale-monorepo` (root) | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale` (meta-package) | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale-core` | `pyproject.toml` | `>=3.14,<3.15` |
+| `quickscale-ui` | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale-cli` | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale-devtools` | `pyproject.toml` | `>=3.14,<3.15` |
 
 These are separate literals that are **required to be equal**: `check_generator_python_constraints` and `check_generator_poetry_python_constraints` compare each against `runtime_pins.PYTHON_CONSTRAINT` on every test run, so a bump must touch all of them together.
 
-⚠️ **Coverage gap:** `_GENERATOR_PACKAGES` in `constraint_validation.py` lists only the first four. `quickscale-devtools` carries the same constraint but is **not** checked, so drift there is silent. It is maintainer-only and unpublished, which is why it was omitted; add it to `_GENERATOR_PACKAGES` if that ever changes.
+⚠️ **Coverage gap:** `_GENERATOR_PACKAGES` in `constraint_validation.py` lists the five published packages but not `quickscale-devtools`. It carries the same constraint but is **not** checked, so drift there is silent. It is maintainer-only and unpublished, which is why it was omitted; add it to `_GENERATOR_PACKAGES` if that ever changes.
 
 **Generator runtime dependencies (no Django/PostgreSQL):**
 - `quickscale-core`: Jinja2, pyyaml.
+- `quickscale-ui`: Django, django-htmx (the published template kit; not imported by the generator).
 - `quickscale-cli`: click, quickscale-core.
 - `quickscale` (meta): quickscale-core, quickscale-cli only.
 - `quickscale-devtools`: quickscale-core (maintainer-only, not published in the coordinated release flow).
@@ -452,6 +454,8 @@ Generated-project runtime pins are owned by `quickscale_core/src/quickscale_core
 | PostgreSQL major version | `POSTGRES_VERSION` | `postgres_version` | `Dockerfile.j2`, `github/workflows/ci.yml.j2` |
 | PostgreSQL image patch release | `POSTGRES_PATCH_VERSION` | `postgres_patch_version` | `github/workflows/ci.yml.j2` |
 | PostgreSQL Docker image tag | `POSTGRES_DOCKER_TAG` | `postgres_docker_tag` | `docker-compose.yml.j2` |
+| QuickScale core lockstep pin | `QS_CORE_PIN` | `quickscale_core_pin` | `pyproject.toml.j2` |
+| QuickScale UI kit lockstep pin | `QS_UI_PIN` | `quickscale_ui_pin` | `pyproject.toml.j2` |
 
 The generated Poetry constraint stays on the Python major.minor line (`>=3.14,<3.15`) so
 a developer on any 3.14 patch can install the project, while CI and the container images
@@ -468,7 +472,7 @@ pin the exact tested patch (Python 3.14.9, PostgreSQL 18.6).
 | pnpm | `github/workflows/ci.yml.j2`, `themes/showcase_react/package.json.j2` | `11.18.0` |
 
 **Generated-project `pyproject.toml.j2` runtime deps:**
-- Django (via `{{ django_constraint }}`), psycopg2-binary `^2.9.12`, gunicorn `^26.0.0`, whitenoise `^6.12.0`, dj-database-url `^3.1.2`, python-decouple `^3.8`.
+- Django (via `{{ django_constraint }}`), the bounded `quickscale-core` and `quickscale-ui` lockstep pins, psycopg2-binary `^2.9.12`, gunicorn `^26.0.0`, whitenoise `^6.12.0`, dj-database-url `^3.1.2`, python-decouple `^3.8`.
 
 **Generated-project dev deps:** pytest, pytest-django, pytest-cov, factory-boy, ruff, mypy, django-stubs, pre-commit, virtualenv (`>=21.14.13,<22.0`; the earlier 20.x line carries open advisories).
 

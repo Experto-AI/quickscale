@@ -99,12 +99,32 @@ class TestReleasePublishedGate:
         assert "quickscale-core==0.87.0 is not published" in output
         assert "module 'backups' pins quickscale-core>=0.87.0,<0.88.0" in output
 
+    def test_fails_when_the_ui_kit_is_unpublished(self, tmp_path, fake_index, capsys):
+        """A generated project pins the kit, so a missing kit breaks apply too."""
+        repo = _make_repo(tmp_path, "0.87.0")
+        published = ["0.86.0", "0.87.0"]
+        fake_index(
+            {
+                "quickscale-core": published,
+                "quickscale-ui": ["0.86.0"],
+                "quickscale-cli": published,
+                "quickscale": published,
+            }
+        )
+
+        status = check_release_published.run_check(repo, "https://example.invalid")
+
+        output = capsys.readouterr().out
+        assert status == 1
+        assert "quickscale-ui==0.87.0 is not published" in output
+
     def test_passes_when_every_distribution_is_published(self, tmp_path, fake_index, capsys):
         repo = _make_repo(tmp_path, "0.87.0")
         published = ["0.86.0", "0.87.0"]
         fake_index(
             {
                 "quickscale-core": published,
+                "quickscale-ui": published,
                 "quickscale-cli": published,
                 "quickscale": published,
             }

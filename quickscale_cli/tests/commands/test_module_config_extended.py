@@ -54,6 +54,7 @@ from quickscale_cli.utils._dependency_write import (
 )
 from quickscale_core.module_wiring import collect_throttle_scopes, collect_wiring
 from quickscale_core.generator.runtime_pins import QS_CORE_PIN
+from quickscale_core.version import __version__ as CORE_VERSION
 
 
 def _build_specs(
@@ -163,6 +164,39 @@ class TestSharedModuleDependencySync:
             'quickscale-module-auth = {path = "./modules/auth", develop = true}'
             in pyproject_content
         )
+
+    def test_sync_resolves_a_module_kit_path_dependency_to_the_lockstep_pin(
+        self, tmp_path
+    ):
+        project = _make_project(tmp_path)
+        _write_module_package(
+            project,
+            "listings",
+            manifest_content=(
+                'name: listings\nversion: "0.90.0"\ndependencies:\n'
+                "  - quickscale-core\n  - quickscale-ui\n"
+            ),
+            pyproject_content=(
+                "[project]\n"
+                'name = "quickscale-module-listings"\n\n'
+                "[tool.poetry.dependencies]\n"
+                'python = "^3.14"\n'
+                'quickscale-core = {path = "../../quickscale_core", develop = true}\n'
+                'quickscale-ui = {path = "../../quickscale_ui", develop = true}\n'
+            ),
+        )
+
+        sync_project_module_dependencies(project, {"listings": {}})
+
+        major, minor, *_ = CORE_VERSION.split(".")
+        expected_ui_pin = f">={CORE_VERSION},<{major}.{int(minor) + 1}.0"
+        project_pyproject = (project / "pyproject.toml").read_text()
+        module_pyproject = (
+            project / "modules" / "listings" / "pyproject.toml"
+        ).read_text()
+        assert f'quickscale-ui = "{expected_ui_pin}"' in project_pyproject
+        assert f'quickscale-ui = "{expected_ui_pin}"' in module_pyproject
+        assert 'quickscale-ui = {path = "../../quickscale_ui"' not in module_pyproject
 
     def test_sync_adds_manifest_backed_stripe_dependency_for_billing(self, tmp_path):
         project = _make_project(tmp_path)

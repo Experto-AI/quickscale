@@ -229,7 +229,9 @@ The page is served at `/` and uses the built assets in `spike/dist/`.
 
 ## Versioning
 
-`quickscale_ui` is versioned in lockstep with the other QuickScale packages. The managed
-stylesheet carries the version stamp of the QuickScale release that rendered it. The
-compatibility contract (`ui_contract`) is not declared yet; it arrives with the step-4
-integration that installs the kit in generated projects.
+`quickscale_ui` ships as the `quickscale-ui` distribution, versioned in lockstep with the other
+QuickScale packages. Generated projects declare the bounded `quickscale-ui` pin and install
+`quickscale_ui` in `INSTALLED_APPS`; every module whose templates load `qs_ui` declares the kit as a
+dependency. The managed stylesheet carries the version stamp of the QuickScale release that
+rendered it. The compatibility contract (`ui_contract`) is not declared yet; it arrives with the
+step-4 integration that also adopts the kit's form renderer and base template.

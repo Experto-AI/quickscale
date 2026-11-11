@@ -73,7 +73,8 @@
       "sa375b": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the toast region and its opaque toast surface, the htmx indicator rules used by the loading partial, and the avatar loaded/fallback states (SA375 slice b). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa376a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the form field wrapper and help-text classes used by the Django form renderer templates (SA376 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa372b": "Regenerated 2026-11-10 \u2014 backups settings and environment variables rename to QS_BACKUPS_* (SA372 slice b), with the dedicated backup URL merged into QS_BACKUPS_DB_URL and the old name refused. One fixture hash updated per affected variant: docker-compose.yml in react_default because the Compose backend environment list forwards the renamed remote-credential variables. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative."
+      "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -583,7 +584,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
+      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -651,7 +652,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fdfa12ae5066856cfab6e9ded03d45f75b832a6e817ad8b8466e7264670d67d4"
+      "sha256": "ab2d53329c695575a1fb4e7680a7deaaad37c55be8e8a4636c0ae12a64a9c389"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1161,7 +1162,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
+      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1229,7 +1230,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fdfa12ae5066856cfab6e9ded03d45f75b832a6e817ad8b8466e7264670d67d4"
+      "sha256": "ab2d53329c695575a1fb4e7680a7deaaad37c55be8e8a4636c0ae12a64a9c389"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1739,7 +1740,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
+      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1807,7 +1808,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fdfa12ae5066856cfab6e9ded03d45f75b832a6e817ad8b8466e7264670d67d4"
+      "sha256": "ab2d53329c695575a1fb4e7680a7deaaad37c55be8e8a4636c0ae12a64a9c389"
     },
     "testproject/settings/local.py": {
       "mode": "644",

@@ -267,6 +267,7 @@ def build_backend_image_identity(
     dockerfile_path = root / "Dockerfile"
     pyproject_path = root / "pyproject.toml"
     dockerfile = _read_required_bytes(dockerfile_path, "Dockerfile")
+    pyproject_content = _read_required_bytes(pyproject_path, "generated pyproject.toml")
     pyproject = _read_project_metadata(pyproject_path, "generated pyproject.toml")
     python_constraint = _python_constraint(pyproject, pyproject_path)
 
@@ -283,6 +284,7 @@ def build_backend_image_identity(
     fields = [
         ("contract", _IMAGE_CONTRACT_VERSION),
         ("dockerfile", dockerfile),
+        ("pyproject", pyproject_content),
         ("python-constraint", python_constraint.encode("utf-8")),
         ("poetry-lock", lock),
         (

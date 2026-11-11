@@ -91,45 +91,48 @@ def _copytree_for_generated_project_smoke(source: Path, destination: Path) -> No
 
 @pytest.fixture
 def local_core_wheelhouse(tmp_path: Path) -> Iterator[Path]:
-    """Build the current core wheel from a clean temporary source copy."""
-    build_root = tmp_path / "local-core-wheel-build"
-    source_copy = build_root / "quickscale_core"
+    """Build the current core and kit wheels from clean temporary source copies."""
+    build_root = tmp_path / "local-lockstep-wheel-build"
     wheelhouse = build_root / "wheelhouse"
     build_root.mkdir()
-    _copytree_for_generated_project_smoke(
-        REPO_ROOT / "quickscale_core",
-        source_copy,
-    )
+    wheelhouse.mkdir()
 
     version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    source_metadata = tomllib.loads(
-        (source_copy / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    assert source_metadata["project"]["name"] == "quickscale-core"
-    assert source_metadata["project"]["version"] == version
+    for package in ("quickscale_core", "quickscale_ui"):
+        source_copy = build_root / package
+        _copytree_for_generated_project_smoke(
+            REPO_ROOT / package,
+            source_copy,
+        )
 
-    build_result = subprocess.run(
-        ["poetry", "build", "--format", "wheel"],
-        cwd=source_copy,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env=_standalone_generated_env(),
-    )
-    assert build_result.returncode == 0, (
-        "Temporary quickscale-core wheel build failed:\n"
-        f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
-    )
-    candidates = sorted((source_copy / "dist").glob("quickscale_core-*.whl"))
-    assert len(candidates) == 1, (
-        "Expected exactly one temporary quickscale-core wheel, got "
-        f"{[candidate.name for candidate in candidates]}"
-    )
-    assert candidates[0].name.startswith(f"quickscale_core-{version}-"), (
-        f"Temporary core wheel does not match VERSION {version}: {candidates[0].name}"
-    )
-    wheelhouse.mkdir()
-    shutil.copy2(candidates[0], wheelhouse / candidates[0].name)
+        source_metadata = tomllib.loads(
+            (source_copy / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        assert source_metadata["project"]["name"] == package.replace("_", "-")
+        assert source_metadata["project"]["version"] == version
+
+        build_result = subprocess.run(
+            ["poetry", "build", "--format", "wheel"],
+            cwd=source_copy,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=_standalone_generated_env(),
+        )
+        assert build_result.returncode == 0, (
+            f"Temporary {package} wheel build failed:\n"
+            f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
+        )
+        candidates = sorted((source_copy / "dist").glob(f"{package}-*.whl"))
+        assert len(candidates) == 1, (
+            f"Expected exactly one temporary {package} wheel, got "
+            f"{[candidate.name for candidate in candidates]}"
+        )
+        assert candidates[0].name.startswith(f"{package}-{version}-"), (
+            f"Temporary {package} wheel does not match VERSION {version}: "
+            f"{candidates[0].name}"
+        )
+        shutil.copy2(candidates[0], wheelhouse / candidates[0].name)
 
     try:
         yield wheelhouse
@@ -915,24 +918,25 @@ def _standalone_generated_env(
     return environment
 
 
-_LOCAL_CORE_WHEEL_CACHE: dict[str, Path] = {}
+_LOCAL_LOCKSTEP_WHEEL_CACHE: dict[tuple[str, str], Path] = {}
 
 
-def _local_core_wheel() -> Path:
-    """Build the repository's quickscale-core wheel once per test session.
+def _local_lockstep_wheel(package: str) -> Path:
+    """Build one repository distribution's wheel once per test session.
 
-    The repository's core version is unpublished during development, so a
-    generated project's lockstep pin cannot resolve from PyPI; the smoke lane
-    must exercise the same local-wheel path the installed-CLI flow uses.
+    The repository's version is unpublished during development, so a generated
+    project's lockstep pins cannot resolve from PyPI; the smoke lane must
+    exercise the same local-wheel path the installed-CLI flow uses.
     """
     version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    cached = _LOCAL_CORE_WHEEL_CACHE.get(version)
+    cache_key = (package, version)
+    cached = _LOCAL_LOCKSTEP_WHEEL_CACHE.get(cache_key)
     if cached is not None and cached.is_file():
         return cached
 
-    build_root = Path(tempfile.mkdtemp(prefix="quickscale-core-wheel-"))
-    source_copy = build_root / "quickscale_core"
-    _copytree_for_generated_project_smoke(REPO_ROOT / "quickscale_core", source_copy)
+    build_root = Path(tempfile.mkdtemp(prefix=f"{package}-wheel-"))
+    source_copy = build_root / package
+    _copytree_for_generated_project_smoke(REPO_ROOT / package, source_copy)
     build_result = subprocess.run(
         ["poetry", "build", "--format", "wheel"],
         cwd=source_copy,
@@ -942,27 +946,32 @@ def _local_core_wheel() -> Path:
         env=_standalone_generated_env(),
     )
     assert build_result.returncode == 0, (
-        "Local quickscale-core wheel build failed:\n"
+        f"Local {package} wheel build failed:\n"
         f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
     )
-    candidates = sorted((source_copy / "dist").glob("quickscale_core-*.whl"))
+    candidates = sorted((source_copy / "dist").glob(f"{package}-*.whl"))
     assert len(candidates) == 1, (
-        "Expected exactly one local quickscale-core wheel, got "
+        f"Expected exactly one local {package} wheel, got "
         f"{[candidate.name for candidate in candidates]}"
     )
-    assert candidates[0].name.startswith(f"quickscale_core-{version}-"), (
-        f"Local core wheel does not match VERSION {version}: {candidates[0].name}"
+    assert candidates[0].name.startswith(f"{package}-{version}-"), (
+        f"Local {package} wheel does not match VERSION {version}: {candidates[0].name}"
     )
-    _LOCAL_CORE_WHEEL_CACHE[version] = candidates[0]
+    _LOCAL_LOCKSTEP_WHEEL_CACHE[cache_key] = candidates[0]
     return candidates[0]
 
 
 def _pin_project_core_dependency(project_path: Path) -> None:
-    """Point the generated project's lockstep core pin at the local wheel."""
-    from quickscale_cli.utils._dependency_sync_ops import sync_project_core_dependency
+    """Point the generated project's lockstep core and kit pins at local wheels."""
+    from quickscale_cli.utils._dependency_sync_ops import (
+        sync_project_core_dependency,
+        sync_project_ui_dependency,
+    )
 
-    wheel = _local_core_wheel()
-    sync_project_core_dependency(project_path, wheel.parent)
+    core_wheel = _local_lockstep_wheel("quickscale_core")
+    sync_project_core_dependency(project_path, core_wheel.parent)
+    ui_wheel = _local_lockstep_wheel("quickscale_ui")
+    sync_project_ui_dependency(project_path, ui_wheel.parent)
 
 
 def _install_project_dependencies(

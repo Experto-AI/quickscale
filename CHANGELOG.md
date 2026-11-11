@@ -302,6 +302,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     embedded module manifests and fails when a module adds an include target under another
     module's prefix, or one module's mount sits inside another's, before `apply` writes the
     managed URLconf.
+  - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
+    `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
+    billing, CRM and listings declare the kit because their templates load `qs_ui`.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

@@ -279,7 +279,7 @@ jobs:
 
           ROOT="$GITHUB_WORKSPACE"
           BUILD_DIR="$ROOT/dist"
-          PACKAGES=("quickscale_core" "quickscale_cli" "quickscale")
+          PACKAGES=("quickscale_core" "quickscale_ui" "quickscale_cli" "quickscale")
 
           mkdir -p "$BUILD_DIR"
 
@@ -404,8 +404,8 @@ jobs:
         with:
           python-version: "3.14.9"
 
-      # Generated projects pin quickscale-core from the module manifests, so
-      # a release that ships the CLI without quickscale-core on PyPI breaks
+      # Generated projects pin quickscale-core and quickscale-ui, so a
+      # release that ships the CLI without either distribution on PyPI breaks
       # every `quickscale apply` at `poetry lock`.
       - name: Verify every pinned distribution is published
         run: |

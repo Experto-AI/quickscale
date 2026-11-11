@@ -234,7 +234,7 @@ have no separator after the app part) but makes the table read `qsblog_post`.
 | Template tag libraries | `quickscale_orgs_debug`; the kit's library (new) | Follow the label (`qs_orgs_debug`, `qs_ui`) | The library name is typed in `{% load %}` in every template |
 | Embedded module folders | `modules/blog/` | No | Already unprefixed |
 | Module package folders | `quickscale_modules_blog/` | **Yes**, to `qs_blog/` | Package name = label (decided 2026-11-07, see below) |
-| Product packages and their project folders | `quickscale/`, `quickscale_cli/`, `quickscale_core/`, `quickscale_devtools/`, `quickscale_ui/` (new) | No | Product-named; core and CLI are published on PyPI |
+| Product packages and their project folders | `quickscale/`, `quickscale_cli/`, `quickscale_core/`, `quickscale_devtools/`, `quickscale_ui/` (new) | No | Product-named; core, kit and CLI are published on PyPI |
 | Repo module workspace | `quickscale_modules/` | No | Not a package; keeps the same `quickscale_` form as its sibling folders |
 | Generated docs and config | `quickscale-operations.md`, `quickscale.yml` | No (decided 2026-11-07) | User-facing product name; kept |
 | Repo docs and scripts | `scripts/module_conventions/` | No | Not shipped |

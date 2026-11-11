@@ -32,15 +32,18 @@ VERSION = "0.87.0"
 
 EXPECTED_MARKERS = (
     "[installed-wheel] BUILD quickscale_core==0.87.0",
+    "[installed-wheel] BUILD quickscale_ui==0.87.0",
     "[installed-wheel] BUILD quickscale_cli==0.87.0",
     "[installed-wheel] BUILD quickscale==0.87.0",
     "[installed-wheel] INSTALL quickscale_core==0.87.0",
+    "[installed-wheel] INSTALL quickscale_ui==0.87.0",
     "[installed-wheel] INSTALL quickscale_cli==0.87.0",
     "[installed-wheel] INSTALL quickscale==0.87.0",
 )
 
 EXPECTED_WHEELS = {
     "quickscale_core-0.87.0-py3-none-any.whl",
+    "quickscale_ui-0.87.0-py3-none-any.whl",
     "quickscale_cli-0.87.0-py3-none-any.whl",
     "quickscale-0.87.0-py3-none-any.whl",
 }
@@ -251,7 +254,7 @@ def _write_repo(root: Path) -> None:
         encoding="utf-8",
     )
     (root / "README.md").write_text("# fake repo\n", encoding="utf-8")
-    for package in ("quickscale_core", "quickscale_cli", "quickscale"):
+    for package in ("quickscale_core", "quickscale_ui", "quickscale_cli", "quickscale"):
         pkg = root / package
         pkg.mkdir(parents=True, exist_ok=True)
         path_dep = (
@@ -1001,7 +1004,7 @@ quickscale_provision_installed_venv '{repo}' '{link}/.'
 
 
 def test_success_streams_markers_and_output_survival(tmp_path: Path) -> None:
-    """Success: exit 0, one-line stdout, six markers once/in order, output survives."""
+    """Success: exit 0, one-line stdout, eight markers once/in order, output survives."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     result = _run_wrapper(env, repo, output)

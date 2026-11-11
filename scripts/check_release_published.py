@@ -2,12 +2,14 @@
 """
 Verify that every QuickScale distribution a generated project pins is published.
 
-Generated projects receive a bounded ``quickscale-core`` lockstep constraint
-derived from ``VERSION`` (e.g. ``quickscale-core>=0.87.0,<0.88.0``) whenever
-they embed a core-dependent module.  If the CLI is published while
-``quickscale-core`` for that version is missing from PyPI, every
-``quickscale apply`` that embeds a core-dependent module dies at
-``poetry lock`` with "which doesn't match any versions".
+Generated projects receive bounded ``quickscale-core`` and ``quickscale-ui``
+lockstep constraints derived from ``VERSION`` (e.g.
+``quickscale-core>=0.87.0,<0.88.0`` and ``quickscale-ui>=0.87.0,<0.88.0``)
+whenever they embed a core-dependent module, and every generated project pins
+the kit. If the CLI is published while a pinned distribution for that version
+is missing from PyPI, every ``quickscale apply`` that embeds a
+core-dependent module dies at ``poetry lock`` with "which doesn't match any
+versions".
 
 This gate closes that hole: for the repository's current ``VERSION`` it
 checks that each published distribution exists on the index, and that the
@@ -36,7 +38,12 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_INDEX = "https://pypi.org/pypi"
-PUBLISHED_DISTRIBUTIONS = ("quickscale-core", "quickscale-cli", "quickscale")
+PUBLISHED_DISTRIBUTIONS = (
+    "quickscale-core",
+    "quickscale-ui",
+    "quickscale-cli",
+    "quickscale",
+)
 _CLAUSE = re.compile(r"(?P<op>>=|<=|==|!=|<|>|~=|\^)\s*(?P<version>[0-9][0-9.]*)")
 
 

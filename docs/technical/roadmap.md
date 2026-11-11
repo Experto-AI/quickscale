@@ -103,10 +103,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          P (v0.90)                       Q (M2 base) / R (M2 modules)
-Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
+Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► ✓SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
 Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► SA384 (c) ─► SA382 (b) ─► SA384 (d) ─► (e) ────────────────┘
-Next ready work: SA388 (Track 1); SA381 (a), SA383 (a) (Track 2); SA384 (c) (Track 3)
+Next ready work: SA376 (b) (Track 1); SA381 (a), SA383 (a) (Track 2); SA384 (c) (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,7 +119,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA388 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
+| 1 | SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 → SA385 | SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (b), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (d) |
 | 2 | SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b), SA383 (b) ← SA379 | SA382 (b), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
 | 3 | ✓SA382 (a) → SA384 (c) → SA382 (b) → SA384 (d) → (e) | SA382 (b), SA384 (d), (e) ← SA379, SA380 | — | SA382 (a) is templates/static only; listings `views.py` after SA380 (c); error pages after SA380 (d) |
 
@@ -127,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA388 | yes | yes | `quickscale-ui` lockstep distribution, generated dependency and adoption step | after review, serialized queue | — |
+| 1 | SA376 (b) | yes | yes | generated `base.html`, form renderer and `qs_icon` | after review, serialized queue | — |
 | 2 | SA381 (a), then SA383 (a) | yes | yes | blog/listings 404/410/301; blog and auth templates on partials | after review, serialized queue | — |
 | 3 | SA384 (c) | yes | yes | forms templates on partials | after review, serialized queue | — |
 
@@ -182,16 +182,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [x] **SA375 — Build the kit partials.**
 
-- [ ] **SA388 — Ship `quickscale-ui` as a lockstep distribution. Tier 2-full; Track 1.**
-  **Scope:** add `quickscale-ui` to `scripts/publish.sh`, `scripts/prepare_publish.py`
-  (`DEFAULT_PACKAGES`), `scripts/check_release_published.py`, and the wheelhouse/runtime version
-  pin; give generated `pyproject.toml.j2` a lockstep `quickscale-ui` pin and generated settings
-  `quickscale_ui` in `INSTALLED_APPS`; every module whose templates load `qs_ui` declares the
-  dependency; add the vintage/adoption step in `project_contract.yml`.
-  **Files:** the scripts above, `quickscale_core/src/quickscale_core/generator/templates/pyproject.toml.j2`, the generated settings template, the affected module `pyproject.toml` files, `project_contract.yml`, and generator/release tests.
-  **Acceptance:** a fresh generate with listings boots and renders `/listings/` with the kit installed only from declared dependencies; with the kit dependency removed, the same project fails. Then `make ci-e2e`, then `make release-gate`. The first PyPI upload of `quickscale-ui` is an operator gate: wire it, don't upload it.
-  **Dependencies:** none.
-  **Sizing:** shared release infrastructure, so the release gate applies. why → design-system decision 9 (lockstep kit), unblocks step 4.
+- [x] **SA388 — Ship `quickscale-ui` as a lockstep distribution.**
 
 - [ ] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`. Tier 2-full; Track 1.**
   **Scope:** (a) ✓ library only, no generated file: `FORM_RENDERER` field templates on the partials

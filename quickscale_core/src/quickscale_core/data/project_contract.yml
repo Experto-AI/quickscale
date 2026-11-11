@@ -1102,3 +1102,15 @@ steps:
     title: "Adopt the shared SEO context builder"
     adoption_steps:
       - "Update the QuickScale dependency and the embedded blog and listings modules (`quickscale update`, or `quickscale apply` when they are installed): `quickscale_core.runtime.seo` exposes `build_seo` and `default_seo`, the one SEO context builder public views and sitemaps share, and the modules pass that object to the kit's `{% qs_head %}` head tag. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a project that renders its own head keeps ownership of its templates."
+
+  - id: sa388-ui-kit-lockstep
+    class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "\"quickscale_ui\""
+    minimum: "0.90.0"
+    title: "Adopt the quickscale-ui lockstep distribution"
+    adoption_steps:
+      - "Add the kit to the project's runtime dependencies: `quickscale-ui = \">=X.Y.Z,<X.Y+1.0\"` alongside the `quickscale-core` lockstep pin in pyproject.toml, then run `poetry lock` and `poetry install`. The kit is a declared dependency of every module whose templates load `qs_ui` (billing, crm and listings), so an existing project that already renders those pages needs it after the next embedded-module update."
+      - "Add `\"quickscale_ui\"` to `INSTALLED_APPS` in `<package>/settings/base.py`. Without the app Django cannot find the `qs_ui` tag library or the kit partials, and every migrated module page fails with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Update the embedded billing, crm and listings modules (`quickscale update`, or `quickscale apply` when they are not embedded) so their pyproject and manifest declare the kit dependency; a plain `apply`/`update` records this step once the settings carry the app, and its dependency sync adds the lockstep pin when the project lacks it."

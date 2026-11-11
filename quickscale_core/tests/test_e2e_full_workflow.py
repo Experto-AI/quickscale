@@ -501,6 +501,34 @@ class TestGeneratedProjectDependencyInstallSmoke:
         core_path_dependency = (
             f'quickscale-core = {{path = "{core_path_value}", develop = true}}'
         )
+        # The kit's lockstep pin is unpublished for the same reason; rewrite
+        # the project entry and each embedded module's patched entry to the
+        # maintainer-side package for the E2E duration only.
+        ui_ceiling = f"{core_major}.{int(core_minor) + 1}.0"
+        synced_ui_constraint = f'quickscale-ui = ">={core_version},<{ui_ceiling}"'
+        ui_path_value = str(REPO_ROOT / "quickscale_ui").replace("\\", "\\\\")
+        ui_path_dependency = (
+            f'quickscale-ui = {{path = "{ui_path_value}", develop = true}}'
+        )
+        ui_pyproject_paths = [
+            project_path / "pyproject.toml",
+            *(
+                module_path / "pyproject.toml"
+                for module_path in sorted((project_path / "modules").iterdir())
+                if (module_path / "pyproject.toml").is_file()
+            ),
+        ]
+        for ui_pyproject_path in ui_pyproject_paths:
+            ui_pyproject_content = ui_pyproject_path.read_text()
+            if synced_ui_constraint not in ui_pyproject_content:
+                continue
+            ui_pyproject_path.write_text(
+                ui_pyproject_content.replace(
+                    synced_ui_constraint,
+                    ui_path_dependency,
+                )
+            )
+
         for core_pyproject_path in (
             project_path / "pyproject.toml",
             project_path / "modules" / "backups" / "pyproject.toml",

@@ -146,8 +146,10 @@ quickscale plan --add crm
 quickscale apply
 ```
 
-A manual installation adds `rest_framework`, `django_filters`, and `quickscale_modules_crm` to
-`INSTALLED_APPS`, mounts the module's URLs, and runs `python manage.py migrate quickscale_crm`.
+A manual installation adds `rest_framework`, `django_filters`, `quickscale_ui` (the lockstep
+`quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the dashboard
+renders through), and `quickscale_modules_crm` to `INSTALLED_APPS`, mounts the module's URLs, and
+runs `python manage.py migrate quickscale_crm`.
 The API and dashboard are subject to the active-organization behavior of orgs'
 `TenantMiddleware`: a user without a selected organization is redirected to the org
 selector before the dashboard or API runs.

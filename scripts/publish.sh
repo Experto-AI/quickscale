@@ -28,6 +28,7 @@ VERSION_TOOL="$ROOT/scripts/version_tool.sh"
 # in the same change.
 PACKAGES=(
     "quickscale_core"
+    "quickscale_ui"
     "quickscale_cli"
     "quickscale"
 )
@@ -216,6 +217,16 @@ run_tests() {
         log_success "quickscale_core tests passed"
     else
         log_error "quickscale_core tests failed"
+        failed=1
+    fi
+
+    # Test quickscale_ui
+    log_info "Testing quickscale_ui..."
+    cd "$ROOT"
+    if poetry run pytest quickscale_ui/tests -q; then
+        log_success "quickscale_ui tests passed"
+    else
+        log_error "quickscale_ui tests failed"
         failed=1
     fi
 
@@ -527,6 +538,7 @@ publish_to_testpypi() {
     echo ""
     log_info "Verify the packages on TestPyPI:"
     echo "  - https://test.pypi.org/project/quickscale-core/$version/"
+    echo "  - https://test.pypi.org/project/quickscale-ui/$version/"
     echo "  - https://test.pypi.org/project/quickscale-cli/$version/"
     echo "  - https://test.pypi.org/project/quickscale/$version/"
     echo ""
@@ -574,6 +586,7 @@ publish_to_pypi() {
     echo ""
     log_info "Packages are now live on PyPI:"
     echo "  - https://pypi.org/project/quickscale-core/$version/"
+    echo "  - https://pypi.org/project/quickscale-ui/$version/"
     echo "  - https://pypi.org/project/quickscale-cli/$version/"
     echo "  - https://pypi.org/project/quickscale/$version/"
     echo ""
@@ -682,7 +695,7 @@ Prerequisites:
 Workflow:
   1. The script checks version consistency
   2. Runs tests for all packages
-  3. Builds packages in order: quickscale-core → quickscale-cli → quickscale
+  3. Builds packages in order: quickscale-core → quickscale-ui → quickscale-cli → quickscale
   4. Automatically handles path dependencies (backs up, replaces, restores)
   5. Publishes to TestPyPI and/or PyPI
 

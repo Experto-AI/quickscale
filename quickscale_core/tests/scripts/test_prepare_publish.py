@@ -86,6 +86,21 @@ def sample_repo(tmp_path: Path) -> Path:
             python = ">=3.14,<3.15"
             """
         ),
+        "quickscale_ui": textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-ui"
+            version = "0.86.0"
+            readme = "../README.md"
+
+            [tool.poetry]
+            packages = [{include = "quickscale_ui", from = "src"}]
+
+            [tool.poetry.dependencies]
+            python = ">=3.14,<3.15"
+            Django = ">=6.0.8,<6.1.0"
+            """
+        ),
         "quickscale_cli": textwrap.dedent(
             """\
             [project]
@@ -595,6 +610,9 @@ def test_prepare_all_walks_packages_in_dependency_order(
 ) -> None:
     results = prepare_publish.prepare_all(sample_repo, "0.86.0")
     assert list(results.keys()) == list(prepare_publish.DEFAULT_PACKAGES)
+    assert "quickscale_ui" in prepare_publish.DEFAULT_PACKAGES
+    ui_text = (sample_repo / "quickscale_ui" / "pyproject.toml").read_text()
+    assert 'readme = "README.md"' in ui_text
     cli_text = (sample_repo / "quickscale_cli" / "pyproject.toml").read_text()
     meta_text = (sample_repo / "quickscale" / "pyproject.toml").read_text()
     assert 'quickscale-core = "^0.86.0"' in cli_text

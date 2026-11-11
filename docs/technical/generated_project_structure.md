@@ -179,6 +179,7 @@ myapp/
 ```
 
 Notes:
+- Fresh generated projects declare bounded `quickscale-core` and `quickscale-ui` lockstep pins in `pyproject.toml` and install `quickscale_ui` in `INSTALLED_APPS`; a module whose templates load the `qs_ui` tag library declares the kit dependency, so the kit resolves from the project's declared dependencies rather than an implicit maintainer install.
 - Fresh `showcase_react` generations include `frontend/src/lib/analytics.ts` as dormant PostHog starter wiring. It initializes only when `VITE_POSTHOG_KEY` contains a real key.
 - Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleSeam.d.ts` and `frontend/src/quickscaleSeam.keys.ts`, which carry the seam's module-key types and the validator's required key manifest derived from the shipped module set, and which the theme's hooks and validator import instead of declaring the set themselves; `quickscale apply` and `quickscale update` regenerate the files, and a local edit is reported as managed-file drift.
 - Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleSeam.hooks.ts`, which carries each module's manifest-declared API resource subpaths (a `{parameter}` segment becomes a typed builder) and payload types (interfaces and union aliases); a user-owned page imports them instead of restating a module resource path or response type, and `quickscale apply`/`quickscale update` regenerate the file under the same managed-file hash guard (SA320).

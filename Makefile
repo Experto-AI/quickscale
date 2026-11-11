@@ -1499,9 +1499,10 @@ build-core:
 
 # Build all distribution packages
 build:
-	@rm -rf quickscale/dist/ quickscale_core/dist/ quickscale_cli/dist/
+	@rm -rf quickscale/dist/ quickscale_core/dist/ quickscale_ui/dist/ quickscale_cli/dist/
 	@cd quickscale && poetry build  # non-core wheel build
 	@$(MAKE) build-core
+	@cd quickscale_ui && poetry build  # non-core wheel build
 	@cd quickscale_cli && poetry build  # non-core wheel build
 	@echo "✅ Build complete! See dist/ in each package."
 
@@ -1573,7 +1574,7 @@ seal-status:
 
 # Clean build artifacts
 clean:
-	rm -rf quickscale/dist/ quickscale_core/dist/ quickscale_cli/dist/
+	rm -rf quickscale/dist/ quickscale_core/dist/ quickscale_ui/dist/ quickscale_cli/dist/
 	rm -rf .pytest_cache/ .mypy_cache/ .ruff_cache/
 	rm -rf htmlcov/ htmlcov_*/ .coverage coverage.json
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true

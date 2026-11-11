@@ -32,6 +32,7 @@ _GENERATOR_PACKAGES: Sequence[str] = (
     "pyproject.toml",  # root monorepo
     "quickscale/pyproject.toml",
     "quickscale_core/pyproject.toml",
+    "quickscale_ui/pyproject.toml",
     "quickscale_cli/pyproject.toml",
 )
 

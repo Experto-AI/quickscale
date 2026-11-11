@@ -96,6 +96,21 @@ class TestBackendImageIdentity:
 
         assert build_backend_image_identity(tmp_path).digest != original.digest
 
+    def test_pyproject_dependency_change_invalidates_identity_without_a_lock(
+        self, tmp_path
+    ):
+        """A dependency added after generation must rebuild the image."""
+        _write_image_inputs(tmp_path, lock=None)
+        original = build_backend_image_identity(tmp_path)
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(
+            pyproject.read_text()
+            + "\n[tool.poetry.dependencies]\n"
+            + 'quickscale-ui = ">=0.90.0,<0.91.0"\n'
+        )
+
+        assert build_backend_image_identity(tmp_path).digest != original.digest
+
     def test_fixed_build_arguments_are_manifest_inputs(self, tmp_path):
         _write_image_inputs(tmp_path)
         default = build_backend_image_identity(tmp_path)

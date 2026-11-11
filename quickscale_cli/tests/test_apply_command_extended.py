@@ -3164,6 +3164,63 @@ class TestSyncProjectCoreDependency:
         assert ">=0.89.0,<0.90.0" in (tmp_path / "pyproject.toml").read_text()
 
 
+class TestSyncProjectUiDependency:
+    """Tests for the lockstep quickscale-ui pin sync (SA388)."""
+
+    @staticmethod
+    def _write_project(tmp_path, dependency_line: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            f'[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n{dependency_line}\n'
+        )
+
+    def test_rewrites_the_ui_pin_to_its_local_wheel(self, tmp_path):
+        from quickscale_cli.utils._dependency_sync_ops import (
+            sync_project_ui_dependency,
+        )
+
+        self._write_project(tmp_path, 'quickscale-ui = ">=0.89.0,<0.90.0"')
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_ui-0.89.0-py3-none-any.whl").write_bytes(b"wheel")
+
+        assert sync_project_ui_dependency(tmp_path, wheelhouse) is True
+
+        data = tomllib.loads((tmp_path / "pyproject.toml").read_text())
+        dependency = data["tool"]["poetry"]["dependencies"]["quickscale-ui"]
+        assert dependency["path"].endswith(
+            ".quickscale/wheels/quickscale_ui-0.89.0-py3-none-any.whl"
+        )
+        assert sync_project_ui_dependency(tmp_path, wheelhouse) is False
+
+    def test_a_core_wheel_does_not_satisfy_the_ui_pin(self, tmp_path):
+        from quickscale_cli.utils._dependency_sync_ops import (
+            sync_project_ui_dependency,
+        )
+
+        self._write_project(tmp_path, 'quickscale-ui = ">=0.89.0,<0.90.0"')
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.89.0-py3-none-any.whl").write_bytes(b"wheel")
+
+        assert sync_project_ui_dependency(tmp_path, wheelhouse) is False
+        assert ">=0.89.0,<0.90.0" in (tmp_path / "pyproject.toml").read_text()
+
+    def test_a_ui_wheel_outside_the_pin_is_refused(self, tmp_path):
+        from quickscale_cli.utils._dependency_io import DependencySyncError
+        from quickscale_cli.utils._dependency_sync_ops import (
+            sync_project_ui_dependency,
+        )
+
+        self._write_project(tmp_path, 'quickscale-ui = ">=0.90.0,<0.91.0"')
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_ui-0.89.0-py3-none-any.whl").write_bytes(b"wheel")
+
+        with pytest.raises(DependencySyncError, match="quickscale-ui"):
+            sync_project_ui_dependency(tmp_path, wheelhouse)
+        assert ">=0.90.0,<0.91.0" in (tmp_path / "pyproject.toml").read_text()
+
+
 # ============================================================================
 # _save_project_state
 # ============================================================================
