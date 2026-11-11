@@ -2,7 +2,8 @@
 
 Status: proposal. Not on the roadmap and not authoritative; no story ID is assigned yet. Written
 2026-11-06 on `v90`; aligned 2026-11-07 with [shared-design-system.md](shared-design-system.md),
-which defines the other frontend option, `standard` ("QuickScale UI"). This option's theme value
+which defines the other frontend option, `standard` ("QuickScale UI"); that plan's M2 is now
+in progress on the roadmap, while this one stays unscheduled. This option's theme value
 is `headless`, shown as "Headless" in `quickscale plan` (names: that doc's § 7, round 9). No
 runtime behavior or template has changed.
 
@@ -97,10 +98,10 @@ urlpatterns = [
 # settings/base.py, headless additions (env var names follow naming-conventions.md)
 INSTALLED_APPS += ["corsheaders"]
 MIDDLEWARE.insert(0, "corsheaders.middleware.CorsMiddleware")
-CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
-CORS_ALLOW_CREDENTIALS = env.bool("CORS_ALLOW_CREDENTIALS", default=False)
+CORS_ALLOWED_ORIGINS = env.list("QS_CORS_ALLOWED_ORIGINS", default=[])
+CORS_ALLOW_CREDENTIALS = env.bool("QS_CORS_ALLOW_CREDENTIALS", default=False)
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
-SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
+SESSION_COOKIE_DOMAIN = env("QS_SESSION_COOKIE_DOMAIN", default=None)
 ```
 
 ## Generator changes

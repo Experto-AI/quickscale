@@ -2076,6 +2076,7 @@ develop = true
 Django = ">=6.0.8,<6.1.0"
 django-allauth = ">=65.18.0,<66.0.0"
 quickscale-core = {path = "../../quickscale_core", develop = true}
+quickscale-ui = {path = "../../quickscale_ui", develop = true}
 sqlparse = ">=0.6.0"
 
 [package.source]
@@ -2143,6 +2144,7 @@ django-markdownx = "^4.0.11"
 djangorestframework = "^3.18.2"
 Pillow = ">=13.0.0,<14.0.0"
 quickscale-core = {path = "../../quickscale_core", develop = true}
+quickscale-ui = {path = "../../quickscale_ui", develop = true}
 sqlparse = ">=0.6.0"
 
 [package.source]
@@ -2186,6 +2188,7 @@ Django = ">=6.0.8,<6.1.0"
 django-filter = "^26.1"
 djangorestframework = "^3.18.2"
 quickscale-core = {path = "../../quickscale_core", develop = true}
+quickscale-ui = {path = "../../quickscale_ui", develop = true}
 sqlparse = ">=0.6.0"
 
 [package.source]

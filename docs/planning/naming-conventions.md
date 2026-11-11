@@ -1,8 +1,8 @@
 # Naming Conventions: Current State and Decisions
 
-Status: decided 2026-11-07 (sections marked "decided"); takes effect in the templates-first
-migration release ([shared-design-system.md](shared-design-system.md) § 5), one breaking release
-with no aliases. Until then the current convention below is what
+Status: decided 2026-11-07 (sections marked "decided"); takes effect in the migration release
+([shared-design-system.md](shared-design-system.md) § 5), one breaking release with no aliases;
+environment variables shipped first (SA372, SA373), and the frontend work does not wait on it. Until then the current convention below is what
 `scripts/check_module_conventions.py` enforces, and
 [module_conventions.md](../technical/module_conventions.md) rule 33 points here. Census taken
 2026-11-02 (prefixes) and 2026-11-07 (labels, paths) on branch `v90`, tracked files only.
@@ -32,7 +32,7 @@ Source: `docs/technical/module_conventions.md` rules 1, 25, and 33. Enforcement:
 | Management commands | `quickscale_<module>_<verb>` | `quickscale_backups_create` |
 | Constraints | `quickscale_<module>_<model>_<purpose>` | uniqueness ends in `_unique` |
 | Indexes | `qs_<module>_<model>_<field>_idx` | `qs_blog_post_slug_idx` (Django's 30-character limit) |
-| Static files | `static/quickscale_<module>/` | `static/quickscale_auth/css/` |
+| Static files | `static/quickscale_<module>/` | `static/quickscale_auth/js/` |
 | Third-party names | keep their own name, as listed exceptions | `ACCOUNT_*`, `AWS_*`, `MEDIA_URL` |
 
 Rule 33 also covers cache keys, session keys, reverse accessors, analytics events, throttle scopes, removal-obligation names, database functions, and advisory-lock keys. Rule 6 forbids aliases: a rename lands in one release, with no fallback read.

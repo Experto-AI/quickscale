@@ -52,8 +52,20 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     instead of a module stylesheet, so `quickscale_crm/css/crm.css` is no longer shipped.
   - **Listings pages render on the kit.** The listings index and detail pages use the `qs_ui`
     partials and kit classes instead of a module stylesheet, so
-    `quickscale_listings/css/listings.css` is no longer shipped; filters submit as plain GET
-    requests.
+    `quickscale_listings/css/listings.css` is no longer shipped; the filter form stays a plain
+    GET form and htmx swaps the results fragment from the same URL with `hx-push-url`.
+  - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
+    `qs_ui` partials and kit classes instead of a module stylesheet, so
+    `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling
+    through a content-only `quickscale_blog/css/prose.css`. Pagination and tag links swap the
+    blog page's content from the page URL with `hx-push-url`, and a plain GET still returns the
+    full page.
+  - **Forms pages render on the kit.** The forms public page uses the `qs_ui` card and alert
+    partials inside the kit's Tailwind layout, and the project-owned form renderer mounts into
+    the preserved `#form-root` element.
+  - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
+    the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
+    stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped.
   - **Django forms render on the kit classes.** Setting
     `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
@@ -304,7 +316,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     managed URLconf.
   - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
     `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
-    billing, CRM and listings declare the kit because their templates load `qs_ui`.
+    auth, billing, blog, CRM, forms and listings declare the kit because their templates load `qs_ui`.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

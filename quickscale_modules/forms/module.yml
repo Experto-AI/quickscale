@@ -82,6 +82,7 @@ dependencies:
   - django-filter
   - sqlparse
   - quickscale-core
+  - quickscale-ui
 
 # Frontend resource contract consumed by the managed theme hook
 # (frontend/src/quickscaleSeam.hooks.ts). The schema path is the module API base

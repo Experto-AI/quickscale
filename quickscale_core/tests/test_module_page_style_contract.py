@@ -170,11 +170,12 @@ def test_module_bases_load_stylesheets_through_the_parent_block() -> None:
         if not base.is_file():
             continue
         content = base.read_text()
-        if "{% static '" not in content:
+        assert "<style" not in content.lower(), base
+        stylesheets = re.findall(r"{%\s*static\s+'([^']+\.css)'", content)
+        if not stylesheets:
             continue
         assert "{% block extra_css %}" in content, base
         assert "{{ block.super }}" in content, base
-        assert "<style" not in content.lower(), base
 
 
 @pytest.mark.parametrize("module_name", MODULE_NAMES)
@@ -252,8 +253,8 @@ def test_module_stylesheets_use_shared_tokens(stylesheet: Path) -> None:
     [
         (
             "quickscale_modules/blog/src/quickscale_modules_blog/static/"
-            "quickscale_blog/css/blog.css",
-            (".blog-markdown-content ul", "list-style: disc", "list-style: decimal"),
+            "quickscale_blog/css/prose.css",
+            (".blog-prose ul", "list-style: disc", "list-style: decimal"),
         ),
     ],
 )
@@ -286,15 +287,15 @@ def test_affected_presentation_references_only_canonical_tokens() -> None:
                 )
 
 
-def test_auth_script_uses_token_backed_strength_classes() -> None:
+def test_auth_script_uses_token_backed_strength_utilities() -> None:
     auth_script = (
         PACKAGES["auth"] / "static" / "quickscale_auth" / "js" / "auth.js"
     ).read_text()
 
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", auth_script)
     assert ".style.color" not in auth_script
-    for strength in ("weak", "moderate", "strong"):
-        assert f"password-strength--{strength}" in auth_script
+    for utility in ("text-destructive", "text-accent-foreground", "text-primary"):
+        assert utility in auth_script
 
 
 def test_generated_shell_defines_the_module_block_contract() -> None:

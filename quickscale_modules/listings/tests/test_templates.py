@@ -84,11 +84,22 @@ class TestChildTemplates:
         ):
             assert tag in content, tag
 
-    def test_list_filter_form_is_a_plain_get_form(self):
+    def test_list_filter_form_is_a_get_form_enhanced_with_htmx(self):
+        """The form keeps its plain GET fallback and adds htmx swapping."""
         content = (CHILD_DIR / "listing_list.html").read_text()
         assert '<form method="get"' in content
-        assert "hx-get" not in content
+        assert 'hx-get="{{ request.path }}"' in content
+        assert 'hx-target="#listing-results"' in content
+        assert 'hx-swap="innerHTML"' in content
+        assert 'hx-push-url="true"' in content
         assert "hx-post" not in content
+
+    def test_list_results_are_a_same_page_partial(self):
+        """The swapped results live in a partial served from the page URL."""
+        content = (CHILD_DIR / "listing_list.html").read_text()
+        assert 'id="listing-results"' in content
+        assert "{% partialdef results inline %}" in content
+        assert "{% endpartialdef %}" in content
 
     def test_detail_renders_kit_cards(self):
         content = (CHILD_DIR / "listing_detail.html").read_text()
