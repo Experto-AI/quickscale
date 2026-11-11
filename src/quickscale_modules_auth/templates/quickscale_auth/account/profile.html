@@ -1,31 +1,37 @@
 {% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
 {% block title %}Profile - QuickScale{% endblock %}
-{% block header %}Your Profile{% endblock %}
+
 {% block auth_content %}
-<div class="auth-form-container">
-    <h2>{{ profile_user.get_display_name }}</h2>
-    <p class="auth-subtitle">Manage your account information</p>
-
-    <div class="profile-info">
-        <p><strong>👤 Username:</strong> {{ profile_user.username }}</p>
-        <p><strong>📧 Email:</strong> {{ profile_user.email }}</p>
-        <p><strong>📝 Name:</strong> {{ profile_user.get_full_name|default:"Not set" }}</p>
-        <p><strong>📅 Member since:</strong> {{ profile_user.date_joined|date:"F d, Y" }}</p>
-    </div>
-
-    <div class="profile-actions">
-        <a href="{% url 'quickscale_auth:profile_edit' %}" class="btn btn-primary">
-            ✏️ Edit Profile
-        </a>
-        <a href="{% url 'account_email' %}" class="btn btn-secondary">
-            📧 Manage Email
-        </a>
-        <a href="{% url 'account_change_password' %}" class="btn btn-secondary">
-            🔒 Change Password
-        </a>
-        <a href="{% url 'quickscale_auth:account_delete' %}" class="btn btn-danger">
-            🗑️ Delete Account
-        </a>
-    </div>
-</div>
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">{{ profile_user.get_display_name }}</h1>
+        {% qs_card_description %}Manage your account information.{% endqs_card_description %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3 text-sm">
+            <dt class="font-medium">Username</dt>
+            <dd class="text-muted-foreground">{{ profile_user.username }}</dd>
+            <dt class="font-medium">Email</dt>
+            <dd class="text-muted-foreground">{{ profile_user.email }}</dd>
+            <dt class="font-medium">Name</dt>
+            <dd class="text-muted-foreground">{{ profile_user.get_full_name|default:"Not set" }}</dd>
+            <dt class="font-medium">Member since</dt>
+            <dd class="text-muted-foreground">{{ profile_user.date_joined|date:"F d, Y" }}</dd>
+        </dl>
+    {% endqs_card_content %}
+    {% qs_card_footer %}
+        <div class="flex w-full flex-col gap-2">
+            {% url 'quickscale_auth:profile_edit' as profile_edit_url %}
+            {% qs_button href=profile_edit_url %}Edit Profile{% endqs_button %}
+            {% url 'account_email' as account_email_url %}
+            {% qs_button variant="secondary" href=account_email_url %}Manage Email{% endqs_button %}
+            {% url 'account_change_password' as change_password_url %}
+            {% qs_button variant="secondary" href=change_password_url %}Change Password{% endqs_button %}
+            {% url 'quickscale_auth:account_delete' as account_delete_url %}
+            {% qs_button variant="destructive" href=account_delete_url %}Delete Account{% endqs_button %}
+        </div>
+    {% endqs_card_footer %}
+{% endqs_card %}
 {% endblock %}

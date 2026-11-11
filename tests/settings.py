@@ -37,7 +37,14 @@ INSTALLED_APPS = [
     "quickscale_modules_billing",
     "allauth",
     "allauth.account",
+    # The account templates render through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
+
+# allauth's forms render through the kit renderer, so the suite exercises the
+# same field, error and help-text templates a generated project installs.
+FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"
 
 QS_BILLING_ENABLED = True
 
