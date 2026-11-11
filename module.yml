@@ -4,6 +4,7 @@
 
 name: forms
 version: "0.90.0"
+ui_contract: v1
 description: "Generic, customizable form builder module with admin management and React frontend renderer."
 
 config:
