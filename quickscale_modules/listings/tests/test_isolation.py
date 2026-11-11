@@ -25,6 +25,7 @@ def test_org_a_cannot_see_org_b_listings(
     """
     from django.test import RequestFactory
     from django.urls import reverse
+    from django_htmx.middleware import HtmxDetails
 
     from quickscale_modules_listings.models import Listing
     from quickscale_modules_listings.views import ListingListView
@@ -52,6 +53,9 @@ def test_org_a_cannot_see_org_b_listings(
     request = factory.get(url)
     request.user = org_a_admin
     request.org = org_a  # Set request.org for mixin tenant-context resolution
+    # RequestFactory bypasses HtmxMiddleware; a real request carries the
+    # details the list view's fragment helpers read.
+    request.htmx = HtmxDetails(request)
 
     view = ListingListView.as_view()
     response = view(request)
