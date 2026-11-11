@@ -104,9 +104,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA370 ─► ✓SA388 ─► SA389 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
-Track 2: ✓SA381 (b) ─► SA380 (d) ─► SA381 (c) ─► SA383 (b) ────────────────────────────────┘
-Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (d) ─► (e) ────────────────────────┘
-Next ready work: SA389 (Track 1)
+Track 2: ✓SA381 (b) ─► SA380 (d) ─► SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ───────┘
+Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ──────────────────────────────┘
+Next ready work: SA389 (Track 1), SA380 (d) and SA384 (d) (Track 2)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,21 +119,21 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA389 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384, SA389 | SA380 (d), SA382 (c), SA383 (b), SA384 (d), (e) | `project_contract.yml`, module manifests: SA389; generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (d); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
-| 2 | SA380 (d) → SA381 (c) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (d), (e) | `qs_ui` templatetags with Track 1 |
-| 3 | SA379 (a) → SA382 (c) → SA384 (d) → (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (d); SA384 (d), (e) ← SA379 (b), SA380 (d) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); social and error pages extend `base.html`, so after SA380 (d) |
+| 1 | SA389 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384, SA389 | SA380 (e), SA382 (c), SA383 (b), SA384 (d), (e) | `project_contract.yml`, module manifests: SA389; generated pyproject/settings, `base.html.j2`: SA376 (b) → SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
+| 2 | SA380 (d) → SA384 (d) → SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b); SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only |
+| 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (e); SA384 (e) ← SA379 (b), SA380 (e) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); error pages extend `base.html`, so after SA380 (e) |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA389 | yes | yes | module kit version declaration and kit stylesheet stamp | after review, serialized queue | — |
-| 2 | SA380 (d) | no | yes | — | after review, serialized queue | SA376 (b) (Track 1) |
+| 2 | SA380 (d), then SA384 (d) | yes | yes | SPA catch-all narrowed to shell routes; social templates on kit partials | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
 SA376 (b), SA377 and SA378 (b) all edit `base.html` or generated settings, so they serialize;
-SA379 (b) checks what they emit. SA380 (d) needs the new `base.html` for `qs_head`. Slices with
-browser checks, error pages or generated templates wait on SA379 and SA380 (d); SA379 (b) lists the
+SA379 (b) checks what they emit. SA380 (d) and SA384 (d) touch neither `base.html` nor settings, so they run now; SA380 (e) needs the new `base.html` for `qs_head`. Slices with
+browser checks, error pages or generated templates wait on SA379 and SA380 (e); SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
 (SA379 (a) before SA377 (a); SA383 (b) after SA379 (b) and SA376 (b)) live in the task bodies and
 the track board. These are the complete task dependencies.
@@ -141,8 +141,8 @@ the track board. These are the complete task dependencies.
 ### Ownership and merge coordination
 
 - Track 1 owns: the SA385 closeout; `quickscale_ui`, theme base templates, generated settings (SA376–SA378, SA379 (b)).
-- Track 2 owns: SEO head, sitemaps, URL routing check (SA380); blog and auth templates (SA381, SA383).
-- Track 3 owns: listings, billing, CRM, forms and social templates (SA382, SA384); the SA379 (a) kit failure-detection library.
+- Track 2 owns: SEO head, sitemaps, URL routing check (SA380); blog, auth and social templates (SA381, SA383, SA384 (d)).
+- Track 3 owns: listings, billing, CRM and forms templates and error pages (SA382, SA384 (a)–(c), (e)); the SA379 (a) kit failure-detection library.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -239,13 +239,13 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
   **Scope:** (a) ✓ `qs_head` library and sitemaps. (b) ✓ URL-prefix overlap check. (c) ✓ module
-  404/410/301 and JSON-LD payloads. (d) `base.html` renders `qs_head` (title, description, Open Graph,
-  canonical, JSON-LD); the SPA catch-all narrows to the declared shell routes, so an unmatched URL
-  returns 404.
-  **Files:** (d) `base.html.j2`, generated `urls.py` template, generator tests.
-  **Acceptance:** (d) every shell route still serves the SPA, a random
-  URL returns 404, and the head renders the page's `seo` including JSON-LD.
-  **Dependencies:** (d) SA376 (b).
+  404/410/301 and JSON-LD payloads. (d) the SPA catch-all narrows to the declared shell routes, so an
+  unmatched URL returns 404. (e) `base.html` renders `qs_head` (title, description, Open Graph,
+  canonical, JSON-LD).
+  **Files:** (d) generated `urls.py` template, generator tests. (e) `base.html.j2`, generator tests.
+  **Acceptance:** (d) every shell route still serves the SPA and a random URL returns 404 on a fresh
+  generated project. (e) the head renders the page's `seo` including JSON-LD.
+  **Dependencies:** (d) none (no `base.html` or settings edit); (e) SA376 (b), after (d).
   **Sizing:** (d) changes routing for every page, so it is its own slice. why → design system step 5
 
 #### Milestone M2 — module templates (steps 6–8, 10)
@@ -257,7 +257,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   **Scope:** step 6. (a) ✓ templates on partials. (b) ✓ htmx fragments. (c) browser checks; add the public URLs to the SA379 JS-off list.
   **Files:** `quickscale_modules/blog/src/quickscale_modules_blog/`
   templates, static; tests. **Acceptance:** (c) JS-off pages complete; blog integration suite.
-  **Dependencies:** (c) SA379, SA380 (d).
+  **Dependencies:** (c) SA379, SA380 (e).
   **Sizing:** one module, set pattern.
   why → design system step 6
 
@@ -266,7 +266,7 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   **Files:** `quickscale_modules/listings/src/` templates, static; tests.
   **Acceptance:** listings integration; (c) Back after a pushed URL
   returns the full page; gallery passes axe and keyboard.
-  **Dependencies:** (c) SA379 (b), SA380 (d), SA377 (b). **Sizing:** history and gallery behavior need discovery. why → design system step 7
+  **Dependencies:** (c) SA379 (b), SA380 (e), SA377 (b). **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [ ] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
   **Scope:** step 8. (a) ✓ allauth templates on partials. (b) login, signup, reset, verify and MFA browser flows JS-off and JS-on on a generated
@@ -275,10 +275,10 @@ to the SA379 JS-off list and assesses the module's vintage gate.
   why → design system step 8
 
 - [ ] **SA384 — Move the remaining module templates. Tier 2-full; Track 3.**
-  **Scope:** step 10. (a) ✓ billing. (b) ✓ CRM. (c) ✓ forms. (d) social link tree and embeds rendered in templates instead of a React surface. (e) error pages.
+  **Scope:** step 10. (a) ✓ billing. (b) ✓ CRM. (c) ✓ forms. (d) Track 2: social link tree and embeds on kit partials instead of a React surface; their public URLs join the SA379 JS-off list (browser checks ride SA379 (b)). (e) error pages.
   **Files:** per slice, the module's templates/static/tests; (d) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/social/`.
   **Acceptance:** each module's integration suite; no module CSS left; error pages render with the
-  kit. **Dependencies:** (d), (e) SA379, SA380 (d). **Sizing:** one slice per module.
+  kit. **Dependencies:** (d) none; it keeps the current `base.html` blocks and moves with the SA376 (b) adoption step. (e) SA379, SA380 (e). **Sizing:** one slice per module.
   why → design system step 10
 
 - [ ] **SA385 — Verify and document milestone M2. Tier 2-full; Track 1.**
