@@ -10,7 +10,8 @@ with a custom user model and organization-aware account flows.
 - Authentication views: login, logout, signup, and password management.
 - Account management: profile view/edit, django-allauth email address management, and account
   deletion.
-- Responsive account templates and client-side plus server-side form validation.
+- Responsive account templates on the shared `qs_ui` kit partials and the project form renderer,
+  with client-side plus server-side form validation.
 - Security: CSRF protection and password strength indicators.
 - A post-registration signal receiver for project-specific logic.
 - A declarative `module.yml` manifest with mutable and immutable options.
@@ -111,8 +112,10 @@ SESSION_SAVE_EVERY_REQUEST = True  # Extend session on activity
   it.
 - `SignupForm` in `forms.py`, wired through `ACCOUNT_SIGNUP_FORM_CLASS`.
 - Account templates under `templates/quickscale_auth/` (with allauth overrides under
-  `templates/account/`) extending `quickscale_auth/base.html`.
-- Static assets under `static/quickscale_auth/{css,js}/`.
+  `templates/account/`) extending `quickscale_auth/base.html` and rendering through the `qs_ui`
+  kit partials and the project form renderer.
+- A client-side account script under `static/quickscale_auth/js/`; the module ships no
+  stylesheet.
 - Account flows: login, logout, signup, password change and reset, profile view/edit, allauth
   email address management, and account deletion.
 - Account removal disables and anonymizes the account in place; the row is retained so authored
@@ -167,8 +170,17 @@ quickscale apply
 `quickscale apply` embeds the module into `modules/auth/`, configures settings, middleware, and
 URLs, and runs the initial migrations.
 
+The account pages render through the lockstep `quickscale-ui` package. `quickscale apply` does
+not wire the kit app or the form renderer yet: adding `quickscale_ui` to `INSTALLED_APPS`,
+setting `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"`, and importing the managed
+`frontend/src/quickscaleUi.css` from `frontend/src/index.css` are current adoption steps for a
+generated project that installs or upgrades auth.
+
 A manual installation adds `allauth`, `allauth.account`, `django.contrib.sites`,
-`quickscale_modules_auth`, and `quickscale_modules_orgs` to `INSTALLED_APPS`; adds
+`quickscale_ui` (the lockstep `quickscale-ui` package's app, which supplies the `qs_ui` tag
+library and partials the account pages render through), `quickscale_modules_auth`, and
+`quickscale_modules_orgs` to `INSTALLED_APPS`; sets
+`FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"`; adds
 `allauth.account.middleware.AccountMiddleware` and
 `quickscale_modules_orgs.middleware.TenantMiddleware` to `MIDDLEWARE`; applies the settings
 block above; and includes the URLs:
@@ -200,9 +212,10 @@ Optionally create a superuser with `python manage.py createsuperuser`.
 ### Template customization
 
 All account templates extend `quickscale_auth/base.html`. Override the base template at
-`templates/quickscale_auth/base.html`, individual pages at
-`templates/quickscale_auth/account/<page>.html`, and add custom assets under
-`static/quickscale_auth/css/` or `js/`.
+`templates/quickscale_auth/base.html` or individual pages at
+`templates/quickscale_auth/account/<page>.html`. The module renders through the shared `qs_ui`
+kit partials and Tailwind layout utilities and ships no stylesheet, so add project-specific
+styling through the project design layer.
 
 ### Troubleshooting
 
@@ -219,7 +232,7 @@ All account templates extend `quickscale_auth/base.html`. Override the base temp
 ### What QuickScale owns
 
 The module package under `modules/auth/` — the `User` model and migrations, the allauth adapter,
-account views, templates, and static assets — its manifest options, and the managed wiring
+account views, templates, and the account script — its manifest options, and the managed wiring
 `quickscale apply` writes (`<package>/settings/modules.py`, `<package>/urls_modules.py`).
 
 ### What the project owns

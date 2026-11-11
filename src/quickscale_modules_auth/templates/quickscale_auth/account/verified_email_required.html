@@ -1,0 +1,30 @@
+{% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
+{% block title %}Verify Your Email Address - QuickScale{% endblock %}
+
+{% block auth_content %}
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Verify Your Email Address</h1>
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <div class="space-y-4 text-sm text-muted-foreground">
+            <p>
+                This part of the site requires us to verify that you are who you claim to be.
+                For this purpose, we require that you verify ownership of your email address.
+            </p>
+            <p>
+                We have sent an email to you for verification. Please click on the link inside that email.
+                If you do not see the verification email in your main inbox, check your spam folder.
+                Otherwise contact us if you do not receive it within a few minutes.
+            </p>
+            <p>
+                <strong class="text-foreground">Note:</strong> you can still change your email address.
+            </p>
+            {% url 'account_email' as email_url %}
+            {% qs_button variant="secondary" href=email_url %}Change Email Address{% endqs_button %}
+        </div>
+    {% endqs_card_content %}
+{% endqs_card %}
+{% endblock %}

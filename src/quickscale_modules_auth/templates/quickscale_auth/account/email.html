@@ -1,0 +1,76 @@
+{% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
+{% block title %}Email Addresses - QuickScale{% endblock %}
+
+{% block auth_content %}
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Email Addresses</h1>
+        {% qs_card_description %}The email addresses associated with your account.{% endqs_card_description %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <div class="space-y-6">
+            {% if emailaddresses %}
+                <ul class="space-y-3">
+                    {% for emailaddress in emailaddresses %}
+                        <li class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 last:border-b-0 last:pb-0">
+                            <div class="flex flex-wrap items-center gap-2 text-sm">
+                                <span>{{ emailaddress.email }}</span>
+                                {% if emailaddress.verified %}
+                                    {% qs_badge variant="secondary" %}Verified{% endqs_badge %}
+                                {% else %}
+                                    {% qs_badge variant="outline" %}Unverified{% endqs_badge %}
+                                {% endif %}
+                                {% if emailaddress.primary %}
+                                    {% qs_badge %}Primary{% endqs_badge %}
+                                {% endif %}
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                {% if not emailaddress.primary %}
+                                    <form method="post" action="{% url 'account_email' %}">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="email" value="{{ emailaddress.email }}">
+                                        <input type="hidden" name="action_primary" value="">
+                                        {% qs_button variant="secondary" size="sm" type="submit" %}Make Primary{% endqs_button %}
+                                    </form>
+                                {% endif %}
+                                {% if not emailaddress.verified %}
+                                    <form method="post" action="{% url 'account_email' %}">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="email" value="{{ emailaddress.email }}">
+                                        <input type="hidden" name="action_send" value="">
+                                        {% qs_button variant="secondary" size="sm" type="submit" %}Re-send Verification{% endqs_button %}
+                                    </form>
+                                {% endif %}
+                                {% if not emailaddress.primary %}
+                                    <form method="post" action="{% url 'account_email' %}" data-qs-auth-email-remove>
+                                        {% csrf_token %}
+                                        <input type="hidden" name="email" value="{{ emailaddress.email }}">
+                                        <input type="hidden" name="action_remove" value="">
+                                        {% qs_button variant="destructive" size="sm" type="submit" %}Remove{% endqs_button %}
+                                    </form>
+                                {% endif %}
+                            </div>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                {% qs_alert variant="warning" %}No email addresses are associated with your account.{% endqs_alert %}
+            {% endif %}
+
+            {% if can_add_email %}
+                <div class="space-y-3">
+                    <h2 class="text-lg font-semibold tracking-tight">Add Email Address</h2>
+                    <form method="post" action="{% url 'account_email' %}" class="space-y-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action_add" value="">
+                        {{ form }}
+                        {% qs_button type="submit" %}Add Email{% endqs_button %}
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+    {% endqs_card_content %}
+{% endqs_card %}
+{% endblock %}
