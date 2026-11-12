@@ -60,11 +60,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     script fills htmx's `X-CSRFToken` header from the page's meta token or CSRF cookie without
     the page rendering a token, and generated projects declare `@alpinejs/csp` for the kit's
     `Alpine.data()` widgets.
-  - **Generated projects send a report-only Content Security Policy.** A fresh `showcase_react`
-    project installs Django's CSP middleware with a report-only policy (`script-src 'self'` plus
-    the dark-mode bootstrap's hash and `style-src 'self' 'unsafe-inline'`), loads the kit's
-    `qs-csrf.js`, and carries the SPA runtime seam in a non-executable JSON data block hydrated
-    by `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
+  - **Generated projects send an enforcing Content Security Policy.** A fresh `showcase_react`
+    project installs Django's CSP middleware with an enforcing policy (`script-src 'self'` plus
+    the dark-mode bootstrap's hash, `style-src 'self' 'unsafe-inline'`, and a bounded `frame-src`
+    for the social gallery's YouTube and TikTok embeds) and keeps the same policy report-only
+    under `DEBUG` for the Vite dev server; it loads the kit's `qs-csrf.js`
+    and carries the SPA runtime seam in a non-executable JSON data block hydrated by
+    `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
     projects adopt it as a manual contract step.
   - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
     project ships Playwright checks that fail when a server-rendered public page's content or links
@@ -79,7 +81,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Listings pages render on the kit.** The listings index and detail pages use the `qs_ui`
     partials and kit classes instead of a module stylesheet, so
     `quickscale_listings/css/listings.css` is no longer shipped; the filter form stays a plain
-    GET form and htmx swaps the results fragment from the same URL with `hx-push-url`.
+    GET form and htmx swaps the results fragment from the same URL with `hx-push-url`, and the
+    detail page renders its featured image through the kit's native `<dialog>` lightbox.
   - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
     `qs_ui` partials and kit classes instead of a module stylesheet, so
     `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling

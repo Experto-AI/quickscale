@@ -1,4 +1,5 @@
 {% extends "quickscale_listings/base.html" %}
+{% load i18n %}
 {% load qs_ui %}
 
 {% block title %}{{ listing.title }} - Listings{% endblock %}
@@ -29,6 +30,14 @@
             {% qs_card_content %}
                 <img class="w-full rounded-md object-cover" src="{{ listing.featured_image.url }}" alt="{{ listing.featured_image_alt }}">
             {% endqs_card_content %}
+            {% qs_card_footer %}
+                {% translate "View featured image" as view_image_label %}
+                {% qs_dialog trigger=view_image_label title=listing.title %}
+                    {% qs_dialog_body %}
+                        <img class="max-h-[75vh] w-full rounded-md object-contain" src="{{ listing.featured_image.url }}" alt="{{ listing.featured_image_alt }}">
+                    {% endqs_dialog_body %}
+                {% endqs_dialog %}
+            {% endqs_card_footer %}
         {% endqs_card %}
     {% endif %}
 
