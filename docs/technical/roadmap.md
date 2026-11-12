@@ -109,8 +109,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          M2 close                              M4 (after SA385)
-Track 1: SA378 (b) ─► SA379 (c) ─► SA385 ─► SA390 ─► SA392 ─► SA393 (c)
-Track 2: SA391 (a) ─────────────────────┴─► SA391 (b) ────────────┤
+Track 1: SA378 (b) ─► SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
+Track 2: SA391 (a) ─► SA392 (a) ────────┴─► SA391 (b) ────────────┤
 Track 3: SA393 (b) ─► SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
 Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2); SA393 (b) (Track 3).
@@ -126,8 +126,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
-| 2 | SA391 (a) → SA391 (b) | SA391 (b) ← SA385 | SA393 (c) | (a) manifest schema/loader, check command, `quickscale_ui` templatetags and tests; (b) generator Vite entries, disjoint from SA390 |
+| 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA392 (b) ← SA392 (a); SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
+| 2 | SA391 (a) → SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a), SA392 (a) share `quickscale_ui` templatetags and tests, so serial; SA391 (a) also manifest schema/loader, check command; (b) generator Vite entries, disjoint from SA390 |
 | 3 | SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) writes only `scripts/module_conventions/` and its tests |
 
 **Track states.**
@@ -143,17 +143,17 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA378, SA379, SA382, SA385 | design system steps 4, 7; M2 close | 2-full | 1 (SA382: 3) | see scheduling table | M2 |
-| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391 2; SA393 (b) 3 | SA385, except SA391 (a), SA393 (b) | M4 |
+| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA391 (a), SA392 (a), SA393 (b) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-M2 is a chain through SA385; SA391 (a) and SA393 (b) write no M2 file, so they run now. M4 splits
+M2 is a chain through SA385; SA391 (a), SA392 (a) and SA393 (b) write no M2 file, so they run now. M4 splits
 at SA385, M5 is serial. Slice edges: SA378 (b) before SA379 (c) before SA382 (c2). These are the
 complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: theme base templates, generated settings, theme `e2e/`, `ci.yml.j2`; SA385 and M4/M5 closeouts.
-- Track 2 owns: the island convention (SA391): manifest `islands:` schema/loader, `quickscale_ui` island tag, generator Vite entries.
+- Track 2 owns: the island convention (SA391): manifest `islands:` schema/loader, `quickscale_ui` island tag, generator Vite entries; the kit dark-mode toggle (SA392 (a)).
 - Track 3 owns: listings templates (SA382); `scripts/module_conventions/` (SA393 (b)).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
@@ -262,7 +262,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 
 #### Milestone M4 — SPA retirement, islands, dark mode, drift guard (steps 11–14)
 
-SA385 splits SA390, SA392, SA391 (b) and SA393 (c) into Tier 1/2 slices; none is dispatched before.
+SA385 splits SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices; none is dispatched before.
 
 - [ ] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
   Scope: step 11. Dependencies: SA385.
@@ -279,9 +279,17 @@ SA385 splits SA390, SA392, SA391 (b) and SA393 (c) into Tier 1/2 slices; none is
   file) is refused; the tag renders the element and the wrapper's failure state appears on a
   seeded mount error. **Dependencies:** (a) none; (b) SA385 and (a). **Sizing:** (a) settled rule
   text, one owner; (b) filled out at SA385.
-- [ ] **SA392 — Add dark mode. Tier 2-full; Track 1.**
-  Scope: step 13; shares `base.html` with
-  SA390, so it follows it. Dependencies: SA390.
+- [ ] **SA392 — Add dark mode. (a) Tier 2-fast, Track 2; (b) Tier 2-full, Track 1.**
+  **Scope:** step 13. (a) kit only: the Alpine toggle, a `localStorage` preference helper (default:
+  OS setting), and the pre-paint bootstrap script with its CSP hash emitted by `qs_head`, tested
+  under `quickscale_ui/tests/settings.py`; no `base.html`, generated settings or SPA edit. (b) wire
+  the toggle and `qs_head` bootstrap into `base.html`, drop the SPA store read, add the hash to the
+  generated CSP; filled out at SA385. **Files:** (a) `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
+  `quickscale_ui/src/quickscale_ui/templatetags/`, `quickscale_ui/tests/`. **Acceptance:** (a) the
+  toggle flips and persists `.dark`; the bootstrap applies the stored or OS preference before
+  paint; the emitted hash matches the script and a changed script fails. **Dependencies:** (a)
+  after SA391 (a) (shared kit files); (b) SA390 and (a). **Sizing:** (a) settled plan text, one
+  owner. why → design system step 13
 - [ ] **SA393 — Add the drift guard. Tier 2-full; (a) Track 2, (b) Track 3, (c) Track 1.**
   **Scope:** step 14. (a) ✓ kit regression snapshots of every partial (header, card, button set,
   alert, form fields, widgets in each state) plus axe and keyboard-flow checks for dialog,
