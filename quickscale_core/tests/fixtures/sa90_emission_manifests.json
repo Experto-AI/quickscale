@@ -77,7 +77,8 @@
       "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa376b": "Regenerated 2026-11-11 \u2014 the generated templates/base.html renders through the QuickScale UI kit's qs_ui header, main, messages and footer tags with a project-owned nav, no inline <style> block and no module navigation slot; testproject/settings/base.py sets FORM_RENDERER to the kit's QuickScaleFormRenderer; and the public social pages' no-JavaScript notice renders the kit alert instead of the retired shell classes (SA376 slice b). 4 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, templates/social/link_tree.html, and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
       "sa384d": "Regenerated 2026-11-11 \u2014 the public /social and /social/embeds pages render the social module's curated payload server-side on the qs_ui kit instead of mounting a React surface: templates/social/link_tree.html and templates/social/embeds.html now carry the payload loops and the inactive installed-and-enabled fallback, and no longer write window.__QUICKSCALE__.publicPage or load frontend/assets/index.js. 2 fixture hashes updated per variant: templates/social/link_tree.html and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa380e": "Regenerated 2026-11-12 \u2014 the generated templates/base.html renders the page's `seo` context object through `{% qs_head %}` when a view supplies one and keeps the block-title fallback otherwise (SA380 slice e). 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative."
+      "sa380e": "Regenerated 2026-11-12 \u2014 the generated templates/base.html renders the page's `seo` context object through `{% qs_head %}` when a view supplies one and keeps the block-title fallback otherwise (SA380 slice e). 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa377b": "Regenerated 2026-11-12 \u2014 SA377 (b) sends the design system's Content Security Policy report-only, removes the SPA shell's inline runtime-config script, and loads the kit CSRF script. templates/index.html now renders the seam through the new seam_config_json tag as a non-executable JSON data block, frontend/src/lib/quickScaleConfig.ts hydrates window.__QUICKSCALE__ from it before validation, templates/base.html loads quickscale_ui/js/qs-csrf.js, and <package>/settings/base.py registers Django's CSP middleware with SECURE_CSP_REPORT_ONLY. Re-hashed paths: frontend/src/main.tsx, templates/base.html, templates/index.html, testproject/settings/base.py. New paths: frontend/src/lib/quickScaleConfig.ts, frontend/src/test/quickScaleConfig.test.ts. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -374,6 +375,10 @@
       "mode": "644",
       "sha256": "0b38e88346e5f1f19ccbbe354549cbb72d267f3262d8697adbd6f5b0d8b8581b"
     },
+    "frontend/src/lib/quickScaleConfig.ts": {
+      "mode": "644",
+      "sha256": "9e60971e41ea207fe50a9b0d7e301d90062b999570566fd853a7e6d993562650"
+    },
     "frontend/src/lib/utils.ts": {
       "mode": "644",
       "sha256": "e46429536f43f5910f5b2b0c50bb2769b510a4558bb4b5d20a3b0a9091dbf7c3"
@@ -384,7 +389,7 @@
     },
     "frontend/src/main.tsx": {
       "mode": "644",
-      "sha256": "d80d31f5e375e728fce7728d1ff668d2d7a568fdd60b84f85e78ebddf8004fdb"
+      "sha256": "47f7bae525d66dd87c449b076dcb950603ac2babb7549156e7755c9dbf80f885"
     },
     "frontend/src/pages/BlogPage.tsx": {
       "mode": "644",
@@ -526,6 +531,10 @@
       "mode": "644",
       "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
     },
+    "frontend/src/test/quickScaleConfig.test.ts": {
+      "mode": "644",
+      "sha256": "39e215fd0dee34d1a0f1685bc971b7724047c9e9c8d12893af1e94973f3dd122"
+    },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
       "sha256": "c28a96cc5a020deb502be555e51baac35babf175d34975244d0341a36f3c22a8"
@@ -636,11 +645,11 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
+      "sha256": "f705b7c08fc7f580756a22823e5a37bc718c18d9bd4175b5f68e55acf404fa50"
     },
     "templates/index.html": {
       "mode": "644",
-      "sha256": "be936b53c761806e5dc30cf3fbbc2ca0a53feecec1c762c70bd6a1e1939388bd"
+      "sha256": "fba0b900362dda93aa21d1f201ab704ac58679d613df69640d18e939fb9ab780"
     },
     "templates/social/embeds.html": {
       "mode": "644",
@@ -668,7 +677,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
+      "sha256": "b99499f77ec1ec5ce2443c9960eda2e53ab5ab12555c45151b6377a5d7990131"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -960,6 +969,10 @@
       "mode": "644",
       "sha256": "0b38e88346e5f1f19ccbbe354549cbb72d267f3262d8697adbd6f5b0d8b8581b"
     },
+    "frontend/src/lib/quickScaleConfig.ts": {
+      "mode": "644",
+      "sha256": "9e60971e41ea207fe50a9b0d7e301d90062b999570566fd853a7e6d993562650"
+    },
     "frontend/src/lib/utils.ts": {
       "mode": "644",
       "sha256": "e46429536f43f5910f5b2b0c50bb2769b510a4558bb4b5d20a3b0a9091dbf7c3"
@@ -970,7 +983,7 @@
     },
     "frontend/src/main.tsx": {
       "mode": "644",
-      "sha256": "d80d31f5e375e728fce7728d1ff668d2d7a568fdd60b84f85e78ebddf8004fdb"
+      "sha256": "47f7bae525d66dd87c449b076dcb950603ac2babb7549156e7755c9dbf80f885"
     },
     "frontend/src/pages/BlogPage.tsx": {
       "mode": "644",
@@ -1112,6 +1125,10 @@
       "mode": "644",
       "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
     },
+    "frontend/src/test/quickScaleConfig.test.ts": {
+      "mode": "644",
+      "sha256": "39e215fd0dee34d1a0f1685bc971b7724047c9e9c8d12893af1e94973f3dd122"
+    },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
       "sha256": "c28a96cc5a020deb502be555e51baac35babf175d34975244d0341a36f3c22a8"
@@ -1222,11 +1239,11 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
+      "sha256": "f705b7c08fc7f580756a22823e5a37bc718c18d9bd4175b5f68e55acf404fa50"
     },
     "templates/index.html": {
       "mode": "644",
-      "sha256": "be936b53c761806e5dc30cf3fbbc2ca0a53feecec1c762c70bd6a1e1939388bd"
+      "sha256": "fba0b900362dda93aa21d1f201ab704ac58679d613df69640d18e939fb9ab780"
     },
     "templates/social/embeds.html": {
       "mode": "644",
@@ -1254,7 +1271,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
+      "sha256": "b99499f77ec1ec5ce2443c9960eda2e53ab5ab12555c45151b6377a5d7990131"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1546,6 +1563,10 @@
       "mode": "644",
       "sha256": "0b38e88346e5f1f19ccbbe354549cbb72d267f3262d8697adbd6f5b0d8b8581b"
     },
+    "frontend/src/lib/quickScaleConfig.ts": {
+      "mode": "644",
+      "sha256": "9e60971e41ea207fe50a9b0d7e301d90062b999570566fd853a7e6d993562650"
+    },
     "frontend/src/lib/utils.ts": {
       "mode": "644",
       "sha256": "e46429536f43f5910f5b2b0c50bb2769b510a4558bb4b5d20a3b0a9091dbf7c3"
@@ -1556,7 +1577,7 @@
     },
     "frontend/src/main.tsx": {
       "mode": "644",
-      "sha256": "d80d31f5e375e728fce7728d1ff668d2d7a568fdd60b84f85e78ebddf8004fdb"
+      "sha256": "47f7bae525d66dd87c449b076dcb950603ac2babb7549156e7755c9dbf80f885"
     },
     "frontend/src/pages/BlogPage.tsx": {
       "mode": "644",
@@ -1698,6 +1719,10 @@
       "mode": "644",
       "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
     },
+    "frontend/src/test/quickScaleConfig.test.ts": {
+      "mode": "644",
+      "sha256": "39e215fd0dee34d1a0f1685bc971b7724047c9e9c8d12893af1e94973f3dd122"
+    },
     "frontend/src/test/seamFixtures.ts": {
       "mode": "644",
       "sha256": "c28a96cc5a020deb502be555e51baac35babf175d34975244d0341a36f3c22a8"
@@ -1808,11 +1833,11 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
+      "sha256": "f705b7c08fc7f580756a22823e5a37bc718c18d9bd4175b5f68e55acf404fa50"
     },
     "templates/index.html": {
       "mode": "644",
-      "sha256": "be936b53c761806e5dc30cf3fbbc2ca0a53feecec1c762c70bd6a1e1939388bd"
+      "sha256": "fba0b900362dda93aa21d1f201ab704ac58679d613df69640d18e939fb9ab780"
     },
     "templates/social/embeds.html": {
       "mode": "644",
@@ -1840,7 +1865,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
+      "sha256": "b99499f77ec1ec5ce2443c9960eda2e53ab5ab12555c45151b6377a5d7990131"
     },
     "testproject/settings/local.py": {
       "mode": "644",

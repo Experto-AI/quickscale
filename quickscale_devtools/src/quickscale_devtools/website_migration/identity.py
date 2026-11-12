@@ -201,7 +201,10 @@ _IDENTITY_LINE_RULES: dict[
     ),
     "templates/index.html": (
         (
-            re.compile(r"<title>|<meta\s+name=[\"']description|projectName\s*:"),
+            re.compile(
+                r"<title>|<meta\s+name=[\"']description|projectName\s*:"
+                r"|seam_config_json[^%]*project_name\s*="
+            ),
             ("slug",),
         ),
     ),

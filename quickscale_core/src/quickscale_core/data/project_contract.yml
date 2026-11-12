@@ -1180,6 +1180,27 @@ steps:
       - "Compare and manually adopt the current frontend/package.json: add `@alpinejs/csp` to `dependencies` and regenerate `frontend/pnpm-lock.yaml` with `pnpm install`, then rebuild with `pnpm build`. The kit's widgets register through `Alpine.data()`, and the standard Alpine build evaluates expressions with `new Function`, which the strict Content Security Policy forbids."
       - "The `quickscale-ui` distribution ships `static/quickscale_ui/js/qs-csrf.js`, which copies the CSRF token from a `meta[name=\"csrf-token\"]` tag when present, otherwise from the `csrftoken` cookie, into the `X-CSRFToken` header of non-GET htmx requests. Load it after htmx on a page that makes such requests; the shell wiring lands with the base-template adoption step, and a page that renders no token stays cache-safe."
 
+  - id: sa377b-strict-csp-report-only
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/base.py"
+          contains: "SECURE_CSP_REPORT_ONLY"
+        - path: "templates/base.html"
+          contains: "quickscale_ui/js/qs-csrf.js"
+        - path: "templates/index.html"
+          contains: "seam_config_json"
+        - path: "frontend/src/lib/quickScaleConfig.ts"
+          contains: "SEAM_CONFIG_ELEMENT_ID"
+        - path: "frontend/src/main.tsx"
+          contains: "hydrateQuickScaleConfig()"
+    minimum: "0.90.0"
+    title: "Adopt the report-only Content Security Policy"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/base.py: import `CSP` from `django.utils.csp`, register `django.middleware.csp.ContentSecurityPolicyMiddleware` in `MIDDLEWARE`, and add the current `SECURE_CSP_REPORT_ONLY` policy. Its `script-src` allows only same-origin scripts plus the SHA-256 hash of the shell's dark-mode bootstrap — keep that hash in step with the script in `templates/base.html` — and `style-src` keeps `'unsafe-inline'` for Radix and the error pages; add analytics, CDN or payment origins to the policy a project uses. The header stays report-only until the emitted pages, the SPA shell and the admin report no violations; do not add `SECURE_CSP` yet."
+      - "Compare and manually adopt the current templates/index.html: replace the inline `window.__QUICKSCALE__` assignment with the non-executable `{% seam_config_json project_name=\"<project>\" %}` data block, and add `frontend/src/lib/quickScaleConfig.ts` plus its `hydrateQuickScaleConfig()` call in `frontend/src/main.tsx`, which parse that block into `window.__QUICKSCALE__` before validation. Keep `{% load static quickscale_seam %}`; the tag ships in `quickscale-core`, so update the lockstep pin."
+      - "Compare and manually adopt the current templates/base.html: load `{% static 'quickscale_ui/js/qs-csrf.js' %}` after any htmx bundle so unsafe htmx requests carry the CSRF header. Rebuild the frontend (`pnpm build`) after the edits."
+
   - id: sa379b-generated-playwright-checks
     class: informational
     minimum: "0.90.0"

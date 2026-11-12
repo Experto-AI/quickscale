@@ -373,6 +373,7 @@ classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead.
  ``frontend/src/vite-env.d.ts``, ``frontend/src/posthog-js.d.ts``,
  ``frontend/src/lib/utils.ts``, ``frontend/src/lib/analytics.ts``,
  ``frontend/src/lib/csrf.ts``, ``frontend/src/lib/validateQuickScaleSeam.ts``,
+ ``frontend/src/lib/quickScaleConfig.ts``,
   ``frontend/src/test/setup.ts``,
   ``frontend/src/test/seamFixtures.ts``,
   ``frontend/src/test/App.test.tsx``,
@@ -395,6 +396,7 @@ classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead.
   ``frontend/src/test/useOrgNavigation.test.tsx``,
   ``frontend/src/test/useOrgs.test.tsx``,
   ``frontend/src/test/validateQuickScaleSeam.test.ts``,
+  ``frontend/src/test/quickScaleConfig.test.ts``,
   ``frontend/src/test/viteAssetRouting.test.ts``,
  ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
  ``frontend/e2e/public-pages.spec.ts``.

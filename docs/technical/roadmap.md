@@ -104,11 +104,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Q (M2 base)                                              R (M2 modules)
-Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
+Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► ✓SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
 Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► ✓SA381 (d) ─► SA383 (c) ──────────────────────┘
 Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► ✓SA384 (e) ─► SA382 (c) ────────────────────────────────────┘
-Next ready work: SA377 (b) (Track 1), SA383 (c) (Track 2); SA382 (c) (Track 3) waits on SA377 (c).
-base.html order: SA377 (b) ─► (c) ─► SA378 (b)
+Next ready work: SA377 (c) (Track 1) and SA383 (c) (Track 2); SA382 (c) (Track 3) waits on SA377 (c).
+base.html order: ✓SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
 
@@ -122,24 +122,24 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA379 (b) → SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382, SA383 | SA382 (c), SA383 (c) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | SA383 (c) | SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA383 (c) adds its public URLs and browser checks |
-| 3 | ✓SA379 (a) → ✓SA384 (e) → SA382 (c) | SA382 (c) ← SA379 (b), SA377 (c) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; the error pages landed on the SA380 (e) head |
+| 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382, SA383 | SA382 (c), SA383 (c) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
+| 2 | ✓SA381 (d) → SA383 (c) | — | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA383 (c) adds its public URLs and browser checks |
+| 3 | ✓SA379 (a) → ✓SA384 (e) → SA382 (c) | SA382 (c) ← SA377 (c) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; the error pages landed on the SA380 (e) head |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA377 (b) | yes | yes | — | after review, serialized queue | — |
+| 1 | SA377 (c) | yes | yes | — | after review, serialized queue | — |
 | 2 | SA383 (c) | yes | yes | — | after review, serialized queue | — |
 | 3 | SA382 (c) | no | — | — | after review, serialized queue | SA377 (c) |
 
-SA380 (e) seeded the `base.html` head and landed; SA377 (b)–(c) and SA378 (b) edit `base.html` next
+SA380 (e) seeded the `base.html` head and landed; SA377 (c) and SA378 (b) edit `base.html` next
 (the last three also generated settings), so they serialize in that order. SA379 (b) landed and
 ships the browser-check harness on the current shell, so module browser slices can start; SA379 (c)
 adds the CSP and htmx checks on what they emit. SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
-(SA379 (a), SA377 (b) and SA378 (b) before SA379 (c); SA382 (c) after SA377 (c); SA383 (c) after SA379 (b)) live in the task bodies and
+(SA378 (b) before SA379 (c); SA382 (c) after SA377 (c)) live in the task bodies and
 the track board. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -195,9 +195,12 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
   **Scope:** (a) ✓ kit pieces only, no `base.html` or settings edit: the CSRF-cookie → `X-CSRFToken`
   kit script as a new file under `quickscale_ui/.../js/` and the `@alpinejs/csp` build in the theme
-  `package.json`. (b) list every inline script and style on generated pages and the SPA shell, remove
-  them, load the (a) pieces and send the § 4 policy as `Content-Security-Policy-Report-Only`; one
-  inline it cannot remove stops the slice. (c) switch the header to enforcing, with the adoption step.
+  `package.json`. (b) ✓ the report-only header: the SPA shell's dynamic config moves to a
+  non-executable JSON data block read by one static script, the base shell allows its dark-mode
+  bootstrap by hash and loads the kit CSRF script, and generated settings send the § 4 policy as
+  `Content-Security-Policy-Report-Only`; the remaining inline styles (the admin and developer
+  banners) are allowed by `style-src 'unsafe-inline'`. (c) switch
+  the header to enforcing, with the adoption step.
   **Files:** generated settings template, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
   theme `package.json`, CSP tests.
   **Acceptance:** (a) under the kit test settings an htmx POST passes CSRF via the kit script, with a

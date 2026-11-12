@@ -572,18 +572,16 @@ class TestSelectedModulesReactTheme:
         generator.generate("react_window_config", output_path)
 
         index_html = (output_path / "templates" / "index.html").read_text()
-        window_config = index_html.split("window.__QUICKSCALE__ = {", 1)[1].split(
-            "};", 1
-        )[0]
 
-        # SA258: the flags and paths render through the runtime seam tags, so
-        # the emitted file stays free of per-module lines while the rendered
-        # page still reports every shipped module.
-        assert "{% seam_module_flags %}" in window_config
-        module_paths_section = window_config.split("modulePaths:", 1)[1]
-        assert "{% seam_module_paths %}" in module_paths_section
-        document_paths_section = window_config.split("moduleDocumentPaths:", 1)[1]
-        assert "{% seam_module_document_paths %}" in document_paths_section
+        # SA258/SA377 (b): the flags and paths render through the runtime seam
+        # tag, so the emitted file stays free of per-module lines while the
+        # rendered page still reports every shipped module.  The seam travels
+        # in a non-executable JSON data block instead of an inline script.
+        assert '{% seam_config_json project_name="react_window_config" %}' in index_html
+        assert "window.__QUICKSCALE__ = {" not in index_html
+        assert "{% seam_module_flags %}" not in index_html
+        assert "{% seam_module_paths %}" not in index_html
+        assert "{% seam_module_document_paths %}" not in index_html
 
         seam_names = {module.name for module in seam_modules()}
         for module in (

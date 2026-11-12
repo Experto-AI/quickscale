@@ -77,11 +77,11 @@ Theme files are emitted whether or not the theme is "selected"; frontend source 
 
 ### `window.__QUICKSCALE__`
 
-**`window.__QUICKSCALE__` is the only sanctioned channel from Django to React.** React must not learn about server state any other way — no data attributes on `#root`, no additional inline `<script>` payloads, no second global.
+**`window.__QUICKSCALE__` is the only sanctioned channel from Django to React.** React must not learn about server state any other way — no data attributes on `#root`, no additional inline executable scripts, no second global.
 
 This rule is owned by [decisions.md § Frontend Theme Source De-Specialization](decisions.md#frontend-theme-despecialization-dormant-files), which is authoritative: `frontend/src` stays project-agnostic and byte-identical across projects on a theme version, and there is **no second injection mechanism**. The sections below describe how that rule is implemented, not a separate policy.
 
-It is written by `templates/index.html.j2` and carries:
+`templates/index.html.j2` renders it as one non-executable `<script type="application/json" id="quickscale-config">` data block through `{% seam_config_json %}`, and one static reader, `frontend/src/lib/quickScaleConfig.ts`, parses that block into `window.__QUICKSCALE__` before validation runs. The data block is safe under `script-src 'self'` because the browser never executes it; no dynamic inline script is emitted. It carries:
 
 | Field | Meaning |
 | --- | --- |
@@ -93,8 +93,8 @@ It is written by `templates/index.html.j2` and carries:
 
 [module_conventions.md](module_conventions.md#module-conventions) rule 31 (SA219) fixes how the
 producer fills `modules` and `modulePaths`: the `quickscale_seam` runtime template tag that ships
-in `quickscale_core.runtime` renders them from the shipped module inventory and the live settings,
-so `modules` carries a key for every shipped module — `true` only
+in `quickscale_core.runtime` resolves them from the shipped module inventory and the live settings
+into the shell's JSON data block, so `modules` carries a key for every shipped module — `true` only
 while the module is installed and its manifest-declared enabled setting is on, `false` when the module
 is absent — and every `modulePaths` entry reverses a named route (`blog` and `listings` through
 their manifest-declared `quickscale_blog_shell`/`quickscale_listings_shell` routes rendered in
@@ -208,7 +208,7 @@ In development, Vite listens on `:5173`, serves the stylesheet entry at `/static
 
 Populations 1 and 2 are **generated project files the user owns** and may edit freely ([generated_file_ownership.md](generated_file_ownership.md)). Population 4 is module-owned and updateable; users customise it by template override, which means the override stops receiving upstream fixes ([module-extension.md](module-extension.md)).
 
-Context processors `project_settings` and `installed_modules` expose `settings` and a resolved `modules.billing.url` to every template; `base.html.j2` keeps its navigation project-owned and carries no module slot, so a project that wants a Social or Embeds link adds it by hand. The `window.__QUICKSCALE__` module flags and paths resolve at request time through the `quickscale_seam` runtime template tag that `TEMPLATES` options register, not from generated per-module lines in the user-owned templates.
+Context processors `project_settings` and `installed_modules` expose `settings` and a resolved `modules.billing.url` to every template; `base.html.j2` keeps its navigation project-owned and carries no module slot, so a project that wants a Social or Embeds link adds it by hand. The `window.__QUICKSCALE__` module flags and paths resolve at request time through the `quickscale_seam` runtime template tag that `TEMPLATES` options register into the shell's JSON data block, not from generated per-module lines in the user-owned templates.
 
 ---
 
@@ -258,7 +258,7 @@ The authoritative statement of both rules is [module_architecture.md §Module Im
 
 ## Module frontend surfaces
 
-Modules are pluggable on the backend and **hard-wired on the frontend**. No module ships TSX. All SPA pages for module surfaces live in the theme (`src/pages/BlogPage.tsx`, `CrmPage.tsx`, `ListingsPage.tsx`, `FormsPage.tsx`, `src/pages/orgs/*`), and the module name list lives in the generated managed `frontend/src/quickscaleSeam.d.ts`, whose types the theme's hooks import (SA276); the validator requires its keys from the generated `frontend/src/quickscaleSeam.keys.ts`. The producer reuses the same seam tables: `templates/index.html.j2` renders the runtime seam tag (rule 31), which carries a key for every shipped module. A module page's API resource subpaths (with a typed builder for a `{parameter}` segment) and response types come from the managed `frontend/src/quickscaleSeam.hooks.ts`, rendered from the manifest's `frontend_resources` section (SA320).
+Modules are pluggable on the backend and **hard-wired on the frontend**. No module ships TSX. All SPA pages for module surfaces live in the theme (`src/pages/BlogPage.tsx`, `CrmPage.tsx`, `ListingsPage.tsx`, `FormsPage.tsx`, `src/pages/orgs/*`), and the module name list lives in the generated managed `frontend/src/quickscaleSeam.d.ts`, whose types the theme's hooks import (SA276); the validator requires its keys from the generated `frontend/src/quickscaleSeam.keys.ts`. The producer reuses the same seam tables: `templates/index.html.j2` renders the runtime seam tag (rule 31) as the shell's JSON data block, which carries a key for every shipped module. A module page's API resource subpaths (with a typed builder for a `{parameter}` segment) and response types come from the managed `frontend/src/quickscaleSeam.hooks.ts`, rendered from the manifest's `frontend_resources` section (SA320).
 
 Adding a module with a React surface therefore touches the theme. That is the current design, consistent with [module-extension.md](module-extension.md)'s "Theme/frontend → user-owned generated code" classification: modules own backend contracts, the theme owns presentation.
 
