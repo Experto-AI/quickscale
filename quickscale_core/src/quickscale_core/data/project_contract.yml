@@ -1179,3 +1179,12 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current frontend/package.json: add `@alpinejs/csp` to `dependencies` and regenerate `frontend/pnpm-lock.yaml` with `pnpm install`, then rebuild with `pnpm build`. The kit's widgets register through `Alpine.data()`, and the standard Alpine build evaluates expressions with `new Function`, which the strict Content Security Policy forbids."
       - "The `quickscale-ui` distribution ships `static/quickscale_ui/js/qs-csrf.js`, which copies the CSRF token from a `meta[name=\"csrf-token\"]` tag when present, otherwise from the `csrftoken` cookie, into the `X-CSRFToken` header of non-GET htmx requests. Load it after htmx on a page that makes such requests; the shell wiring lands with the base-template adoption step, and a page that renders no token stays cache-safe."
+
+  - id: sa379b-generated-playwright-checks
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the generated Playwright public-page checks"
+    adoption_steps:
+      - "Compare and optionally copy the current frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts: the starter suite filters the listed public pages by the runtime `window.__QUICKSCALE__.modules` seam flags, checks with JavaScript disabled that each installed-and-enabled module page returns 200 and renders one of its supported content states, requires every main-region link the JavaScript-enabled page renders to be present in the server HTML, fails on any uncaught exception or console error with JavaScript enabled, and requires every script and stylesheet URL on those pages to return 200. Test-only: no project runtime behavior changes."
+      - "Compare and manually adopt the current .github/workflows/ci.yml e2e job: it runs those checks against a PostgreSQL service database, a built frontend and the Chromium Playwright browser, with Django and Vite started in the background; a project without the frontend removes the job."
+      - "The generated playwright.config.ts keeps its HTML report and failure traces under `frontend/node_modules/.cache/`, so a local run never leaves the project working tree dirty and `quickscale apply` can embed modules afterwards."

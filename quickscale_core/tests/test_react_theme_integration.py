@@ -803,6 +803,49 @@ class TestReactThemeTestingSetup:
         assert "http://127.0.0.1:8000" in config
         assert "webServer" not in config
 
+    def test_generated_public_page_e2e_checks_cover_js_off_errors_and_assets(
+        self, tmp_path
+    ):
+        """The generated harness carries the three P10 browser checks (SA379 b)."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_public_e2e_test"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        e2e_path = output_path / "frontend" / "e2e"
+        public_pages = (e2e_path / "public-pages.ts").read_text()
+        assert "path: '/social/'" in public_pages
+        assert "path: '/social/embeds/'" in public_pages
+        for module_path, module_name in (
+            ("/billing/pricing/", "billing"),
+            ("/blog/", "blog"),
+            ("/listings/", "listings"),
+            ("/accounts/login/", "auth"),
+        ):
+            assert f"path: '{module_path}'" in public_pages
+            assert f"module: '{module_name}'" in public_pages
+        assert "BROWSER_PATHS = ['/', ...PUBLIC_PAGES.map" in public_pages
+
+        spec = (e2e_path / "public-pages.spec.ts").read_text()
+        assert "javaScriptEnabled: false" in spec
+        assert "__QUICKSCALE__" in spec
+        assert "missing the ${publicPage.module} seam flag" in spec
+        assert "moduleFlags[page.module] === true" in spec
+        assert "page.on('pageerror'" in spec
+        assert "message.type() === 'error'" in spec
+        assert "mainLinkHrefs" in spec
+        assert "serverLinks.includes(href)" in spec
+        assert "script[src]" in spec
+        assert 'link[rel="stylesheet"][href]' in spec
+        assert "page.request.get(url)" in spec
+
+        config = (output_path / "frontend" / "playwright.config.ts").read_text()
+        # Reports and traces stay inside the gitignored dependency tree so a
+        # local run cannot leave the working tree dirty.
+        assert "node_modules/.cache/playwright-report" in config
+        assert "node_modules/.cache/playwright-results" in config
+
 
 @pytest.mark.integration
 class TestReactThemeBaseTemplate:

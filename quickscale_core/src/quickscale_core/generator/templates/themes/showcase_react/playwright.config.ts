@@ -20,8 +20,13 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   /* Opt out of parallel tests on CI. */
   workers: process.env.CI ? 1 : undefined,
-  /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  reporter: 'html',
+  /* Keep reports and traces inside the installed dependency tree, which is
+     gitignored: a local run must not leave the project working tree dirty,
+     because `quickscale apply` refuses one while embedding modules. */
+  outputDir: './node_modules/.cache/playwright-results',
+  reporter: [
+    ['html', { open: 'never', outputFolder: './node_modules/.cache/playwright-report' }],
+  ],
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* The React app reads window.__QUICKSCALE__ from the Django-rendered

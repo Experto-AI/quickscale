@@ -106,11 +106,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Q (M2 base)                                              R (M2 modules)
-Track 1: ✓SA376 ─► ✓SA377 (a) ─► SA379 (b) ─► SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
+Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
 Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► SA381 (d) ─► SA383 (c) ──────────────────────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
-Next ready work: SA379 (a) (Track 3), SA379 (b) (Track 1) in progress; SA377 (b) (Track 1);
-Track 2 waits on SA379 (b) for SA381 (d).
+Next ready work: SA379 (a) (Track 3) in progress; SA377 (b) (Track 1), SA381 (d) (Track 2) and
+SA383 (c) (Track 2) now unblocked.
 base.html order: SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
@@ -125,23 +125,22 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA379 (b) → SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA381 (d), SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | SA381 (d) → SA383 (c) | SA381 (d) ← SA379 (b); SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's until SA379 (b) merges, so URL-list edits ride SA381 (d)/SA383 (c) |
+| 1 | ✓SA379 (b) → SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA381 (d), SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
+| 2 | SA381 (d) → SA383 (c) | SA381 (d) ← SA379 (b); SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA381 (d) and SA383 (c) add their public URLs and browser checks |
 | 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA377 (c); SA384 (e) ← SA379 (b) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA379 (b), then SA377 (b) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA381 (d), then SA383 (c) | no: waits on SA379 (b) | yes | — | after review, serialized queue | SA379 (b) |
+| 1 | SA377 (b) | yes | yes | — | after review, serialized queue | — |
+| 2 | SA381 (d), then SA383 (c) | yes | yes | — | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (b)–(c) and SA378 (b) edit `base.html` next
-(the last three also generated settings), so they serialize in that order. SA379 (b) needs none of
-them: it ships the browser-check harness on the current shell, so module browser slices can start;
-SA379 (c) adds the CSP and htmx checks on what they emit. Slices with
-browser checks, error pages or generated templates wait on SA379 (b); SA379 (b) lists the
+(the last three also generated settings), so they serialize in that order. SA379 (b) landed and
+ships the browser-check harness on the current shell, so module browser slices can start; SA379 (c)
+adds the CSP and htmx checks on what they emit. SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
 (SA379 (a), SA377 (b) and SA378 (b) before SA379 (c); SA382 (c) after SA377 (c); SA381 (d), SA383 (c), SA384 (e) after SA379 (b)) live in the task bodies and
 the track board. These are the complete task dependencies.
@@ -221,7 +220,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b) Track 1.**
   **Scope:** (a) library only, no generated file: global htmx error handler, JS-error and
   CSP-violation reporting (`report-to`) with its report view, island mount-failure state,
-  `data-qs-ready`, tested under `quickscale_ui/tests/settings.py`. (b) the generated Playwright
+  `data-qs-ready`, tested under `quickscale_ui/tests/settings.py`. (b) ✓ the generated Playwright
   harness and three checks on the current shell: JS-off public URL list (modules already moved), JS-on
   page errors (`pageerror`/console), asset URLs return 200; CI runs them. (c) the CSP-violation check
   and the `data-qs-ready` wait, on the SA377 (b) header and SA378 (b) rules. **Files:** (a)
