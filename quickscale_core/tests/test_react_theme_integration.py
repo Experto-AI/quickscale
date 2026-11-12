@@ -185,6 +185,9 @@ class TestReactThemeGeneration:
         assert "react-dom" in deps
         assert "react-router-dom" in deps
 
+        # The kit's Alpine widgets need the CSP build under the strict CSP.
+        assert "@alpinejs/csp" in deps
+
         # State management
         assert "@tanstack/react-query" in deps
         assert "zustand" in deps

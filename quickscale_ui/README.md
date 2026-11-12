@@ -201,6 +201,12 @@ the fragment, and a history-restore request gets the full page. `static/quicksca
 sets htmx's `responseHandling` table, and `quickscale_ui.testing.htmx_request` sends the headers
 a browser's htmx sends from tests.
 
+`static/quickscale_ui/js/qs-csrf.js` fills htmx's `X-CSRFToken` header from the page's
+`meta[name="csrf-token"]` tag or, when it is absent, the `csrftoken` cookie. It skips safe methods
+and keeps a caller-supplied header, so the page itself can stay token-free and cache-safe. Load it
+after htmx on pages that make non-GET htmx requests; the browser suite proves that a POST carrying
+its header passes Django's CSRF check and that the same POST without the header is rejected.
+
 ## Tests
 
 The default suite needs only Python:
