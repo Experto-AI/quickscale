@@ -19,6 +19,7 @@ import pytest
 from quickscale_core.generator import ProjectGenerator
 from quickscale_core.generator.runtime_pins import POSTGRES_VERSION
 from quickscale_core.runtime.seam import seam_module_flags, seam_modules
+from quickscale_core.runtime.seo import build_seo
 
 
 @pytest.mark.integration
@@ -897,6 +898,85 @@ class TestReactThemeBaseTemplate:
         assert ">App</a>" in rendered
         assert ">Account</a>" in rendered
         assert "qs-main" in rendered
+
+    def test_react_base_html_renders_the_page_seo_head(self, tmp_path, monkeypatch):
+        """base.html renders the page's seo object through {% qs_head %} (SA380 e).
+
+        A page that supplies ``seo`` gets the full head: title, description,
+        canonical URL, Open Graph fields and JSON-LD.  A page that does not,
+        such as the 404/500 pages or the social fallbacks, keeps the plain
+        title block instead of failing on the missing object.
+        """
+        from django.conf import settings as django_settings
+        from django.template import Context, Engine, Library
+
+        if not django_settings.configured:
+            django_settings.configure(
+                DEBUG=False,
+                SECRET_KEY="quickscale-test-key",
+                USE_I18N=False,
+                USE_TZ=False,
+            )
+
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_seo_head_test"
+        output_path = tmp_path / project_name
+        generator.generate(project_name, output_path)
+
+        static_tags = Library()
+
+        @static_tags.simple_tag
+        def static(path):
+            return f"/static/{path}"
+
+        static_module = types.ModuleType("_quickscale_seo_static_tags")
+        static_module.register = static_tags
+        monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
+
+        engine = Engine(
+            dirs=[str(output_path / "templates"), str(_kit_template_dir())],
+            libraries={
+                "static": static_module.__name__,
+                "qs_ui": "quickscale_ui.templatetags.qs_ui",
+            },
+        )
+        settings = types.SimpleNamespace(DEBUG=False, QS_FRONTEND_ORIGIN="")
+        seo = build_seo(
+            "A post",
+            description="What the post is about",
+            canonical="https://example.com/blog/a-post/",
+            image="https://example.com/media/a-post.png",
+            json_ld={"@type": "BlogPosting", "headline": "A post"},
+            og_type="article",
+        )
+
+        rendered = engine.get_template("base.html").render(
+            Context({"messages": [], "settings": settings, "seo": seo})
+        )
+
+        assert "<title>A post</title>" in rendered
+        assert '<meta name="description" content="What the post is about">' in rendered
+        assert (
+            '<link rel="canonical" href="https://example.com/blog/a-post/">' in rendered
+        )
+        assert '<meta property="og:type" content="article">' in rendered
+        assert '<meta property="og:title" content="A post">' in rendered
+        assert (
+            '<meta property="og:image" '
+            'content="https://example.com/media/a-post.png">' in rendered
+        )
+        assert '<script type="application/ld+json">' in rendered
+        assert '"@type":"BlogPosting"' in rendered
+        assert rendered.count("<title>") == 1
+
+        fallback = engine.get_template("base.html").render(
+            Context({"messages": [], "settings": settings})
+        )
+
+        assert f"<title>{project_name}</title>" in fallback
+        assert "application/ld+json" not in fallback
+        assert 'name="description"' not in fallback
 
     def test_react_base_html_is_valid_html(self, tmp_path):
         """base.html should be a valid standalone HTML document"""

@@ -1156,3 +1156,15 @@ steps:
       - "Compare and manually adopt the current templates/social/link_tree.html and templates/social/embeds.html: both extend base.html, load the `qs_ui` kit, and render the social module's payload (`social.links`, `social.embeds`, and its status/error states) in the first HTML response instead of mounting `#root`, writing `window.__QUICKSCALE__.publicPage`, and loading `frontend/assets/index.js`. Keep the installed-and-enabled fallback (the `QS_SOCIAL_ENABLED` guard and the `qs-social-card` inactive state) so a switched-off module still renders its reserved route."
       - "Adopt the kit first (the `sa388-ui-kit-lockstep` step): both pages load `{% load qs_ui %}`, so a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) after updating the embedded social module: it regenerates the managed `<package>/urls_modules.py` with the module's `social/` page mount ahead of the theme's inactive fallback, and the module's page views render the adopted templates with the curated payload."
+
+  - id: sa380e-base-html-seo-head
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "{% qs_head %}"
+    minimum: "0.90.0"
+    title: "Adopt the page SEO head in the shell"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/base.html head: when the view supplies a `seo` context object the shell renders it through `{% qs_head %}` (title, description, canonical URL, Open Graph fields and optional JSON-LD), and a page that supplies none keeps the existing `{% block title %}` title. Pages that pass `seo` no longer need to write their own meta tags; keep the block for pages without one, such as the 404/500 pages and the social fallbacks."
+      - "A public view that should be indexed passes a `seo` object built by `quickscale_core.runtime.seo.build_seo` (or `default_seo` for a `noindex` page); the blog and listings views already do. A page rendered without the object still renders the plain title and no SEO metadata."

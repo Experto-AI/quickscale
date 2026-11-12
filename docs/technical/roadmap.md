@@ -89,11 +89,10 @@ scope, sizing, write ownership and acceptance.
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | — | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
-| SA380 | M2: SEO head, sitemaps, real 404s | 2 | — | Optional |
-| SA381 | M2: blog on kit partials | 2 | SA379, SA380 | Optional |
-| SA382 | M2: listings on kit partials | 3 | SA377, SA379, SA380 | Optional |
+| SA381 | M2: blog on kit partials | 2 | SA379 | Optional |
+| SA382 | M2: listings on kit partials | 3 | SA377, SA379 | Optional |
 | SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
-| SA384 | M2: remaining module templates | 3 | SA379, SA380 | Optional |
+| SA384 | M2: remaining module templates | 3 | SA379 | Optional |
 | SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384 | Optional |
 | SA390 | M4: retire the SPA (step 11) | 1 | SA385 | Optional |
 | SA391 | M4: island convention (step 12) | 3 | SA385 | Optional |
@@ -108,10 +107,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► ✓SA376 ─► SA377 (a) ─► (b) ─► (c) ─► SA378 (b) ─► SA379 (b) ─► SA385
-Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► ✓SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ──────────────┘
+Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► ✓SA384 (d) ─► ✓SA380 (e) ─► SA381 (c) ─► SA383 (b) ─────────────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
-Next ready work: SA379 (a) (Track 3, in progress); SA377 (a) (Track 1); SA380 (e) (Track 2).
-base.html order: SA380 (e) ─► SA377 (b) ─► (c) ─► SA378 (b)
+Next ready work: SA379 (a) (Track 3, in progress); SA377 (a) (Track 1).
+base.html order: ✓SA380 (e) ─► SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
 
@@ -125,30 +124,30 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA377 (a) → (b) → (c) → SA378 (b) → SA379 (b) → SA385 | SA377 (b) ← SA380 (e), SA379 (a); SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA382 (c), SA383 (b), SA384 (e) | `base.html.j2`: SA380 (e) → SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA377 (a) writes only a new kit JS file and theme `package.json`, never `qs-ui.js`/`qs-htmx.js` or files SA379 (a) creates |
-| 2 | SA380 (e) → SA381 (c) → SA383 (b) | SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b) | SA377 (b), SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; SA380 (e) edits only the `<head>` title/meta region of `base.html.j2` |
-| 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA380 (e), SA377 (c); SA384 (e) ← SA379 (b), SA380 (e) | SA377 (b), SA379 (b) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html`, so after SA380 (e) |
+| 1 | SA377 (a) → (b) → (c) → SA378 (b) → SA379 (b) → SA385 | SA377 (b) ← SA379 (a); SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA382 (c), SA383 (b), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA377 (a) writes only a new kit JS file and theme `package.json`, never `qs-ui.js`/`qs-htmx.js` or files SA379 (a) creates |
+| 2 | SA381 (c) → SA383 (b) | SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b) | — | `qs_ui` templatetags with Track 1; `base.html.j2` head edits follow SA380 (e) |
+| 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA377 (c); SA384 (e) ← SA379 (b) | SA377 (b), SA379 (b) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA377 (a) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA380 (e) | yes | yes | — | after review, serialized queue | — |
+| 2 | SA381 (c) | no | — | — | after review, serialized queue | SA379 (b) |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
-SA380 (e), SA377 (b)–(c) and SA378 (b) all edit `base.html` (the last three also generated settings), so they
-serialize in that order; SA380 (e) goes first because its dependencies (SA376 (b), SA380 (d)) have
-landed and SA377 (b) also waits on SA379 (a). SA379 (b) checks what they emit. Slices with
-browser checks, error pages or generated templates wait on SA379 and SA380 (e); SA379 (b) lists the
+SA380 (e) seeded the `base.html` head and landed; SA377 (b)–(c) and SA378 (b) edit `base.html` next
+(the last three also generated settings), so they serialize in that order; SA377 (b) waits on SA379 (a).
+SA379 (b) checks what they emit. Slices with
+browser checks, error pages or generated templates wait on SA379 (b); SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
-(SA379 (a) and SA380 (e) before SA377 (b); SA382 (c) after SA377 (c); SA383 (b) after SA379 (b)) live in the task bodies and
+(SA379 (a) before SA377 (b); SA382 (c) after SA377 (c); SA383 (b) after SA379 (b)) live in the task bodies and
 the track board. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: the SA385 closeout; `quickscale_ui`, theme base templates, generated settings (SA376–SA378, SA379 (b)).
-- Track 2 owns: SEO head, sitemaps, URL routing check (SA380); blog, auth and social templates (SA381, SA383, SA384 (d)).
+- Track 2 owns: blog, auth and social templates (SA381, SA383, SA384 (d)).
 - Track 3 owns: listings, billing, CRM and forms templates and error pages (SA382, SA384 (a)–(c), (e)); the SA379 (a) kit failure-detection library.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
@@ -228,17 +227,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   fault and passes on a fresh project; release gate green (CI touched). **Dependencies:** (a) lands before SA377 (b), which loads the kit JS; (b) SA379 (a), SA378 (b).
   **Sizing:** CI infrastructure, so release gate. why → design system step 4
 
-- [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
-  **Scope:** (a) ✓ `qs_head` library and sitemaps. (b) ✓ URL-prefix overlap check. (c) ✓ module
-  404/410/301 and JSON-LD payloads. (d) ✓ the SPA catch-all narrows to the declared shell routes, so an
-  unmatched URL returns 404. (e) `base.html` renders `qs_head` (title, description, Open Graph,
-  canonical, JSON-LD).
-  **Files:** (d) generated `urls.py` template, generator tests. (e) `base.html.j2`, generator tests.
-  **Acceptance:** (d) every shell route still serves the SPA and a random URL returns 404 on a fresh
-  generated project. (e) the head renders the page's `seo` including JSON-LD.
-  **Dependencies:** (d) none (no `base.html` or settings edit); (e) SA376 (b), after (d); it goes
-  before SA377 (b) on `base.html`.
-  **Sizing:** (d) changes routing for every page, so it is its own slice. why → design system step 5
+- [x] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
 
 #### Milestone M2 — module templates (steps 6–8, 10)
 
