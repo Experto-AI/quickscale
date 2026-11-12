@@ -91,7 +91,7 @@ scope, sizing, write ownership and acceptance.
 | SA382 | M2: listings on kit partials | 3 | SA379 | Optional |
 | SA385 | M2: verify and document the milestone | 1 | SA382 | Optional |
 | SA390 | M4: retire the SPA (step 11) | 1 | SA385 | Optional |
-| SA391 | M4: island convention (step 12) | 3 | SA385 | Optional |
+| SA391 | M4: island convention (step 12) | 2 | SA385 | Optional |
 | SA392 | M4: dark mode (step 13) | 1 | SA390 | Optional |
 | SA393 | M4: drift guard (step 14) | 1 | SA391, SA392 | Optional |
 | SA394 | M5: full quality check | 1 | SA393 | Optional |
@@ -110,8 +110,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          M2 close                              M4 (after SA385)
 Track 1: SA378 (b) ─► SA379 (c) ─► SA385 ─► SA390 ─► SA392 ─► SA393 (c)
-Track 2: SA391 (a) ─────────────────────┘                        │
-Track 3: SA393 (b) ─► SA382 (c2) ───────┘  SA391 (b) ────────────┘
+Track 2: SA391 (a) ─────────────────────┴─► SA391 (b) ────────────┤
+Track 3: SA393 (b) ─► SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
 Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2); SA393 (b) (Track 3).
 ```
@@ -127,8 +127,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
-| 2 | SA391 (a) | — | SA391 (b) | Manifest schema/loader, check command, `quickscale_ui` templatetags and tests only |
-| 3 | SA393 (b) → SA382 (c2) → SA391 (b) | SA382 (c2) ← SA379 (c); SA391 (b) ← SA385, SA391 (a) | SA385 | SA393 (b) writes only `scripts/module_conventions/` and its tests |
+| 2 | SA391 (a) → SA391 (b) | SA391 (b) ← SA385 | SA393 (c) | (a) manifest schema/loader, check command, `quickscale_ui` templatetags and tests; (b) generator Vite entries, disjoint from SA390 |
+| 3 | SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) writes only `scripts/module_conventions/` and its tests |
 
 **Track states.**
 
@@ -143,7 +143,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA378, SA379, SA382, SA385 | design system steps 4, 7; M2 close | 2-full | 1 (SA382: 3) | see scheduling table | M2 |
-| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391 (a) 2; SA391 (b), SA393 (b) 3 | SA385, except SA391 (a), SA393 (b) | M4 |
+| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391 2; SA393 (b) 3 | SA385, except SA391 (a), SA393 (b) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
 M2 is a chain through SA385; SA391 (a) and SA393 (b) write no M2 file, so they run now. M4 splits
@@ -153,8 +153,8 @@ complete task dependencies.
 ### Ownership and merge coordination
 
 - Track 1 owns: theme base templates, generated settings, theme `e2e/`, `ci.yml.j2`; SA385 and M4/M5 closeouts.
-- Track 2 owns: the manifest `islands:` schema/loader and the `quickscale_ui` island tag (SA391 (a)).
-- Track 3 owns: listings templates (SA382); `scripts/module_conventions/` (SA393 (b)); SA391 (b) generator Vite entries.
+- Track 2 owns: the island convention (SA391): manifest `islands:` schema/loader, `quickscale_ui` island tag, generator Vite entries.
+- Track 3 owns: listings templates (SA382); `scripts/module_conventions/` (SA393 (b)).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -266,7 +266,7 @@ SA385 splits SA390, SA392, SA391 (b) and SA393 (c) into Tier 1/2 slices; none is
 
 - [ ] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
   Scope: step 11. Dependencies: SA385.
-- [ ] **SA391 — Ship the island convention. Tier 2-full; (a) Track 2, (b) Track 3.**
+- [ ] **SA391 — Ship the island convention. Tier 2-full; Track 2.**
   **Scope:** step 12. (a) manifest and kit only: the manifest `islands:` field (tag name + entry
   file under `modules/<name>/`) in the schema and loader, its `quickscale check` validation, and
   the `{% qs_island %}` tag with the custom-element wrapper and mount-failure state in
