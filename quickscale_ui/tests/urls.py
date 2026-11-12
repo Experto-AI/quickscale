@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from django.urls import path
+from django.urls import include, path
 
 from tests import views
 
 urlpatterns = [
+    path("", include("quickscale_ui.urls")),
     path("htmx-page/", views.page, name="htmx-page"),
     path("htmx-fragment/", views.fragment_url, name="htmx-fragment"),
     path("htmx-invalid-form/", views.invalid_form, name="htmx-invalid-form"),

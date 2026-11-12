@@ -105,8 +105,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          P (v0.90)                       Q (M2 base) / R (M2 modules)
 Track 1: ✓SA376 (a) ─► ✓SA378 (a) ─► ✓SA370 ─► SA388 ─► SA376 (b) ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► … ─► SA385
 Track 2: ✓SA373 ─► ✓SA380 (a) ─► ✓(b) ─► ✓SA386 ┤ ─► ✓SA380 (c) ─► ✓SA381 (a) ─► SA383 (a) ─► SA380 (d) ─► SA381 (b) ─► SA383 (b) ─┘
-Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► ✓SA384 (c) ─► SA379 (a) ─► SA382 (b) ─► (c) ─► SA384 (d) ─► (e) ─┘
-Next ready work: SA388 (Track 1); SA383 (a) (Track 2); SA379 (a), then SA382 (b) (Track 3)
+Track 3: ✓SA372 ─► ✓SA384 (a) ─► ✓(b) ─► ✓SA387 ┘     ✓SA382 (a) ─► ✓SA384 (c) ─► ✓SA379 (a) ─► SA382 (b) ─► (c) ─► SA384 (d) ─► (e) ─┘
+Next ready work: SA388 (Track 1); SA383 (a) (Track 2); SA382 (b) (Track 3)
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -121,7 +121,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA388 → SA376 (b) → SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (d), SA381 (b), SA382 (c), SA383 (b), SA384 (d), (e) | generated pyproject/settings, `base.html.j2`: SA388 → SA376 (b) → SA377 → SA378 (b) → SA380 (d); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
 | 2 | ✓SA381 (a) → SA383 (a) → SA380 (d) → SA381 (b) → SA383 (b) | SA380 (d) ← SA376 (b); SA381 (b) ← SA379 (b); SA383 (b) ← SA379 (b), SA376 (b) | SA382 (c), SA384 (d), (e) | listings `views.py` with Track 3: SA380 (c) before SA382 (b); `qs_ui` templatetags with Track 1 |
-| 3 | ✓SA382 (a) → ✓SA384 (c) → SA379 (a) → SA382 (b) → (c) → SA384 (d) → (e) | SA382 (c), SA384 (d), (e) ← SA379 (b), SA380 (d) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); SA382 (b) is listings views/templates only; social and error pages extend `base.html`, so after SA380 (d) |
+| 3 | ✓SA382 (a) → ✓SA384 (c) → ✓SA379 (a) → SA382 (b) → (c) → SA384 (d) → (e) | SA382 (c), SA384 (d), (e) ← SA379 (b), SA380 (d) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); SA382 (b) is listings views/templates only; social and error pages extend `base.html`, so after SA380 (d) |
 
 **Track states.**
 
@@ -129,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA388 | yes | yes | `quickscale-ui` lockstep distribution, generated dependency and adoption step | after review, serialized queue | — |
 | 2 | SA383 (a) | yes | yes | auth templates on partials | after review, serialized queue | — |
-| 3 | SA379 (a) | yes | yes | kit failure-detection library; then SA382 (b) server-side htmx filters | after review, serialized queue | — |
+| 3 | SA382 (b) | yes | yes | server-side htmx filters; then SA382 (c) gallery | after review, serialized queue | — |
 
 SA370 is closed; the rest of Track 1's M2 starts from the closed release. SA379 (a) and SA382 (b) are library/server-side only and run on Track 3 while it waits. SA377 and SA378 (b) both edit `base.html` and settings, so they
 serialize; SA379 checks what they emit. SA380 (c) is module views only; (d) needs the new `base.html` for `qs_head`. Template-only module
@@ -231,7 +231,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Dependencies:** (a) after SA376 (a) on Track 1; (b) SA377. **Sizing:** settled rule text, one owner. why → design system step 4
 
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b) Track 1.**
-  **Scope:** (a) library only, no generated file: global htmx error handler, JS-error and
+  **Scope:** (a) ✓ library only, no generated file: global htmx error handler, JS-error and
   CSP-violation reporting (`report-to`) with its report view, island mount-failure state,
   `data-qs-ready`, tested under `quickscale_ui/tests/settings.py`. (b) four Playwright checks: JS-off
   public URL list, JS-on errors, CSP violations, asset URLs return 200; the URL list includes modules
