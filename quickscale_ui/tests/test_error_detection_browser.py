@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, Route, sync_playwright
 
+from quickscale_ui.templatetags.qs_ui import qs_island
+
 pytestmark = pytest.mark.browser
 
 SCRIPT = (
@@ -264,6 +266,27 @@ def test_htmx_5xx_replaces_the_page_with_the_error_page(browser) -> None:
         reports = wait_for_reports(page, captured, count=2)
         assert reports[1]["kind"] == "javascript-error"
         assert "after replacement" in reports[1]["message"]
+    finally:
+        page.close()
+
+
+def test_island_tag_wrapper_shows_the_failure_state(browser) -> None:
+    page, captured = new_page(browser, str(qs_island("qs-demo", {"plan": "pro"})))
+    try:
+        load_script(page)
+        island = page.locator("qs-demo")
+        assert island.get_attribute("data-qs-props") == '{"plan":"pro"}'
+        assert island.get_attribute("x-ignore") == ""
+        page.evaluate(
+            """() => window.QuickScale.islandFailed(
+                document.querySelector('qs-demo'), new Error('mount exploded'))"""
+        )
+        assert island.get_attribute("data-state") == "error"
+        assert island.get_attribute("aria-busy") == "false"
+        assert "Something went wrong, reload the page" in (island.text_content() or "")
+        report = wait_for_reports(page, captured)[0]
+        assert report["kind"] == "island-mount"
+        assert report["target"] == "qs-demo"
     finally:
         page.close()
 

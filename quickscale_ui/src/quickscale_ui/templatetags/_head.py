@@ -20,6 +20,7 @@ from quickscale_ui.templatetags._core import (
     _truthy,
     register,
 )
+from quickscale_ui.theme import theme_bootstrap_script
 
 _ICON_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ICON_BODY = re.compile(r"<svg\b[^>]*>(?P<body>.*)</svg>", re.DOTALL)
@@ -35,6 +36,8 @@ def qs_head(context: Context) -> SafeString:
     description, canonical URL, image, an optional JSON-LD block, a noindex
     flag and the Open Graph type.  A public page rendered without one is a
     template error in every environment; a noindex page may omit the title.
+    The head also carries the kit's pre-paint theme bootstrap script, whose
+    CSP hash is :func:`quickscale_ui.theme.theme_bootstrap_hash`.
     """
     seo = context.get("seo")
     if seo is None:
@@ -59,6 +62,7 @@ def qs_head(context: Context) -> SafeString:
         og_type=_optional_text(seo.get("og_type")) or "website",
         noindex=noindex,
         json_ld=_json_ld_payload(seo.get("json_ld")),
+        theme_bootstrap_script=theme_bootstrap_script(),
     )
 
 

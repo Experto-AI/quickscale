@@ -35,6 +35,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     version-stamped managed `frontend/src/quickscaleUi.css` with the kit's `@layer components`
     classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
     the design tokens through Radix state attributes; the theme entry imports it.
+  - **Modules declare custom-element islands.** A module manifest's `islands:` field lists
+    `{tag, entry}` pairs, the `{% qs_island %}` kit tag renders the element with its JSON
+    `data-qs-props` payload, and `quickscale check` refuses a malformed tag, a tag another
+    installed module declares, or an entry file that does not resolve inside its module.
   - **The generated shell renders on the kit.** A fresh `showcase_react` project's
     `templates/base.html` renders its header, main region, flash messages and footer through the
     `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
@@ -49,10 +53,17 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the kit classes, with Radix state attributes and WAI-ARIA keyboard behavior;
     `QS_UI_EXTRA_VARIANTS` adds project-declared variants that a sync test checks against the
     stylesheets.
+  - **The kit ships the dark-mode preference.** `{% qs_theme_toggle %}` renders an Alpine toggle
+    that stores the light/dark choice in `localStorage` (defaulting to the OS setting), and
+    `{% qs_head %}` emits the pre-paint bootstrap whose CSP hash
+    `quickscale_ui.theme.theme_bootstrap_csp_sources()` adds to a project's `script-src`.
   - **The UI kit guards component drift.** The kit's browser tests compare every component
     partial's DOM, state attributes and light/dark computed styles, plus the document head, against
     checked-in references, so a changed class or component style fails until the reference is
     deliberately regenerated.
+  - **The module conventions gate guards the UI contract.** A module manifest without a supported
+    `ui_contract`, a module template writing a kit component class directly, or a module stylesheet
+    that is not a listed content stylesheet fails `make check-module-conventions`.
   - **The UI kit's template tags live in private modules.** The `qs_ui` library keeps its name and
     every tag, filter and signature while the implementation is split so each source file stays
     under the quality gate's large-file limit.

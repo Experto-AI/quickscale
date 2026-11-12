@@ -12,7 +12,8 @@ The kit has three layers, each built on the project design tokens:
    `templates/qs_ui/`, and the form renderer templates under `templates/django/forms/` render
    Django forms on the same classes. Templates never write kit class names directly; a tag
    validates the variant and size and fails loudly on a typo.
-3. **Widget behavior** — Alpine components in `static/quickscale_ui/js/qs-ui.js`, written
+3. **Widget behavior** — Alpine components in `static/quickscale_ui/js/qs-ui.js` and the theme
+   preference in `static/quickscale_ui/js/qs-theme.js`, written
    for the `@alpinejs/csp` build. State is expressed through Radix's attributes
    (`data-state`, `data-highlighted`, `data-disabled`, `aria-*`), never kit-specific state
    classes.
@@ -54,6 +55,7 @@ estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 {% qs_main %}Content{% endqs_main %}
 {% qs_footer %}Site{% endqs_footer %}
 {% qs_messages %}
+{% qs_theme_toggle %}
 
 {% qs_dialog trigger="Invite" title="Invite a teammate" %}
   {% qs_dialog_body %}Choose a role.{% endqs_dialog_body %}
@@ -91,7 +93,8 @@ through `:checked`; island components express the same state through Radix's `da
 
 `qs_head` renders the document head from the page's `seo` context object, built by
 `quickscale_core.runtime.seo.build_seo`: title, description, canonical link, Open Graph tags, an
-optional JSON-LD block and a noindex flag. A public page without the object is a template error; a
+optional JSON-LD block and a noindex flag. It also emits the pre-paint dark-mode bootstrap
+described under [Dark mode](#dark-mode). A public page without the object is a template error; a
 noindex page may omit the title. Meta tags are emitted nowhere else.
 
 ## Widgets
@@ -113,6 +116,34 @@ noindex page may omit the title. Meta tags are emitted nowhere else.
   carries that name in both states, so the fallback does not lose it.
 - `qs_dropdown` is the spike's Alpine menu-button pattern; `qs_breadcrumb` renders the current page
   with `aria-current="page"` and hides its separators from assistive technology.
+- `qs_theme_toggle` renders the light/dark toggle. Its `qsThemeToggle` component writes the chosen
+  mode to `localStorage` and flips the `dark` class on `<html>`; see [Dark mode](#dark-mode).
+
+## Dark mode
+
+The design tokens already carry a `.dark` palette, and Tailwind's class strategy reads the `dark`
+class on `<html>`. The preference is stored under the `qs-theme` key as an explicit `"light"` or
+`"dark"`; an absent or malformed value follows the OS setting (`prefers-color-scheme`). No cookie
+is set, so pages stay cache-safe.
+
+`{% qs_head %}` emits the one permitted inline script: a synchronous bootstrap that applies the
+stored or OS preference and sets `color-scheme` before first paint. The script's CSP hash is
+exposed for the project's policy:
+
+```python
+from django.utils.csp import CSP
+from quickscale_ui.theme import theme_bootstrap_csp_sources
+
+SECURE_CSP = {
+    "script-src": [CSP.SELF, *theme_bootstrap_csp_sources()],
+    # …
+}
+```
+
+`theme_bootstrap_hash()` returns the bare `sha256-…` value, and `THEME_BOOTSTRAP_SCRIPT` is the
+exact script text. Do not edit the script or the key by hand: the kit's test pins the hash, so a
+changed script fails until the hash and every project policy move with it. Projects load the kit's
+Alpine bundle so `{% qs_theme_toggle %}` can initialize.
 
 ## Variants
 
@@ -239,6 +270,34 @@ the legacy `report-uri` directive needs no extra header.
 Islands call `islandFailed(element, error)` from their mount helper when mounting throws; the
 element gets `data-state="error"` and a visible kit alert. htmx failures replace the page with
 the server's error page on a 5xx and show the alert on any other failure.
+
+## Islands
+
+A module declares each custom-element island in its manifest as a `{tag, entry}` pair:
+
+```yaml
+islands:
+  - tag: qs-blog-plan-picker
+    entry: islands/plan_picker.tsx
+```
+
+The tag must be a lowercase custom-element name carrying the module's
+`qs-<module>-` stem, and `entry` is the module-relative file that registers the
+element. `quickscale check` refuses a malformed tag, a tag another installed
+module already declares, and an entry that does not resolve to a file inside
+the module.
+
+Render the element from a template and pass its props as a mapping:
+
+```django
+{% load qs_ui %}
+{% qs_island tag="qs-blog-plan-picker" props=plan_picker_props %}
+```
+
+The tag writes the custom element with the JSON `data-qs-props` payload and
+`x-ignore`, so Alpine leaves the island's subtree to React. When the island's
+mount throws, call `islandFailed(element, error)`; the element gets
+`data-state="error"` and the visible kit alert.
 
 ## Tests
 

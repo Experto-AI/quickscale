@@ -73,6 +73,7 @@ from scripts.module_conventions.rules_settings import (
     rule_42_settings_snapshots,
     rule_43_optional_senders,
 )
+from scripts.module_conventions.rules_ui import rule_51_module_ui
 from scripts.module_conventions.rules_webhooks import rule_26_webhooks
 
 
@@ -140,6 +141,7 @@ RULES: tuple[Rule, ...] = (
     Rule(47, "redaction", rule_47_redaction),
     Rule(48, "replacement values and entry-point name", rule_48_replacement_values),
     Rule(50, "notification person links", rule_50_notification_links),
+    Rule(51, "module UI contract and kit-class drift", rule_51_module_ui),
 )
 
 

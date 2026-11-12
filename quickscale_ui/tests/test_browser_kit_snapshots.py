@@ -68,6 +68,7 @@ STATIC_SNAPSHOTS = (
     "footer",
     "main",
     "avatars",
+    "theme-toggle",
 )
 
 SNAPSHOT_NAMES = frozenset(

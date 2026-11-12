@@ -99,7 +99,9 @@ def test_head_escapes_json_ld_markup_delimiters() -> None:
         ),
     )
 
-    assert html.count("</script>") == 1
+    # The JSON-LD payload is escaped and the head also emits the theme
+    # bootstrap script, so only those two closing tags may appear.
+    assert html.count("</script>") == 2
     assert "\\u003c/script\\u003e\\u003cscript\\u003ealert(1)" in html
 
 

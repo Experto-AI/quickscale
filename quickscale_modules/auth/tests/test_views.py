@@ -3282,7 +3282,7 @@ def test_account_delete_serializes_a_post_check_superuser_checkout() -> None:
 
 
 # ------------------------------------------------------------------
-# server-side account flows (SA383 (b))
+# server-side account flows
 #
 # Every shipped flow completes the way a browser without JavaScript does:
 # a GET renders the kit form, a plain form POST redirects on success, and

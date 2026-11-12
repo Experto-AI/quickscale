@@ -102,6 +102,10 @@ library `qs_ui` and tags `qs_<component>`, per
 
 ## Islands {#islands}
 
+- ✅ A module declares each island in its manifest's `islands:` field (a `qs-<module>-`
+  custom-element tag plus its module-relative entry file) and renders it through
+  `{% qs_island tag=... props=... %}`; `quickscale check` refuses a duplicate tag across
+  installed modules and an entry file that does not resolve inside its module (SA391).
 - ✅ A widget beyond what Alpine.js covers ships as an island: a custom element, rendering in
   light DOM, with React inside.
 - ✅ Island components are the **QuickScale UI React components** ("kit React components"):
