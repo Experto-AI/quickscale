@@ -545,8 +545,9 @@ worth its cost.
 - The release is tracked as milestones, each green on its own (round 9): **M0** spike (step 1,
   gates everything), **M1** naming (step 0), **M2** kit, base and module templates
   (steps 2–8 and 10), **M3** module logic into services (step 9), **M4** SPA retirement, islands, dark mode, drift guard (steps 11–14),
-  **M5** downstream (step 15), a follow-up milestone after the release, not part of it
-  (round 11). Users still see one breaking release. Emails and i18n are later
+  **M5** downstream (step 15): a full quality check and a fresh base project, then the two
+  website migrations as the last real-world check (SA394–SA396, 2026-11-12; replaces round 11's
+  "follow-up after the release"). Users still see one breaking release. Emails and i18n are later
   work, outside the release (section 6).
 
 ### Steps

@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.test import RequestFactory
+from django.test import RequestFactory, override_settings
 
 from {{ package_name }} import views
 
@@ -82,10 +82,13 @@ class TestProjectSurface:
         response = client.get("/settings/")
         assert response.status_code == 200
 
+    @override_settings(DEBUG=False)
     def test_unknown_url_returns_404(self, client):
-        """An undeclared URL gets a real 404 instead of the SPA document."""
+        """An undeclared URL gets a real 404 that renders the kit error page."""
         response = client.get("/this-path-is-not-declared/")
         assert response.status_code == 404
+        assert b"qs-card" in response.content
+        assert b"Page Not Found" in response.content
 
     def test_application_entry_points_import(self):
         """The WSGI and ASGI entry points import cleanly."""
@@ -93,11 +96,19 @@ class TestProjectSurface:
         importlib.import_module("{{ package_name }}.wsgi")
 
     def test_error_handlers_render(self, user):
-        """The custom error handlers render their templates."""
+        """The custom error handlers render their templates on the kit."""
         request = RequestFactory().get("/missing")
         request.user = user
-        assert views.custom_404_view(request).status_code == 404
-        assert views.custom_500_view(request).status_code == 500
+
+        not_found = views.custom_404_view(request)
+        assert not_found.status_code == 404
+        assert b"qs-card" in not_found.content
+        assert b"Page Not Found" in not_found.content
+
+        server_error = views.custom_500_view(request)
+        assert server_error.status_code == 500
+        assert b"qs-card" in server_error.content
+        assert b"Server Error" in server_error.content
 
     def test_orgs_shell_view_renders_for_signed_in_user(self, user):
         """The org shell view renders for a signed-in user."""

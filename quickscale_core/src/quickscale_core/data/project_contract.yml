@@ -1180,6 +1180,27 @@ steps:
       - "Compare and manually adopt the current frontend/package.json: add `@alpinejs/csp` to `dependencies` and regenerate `frontend/pnpm-lock.yaml` with `pnpm install`, then rebuild with `pnpm build`. The kit's widgets register through `Alpine.data()`, and the standard Alpine build evaluates expressions with `new Function`, which the strict Content Security Policy forbids."
       - "The `quickscale-ui` distribution ships `static/quickscale_ui/js/qs-csrf.js`, which copies the CSRF token from a `meta[name=\"csrf-token\"]` tag when present, otherwise from the `csrftoken` cookie, into the `X-CSRFToken` header of non-GET htmx requests. Load it after htmx on a page that makes such requests; the shell wiring lands with the base-template adoption step, and a page that renders no token stays cache-safe."
 
+  - id: sa377b-strict-csp-report-only
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/base.py"
+          contains: "SECURE_CSP_REPORT_ONLY"
+        - path: "templates/base.html"
+          contains: "quickscale_ui/js/qs-csrf.js"
+        - path: "templates/index.html"
+          contains: "seam_config_json"
+        - path: "frontend/src/lib/quickScaleConfig.ts"
+          contains: "SEAM_CONFIG_ELEMENT_ID"
+        - path: "frontend/src/main.tsx"
+          contains: "hydrateQuickScaleConfig()"
+    minimum: "0.90.0"
+    title: "Adopt the report-only Content Security Policy"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/base.py: import `CSP` from `django.utils.csp`, register `django.middleware.csp.ContentSecurityPolicyMiddleware` in `MIDDLEWARE`, and add the current `SECURE_CSP_REPORT_ONLY` policy. Its `script-src` allows only same-origin scripts plus the SHA-256 hash of the shell's dark-mode bootstrap — keep that hash in step with the script in `templates/base.html` — and `style-src` keeps `'unsafe-inline'` for Radix and the error pages; add analytics, CDN or payment origins to the policy a project uses. The header stays report-only until the emitted pages, the SPA shell and the admin report no violations; do not add `SECURE_CSP` yet."
+      - "Compare and manually adopt the current templates/index.html: replace the inline `window.__QUICKSCALE__` assignment with the non-executable `{% seam_config_json project_name=\"<project>\" %}` data block, and add `frontend/src/lib/quickScaleConfig.ts` plus its `hydrateQuickScaleConfig()` call in `frontend/src/main.tsx`, which parse that block into `window.__QUICKSCALE__` before validation. Keep `{% load static quickscale_seam %}`; the tag ships in `quickscale-core`, so update the lockstep pin."
+      - "Compare and manually adopt the current templates/base.html: load `{% static 'quickscale_ui/js/qs-csrf.js' %}` after any htmx bundle so unsafe htmx requests carry the CSRF header. Rebuild the frontend (`pnpm build`) after the edits."
+
   - id: sa379b-generated-playwright-checks
     class: informational
     minimum: "0.90.0"
@@ -1195,6 +1216,23 @@ steps:
     title: "Adopt the blog index's data-free empty state in the browser checks"
     adoption_steps:
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts: the blog index entry lists both states a migrated project can serve, its 'Blog posts' heading and its data-free empty state 'No blog posts available.', so the JavaScript-off check recognizes the empty blog a fresh database renders. Blog post, category and tag pages need published content and stay proven by the blog module's own server-side suite. Test-only: no project runtime behavior changes."
+
+  - id: sa384e-kit-error-pages
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/404.html"
+          contains: "{% qs_card %}"
+        - path: "templates/500.html"
+          contains: "{% qs_card %}"
+        - path: "{package}/views.py"
+          contains: 'render_to_string("500.html"'
+    minimum: "0.90.0"
+    title: "Adopt the kit error pages and the database-free 500 handler"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/404.html and templates/500.html: both extend base.html, load the `qs_ui` kit, translate their copy, and render the message through the kit's card, alert and button partials with no inline `<style>` block. The module hints keep the `accounts/` and `billing/` guidance and render them as kit alerts. Adopt the kit first (`sa388-ui-kit-lockstep`): a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Compare and manually adopt the current `<package>/views.py` `custom_500_view`: it renders `500.html` through `render_to_string` with only the project settings context and returns `HttpResponseServerError`, so the request context processors (and with them the session and messages database reads) never run while a failing request is explained. Keep the `request` parameter for Django's handler contract and the custom handler registration in urls.py."
+      - "Compare and adopt the current `tests/test_example.py`: `test_unknown_url_returns_404` requests an undeclared URL with `DEBUG` off and asserts the custom 404 page's kit card and copy, and `test_error_handlers_render` asserts both handlers' kit markup. The browser suite cannot prove this page because its test settings run with `DEBUG=True`, where Django serves its technical 404 instead of `handler404`."
 
   - id: sa383c-auth-flow-browser-checks
     class: informational

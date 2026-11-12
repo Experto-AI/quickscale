@@ -56,6 +56,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     script fills htmx's `X-CSRFToken` header from the page's meta token or CSRF cookie without
     the page rendering a token, and generated projects declare `@alpinejs/csp` for the kit's
     `Alpine.data()` widgets.
+  - **Generated projects send a report-only Content Security Policy.** A fresh `showcase_react`
+    project installs Django's CSP middleware with a report-only policy (`script-src 'self'` plus
+    the dark-mode bootstrap's hash and `style-src 'self' 'unsafe-inline'`), loads the kit's
+    `qs-csrf.js`, and carries the SPA runtime seam in a non-executable JSON data block hydrated
+    by `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
+    projects adopt it as a manual contract step.
   - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
     project ships Playwright checks that fail when a server-rendered public page's content or links
     depend on JavaScript, when a page raises an uncaught exception or console error, or when a
@@ -82,6 +88,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Forms pages render on the kit.** The forms public page uses the `qs_ui` card and alert
     partials inside the kit's Tailwind layout, and the project-owned form renderer mounts into
     the preserved `#form-root` element.
+  - **Generated error pages render on the kit.** The generated `templates/404.html` and
+    `templates/500.html` render through the `qs_ui` card, alert and button partials with no
+    inline stylesheet, and the 500 handler renders without the request context so a database or
+    session failure cannot break the page.
   - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
     the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
     stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped; an invalid or already-used

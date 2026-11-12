@@ -406,21 +406,22 @@ _REACT_UI_EXCLUDED_MODULES: frozenset[str] = frozenset(
 def test_all_catalog_modules_in_react_index_html_modules_block() -> None:
     """Every shipped module must resolve into the rendered window.__QUICKSCALE__.modules.
 
-    ``index.html.j2`` renders the seam flags through the ``quickscale_seam``
-    runtime tag (Module Conventions rule 31), which resolves one key per
-    shipped module from the inventory at request time.  Without a key the
-    module's presence flag is never set in the React runtime config, so every
-    React component that gates on modules.{name} silently never activates.
+    ``index.html.j2`` renders the seam through the ``quickscale_seam`` runtime
+    tag (Module Conventions rule 31), which resolves one key per shipped module
+    from the inventory at request time.  The tag emits the whole seam as one
+    non-executable JSON data block.  Without a key the module's presence flag is
+    never set in the React runtime config, so every React component that gates
+    on modules.{name} silently never activates.
 
     When adding a new module: it joins the catalog and the seam renders its
     key; the generated declaration and key manifest derive its key for the
     theme, so no user-owned file names it.
     """
     index_html = (REACT_TEMPLATES_DIR / "templates" / "index.html.j2").read_text()
-    modules_block = index_html.split("modules: {")[1].split("owner: {")[0]
-    assert "{% seam_module_flags %}" in modules_block, (
-        "index.html.j2 must render the runtime seam flags tag."
+    assert "{% seam_config_json" in index_html, (
+        "index.html.j2 must render the runtime seam as one JSON data block."
     )
+    assert "{% seam_module_flags %}" not in index_html
 
     seam_names = {module.name for module in seam_modules()}
     missing = [
