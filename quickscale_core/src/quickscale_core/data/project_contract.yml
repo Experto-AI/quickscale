@@ -1156,3 +1156,14 @@ steps:
       - "Compare and manually adopt the current templates/social/link_tree.html and templates/social/embeds.html: both extend base.html, load the `qs_ui` kit, and render the social module's payload (`social.links`, `social.embeds`, and its status/error states) in the first HTML response instead of mounting `#root`, writing `window.__QUICKSCALE__.publicPage`, and loading `frontend/assets/index.js`. Keep the installed-and-enabled fallback (the `QS_SOCIAL_ENABLED` guard and the `qs-social-card` inactive state) so a switched-off module still renders its reserved route."
       - "Adopt the kit first (the `sa388-ui-kit-lockstep` step): both pages load `{% load qs_ui %}`, so a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) after updating the embedded social module: it regenerates the managed `<package>/urls_modules.py` with the module's `social/` page mount ahead of the theme's inactive fallback, and the module's page views render the adopted templates with the curated payload."
+
+  - id: sa377a-kit-csrf-alpine-csp
+    class: manual
+    content_check:
+      path: "frontend/package.json"
+      contains: "\"@alpinejs/csp\""
+    minimum: "0.90.0"
+    title: "Adopt the kit CSRF script and Alpine's CSP build"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/package.json: add `@alpinejs/csp` to `dependencies` and regenerate `frontend/pnpm-lock.yaml` with `pnpm install`, then rebuild with `pnpm build`. The kit's widgets register through `Alpine.data()`, and the standard Alpine build evaluates expressions with `new Function`, which the strict Content Security Policy forbids."
+      - "The `quickscale-ui` distribution ships `static/quickscale_ui/js/qs-csrf.js`, which copies the CSRF token from a `meta[name=\"csrf-token\"]` tag when present, otherwise from the `csrftoken` cookie, into the `X-CSRFToken` header of non-GET htmx requests. Load it after htmx on a page that makes such requests; the shell wiring lands with the base-template adoption step, and a page that renders no token stays cache-safe."

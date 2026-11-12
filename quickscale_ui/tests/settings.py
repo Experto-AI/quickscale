@@ -3,8 +3,9 @@
 The kit has no database models; the scratch spike project supplies the
 template and static configuration the comparison page needs.  The browser
 suite adds its own test page from this directory.  The form-renderer tests
-load Django's auth and allauth apps so a real allauth form renders, and the
-htmx tests load the kit's middleware over django-htmx.
+load Django's auth and allauth apps so a real allauth form renders, the htmx
+tests load the kit's middleware over django-htmx, and the CSRF tests enforce
+Django's CSRF middleware.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
 MIDDLEWARE = [  # noqa: F405
     *MIDDLEWARE,  # noqa: F405
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django_htmx.middleware.HtmxMiddleware",

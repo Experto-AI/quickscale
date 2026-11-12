@@ -1,0 +1,13 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    {% if render_meta_token %}<meta name="csrf-token" content="{{ csrf_token }}" />{% endif %}
+    <title>kit CSRF page</title>
+  </head>
+  <body>
+    <button hx-post="/csrf-post/" hx-target="#result">Save</button>
+    <div id="result"></div>
+    <script type="module" src="{% static 'quickscale_ui/js/qs-csrf.js' %}"></script>
+  </body>
+</html>

@@ -52,6 +52,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The UI kit's template tags live in private modules.** The `qs_ui` library keeps its name and
     every tag, filter and signature while the implementation is split so each source file stays
     under the quality gate's large-file limit.
+  - **The kit ships the htmx CSRF script and Alpine's CSP build.** A static `quickscale_ui`
+    script fills htmx's `X-CSRFToken` header from the page's meta token or CSRF cookie without
+    the page rendering a token, and generated projects declare `@alpinejs/csp` for the kit's
+    `Alpine.data()` widgets.
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.

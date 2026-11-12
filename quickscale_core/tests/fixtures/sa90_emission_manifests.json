@@ -122,7 +122,8 @@
     "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
     "sa372a": "Regenerated 2026-11-10 on the merged v0.90 tree \u2014 core, CLI and deploy environment variables move to the QS_ namespace (SA372a): RUNTIME_DATABASE_URL/RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_URL/QS_RUNTIME_DB_ROLE/QS_RUNTIME_DB_PASSWORD, and the core command-mode, bypass, media, module-check, isolation, frontend and image/resource names become their QS_ forms. The core-rename paths are: .env.example, .github/workflows/ci.yml, Dockerfile, Makefile, OPERATIONS.md, README.md, docker-compose.yml, frontend/src/test/viteAssetRouting.test.ts, frontend/vite.config.ts, manage.py, predeploy.sh, start.sh, templates/base.html, templates/index.html, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py. Module-setting hashes from SA373 are regenerated on the same merged tree; all unrelated paths, hashes and modes remain authoritative.",
     "sa372a-changed-paths": [],
-    "sa380d": "Regenerated 2026-11-11 \u2014 SA380 (d) removes the generated SPA catch-all so an unmatched URL gets Django's real 404: testproject/urls.py drops the unconditional re_path catch-all and its now-unused re_path/react_shell_view imports and documents the public entry; tests/test_example.py gains a declared-shell-route render check and an undeclared-URL 404 check. 2 fixture hashes updated per variant: testproject/urls.py and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative."
+    "sa380d": "Regenerated 2026-11-11 \u2014 SA380 (d) removes the generated SPA catch-all so an unmatched URL gets Django's real 404: testproject/urls.py drops the unconditional re_path catch-all and its now-unused re_path/react_shell_view imports and documents the public entry; tests/test_example.py gains a declared-shell-route render check and an undeclared-URL 404 check. 2 fixture hashes updated per variant: testproject/urls.py and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa377a": "Regenerated 2026-11-12 \u2014 SA377 (a) declares @alpinejs/csp for the kit widgets: frontend/package.json gains the dependency and frontend/pnpm-lock.yaml resolves it with @vue/reactivity 3.5.45. 2 fixture hashes updated per variant: frontend/package.json and frontend/pnpm-lock.yaml. All unrelated paths, hashes and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -219,7 +220,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
+      "sha256": "f562ad5ad6c7dd7359cd3b3b805bfb66aa5b64e82d92ed1fac46226c5579ded5"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -227,7 +228,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
+      "sha256": "f9d3d702614f5113bd13650eaced15f9c513dde03658a39a255aca99c1a2b8b6"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -797,7 +798,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
+      "sha256": "f562ad5ad6c7dd7359cd3b3b805bfb66aa5b64e82d92ed1fac46226c5579ded5"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -805,7 +806,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
+      "sha256": "f9d3d702614f5113bd13650eaced15f9c513dde03658a39a255aca99c1a2b8b6"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -1375,7 +1376,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
+      "sha256": "f562ad5ad6c7dd7359cd3b3b805bfb66aa5b64e82d92ed1fac46226c5579ded5"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -1383,7 +1384,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
+      "sha256": "f9d3d702614f5113bd13650eaced15f9c513dde03658a39a255aca99c1a2b8b6"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",

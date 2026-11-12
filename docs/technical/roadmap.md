@@ -110,7 +110,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► ✓SA376 ─► SA377 (a) ─► (b) ─► (c) ─► SA378 (b) ─► SA379 (b) ─► SA385
 Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► ✓SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ──────────────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
-Next ready work: SA379 (a) (Track 3, in progress); SA377 (a) (Track 1); SA380 (e) (Track 2).
+Next ready work: SA379 (a) (Track 3, in progress); SA380 (e) (Track 2).
 base.html order: SA380 (e) ─► SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
@@ -133,7 +133,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA377 (a) | yes | yes | — | after review, serialized queue | — |
+| 1 | SA377 (b) | no | — | — | — | SA379 (a), SA380 (e) |
 | 2 | SA380 (e) | yes | yes | — | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
@@ -196,7 +196,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [x] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`.**
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
-  **Scope:** (a) kit pieces only, no `base.html` or settings edit: the CSRF-cookie → `X-CSRFToken`
+  **Scope:** (a) ✓ kit pieces only, no `base.html` or settings edit: the CSRF-cookie → `X-CSRFToken`
   kit script as a new file under `quickscale_ui/.../js/` and the `@alpinejs/csp` build in the theme
   `package.json`. (b) list every inline script and style on generated pages and the SPA shell, remove
   them, load the (a) pieces and send the § 4 policy as `Content-Security-Policy-Report-Only`; one
