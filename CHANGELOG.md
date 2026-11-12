@@ -56,6 +56,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     script fills htmx's `X-CSRFToken` header from the page's meta token or CSRF cookie without
     the page rendering a token, and generated projects declare `@alpinejs/csp` for the kit's
     `Alpine.data()` widgets.
+  - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
+    project ships Playwright checks that fail when a server-rendered public page's content or links
+    depend on JavaScript, when a page raises an uncaught exception or console error, or when a
+    script or stylesheet URL returns non-200; the generated CI runs them against a migrated
+    database and a built frontend.
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.
