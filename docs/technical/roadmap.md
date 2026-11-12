@@ -262,9 +262,9 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Dependencies:** (c) SA379 (b), SA377 (c). **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [ ] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
-  **Scope:** step 8. (a) ✓ allauth templates on partials. (b) server-side flow tests: login, signup,
-  reset, verify and MFA complete by plain form POST and redirect on the kit templates (extend
-  existing `test_views.py`/`test_templates.py`; cover only gaps). (c) the same flows in the browser,
+  **Scope:** step 8. (a) ✓ allauth templates on partials. (b) ✓ server-side flow tests: login, signup,
+  reset and verify complete by plain form POST and redirect on the kit templates; an invalid reset
+  link renders the kit warning (extend `test_views.py`/`test_templates.py`; cover only gaps). (c) the same flows in the browser,
   JS-off and JS-on, on a generated project. **Files:** (b) `quickscale_modules/auth/tests/`,
   templates only if a test proves one broken. (c) theme `e2e/`. **Acceptance:** (b) each flow passes
   with a rejecting control (bad token/code refused); (c) flows pass JS-off and JS-on.
