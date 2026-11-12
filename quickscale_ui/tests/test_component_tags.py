@@ -77,6 +77,7 @@ ALL_COMPONENTS = """
   {% qs_breadcrumb_separator %}
   {% qs_breadcrumb_page %}Page{% endqs_breadcrumb_page %}
 {% endqs_breadcrumb %}
+{% qs_theme_toggle %}
 """
 
 

@@ -1,5 +1,8 @@
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1" name="viewport">
+<script>
+  (() =&gt; { const key = "qs-theme"; let preference = null; try { preference = window.localStorage.getItem(key); } catch (error) { preference = null; } if (preference !== "light" &amp;&amp; preference !== "dark") { const prefersDark = typeof window.matchMedia === "function" &amp;&amp; window.matchMedia("(prefers-color-scheme: dark)").matches; preference = prefersDark ? "dark" : "light"; } const root = document.documentElement; root.classList.toggle("dark", preference === "dark"); root.style.colorScheme = preference; })();
+</script>
 <title>
   QuickScale UI kit snapshot fixture
 </title>
