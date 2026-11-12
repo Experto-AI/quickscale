@@ -1208,13 +1208,27 @@ steps:
         - path: "{package}/settings/base.py"
           contains: "SECURE_CSP = {"
         - path: "{package}/settings/local.py"
-          contains: "SECURE_CSP_REPORT_ONLY = SECURE_CSP"
+          contains: "SECURE_CSP_REPORT_ONLY = CSP_POLICY"
     minimum: "0.90.0"
     title: "Enforce the strict Content Security Policy"
     adoption_steps:
       - "Compare and manually adopt the current <package>/settings/base.py: rename the policy to `SECURE_CSP` so Django's CSP middleware sends it as the enforcing `Content-Security-Policy` header. Its `script-src` still allows only same-origin scripts plus the SHA-256 hash of the shell's dark-mode bootstrap — keep that hash in step with the script in `templates/base.html` — and `style-src` keeps `'unsafe-inline'` for Radix and the error pages; `frame-src` allows the shipped social gallery's YouTube and TikTok embeds, so keep or narrow those origins for the project's own frames. Add analytics, CDN or payment origins to the policy a project uses."
-      - "Compare and manually adopt the current <package>/settings/local.py: under `DEBUG`, set `SECURE_CSP_REPORT_ONLY = SECURE_CSP` and `SECURE_CSP = {}` so the Vite dev server's inline hot-reload preamble is reported, not blocked. The base settings keep production enforcing."
+      - "Compare and manually adopt the current <package>/settings/local.py: under `DEBUG`, keep the base policy in `CSP_POLICY`, set `SECURE_CSP_REPORT_ONLY = CSP_POLICY` and `SECURE_CSP = {}` so the Vite dev server's inline hot-reload preamble and cross-origin stylesheet are reported, not blocked. The base settings keep production enforcing."
       - "Verify the generated pages, the SPA shell and the Django admin render with no CSP violations before enforcing in a deployment; an injected inline script is blocked by `script-src`."
+
+  - id: sa377c1-strict-csp-enforcing-alias
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/base.py"
+          contains: "CSP_POLICY = SECURE_CSP"
+        - path: "{package}/settings/local.py"
+          contains: "SECURE_CSP_REPORT_ONLY = CSP_POLICY"
+    minimum: "0.90.0"
+    title: "Keep the enforcing policy mypy-safe in development settings"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/base.py: keep the policy in `CSP_POLICY` and assign `SECURE_CSP = CSP_POLICY`, so `local.py` can capture it before clearing enforcement."
+      - "Compare and manually adopt the current <package>/settings/local.py: set `SECURE_CSP_REPORT_ONLY = CSP_POLICY` and `SECURE_CSP = {}` under `DEBUG`. This avoids mypy's used-before-def on the reassigned `SECURE_CSP` name while keeping the Vite dev server report-only."
 
   - id: sa379b-generated-playwright-checks
     class: informational

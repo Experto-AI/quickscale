@@ -439,6 +439,10 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
     settings_path.write_text(
         settings_path.read_text(encoding="utf-8")
         + f'\nDEBUG = True\nQS_FRONTEND_ORIGIN = "http://127.0.0.1:{vite_port}"\n'
+        "\n# DEBUG templates load the Vite-served stylesheet from this cross-origin\n"
+        "# server, so keep the generated policy report-only as settings.local does.\n"
+        "SECURE_CSP_REPORT_ONLY = CSP_POLICY  # noqa: F405\n"
+        "SECURE_CSP = {}\n"
         "\n# The account flow checks request a password reset; keep the mail in\n"
         "# process instead of the base settings' SMTP backend.\n"
         'EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"\n'

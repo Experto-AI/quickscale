@@ -683,11 +683,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fd93fb2bcbe03e64e11aac3d8150e647a0a2fca63475d0dd00869d9f3bbcd27e"
+      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "48feac44ee3c2df6572e639ff1b0ecea35ec3608aeba47543153871bf72e1322"
+      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1281,11 +1281,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fd93fb2bcbe03e64e11aac3d8150e647a0a2fca63475d0dd00869d9f3bbcd27e"
+      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "48feac44ee3c2df6572e639ff1b0ecea35ec3608aeba47543153871bf72e1322"
+      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1879,11 +1879,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fd93fb2bcbe03e64e11aac3d8150e647a0a2fca63475d0dd00869d9f3bbcd27e"
+      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "48feac44ee3c2df6572e639ff1b0ecea35ec3608aeba47543153871bf72e1322"
+      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
     },
     "testproject/settings/modules.py": {
       "mode": "644",

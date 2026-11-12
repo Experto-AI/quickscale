@@ -69,6 +69,7 @@ def test_generated_settings_enforce_the_policy(generated_project: Path) -> None:
 
     assert '"django.middleware.csp.ContentSecurityPolicyMiddleware",' in settings_source
     assert "SECURE_CSP_REPORT_ONLY" not in settings_source
+    assert "CSP_POLICY = SECURE_CSP" in settings_source
 
     policy = _enforcing_policy(settings_source)
     assert policy["default-src"] == [CSP.SELF]
@@ -94,7 +95,7 @@ def test_local_development_keeps_the_policy_report_only(
     local_source = _local_settings_source(generated_project)
 
     assert "DEBUG = True" in local_source
-    assert "SECURE_CSP_REPORT_ONLY = SECURE_CSP" in local_source
+    assert "SECURE_CSP_REPORT_ONLY = CSP_POLICY" in local_source
     assert "SECURE_CSP = {}" in local_source
 
 
@@ -313,6 +314,16 @@ def _sa377c_step():
     )
 
 
+def _sa377c1_step():
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa377c1-strict-csp-enforcing-alias"
+    )
+
+
 def test_contract_step_witnesses_the_spa_transport(
     generated_project: Path, tmp_path: Path
 ) -> None:
@@ -385,7 +396,7 @@ def test_enforcing_step_requires_the_enforcing_policy_and_dev_downgrade(
     )
     local_path.write_text(
         local_path.read_text().replace(
-            "SECURE_CSP_REPORT_ONLY = SECURE_CSP  # noqa: F405\n", ""
+            "SECURE_CSP_REPORT_ONLY = CSP_POLICY  # noqa: F405\n", ""
         )
     )
 
@@ -397,4 +408,33 @@ def test_enforcing_step_requires_the_enforcing_policy_and_dev_downgrade(
             "csp_project/settings/local.py",
             "target does not contain the declared text",
         ),
+    ]
+
+
+def test_alias_step_requires_the_captured_policy(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A project that reassigns SECURE_CSP without the alias cannot record."""
+    from quickscale_core.contracts.adoption_checks import failed_content_checks
+
+    step = _sa377c1_step()
+    project = tmp_path / "alias_project"
+    shutil.copytree(generated_project, project)
+    base_path = project / "csp_project" / "settings" / "base.py"
+    local_path = project / "csp_project" / "settings" / "local.py"
+
+    assert failed_content_checks((step,), project, package="csp_project") == ()
+
+    base_path.write_text(base_path.read_text().replace("CSP_POLICY = SECURE_CSP\n", ""))
+    local_path.write_text(
+        local_path.read_text().replace(
+            "SECURE_CSP_REPORT_ONLY = CSP_POLICY", "SECURE_CSP_REPORT_ONLY = SECURE_CSP"
+        )
+    )
+
+    failures = failed_content_checks((step,), project, package="csp_project")
+
+    assert [failure.path for failure in failures] == [
+        "csp_project/settings/base.py",
+        "csp_project/settings/local.py",
     ]

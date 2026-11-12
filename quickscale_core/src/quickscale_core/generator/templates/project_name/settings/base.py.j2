@@ -98,6 +98,10 @@ SECURE_CSP = {
     "frame-ancestors": [CSP.NONE],
 }
 
+# ``local.py`` keeps this policy report-only under DEBUG. The alias lets the
+# development settings capture it before clearing ``SECURE_CSP``.
+CSP_POLICY = SECURE_CSP
+
 
 # ── Structured logging and correlation ID support ────────────────────
 #
