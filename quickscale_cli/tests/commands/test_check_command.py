@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 from click.testing import CliRunner
 
-from quickscale_cli.commands.check_command import check
+from quickscale_cli.commands.check_command import (
+    _installed_kit_version,
+    check,
+)
 from quickscale_cli.main import cli
+from quickscale_core.generator.kit_styles import render_kit_styles
 
 
 def _project(project: Path) -> None:
@@ -44,6 +49,13 @@ def _url_include(prefix: str, target: str) -> dict[str, object]:
     }
 
 
+def _kit_stylesheet(project: Path, stamp_version: str) -> None:
+    """Write the managed kit stylesheet with the requested version stamp."""
+    path = project / "frontend" / "src" / "quickscaleUi.css"
+    path.parent.mkdir(parents=True)
+    path.write_text(render_kit_styles(stamp_version), encoding="utf-8")
+
+
 def _pre_home_url_include(prefix: str, target: str) -> dict[str, object]:
     return {
         "wiring_field": "pre_home_url_includes",
@@ -69,7 +81,10 @@ class TestCheckCommandContext:
         result = runner.invoke(check, ["--help"])
 
         assert result.exit_code == 0
-        assert "Check the project's installed module wiring" in result.output
+        assert (
+            "Check installed module wiring and the managed UI kit stylesheet"
+            in result.output
+        )
 
     def test_state_file_alone_is_a_project_marker(self) -> None:
         runner = CliRunner()
@@ -268,3 +283,90 @@ class TestCheckCommandUrlPrefixes:
 
             assert result.exit_code == 1
             assert "Installed module manifest error" in result.output
+
+
+class TestCheckCommandKitStylesheet:
+    """The second check rule compares the managed kit stamp with the kit."""
+
+    def test_matching_stamp_passes(self) -> None:
+        installed = _installed_kit_version()
+        if installed is None:
+            pytest.skip("quickscale-ui is not installed in this environment")
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _kit_stylesheet(project, installed)
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 0
+            assert f"UI kit stylesheet stamp matches quickscale-ui v{installed}" in (
+                result.output
+            )
+
+    def test_stale_stamp_is_rejected(self) -> None:
+        installed = _installed_kit_version()
+        if installed is None:
+            pytest.skip("quickscale-ui is not installed in this environment")
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _kit_stylesheet(project, "0.0.0-stale")
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 1
+            assert "managed UI kit stylesheet is out of date" in result.output
+            assert "is stamped v0.0.0-stale" in result.output
+            assert f"installed quickscale-ui is v{installed}" in result.output
+            assert "quickscale apply" in result.output
+
+    def test_unstamped_stylesheet_is_rejected(self) -> None:
+        installed = _installed_kit_version()
+        if installed is None:
+            pytest.skip("quickscale-ui is not installed in this environment")
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            path = project / "frontend" / "src" / "quickscaleUi.css"
+            path.parent.mkdir(parents=True)
+            path.write_text("/* hand edited */\n", encoding="utf-8")
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 1
+            assert "carries no version stamp" in result.output
+
+    def test_absent_stylesheet_is_skipped(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 0
+            assert "UI kit stylesheet stamp" not in result.output
+
+    def test_missing_kit_distribution_is_skipped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import quickscale_cli.commands.check_command as check_command
+
+        monkeypatch.setattr(check_command, "_installed_kit_version", lambda: None)
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _kit_stylesheet(project, "0.0.0-any")
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 0
+            assert "UI kit stylesheet stamp" not in result.output

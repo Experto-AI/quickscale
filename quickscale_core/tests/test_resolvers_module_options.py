@@ -48,6 +48,7 @@ def _make_mock_manifest(
 ) -> MagicMock:
     manifest = MagicMock(spec=ModuleManifest)
     manifest.name = name
+    manifest.ui_contract = "v1"
     manifest.get_defaults.return_value = defaults or {}
     manifest.managed_files = {}
     manifest.retired_options = {}

@@ -139,14 +139,17 @@ def _apply_pending_dependency_updates(
     return filtered_updates
 
 
-def _wheel_distribution_version(filename: str) -> str | None:
-    """Return the version component of a wheel filename, if it is well formed."""
+def _wheel_distribution_version(filename: str, distribution_name: str) -> str | None:
+    """Return the version component of a wheel for *distribution_name*."""
     if not filename.endswith(".whl"):
         return None
     parts = filename[: -len(".whl")].split("-")
     if len(parts) < 5:
         return None
-    if re.sub(r"[-_.]+", "_", parts[0]).lower() != "quickscale_core":
+    if (
+        re.sub(r"[-_.]+", "_", parts[0]).lower()
+        != re.sub(r"[-_.]+", "_", distribution_name).lower()
+    ):
         return None
     return parts[1]
 
@@ -170,18 +173,20 @@ def _version_satisfies_bounded_pin(version: str, pin: str) -> bool:
     return floor <= candidate < ceiling
 
 
-def sync_project_core_dependency(
+def _sync_project_lockstep_dependency(
     project_path: Path,
+    dependency_name: str,
     wheelhouse: Path | None = None,
 ) -> bool:
-    """Point the project's lockstep ``quickscale-core`` pin at a local wheel.
+    """Point one lockstep distribution pin at a local wheel.
 
-    Generated projects declare the bounded ``quickscale-core`` lockstep pin
-    from the generator's version.  When the running CLI resolves QuickScale
-    distributions from a local wheelhouse — an unpublished development build —
-    that pin must be replaced with the local wheel path, or ``poetry lock``
-    chases a version that is not on PyPI.  Projects that do not declare the
-    dependency are left untouched; this function never adds it.
+    Generated projects declare bounded ``quickscale-core`` and
+    ``quickscale-ui`` lockstep pins from the generator's version.  When the
+    running CLI resolves QuickScale distributions from a local wheelhouse — an
+    unpublished development build — a pin must be replaced with the local wheel
+    path, or ``poetry lock`` chases a version that is not on PyPI.  Projects
+    that do not declare the dependency are left untouched; this function never
+    adds it.
 
     Returns True when ``pyproject.toml`` changed.
     """
@@ -193,9 +198,9 @@ def sync_project_core_dependency(
     project_dependencies = _dependency_io._load_poetry_dependencies(
         pyproject_path, project_pyproject
     )
-    if "quickscale-core" not in project_dependencies:
+    if dependency_name not in project_dependencies:
         return False
-    if isinstance(project_dependencies["quickscale-core"], dict):
+    if isinstance(project_dependencies[dependency_name], dict):
         # Already resolved to a local artifact (the module dependency sync ran
         # first); leave the existing resolution in place.
         return False
@@ -208,29 +213,47 @@ def sync_project_core_dependency(
     local_wheel = _dependency_io._resolve_local_wheel_dependency(
         project_path,
         project_path,
-        "quickscale-core",
+        dependency_name,
         resolved_wheelhouse,
     )
-    if local_wheel is None or project_dependencies["quickscale-core"] == local_wheel:
+    if local_wheel is None or project_dependencies[dependency_name] == local_wheel:
         return False
 
-    declared_pin = project_dependencies["quickscale-core"]
+    declared_pin = project_dependencies[dependency_name]
     wheel_filename = Path(str(local_wheel.get("path", ""))).name
-    wheel_version = _wheel_distribution_version(wheel_filename)
+    wheel_version = _wheel_distribution_version(wheel_filename, dependency_name)
     if wheel_version is None or not _version_satisfies_bounded_pin(
         wheel_version, str(declared_pin)
     ):
         raise _dependency_io.DependencySyncError(
-            f"Local quickscale-core wheel {wheel_filename!r} does not satisfy the "
-            f"project's lockstep pin {declared_pin!r}. Build the wheel from the "
-            "matching VERSION, or unset QS_LOCAL_WHEELHOUSE to resolve the "
+            f"Local {dependency_name} wheel {wheel_filename!r} does not satisfy "
+            f"the project's lockstep pin {declared_pin!r}. Build the wheel from "
+            "the matching VERSION, or unset QS_LOCAL_WHEELHOUSE to resolve the "
             "pin from an index."
         )
 
     _dependency_write._update_dependency_entries(
-        pyproject_path, {"quickscale-core": local_wheel}
+        pyproject_path, {dependency_name: local_wheel}
     )
     return True
+
+
+def sync_project_core_dependency(
+    project_path: Path,
+    wheelhouse: Path | None = None,
+) -> bool:
+    """Point the project's lockstep ``quickscale-core`` pin at a local wheel."""
+    return _sync_project_lockstep_dependency(
+        project_path, "quickscale-core", wheelhouse
+    )
+
+
+def sync_project_ui_dependency(
+    project_path: Path,
+    wheelhouse: Path | None = None,
+) -> bool:
+    """Point the project's lockstep ``quickscale-ui`` pin at a local wheel."""
+    return _sync_project_lockstep_dependency(project_path, "quickscale-ui", wheelhouse)
 
 
 def sync_project_module_dependencies(

@@ -270,6 +270,7 @@ stage_install_wheelhouse() {
     rm -rf "$wheelhouse"
     mkdir -p "$wheelhouse"
     cp "$ROOT/quickscale_core/dist/quickscale_core-"*.whl "$wheelhouse/"
+    cp "$ROOT/quickscale_ui/dist/quickscale_ui-"*.whl "$wheelhouse/"
     echo "📦 Staged local wheelhouse: $wheelhouse"
 }
 
@@ -312,6 +313,13 @@ fix_readme_path "$ROOT/quickscale_core"
 rm -rf dist/
 build_core_with_shared_step "$ROOT/quickscale_core"
 
+# Build quickscale_ui (the kit has no inter-package path dependency)
+echo "📦 Building quickscale_ui..."
+cd "$ROOT/quickscale_ui"
+ensure_poetry_uses_compatible_python "$ROOT/quickscale_ui"
+rm -rf dist/
+build_with_poetry_compatible_python "$ROOT/quickscale_ui"
+
 # Build quickscale_cli (with path dependency replaced)
 echo "📦 Building quickscale_cli..."
 cd "$ROOT/quickscale_cli"
@@ -323,11 +331,12 @@ replace_path_deps_cli "$ROOT/quickscale_cli" "$VERSION"
 rm -rf dist/
 build_with_poetry_compatible_python "$ROOT/quickscale_cli"
 
-# Install both packages into an isolated user environment
+# Install the packages into an isolated user environment
 echo "📦 Installing into isolated user environment: $INSTALL_VENV_DIR"
 create_install_venv
 pip_install_isolated "$INSTALL_VENV_DIR" \
     "$ROOT/quickscale_core/dist/quickscale_core-"*.whl \
+    "$ROOT/quickscale_ui/dist/quickscale_ui-"*.whl \
     "$ROOT/quickscale_cli/dist/quickscale_cli-"*.whl
 stage_install_wheelhouse
 activate_installed_command

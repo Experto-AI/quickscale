@@ -22,4 +22,5 @@ from quickscale_cli.utils._dependency_io import (
 from quickscale_cli.utils._dependency_sync_ops import (
     sync_project_core_dependency as sync_project_core_dependency,
     sync_project_module_dependencies as sync_project_module_dependencies,
+    sync_project_ui_dependency as sync_project_ui_dependency,
 )

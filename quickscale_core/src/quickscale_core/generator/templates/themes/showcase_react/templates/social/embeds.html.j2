@@ -1,86 +1,93 @@
 {%raw%}{% extends "base.html" %}
 
-{% load static quickscale_seam %}
+{% load i18n qs_ui %}
 
-{% block title %}Social Embeds | {% endraw %}{{ project_name }}{% raw %}{% endblock %}
-
-{% block extra_css %}
-<style>
-    .qs-shell-main {
-        max-width: 1200px;
-        padding-top: 1.75rem;
-        padding-bottom: 2.5rem;
-    }
-    .qs-social-react-shell {
-        min-height: 70vh;
-    }
-    .qs-social-react-shell:empty::before {
-        content: 'Loading public embed gallery...';
-        display: block;
-        width: 100%;
-        padding: 1rem 1.25rem;
-        border: 1px solid #cbd5e1;
-        border-radius: 1rem;
-        background: linear-gradient(135deg, #ffffff 0%, #eef2ff 100%);
-        color: #475569;
-        font-weight: 600;
-    }
-</style>
-{% endblock %}
+{% block title %}{% translate "Social Embeds" %} | {% endraw %}{{ project_name }}{% raw %}{% endblock %}
 
 {% block content %}
 {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED %}
-<div id="root" class="qs-social-react-shell"></div>
-<noscript>
-    <div class="qs-shell-alert qs-shell-alert-info">
-        JavaScript is required to render the managed public embed gallery on this page.
-    </div>
-</noscript>
+    {% if social %}
+        {% if social.status == "error" %}
+            {% qs_alert variant="error" %}
+                {% qs_alert_title %}{% translate "Public embed gallery unavailable" %}{% endqs_alert_title %}
+                {% qs_alert_description %}{% if social.error %}{{ social.error }}{% else %}{% translate "The public embed gallery could not be prepared." %}{% endif %}{% endqs_alert_description %}
+            {% endqs_alert %}
+        {% elif social.status == "disabled" %}
+            {% qs_card %}
+                {% qs_card_header %}
+                    {% qs_card_title %}<h1>{% translate "Embed gallery paused" %}</h1>{% endqs_card_title %}
+                    {% qs_card_description %}{% translate "The route stays public, but curated embeds are paused in the managed social settings." %}{% endqs_card_description %}
+                {% endqs_card_header %}
+                {% qs_card_content %}
+                    <p class="text-sm text-muted-foreground">{% translate "When embeds are re-enabled, the gallery renders live media again." %}</p>
+                {% endqs_card_content %}
+            {% endqs_card %}
+        {% elif social.status == "empty" or not social.embeds %}
+            {% qs_empty %}
+                {% qs_empty_icon %}{% qs_icon "play-square" size=28 %}{% endqs_empty_icon %}
+                {% qs_empty_title %}{% translate "Ready for the first embed" %}{% endqs_empty_title %}
+                {% qs_empty_description %}{% translate "The public gallery is live, but no curated media has been published yet." %}{% endqs_empty_description %}
+            {% endqs_empty %}
+        {% else %}
+            <section class="space-y-6">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    {% qs_badge variant="secondary" %}{% translate "Managed public embeds" %}{% endqs_badge %}
+                    <span class="text-sm text-muted-foreground">{% blocktranslate count counter=social.total_embeds %}{{ counter }} featured clip{% plural %}{{ counter }} featured clips{% endblocktranslate %}</span>
+                </div>
+                <div class="space-y-2">
+                    <h1 class="text-3xl font-bold tracking-tight">{% translate "Curated media gallery" %}</h1>
+                    <p class="text-muted-foreground">{% translate "Preview the curated clips and open each one on its provider." %}</p>
+                </div>
+                <ul class="grid gap-4 md:grid-cols-2">
+                    {% for embed in social.embeds %}
+                        <li>
+                            {% qs_card %}
+                                {% qs_card_header %}
+                                    <div class="flex flex-wrap items-center justify-between gap-3">
+                                        {% qs_badge variant="outline" %}{{ embed.provider_display_name }}{% endqs_badge %}
+                                        <span class="text-xs font-semibold text-muted-foreground">#{{ embed.display_order }}</span>
+                                    </div>
+                                    {% qs_card_title %}<h2 class="text-xl">{{ embed.title }}</h2>{% endqs_card_title %}
+                                    {% qs_card_description %}{% if embed.description %}{{ embed.description }}{% else %}{% translate "A curated public embed." %}{% endif %}{% endqs_card_description %}
+                                {% endqs_card_header %}
+                                {% qs_card_content %}
+                                    <div class="aspect-video overflow-hidden rounded-md border border-border bg-muted">
+                                        {% if embed.embed_url %}
+                                            <iframe class="h-full w-full" src="{{ embed.embed_url }}" title="{% blocktranslate with title=embed.title %}{{ title }} embed{% endblocktranslate %}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+                                        {% else %}
+                                            <div class="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+                                                {% qs_icon "play-square" size=32 %}
+                                                <p class="text-sm font-medium">
+                                                    {% if embed.resolution_status == "error" %}{% translate "The preview needs attention." %}{% else %}{% blocktranslate with provider=embed.provider_display_name %}The preview opens on {{ provider }}.{% endblocktranslate %}{% endif %}
+                                                </p>
+                                                {% if embed.resolution_error %}
+                                                    <p class="text-xs text-muted-foreground">{{ embed.resolution_error }}</p>
+                                                {% endif %}
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                {% endqs_card_content %}
+                                {% qs_card_footer %}
+                                    {% qs_button variant="outline" href=embed.url %}{% blocktranslate with provider=embed.provider_display_name %}Open on {{ provider }}{% endblocktranslate %}{% endqs_button %}
+                                {% endqs_card_footer %}
+                            {% endqs_card %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </section>
+        {% endif %}
+    {% else %}
+        {% qs_alert variant="warning" %}
+            {% qs_alert_title %}{% translate "Social content unavailable" %}{% endqs_alert_title %}
+            {% qs_alert_description %}{% translate "The public social page received no content. Reload the page or check the social module configuration." %}{% endqs_alert_description %}
+        {% endqs_alert %}
+    {% endif %}
 {% else %}
 <section class="qs-social-card">
-  <h1>Social module not active</h1>
+  <h1>{% translate "Social module not active" %}</h1>
   <p>
-    This theme reserves <code>/social/embeds</code>, but the managed public embed gallery only
-    hydrates when the social module is installed and its <code>QS_SOCIAL_ENABLED</code>
-    setting is on.
+    {% blocktranslate %}This theme reserves <code>/social/embeds</code>, but the managed public embed gallery only renders when the social module is installed and its <code>QS_SOCIAL_ENABLED</code> setting is on.{% endblocktranslate %}
   </p>
 </section>
-{% endif %}
-{% endblock %}{% endraw %}
-
-{% raw %}{% block extra_js %}
-{% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED %}
-<script>
-  window.__QUICKSCALE__ = {
-    projectName: "{% endraw %}{{ project_name }}{% raw %}",
-    modules: {
-{% seam_module_flags %}
-    },
-    modulePaths: {
-{% seam_module_paths %}
-    },
-    moduleApiPaths: {
-{% seam_module_api_paths %}
-    },
-    moduleDocumentPaths: {
-{% seam_module_document_paths %}
-    },
-    owner: {
-      mode: "solo",
-      currentOrgSlug: null,
-    },
-    publicPage: {
-      module: 'social',
-      surface: 'embeds',
-      endpoint: "{{ settings.QS_SOCIAL_INTEGRATION_EMBEDS_PATH }}",
-      navigation: {
-        home: '/',
-        linkTree: "{{ settings.QS_SOCIAL_LINK_TREE_PATH }}",
-        embeds: "{{ settings.QS_SOCIAL_EMBEDS_PATH }}",
-      },
-    },
-  }
-</script>
-<script type="module" src="{% static 'frontend/assets/index.js' %}"></script>
 {% endif %}
 {% endblock %}{% endraw %}

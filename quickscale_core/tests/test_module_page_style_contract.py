@@ -170,11 +170,12 @@ def test_module_bases_load_stylesheets_through_the_parent_block() -> None:
         if not base.is_file():
             continue
         content = base.read_text()
-        if "{% static '" not in content:
+        assert "<style" not in content.lower(), base
+        stylesheets = re.findall(r"{%\s*static\s+'([^']+\.css)'", content)
+        if not stylesheets:
             continue
         assert "{% block extra_css %}" in content, base
         assert "{{ block.super }}" in content, base
-        assert "<style" not in content.lower(), base
 
 
 @pytest.mark.parametrize("module_name", MODULE_NAMES)
@@ -286,15 +287,24 @@ def test_affected_presentation_references_only_canonical_tokens() -> None:
                 )
 
 
-def test_auth_script_uses_token_backed_strength_classes() -> None:
+def test_auth_script_uses_token_backed_strength_utilities() -> None:
     auth_script = (
         PACKAGES["auth"] / "static" / "quickscale_auth" / "js" / "auth.js"
     ).read_text()
 
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", auth_script)
     assert ".style.color" not in auth_script
-    for strength in ("weak", "moderate", "strong"):
-        assert f"password-strength--{strength}" in auth_script
+    for utility in ("text-destructive", "text-accent-foreground", "text-primary"):
+        assert utility in auth_script
+
+
+def test_auth_script_dismisses_the_kit_message_region() -> None:
+    auth_script = (
+        PACKAGES["auth"] / "static" / "quickscale_auth" / "js" / "auth.js"
+    ).read_text()
+
+    assert "#qs-messages .qs-alert" in auth_script
+    assert ".qs-shell-alert" in auth_script
 
 
 def test_generated_shell_defines_the_module_block_contract() -> None:
@@ -302,6 +312,23 @@ def test_generated_shell_defines_the_module_block_contract() -> None:
 
     for block in ("title", "extra_css", "content", "extra_js"):
         assert f"{{% block {block} %}}" in shell
+    for block in ("head_extra", "header", "nav", "footer", "scripts"):
+        assert f"{{% block {block} %}}" in shell
+
+
+def test_generated_shell_renders_through_the_kit() -> None:
+    shell = (ROOT / THEME_ROOT / "templates/base.html.j2").read_text()
+
+    assert "{% load static qs_ui %}" in shell
+    for tag in (
+        "{% qs_header %}",
+        "{% qs_main %}",
+        "{% qs_messages %}",
+        "{% qs_footer %}",
+    ):
+        assert tag in shell
+    assert "<style>" not in shell
+    assert "settings.QS_SOCIAL" not in shell
 
 
 def test_generated_shell_loads_the_react_token_source() -> None:
@@ -316,8 +343,6 @@ def test_generated_shell_loads_the_react_token_source() -> None:
     assert "frontend/assets/index.css" in shell
     assert "settings.QS_FRONTEND_ORIGIN" in shell
     assert "{% if settings.DEBUG %}" in shell
-    assert "color: var(--foreground);" in shell
-    assert "color-mix(in oklab, var(--destructive)" in shell
     assert 'localStorage.getItem("theme-storage")' in shell
     assert "classList.add(theme)" in shell
     assert "--primary:" not in shell

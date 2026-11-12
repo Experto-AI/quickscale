@@ -35,6 +35,18 @@ def test_url_mount_control() -> None:
     assert _violations(checker.rule_7_urls, replace(module, manifest=manifest))
 
 
+def test_url_mount_accepts_a_pre_home_include() -> None:
+    """A module's URLconf may be mounted ahead of the shell (rule 7)."""
+    module = _golden_module()
+    manifest = copy.deepcopy(module.manifest)
+    for projection in manifest["derivation"]["wiring_projections"]:
+        if projection.get("wiring_field") == "url_includes":
+            projection["wiring_field"] = "pre_home_url_includes"
+            projection["expression"]["value"] = [["demo/", "quickscale_modules_demo.urls"]]
+            break
+    assert _violations(checker.rule_7_urls, replace(module, manifest=manifest)) == []
+
+
 def test_url_include_literal_control() -> None:
     module = _golden_module()
     broken_keyword = _with_files(
@@ -803,45 +815,6 @@ def test_theme_seam_control() -> None:
         auth,
     )
     assert checker.rule_31_theme_seam(named_url) == []
-
-
-def test_theme_seam_social_producer_control() -> None:
-    """The public social producers carry the runtime seam, not module lines."""
-    social_template = checker.THEME_SEAM_TEMPLATES[1]
-    corpus = replace(
-        _corpus(_golden_module()),
-        core_files={
-            checker.THEME_SEAM_TEMPLATE: _SEAM,
-            social_template: (
-                "{% load static quickscale_seam %}\n"
-                "{% seam_module_flags %}\ndemo: true,\n{% seam_module_paths %}\n"
-            ),
-        },
-    )
-    violations = checker.rule_31_theme_seam(corpus)
-    assert any(social_template in violation and "bare key" in violation for violation in violations)
-    clean = replace(
-        corpus,
-        core_files={
-            checker.THEME_SEAM_TEMPLATE: _SEAM,
-            social_template: _SEAM,
-        },
-    )
-    assert checker.rule_31_theme_seam(clean) == []
-    override = replace(
-        corpus,
-        core_files={
-            checker.THEME_SEAM_TEMPLATE: _SEAM,
-            social_template: (
-                "{% load static quickscale_seam %}\n"
-                '{% seam_module_flags %}\n"demo": "/demo/",\n{% seam_module_paths %}\n'
-            ),
-        },
-    )
-    assert any(
-        "writes demo's mount 'demo/' literally" in violation
-        for violation in checker.rule_31_theme_seam(override)
-    )
 
 
 def test_authorization_controls() -> None:

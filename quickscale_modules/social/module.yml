@@ -1,5 +1,6 @@
 name: social
 version: "0.90.0"
+ui_contract: v1
 description: "Curated social links and embeds with fixed public routes and normalized provider contracts"
 
 config:
@@ -124,10 +125,10 @@ retired_settings:
     supported. Use 'QS_SOCIAL_INTEGRATION_EMBEDS_PATH' instead.
 
 # Frontend resource contract consumed by the managed theme hook
-# (frontend/src/quickscaleSeam.hooks.ts). The public integration endpoints are
-# delivered through the managed seam's publicPage config, and these payload
-# types are the response shapes the public pages render, so a user-owned page
-# imports them instead of restating them.
+# (frontend/src/quickscaleSeam.hooks.ts). The managed JSON transport and the
+# module's page views deliver these payload shapes; the publicPage config
+# remains for older adopted React templates. A user-owned page imports the
+# generated types instead of restating them.
 frontend_resources:
   payload_types:
     PublicSocialSurface: "'link_tree' | 'embeds'"
@@ -217,6 +218,19 @@ derivation:
         value:
           - quickscale_modules_social
       description: "Social Django app label"
+
+    # The module's server-rendered public pages render the theme's host
+    # templates.  The pre-home bucket places them ahead of the runtime
+    # URLconf's inactive fallback routes, so an installed and enabled module
+    # owns /social and /social/embeds while a switched-off or absent module
+    # keeps the theme fallback (rule 41).
+    - wiring_field: pre_home_url_includes
+      derivation_type: static
+      expression:
+        value:
+          - - social/
+            - quickscale_modules_social.urls
+      description: "Mount the social public pages ahead of the theme fallback"
 
     - wiring_field: url_includes
       derivation_type: static

@@ -15,13 +15,11 @@ from scripts.module_conventions.core import Corpus, Module, _declared_mounts
 # Rule 31's seam producers, relative to the core package.  The templates render
 # the discovered module set at request time through the runtime tag library; the
 # theme's TypeScript may still name its own React surfaces (rule 37's allowlist).
+# The public social pages render their curated content server-side from the
+# module's page views, so they no longer produce the seam (rule 41).
 THEME_SEAM_TEMPLATE = "generator/templates/themes/showcase_react/templates/index.html.j2"
 
-THEME_SEAM_TEMPLATES: tuple[str, ...] = (
-    THEME_SEAM_TEMPLATE,
-    "generator/templates/themes/showcase_react/templates/social/link_tree.html.j2",
-    "generator/templates/themes/showcase_react/templates/social/embeds.html.j2",
-)
+THEME_SEAM_TEMPLATES: tuple[str, ...] = (THEME_SEAM_TEMPLATE,)
 
 #: Rule 31's runtime seam library: every producer loads it, and its tags
 #: resolve the flags and paths from the shipped inventory and live settings
@@ -54,10 +52,9 @@ def _seam_module_violations(rel: str, template: str, module: Module) -> list[str
         for literal in (f'"{mount}"', f"'{mount}'", f'"/{mount}"', f"'/{mount}'"):
             if literal in template:
                 violations.append(f"rule 31: {rel} writes {name}'s mount {mount!r} literally")
-    if rel != THEME_SEAM_TEMPLATE:
-        for literal in (f'"{name}":', f"'{name}':"):
-            if literal in template:
-                violations.append(f"rule 31: {rel} writes module {name!r} as a key")
+    for literal in (f'"{name}":', f"'{name}':"):
+        if literal in template:
+            violations.append(f"rule 31: {rel} writes module {name!r} as a key")
     if re.search(rf"(?m)^\s*{re.escape(name)}\s*:", template):
         violations.append(f"rule 31: {rel} writes module {name!r} as a bare key")
     return violations
@@ -85,13 +82,14 @@ def rule_31_theme_seam(corpus: Corpus) -> list[str]:
     """
     Rule 31: the seam producer renders discovery at request time.
 
-    The statically checkable clauses of the seam's producers, the theme's
-    ``index.html.j2`` and its two public social pages: each loads the
-    ``quickscale_seam`` runtime tag library and renders the discovered flags,
-    paths, and module API bases (rule 41) through its tags instead of literal
-    module lines or mount paths, and the index template carries no
-    ``INSTALLED_APPS`` test (the runtime library holds it).  A loaded core
-    tree without the template fails; an empty synthetic corpus does not.
+    The statically checkable clauses of the seam's producer, the theme's
+    ``index.html.j2``: it loads the ``quickscale_seam`` runtime tag library and
+    renders the discovered flags, paths, and module API bases (rule 41) through
+    its tags instead of literal module lines or mount paths, and it carries no
+    ``INSTALLED_APPS`` test (the runtime library holds it).  The public social
+    pages render their content server-side and keep their installed-and-enabled
+    guard, so they are not seam producers.  A loaded core tree without the
+    template fails; an empty synthetic corpus does not.
     """
     violations: list[str] = []
     index_template = corpus.core_files.get(THEME_SEAM_TEMPLATE)

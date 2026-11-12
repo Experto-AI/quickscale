@@ -2,16 +2,16 @@
 # QuickScale installed-wheel venv provisioner (SA112a)
 #
 # Sourceable helper extracted from scripts/smoke_install.sh (SA110/SA111a).
-# Builds all three QuickScale wheels (quickscale_core, quickscale_cli,
-# quickscale) from per-run staged copies (never touches source pyproject.toml
-# bytes), installs them into a throwaway venv under a caller-provided output
-# directory, retains the exact wheelhouse, and creates an external workdir
-# beside the venv.  Source-only —
+# Builds all four QuickScale wheels (quickscale_core, quickscale_ui,
+# quickscale_cli, quickscale) from per-run staged copies (never touches source
+# pyproject.toml bytes), installs them into a throwaway venv under a
+# caller-provided output directory, retains the exact wheelhouse, and creates
+# an external workdir beside the venv.  Source-only —
 # never run directly; both shipped callers (scripts/smoke_install.sh and
 # scripts/provision_installed_venv.sh) source this file.
 #
 # Requires the caller to run with `set -euo pipefail` (both shipped callers
-# do).  All progress/tool chatter and the six [installed-wheel] markers go to
+# do).  All progress/tool chatter and the eight [installed-wheel] markers go to
 # stderr; stdout carries exactly the absolute OUTPUT_DIR plus normal line
 # termination on success, and nothing on failure.
 #
@@ -486,11 +486,11 @@ _qs_iv_read_version() {
 
 # ---- public seam ----
 
-# Build and install all three QuickScale wheels into OUTPUT_DIR/venv, retain
+# Build and install all four QuickScale wheels into OUTPUT_DIR/venv, retain
 # them in OUTPUT_DIR/wheels, and create the external OUTPUT_DIR/work dir.  On
 # success stdout is exactly the
 # absolute OUTPUT_DIR plus normal line termination; progress/tool chatter and
-# the six [installed-wheel] markers go to stderr.  The output class is adopted
+# the eight [installed-wheel] markers go to stderr.  The output class is adopted
 # right after argument validation and trap arming, so on failure or signal —
 # including failures and signals before the internal classes are allocated —
 # it is removed and the process exits non-zero (HUP=129, INT=130, TERM=143).
@@ -713,13 +713,17 @@ quickscale_provision_installed_venv() {
     # Modifications are applied only to the per-run staged copies; the source
     # tree's pyproject.toml bytes are never rewritten.
     _qs_iv_stage_package "quickscale_core" "$version" "no" "$repo_root" >/dev/null
+    _qs_iv_stage_package "quickscale_ui"   "$version" "no" "$repo_root" >/dev/null
     _qs_iv_stage_package "quickscale_cli"  "$version" "yes" "$repo_root" >/dev/null
     _qs_iv_stage_package "quickscale"      "$version" "no" "$repo_root" >/dev/null
 
     # ---- Build all packages ----
-    # Order: quickscale_core → quickscale_cli (path dep on core) → quickscale.
+    # Order: quickscale_core → quickscale_ui → quickscale_cli (path dep on
+    # core) → quickscale.
     echo "[installed-wheel] BUILD quickscale_core==${version}" >&2
     _qs_iv_build_staged_package "quickscale_core"
+    echo "[installed-wheel] BUILD quickscale_ui==${version}" >&2
+    _qs_iv_build_staged_package "quickscale_ui"
     echo "[installed-wheel] BUILD quickscale_cli==${version}" >&2
     _qs_iv_build_staged_package "quickscale_cli"
     echo "[installed-wheel] BUILD quickscale==${version}" >&2
@@ -730,12 +734,14 @@ quickscale_provision_installed_venv() {
     "$_QS_IV_PYTHON_BIN" -m venv "$venv_dir" >&2
 
     # ---- Install the wheels into the venv ----
-    # Order matches the build order: core → cli → umbrella.
+    # Order matches the build order: core → ui → cli → umbrella.
     echo "[installed-wheel] INSTALL quickscale_core==${version}" >&2
+    echo "[installed-wheel] INSTALL quickscale_ui==${version}" >&2
     echo "[installed-wheel] INSTALL quickscale_cli==${version}" >&2
     echo "[installed-wheel] INSTALL quickscale==${version}" >&2
     _qs_iv_pip_install_isolated "$venv_dir" \
         "$_QS_IV_WHEEL_COLLECT_DIR/quickscale_core-"*.whl \
+        "$_QS_IV_WHEEL_COLLECT_DIR/quickscale_ui-"*.whl \
         "$_QS_IV_WHEEL_COLLECT_DIR/quickscale_cli-"*.whl \
         "$_QS_IV_WHEEL_COLLECT_DIR/quickscale-"*.whl >&2
 

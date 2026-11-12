@@ -157,13 +157,16 @@ jobs:
       run: |
         poetry install
 
-    - name: Build local quickscale-core wheel
+    - name: Build local QuickScale wheels
       # The release under test is unpublished until the tag's publish run, so
-      # the generated project resolves quickscale-core from this wheelhouse.
+      # the generated project resolves its quickscale-core and quickscale-ui
+      # lockstep pins from this wheelhouse.
       run: |
         mkdir -p /tmp/qs_wheelhouse
         scripts/build_core_wheel.sh
         cp quickscale_core/dist/quickscale_core-*.whl /tmp/qs_wheelhouse/
+        (cd quickscale_ui && poetry build)  # non-core wheel build
+        cp quickscale_ui/dist/quickscale_ui-*.whl /tmp/qs_wheelhouse/
 
     - name: Generate test project
       run: |

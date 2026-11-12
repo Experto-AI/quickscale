@@ -278,8 +278,8 @@ make install            # builds the wheels and stages <venv>/quickscale_wheels
 quickscale --version    # expect X.Y.Z
 ```
 
-Without that staged wheelhouse every generated project pins a `quickscale-core` version PyPI does
-not have yet and `quickscale apply` fails at `poetry lock`. `QS_LOCAL_WHEELHOUSE` overrides
+Without that staged wheelhouse every generated project pins `quickscale-core` and `quickscale-ui`
+versions PyPI does not have yet and `quickscale apply` fails at `poetry lock`. `QS_LOCAL_WHEELHOUSE` overrides
 the location with an absolute directory.
 
 ```bash
@@ -494,7 +494,7 @@ defect costs a new version.
 ### Phase 7 — Close out
 
 - [ ] Open the release PR from the integration branch into `main`.
-- [ ] Confirm PyPI has all three distributions and the GitHub Release links the public note.
+- [ ] Confirm PyPI has all four distributions and the GitHub Release links the public note.
 - [ ] Update the `CHANGELOG.md` entry to published wording if anything still reads as prepared.
 - [ ] The sealed split tags and the published release now correspond exactly. **Leave them alone** —
       they are the released identity and are never re-pointed.

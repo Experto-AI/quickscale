@@ -358,8 +358,8 @@ def _has_unresolvable_path_dependency(
     return False
 
 
-def _core_lockstep_release_spec(version: str) -> str:
-    """Return the bounded lockstep spec for a core release version.
+def _lockstep_release_spec(version: str) -> str:
+    """Return the bounded lockstep spec for a QuickScale release version.
 
     The floor keeps the release's full ``major.minor.patch`` version, unlike
     the generator's major.minor runtime pin: an embedded module's replacement
@@ -369,16 +369,26 @@ def _core_lockstep_release_spec(version: str) -> str:
     return f">={version},<{major}.{int(minor) + 1}.0"
 
 
+#: Distributions shipped from this repository whose module pyproject entries
+#: point at sibling paths that do not exist inside a generated project. Their
+#: published replacement is the lockstep release spec derived from the running
+#: core version.
+_LOCKSTEP_PATH_DEPENDENCIES: frozenset[str] = frozenset(
+    {"quickscale-core", "quickscale-ui"}
+)
+
+
 def _published_path_dependency_spec(dep_name: str) -> str | None:
     """Return the published spec for a monorepo path dependency (rule 39).
 
     Module manifests list dependency names only, and a path-style dependency
-    (``quickscale-core``) is unresolvable inside a generated project, so its
-    replacement spec is the bounded lockstep release spec derived from the
-    running core version.  An unknown path dependency has no published spec.
+    (``quickscale-core`` or ``quickscale-ui``) is unresolvable inside a
+    generated project, so its replacement spec is the bounded lockstep release
+    spec derived from the running core version.  An unknown path dependency has
+    no published spec.
     """
-    if dep_name == "quickscale-core":
-        return _core_lockstep_release_spec(CORE_VERSION)
+    if dep_name in _LOCKSTEP_PATH_DEPENDENCIES:
+        return _lockstep_release_spec(CORE_VERSION)
     return None
 
 
@@ -444,8 +454,9 @@ def _patch_module_path_dependencies(
     When a module's pyproject.toml declares a dependency via a path (e.g.
     ``quickscale-core = {path = "../../quickscale_core", develop = true}``)
     and that path does not exist inside the generated project tree, replace
-    it with the dependency's published spec — the canonical ``quickscale-core``
-    lockstep pin — or a local wheel so that ``poetry lock`` can resolve it.
+    it with the dependency's published spec — the lockstep ``quickscale-core``
+    or ``quickscale-ui`` pin — or a local wheel so that ``poetry lock`` can
+    resolve it.
     """
     for module_name in sorted(module_options_by_name):
         install_path = _dependency_io.resolve_embedded_module_install_path(

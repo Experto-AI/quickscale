@@ -31,6 +31,7 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
     QS_CORE_PIN,
+    QS_UI_PIN,
 )
 
 
@@ -81,6 +82,7 @@ def test_context() -> dict[str, object]:
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
         "postgres_docker_tag": POSTGRES_DOCKER_TAG,
         "quickscale_core_pin": QS_CORE_PIN,
+        "quickscale_ui_pin": QS_UI_PIN,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
         **_module_block_context(None),
@@ -675,7 +677,7 @@ class TestRuntimePinDriftDetection:
             'python = ">=3.12,<3.15"\n'
         )
         # Remaining generator packages: both surfaces correct.
-        for sub in ("quickscale", "quickscale_core", "quickscale_cli"):
+        for sub in ("quickscale", "quickscale_core", "quickscale_ui", "quickscale_cli"):
             p = tmp_path / sub
             p.mkdir(parents=True)
             (p / "pyproject.toml").write_text(pyproject_content_correct)
@@ -854,6 +856,15 @@ class TestTemplateRendering:
         assert output is not None
         assert "testproject" in output
 
+    def test_settings_base_installs_the_ui_kit(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Generated settings must install the kit app for the ``qs_ui`` tags."""
+        template = jinja_env.get_template("project_name/settings/base.py.j2")
+        output = template.render(test_context)
+        installed_apps = output.split("INSTALLED_APPS = [", 1)[1].split("]", 1)[0]
+        assert '"quickscale_ui",' in installed_apps
+
     def test_settings_local_renders(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
@@ -890,20 +901,23 @@ class TestTemplateRendering:
         assert 'importlib.import_module("debug_toolbar")' in output
         assert "except ImportError" in output
 
-    def test_react_urls_include_spa_catch_all_in_production(
+    def test_react_urls_have_no_spa_catch_all(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """React theme should include SPA catch-all outside DEBUG-only block."""
+        """The generated URLconf lets Django 404 an undeclared URL."""
         template = jinja_env.get_template("project_name/urls.py.j2")
         output = template.render({**test_context, "theme": "showcase_react"})
 
-        assert 're_path(r".*", react_shell_view)' in output
-
-        # The comment should be top-level (not indented under if settings.DEBUG).
-        react_catchall_comment = next(
-            line for line in output.splitlines() if "React SPA catch-all" in line
+        assert 'path("", include("testproject.urls_modules")),' in output
+        assert 're_path(r".*", react_shell_view)' not in output
+        assert "react_shell_view" not in output
+        # The public-entry comment is top-level (not under the DEBUG block).
+        public_entry_comment = next(
+            line
+            for line in output.splitlines()
+            if "Unmatched URLs return Django's real 404" in line
         )
-        assert react_catchall_comment.startswith("#")
+        assert public_entry_comment.startswith("#")
 
     def test_wsgi_renders(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -4060,6 +4074,15 @@ class TestPyprojectTomlContent:
         template = jinja_env.get_template("pyproject.toml.j2")
         output = template.render(test_context)
         assert f'quickscale-core = "{QS_CORE_PIN}"' in output
+
+    def test_quickscale_ui_lockstep_pin(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """pyproject.toml must declare the bounded quickscale-ui lockstep pin."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert f'quickscale-ui = "{QS_UI_PIN}"' in output
+        assert QS_UI_PIN == QS_CORE_PIN
 
     def test_mypy_overrides_for_optional_and_untyped_imports(
         self, jinja_env: Environment, test_context: dict[str, str]

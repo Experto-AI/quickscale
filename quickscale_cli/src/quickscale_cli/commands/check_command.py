@@ -1,7 +1,9 @@
 """Check command for validating a project's installed module wiring.
 
-Implements `quickscale check` — its first rule fails when two installed
-modules declare overlapping URL prefixes (Module Conventions rule 41).
+Implements `quickscale check`: the first rule fails when two installed modules
+declare overlapping URL prefixes (Module Conventions rule 41); the second fails
+when the managed kit stylesheet's stamp names a different ``quickscale-ui``
+version than the installed package (SA389).
 
 The implementation lives in the private sibling module ``_check_context``;
 this module owns the public command surface and resolves collaborators
@@ -11,9 +13,16 @@ Seams).
 
 from __future__ import annotations
 
+from importlib import metadata
+from pathlib import Path
+
 import click as click
 
 from quickscale_cli.cli_help import QuickScaleCommand
+from quickscale_core.generator.kit_styles import (
+    KIT_STYLES_RELATIVE_PATH,
+    parse_kit_styles_stamp,
+)
 from quickscale_core.manifest.loader import ManifestError
 from quickscale_core.url_prefixes import (
     declared_url_includes,
@@ -22,13 +31,78 @@ from quickscale_core.url_prefixes import (
 import quickscale_cli.commands._check_context as _check_context
 
 
+def _installed_kit_version() -> str | None:
+    """Return the installed ``quickscale-ui`` distribution version.
+
+    ``None`` when the distribution is absent from the running environment: the
+    check cannot compare a stamp with a package that is not installed, and the
+    kit dependency's own adoption step reports that state.
+    """
+    try:
+        return metadata.version("quickscale-ui")
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def _verify_kit_stylesheet(project_path: Path) -> str | None:
+    """Fail when the managed kit stylesheet is not stamped with the kit version.
+
+    Returns the installed kit version when the stylesheet was checked, or
+    ``None`` when the project carries no managed stylesheet or the kit is not
+    installed.  A stale or unstamped file would otherwise let a project render
+    kit classes from an older component contract without notice.
+    """
+    stylesheet_path = project_path / KIT_STYLES_RELATIVE_PATH
+    if not stylesheet_path.is_file():
+        return None
+    installed = _installed_kit_version()
+    if installed is None:
+        return None
+    try:
+        stylesheet = stylesheet_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        click.secho(
+            "\n❌ Unable to read the managed UI kit stylesheet:",
+            fg="red",
+            err=True,
+            bold=True,
+        )
+        click.echo(f"  • {KIT_STYLES_RELATIVE_PATH}: {error}", err=True)
+        raise click.Abort() from error
+    stamped = parse_kit_styles_stamp(stylesheet)
+    if stamped == installed:
+        return installed
+
+    found = "carries no version stamp" if stamped is None else f"is stamped v{stamped}"
+    click.secho(
+        "\n❌ The managed UI kit stylesheet is out of date:",
+        fg="red",
+        err=True,
+        bold=True,
+    )
+    click.echo(
+        f"  • {KIT_STYLES_RELATIVE_PATH} {found}; the installed quickscale-ui "
+        f"is v{installed}.",
+        err=True,
+    )
+    click.echo(
+        "\n💡 Run 'quickscale apply' (or 'quickscale update' when the project "
+        "embeds modules) so the managed stylesheet is regenerated, then run "
+        "'quickscale check' again.",
+        err=True,
+    )
+    raise click.Abort()
+
+
 @click.command(cls=QuickScaleCommand)
 def check() -> None:
-    """Check the project's installed module wiring for URL prefix overlaps.
+    """Check installed module wiring and the managed UI kit stylesheet.
 
     Reads every embedded module manifest under ``modules/`` and fails when a
     module adds an include target under another module's URL prefix, or when
-    one module's prefix is nested inside another module's prefix.
+    one module's prefix is nested inside another module's prefix.  Fails when
+    ``frontend/src/quickscaleUi.css`` is stamped with a different
+    ``quickscale-ui`` version than the installed package.
     """
     project_path = _check_context._detect_project_root()
     if project_path is None:
@@ -41,6 +115,8 @@ def check() -> None:
         click.echo("   - quickscale.yml (configuration file), or", err=True)
         click.echo("   - .quickscale/state.yml (state file)", err=True)
         raise click.Abort()
+
+    kit_version = _verify_kit_stylesheet(project_path)
 
     try:
         manifests = _check_context._load_installed_manifests(project_path)
@@ -80,6 +156,11 @@ def check() -> None:
         )
         raise click.Abort()
 
+    if kit_version is not None:
+        click.secho(
+            f"✅ UI kit stylesheet stamp matches quickscale-ui v{kit_version}.",
+            fg="green",
+        )
     if manifests:
         noun = "module" if len(manifests) == 1 else "modules"
         click.secho(

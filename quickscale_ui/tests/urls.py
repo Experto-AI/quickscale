@@ -18,5 +18,7 @@ urlpatterns = [
     path("htmx-denied/", views.denied, name="htmx-denied"),
     path("htmx-protected/", views.protected, name="htmx-protected"),
     path("htmx-server-error/", views.server_error, name="htmx-server-error"),
+    path("csrf-page/", views.csrf_page, name="csrf-page"),
+    path("csrf-post/", views.csrf_post, name="csrf-post"),
     path("login/", views.login, name="login"),
 ]

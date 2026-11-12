@@ -34,8 +34,15 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The UI kit ships component classes.** A fresh `showcase_react` project emits the
     version-stamped managed `frontend/src/quickscaleUi.css` with the kit's `@layer components`
     classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
-    the design tokens through Radix state attributes; the theme entry imports it, and the shell
-    keeps its own classes until the base-template migration uses the kit.
+    the design tokens through Radix state attributes; the theme entry imports it.
+  - **The generated shell renders on the kit.** A fresh `showcase_react` project's
+    `templates/base.html` renders its header, main region, flash messages and footer through the
+    `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
+    sets `FORM_RENDERER` so `{{ form }}` and allauth forms render on the kit field templates.
+  - **Modules declare the kit contract and the stylesheet is checked.** Every module manifest
+    declares `ui_contract: v1`, generation refuses a missing or unsupported contract, and
+    `quickscale check` fails while the managed `frontend/src/quickscaleUi.css` stamp differs from
+    the installed `quickscale-ui` version; `quickscale apply` rewrites the managed file.
   - **Kit partials render the component set.** The `qs_ui` template tags and Alpine widgets
     render buttons, badges, cards, alerts, form fields, pagination, header, footer, flash messages,
     dialog, dropdown, tabs, toast, table, empty state, loading indicator, avatar and breadcrumb on
@@ -45,6 +52,15 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The UI kit's template tags live in private modules.** The `qs_ui` library keeps its name and
     every tag, filter and signature while the implementation is split so each source file stays
     under the quality gate's large-file limit.
+  - **The kit ships the htmx CSRF script and Alpine's CSP build.** A static `quickscale_ui`
+    script fills htmx's `X-CSRFToken` header from the page's meta token or CSRF cookie without
+    the page rendering a token, and generated projects declare `@alpinejs/csp` for the kit's
+    `Alpine.data()` widgets.
+  - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
+    project ships Playwright checks that fail when a server-rendered public page's content or links
+    depend on JavaScript, when a page raises an uncaught exception or console error, or when a
+    script or stylesheet URL returns non-200; the generated CI runs them against a migrated
+    database and a built frontend.
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.
@@ -52,27 +68,41 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     instead of a module stylesheet, so `quickscale_crm/css/crm.css` is no longer shipped.
   - **Listings pages render on the kit.** The listings index and detail pages use the `qs_ui`
     partials and kit classes instead of a module stylesheet, so
-    `quickscale_listings/css/listings.css` is no longer shipped; filters submit as plain GET
-    requests.
+    `quickscale_listings/css/listings.css` is no longer shipped; the filter form stays a plain
+    GET form and htmx swaps the results fragment from the same URL with `hx-push-url`.
   - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
     `qs_ui` partials and kit classes instead of a module stylesheet, so
     `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling
-    through a content-only `quickscale_blog/css/prose.css`.
+    through a content-only `quickscale_blog/css/prose.css`. Pagination and tag links swap the
+    blog page's content from the page URL with `hx-push-url`, and a plain GET still returns the
+    full page.
+  - **Social pages render server-side on the kit.** The public `/social` and `/social/embeds`
+    pages render the social module's curated links and embeds in the first HTML response through
+    the `qs_ui` kit, and an absent or switched-off module keeps the theme's inactive fallback.
   - **Forms pages render on the kit.** The forms public page uses the `qs_ui` card and alert
     partials inside the kit's Tailwind layout, and the project-owned form renderer mounts into
     the preserved `#form-root` element.
+  - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
+    the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
+    stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped; an invalid or already-used
+    password-reset link renders the kit warning and a fresh-link action instead of a dead form.
   - **Django forms render on the kit classes.** Setting
     `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
     `{% qs_icon %}` inlines the vendored Lucide icon set on `currentColor` and rejects an unknown
     name.
-  - **Public pages carry SEO metadata and sitemaps.** Blog and listings views pass a `seo` context
-    (title, description, canonical URL, Open Graph fields and optional JSON-LD) that
-    `{% qs_head %}` renders; filtered and page-2+ lists are `noindex` with a canonical to the
-    unfiltered page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
+  - **Public pages carry SEO metadata and sitemaps.** The generated `templates/base.html` renders a
+    page's `seo` context through `{% qs_head %}` (title, description, Open Graph, canonical and
+    optional JSON-LD), while a page without one keeps its plain title; blog and listings views pass
+    that context, filtered and page-2+ lists are `noindex` with a canonical to the unfiltered page,
+    and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
   - **Unpublished content returns real HTTP statuses.** A blog post or listing that was never
     published returns 404, a previously published one returns 410 Gone, and a renamed slug
     permanently redirects to the object's current URL.
+  - **Unmatched URLs return a real 404.** The generated URLconf serves the React shell only at
+    the declared shell routes and lets Django answer every other URL, so direct navigation to an
+    undeclared path returns the 404 page instead of the SPA document with 200; an existing project
+    adopts the public-entry change as a manual contract step.
   - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
     accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
     so the naming migration lands one slice at a time without breaking a gate.
@@ -314,6 +344,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     embedded module manifests and fails when a module adds an include target under another
     module's prefix, or one module's mount sits inside another's, before `apply` writes the
     managed URLconf.
+  - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
+    `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
+    auth, billing, blog, CRM, forms and listings declare the kit because their templates load `qs_ui`.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

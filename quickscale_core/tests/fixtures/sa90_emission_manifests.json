@@ -73,7 +73,11 @@
       "sa375b": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the toast region and its opaque toast surface, the htmx indicator rules used by the loading partial, and the avatar loaded/fallback states (SA375 slice b). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa376a": "Regenerated 2026-11-10 \u2014 the managed kit stylesheet gains the form field wrapper and help-text classes used by the Django form renderer templates (SA376 slice a). 1 fixture hash updated per variant: frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
       "sa372b": "Regenerated 2026-11-10 \u2014 backups settings and environment variables rename to QS_BACKUPS_* (SA372 slice b), with the dedicated backup URL merged into QS_BACKUPS_DB_URL and the old name refused. One fixture hash updated per affected variant: docker-compose.yml in react_default because the Compose backend environment list forwards the renamed remote-credential variables. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative."
+      "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa376b": "Regenerated 2026-11-11 \u2014 the generated templates/base.html renders through the QuickScale UI kit's qs_ui header, main, messages and footer tags with a project-owned nav, no inline <style> block and no module navigation slot; testproject/settings/base.py sets FORM_RENDERER to the kit's QuickScaleFormRenderer; and the public social pages' no-JavaScript notice renders the kit alert instead of the retired shell classes (SA376 slice b). 4 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, templates/social/link_tree.html, and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa384d": "Regenerated 2026-11-11 \u2014 the public /social and /social/embeds pages render the social module's curated payload server-side on the qs_ui kit instead of mounting a React surface: templates/social/link_tree.html and templates/social/embeds.html now carry the payload loops and the inactive installed-and-enabled fallback, and no longer write window.__QUICKSCALE__.publicPage or load frontend/assets/index.js. 2 fixture hashes updated per variant: templates/social/link_tree.html and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa380e": "Regenerated 2026-11-12 \u2014 the generated templates/base.html renders the page's `seo` context object through `{% qs_head %}` when a view supplies one and keeps the block-title fallback otherwise (SA380 slice e). 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -118,7 +122,10 @@
     "sa349": "Regenerated 2026-11-06 \u2014 the organization list API returns one bare page sized by QUICKSCALE_ORGS_ORGANIZATIONS_PER_PAGE instead of the organizations envelope, and the generated theme follows pages until the empty page (SA349). 10 fixture hashes updated per variant: frontend/src/components/orgs/OrgSwitcher.tsx, frontend/src/hooks/useApi.ts, frontend/src/hooks/useOrgs.ts, frontend/src/pages/orgs/OrgListPage.tsx, frontend/src/quickscaleSeam.hooks.ts, frontend/src/test/App.test.tsx, frontend/src/test/AppRoutes.test.tsx, frontend/src/test/orgComponents.test.tsx, frontend/src/test/orgListPage.test.tsx, frontend/src/test/useOrgs.test.tsx. All unrelated paths, hashes, and modes remain authoritative.",
     "sa365": "Regenerated 2026-11-10 \u2014 the theme moves to Tailwind 4 (SA365). Removed frontend/design/tailwind.preset.js, frontend/tailwind.config.js, and frontend/postcss.config.js; added the managed frontend/src/quickscaleSources.css @source list; updated frontend/design/tokens.css (oklch + @theme inline), frontend/src/index.css, frontend/vite.config.ts, frontend/package.json, frontend/pnpm-lock.yaml, frontend/components.json, frontend/.prettierrc, frontend/README.md, templates/base.html, and the frontend-builder stage of Dockerfile. All three variants.",
     "sa372a": "Regenerated 2026-11-10 on the merged v0.90 tree \u2014 core, CLI and deploy environment variables move to the QS_ namespace (SA372a): RUNTIME_DATABASE_URL/RUNTIME_DB_ROLE/RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_URL/QS_RUNTIME_DB_ROLE/QS_RUNTIME_DB_PASSWORD, and the core command-mode, bypass, media, module-check, isolation, frontend and image/resource names become their QS_ forms. The core-rename paths are: .env.example, .github/workflows/ci.yml, Dockerfile, Makefile, OPERATIONS.md, README.md, docker-compose.yml, frontend/src/test/viteAssetRouting.test.ts, frontend/vite.config.ts, manage.py, predeploy.sh, start.sh, templates/base.html, templates/index.html, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py. Module-setting hashes from SA373 are regenerated on the same merged tree; all unrelated paths, hashes and modes remain authoritative.",
-    "sa372a-changed-paths": []
+    "sa372a-changed-paths": [],
+    "sa380d": "Regenerated 2026-11-11 \u2014 SA380 (d) removes the generated SPA catch-all so an unmatched URL gets Django's real 404: testproject/urls.py drops the unconditional re_path catch-all and its now-unused re_path/react_shell_view imports and documents the public entry; tests/test_example.py gains a declared-shell-route render check and an undeclared-URL 404 check. 2 fixture hashes updated per variant: testproject/urls.py and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa377a": "Regenerated 2026-11-12 \u2014 SA377 (a) declares @alpinejs/csp for the kit widgets: frontend/package.json gains the dependency and frontend/pnpm-lock.yaml resolves it with @vue/reactivity 3.5.45. 2 fixture hashes updated per variant: frontend/package.json and frontend/pnpm-lock.yaml. All unrelated paths, hashes and modes remain authoritative.",
+    "sa379b": "Regenerated 2026-11-12 \u2014 SA379 (b) adds the generated public-page Playwright checks and the CI e2e job: frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts are emitted, and frontend/playwright.config.ts keeps its report and traces under node_modules/.cache; .github/workflows/ci.yml runs the checks against a PostgreSQL service, a built frontend and a Chromium browser. All three variants updated for the new files and the two changed paths; all unrelated paths, hashes and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -143,7 +150,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "c37df88ca2db1d5cb79ed5071aee9cb3f671998824408dde255295c8618575e4"
+      "sha256": "f3f79ba5cde7dd70a38191f4c858bba17395c1a359fc8aad426447e410cabda7"
     },
     ".gitignore": {
       "mode": "644",
@@ -205,6 +212,14 @@
       "mode": "644",
       "sha256": "259408b87188dd29c60f41870ebe3f89ae1f401bbd4d6169f9668fc93cc1be14"
     },
+    "frontend/e2e/public-pages.spec.ts": {
+      "mode": "644",
+      "sha256": "367ebdb881519243368c471842e8030da1ad6ef3a8cd6abc2456473a1345542a"
+    },
+    "frontend/e2e/public-pages.ts": {
+      "mode": "644",
+      "sha256": "692b4031ae2456d4bc48fa57f091cba2877601cc923b334e91a0df30877cfe37"
+    },
     "frontend/eslint.config.js": {
       "mode": "644",
       "sha256": "d30a9588f199153e0f2dc37bfea6ee7fb052f69fef55bc9da39a1e7e6bfe90c1"
@@ -215,15 +230,15 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
+      "sha256": "f562ad5ad6c7dd7359cd3b3b805bfb66aa5b64e82d92ed1fac46226c5579ded5"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
-      "sha256": "bae54bdfa263688d4dd6815c2c56ab0f43bbcac4a8cbcc4da921e9dabce6ca58"
+      "sha256": "f7798faeae76c28ce704c8846c369e579fb0d319b2d16b5c89f2e1c738c5fb82"
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
+      "sha256": "f9d3d702614f5113bd13650eaced15f9c513dde03658a39a255aca99c1a2b8b6"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -583,7 +598,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
+      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -619,7 +634,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
+      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
     },
     "templates/index.html": {
       "mode": "644",
@@ -627,11 +642,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "d653cdae32e595f8710c8a4190c6ce1bf51cfdf5f59229bc44274e3a7a94bf14"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "8dc34f4570ec2028cde354a901eb2a8267336817c8e2bb1e30d4b5b69b084286"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -651,7 +666,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fdfa12ae5066856cfab6e9ded03d45f75b832a6e817ad8b8466e7264670d67d4"
+      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -667,7 +682,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "f81f6a564c69b83c37431e7f5e137edb85a2553ed6222b2c3c45b7378d7baf51"
+      "sha256": "c186b8ac891f5db894a80db740097c50a18b62ebda747c594c7f5592f9ffc46d"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -691,7 +706,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "d07b5bca5376ffdd9e9c26e38e3f0f28efad09b743026974b6c436a6e625d359"
+      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -721,7 +736,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "6994743f66217cf0eedef1e32a508574606c7e2d1f4855bc3aecede7d51d8722"
+      "sha256": "040f932c9e0e80599de763e5401cbaba81f484afac29fd4c64f2ad79a92dded5"
     },
     ".gitignore": {
       "mode": "644",
@@ -783,6 +798,14 @@
       "mode": "644",
       "sha256": "259408b87188dd29c60f41870ebe3f89ae1f401bbd4d6169f9668fc93cc1be14"
     },
+    "frontend/e2e/public-pages.spec.ts": {
+      "mode": "644",
+      "sha256": "367ebdb881519243368c471842e8030da1ad6ef3a8cd6abc2456473a1345542a"
+    },
+    "frontend/e2e/public-pages.ts": {
+      "mode": "644",
+      "sha256": "692b4031ae2456d4bc48fa57f091cba2877601cc923b334e91a0df30877cfe37"
+    },
     "frontend/eslint.config.js": {
       "mode": "644",
       "sha256": "d30a9588f199153e0f2dc37bfea6ee7fb052f69fef55bc9da39a1e7e6bfe90c1"
@@ -793,15 +816,15 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
+      "sha256": "f562ad5ad6c7dd7359cd3b3b805bfb66aa5b64e82d92ed1fac46226c5579ded5"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
-      "sha256": "bae54bdfa263688d4dd6815c2c56ab0f43bbcac4a8cbcc4da921e9dabce6ca58"
+      "sha256": "f7798faeae76c28ce704c8846c369e579fb0d319b2d16b5c89f2e1c738c5fb82"
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
+      "sha256": "f9d3d702614f5113bd13650eaced15f9c513dde03658a39a255aca99c1a2b8b6"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -1161,7 +1184,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
+      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1197,7 +1220,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
+      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1205,11 +1228,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "d653cdae32e595f8710c8a4190c6ce1bf51cfdf5f59229bc44274e3a7a94bf14"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "8dc34f4570ec2028cde354a901eb2a8267336817c8e2bb1e30d4b5b69b084286"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1229,7 +1252,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fdfa12ae5066856cfab6e9ded03d45f75b832a6e817ad8b8466e7264670d67d4"
+      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1245,7 +1268,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "f81f6a564c69b83c37431e7f5e137edb85a2553ed6222b2c3c45b7378d7baf51"
+      "sha256": "c186b8ac891f5db894a80db740097c50a18b62ebda747c594c7f5592f9ffc46d"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -1269,7 +1292,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "d07b5bca5376ffdd9e9c26e38e3f0f28efad09b743026974b6c436a6e625d359"
+      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -1299,7 +1322,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "6994743f66217cf0eedef1e32a508574606c7e2d1f4855bc3aecede7d51d8722"
+      "sha256": "040f932c9e0e80599de763e5401cbaba81f484afac29fd4c64f2ad79a92dded5"
     },
     ".gitignore": {
       "mode": "644",
@@ -1361,6 +1384,14 @@
       "mode": "644",
       "sha256": "259408b87188dd29c60f41870ebe3f89ae1f401bbd4d6169f9668fc93cc1be14"
     },
+    "frontend/e2e/public-pages.spec.ts": {
+      "mode": "644",
+      "sha256": "367ebdb881519243368c471842e8030da1ad6ef3a8cd6abc2456473a1345542a"
+    },
+    "frontend/e2e/public-pages.ts": {
+      "mode": "644",
+      "sha256": "692b4031ae2456d4bc48fa57f091cba2877601cc923b334e91a0df30877cfe37"
+    },
     "frontend/eslint.config.js": {
       "mode": "644",
       "sha256": "d30a9588f199153e0f2dc37bfea6ee7fb052f69fef55bc9da39a1e7e6bfe90c1"
@@ -1371,15 +1402,15 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "4d507512837555eb3683bafbfa33c018ee60d78d7a9454dba64fef92e699f786"
+      "sha256": "f562ad5ad6c7dd7359cd3b3b805bfb66aa5b64e82d92ed1fac46226c5579ded5"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
-      "sha256": "bae54bdfa263688d4dd6815c2c56ab0f43bbcac4a8cbcc4da921e9dabce6ca58"
+      "sha256": "f7798faeae76c28ce704c8846c369e579fb0d319b2d16b5c89f2e1c738c5fb82"
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "7c72233794abfb52fa5225d30ad607053b06528653d4a4d289f62181165e7423"
+      "sha256": "f9d3d702614f5113bd13650eaced15f9c513dde03658a39a255aca99c1a2b8b6"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -1739,7 +1770,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "d6af4212a180f7af1dd8a2bf7e24be91d30ec5c1fb1d794d4e00c717513b90a7"
+      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1775,7 +1806,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "0d9e56a5cf54e5f2cb53b74460ab1a7614c1b3a86251ec7859a1224286a56a1e"
+      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1783,11 +1814,11 @@
     },
     "templates/social/embeds.html": {
       "mode": "644",
-      "sha256": "31f2b0562ce0100f6fd9f51a0f0d3194478fa80637b8c8775b589d4f74afc9b8"
+      "sha256": "d653cdae32e595f8710c8a4190c6ce1bf51cfdf5f59229bc44274e3a7a94bf14"
     },
     "templates/social/link_tree.html": {
       "mode": "644",
-      "sha256": "7fa49e286dc4f3bb13605b5b8e3d18a93038f29b12ba23d4d4127dcb7ae373bf"
+      "sha256": "8dc34f4570ec2028cde354a901eb2a8267336817c8e2bb1e30d4b5b69b084286"
     },
     "testproject/__init__.py": {
       "mode": "644",
@@ -1807,7 +1838,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fdfa12ae5066856cfab6e9ded03d45f75b832a6e817ad8b8466e7264670d67d4"
+      "sha256": "1dafdcb4c1b01495efa1370a2b75494f43f6f3dd9ddc158d5d588f078c127916"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1823,7 +1854,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "f81f6a564c69b83c37431e7f5e137edb85a2553ed6222b2c3c45b7378d7baf51"
+      "sha256": "c186b8ac891f5db894a80db740097c50a18b62ebda747c594c7f5592f9ffc46d"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -1847,7 +1878,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "d07b5bca5376ffdd9e9c26e38e3f0f28efad09b743026974b6c436a6e625d359"
+      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",

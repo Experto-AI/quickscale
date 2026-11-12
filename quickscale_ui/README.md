@@ -24,14 +24,15 @@ textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer, f
 table, empty state, loading indicator, toast, avatar and breadcrumb. They are emitted into a
 generated project as the managed, version-stamped `frontend/src/quickscaleUi.css` (SA367) and
 imported by the theme entry. The form renderer templates and the `qs_ui` partials use them; the
-generated shell keeps its own classes until the base-template migration.
+generated shell renders its header, main region, flash messages and footer through those partials.
 
 The `qs_ui` tag library renders the kit v1 set. The static components cover button, badge, card,
 alert, input, select, textarea, checkbox, radio, pagination, header, footer and the
 `qs_messages` region; the interactive widgets cover dialog, dropdown, tabs and toast; the app set
-covers table, empty state, loading indicator, avatar and breadcrumb. No page uses them yet, because
-the generated shell keeps its own classes until the base-template migration. The result, evidence
-and per-widget effort estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
+covers table, empty state, loading indicator, avatar and breadcrumb. The generated shell and every
+migrated module page use them, and an existing project adopts the kit shell through the
+`sa376b-kit-base-shell-form-renderer` contract step. The result, evidence and per-widget effort
+estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 
 ## Tags
 
@@ -136,8 +137,9 @@ and an undeclared project selector fails loudly.
 
 ## Forms
 
-Point Django's form renderer at the kit and every form rendered through Django's form API comes
-out on the kit classes:
+A fresh generated project points Django's form renderer at the kit in `settings/base.py`; an
+existing project adds the same line, and every form rendered through Django's form API comes out
+on the kit classes:
 
 ```python
 FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"
@@ -198,6 +200,12 @@ A fragment URL passes `parent_url=...`: a non-htmx request then redirects to the
 the fragment, and a history-restore request gets the full page. `static/quickscale_ui/js/qs-htmx.js`
 sets htmx's `responseHandling` table, and `quickscale_ui.testing.htmx_request` sends the headers
 a browser's htmx sends from tests.
+
+`static/quickscale_ui/js/qs-csrf.js` fills htmx's `X-CSRFToken` header from the page's
+`meta[name="csrf-token"]` tag or, when it is absent, the `csrftoken` cookie. It skips safe methods
+and keeps a caller-supplied header, so the page itself can stay token-free and cache-safe. Load it
+after htmx on pages that make non-GET htmx requests; the browser suite proves that a POST carrying
+its header passes Django's CSRF check and that the same POST without the header is rejected.
 
 ## Failure detection
 
@@ -266,7 +274,10 @@ The page is served at `/` and uses the built assets in `spike/dist/`.
 
 ## Versioning
 
-`quickscale_ui` is versioned in lockstep with the other QuickScale packages. The managed
-stylesheet carries the version stamp of the QuickScale release that rendered it. The
-compatibility contract (`ui_contract`) is not declared yet; it arrives with the step-4
-integration that installs the kit in generated projects.
+`quickscale_ui` ships as the `quickscale-ui` distribution, versioned in lockstep with the other
+QuickScale packages. Generated projects declare the bounded `quickscale-ui` pin and install
+`quickscale_ui` in `INSTALLED_APPS`; every module whose templates load `qs_ui` declares the kit as a
+dependency. The managed stylesheet carries the version stamp of the QuickScale release that
+rendered it. Every module manifest declares the compatibility contract `ui_contract: v1`; a module
+that omits it or names another contract fails generation, and `quickscale check` fails while the
+managed stylesheet's stamp differs from the installed `quickscale-ui` version.

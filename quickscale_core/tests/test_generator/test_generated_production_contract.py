@@ -30,6 +30,7 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
     QS_CORE_PIN,
+    QS_UI_PIN,
 )
 
 _TEMPLATE_DIR = (
@@ -56,6 +57,7 @@ def _render(template_name: str, **overrides: object) -> str:
         "postgres_version": POSTGRES_VERSION,
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
         "quickscale_core_pin": QS_CORE_PIN,
+        "quickscale_ui_pin": QS_UI_PIN,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
     }

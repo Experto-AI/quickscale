@@ -4,6 +4,7 @@
 
 name: auth
 version: "0.90.0"
+ui_contract: v1
 description: "Production-ready authentication module using django-allauth"
 
 config:
@@ -54,6 +55,7 @@ dependencies:
   - django-allauth
   - sqlparse
   - quickscale-core
+  - quickscale-ui
 
 # Retired option keys are refused by name with the message declared here.
 retired_options:

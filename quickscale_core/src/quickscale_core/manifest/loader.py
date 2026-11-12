@@ -76,7 +76,9 @@ from quickscale_core.manifest.option_validation import (
     option_type_matches,
 )
 from quickscale_core.manifest.schema import (
+    CURRENT_UI_CONTRACT,
     MANAGED_FILE_ROOT_PREFIX,
+    SUPPORTED_UI_CONTRACTS,
     ConfigOption,
     ContractVintage,
     MakeTarget,
@@ -240,6 +242,27 @@ def _validate_list_field(
     return value
 
 
+def _parse_ui_contract(data: dict[str, Any], module_name: str | None) -> str | None:
+    """Parse the top-level ``ui_contract`` kit compatibility declaration.
+
+    Absent means a manifest authored before SA389 or an embedded historical
+    copy; :func:`require_ui_contract` is the shipped-manifest gate that refuses
+    it at generation.  A present value must be one this release supports, so an
+    unsupported contract fails at load rather than reaching a rendered page.
+    """
+    if "ui_contract" not in data:
+        return None
+    value = data["ui_contract"]
+    if not isinstance(value, str) or value not in SUPPORTED_UI_CONTRACTS:
+        supported = ", ".join(sorted(SUPPORTED_UI_CONTRACTS))
+        raise ManifestError(
+            f"'ui_contract' must name a supported kit contract ({supported}); "
+            f"got {value!r}",
+            module_name,
+        )
+    return value
+
+
 #: Every top-level key the loader parses.  The manifest surface is a closed
 #: world (§Module Wiring Authority, coherence proposal 18): a key outside this
 #: set is refused at load instead of loading silently.  ``implies`` is
@@ -250,6 +273,7 @@ _TOP_LEVEL_MANIFEST_KEYS = frozenset(
         "name",
         "version",
         "description",
+        "ui_contract",
         "config",
         "retired_options",
         "retired_settings",
@@ -368,6 +392,9 @@ def load_manifest(
     name = _validate_required_string_field(data, "name", module_name)
     version = _validate_required_string_field(data, "version", module_name)
 
+    # Parse the kit compatibility contract (SA389; additive; None when absent)
+    ui_contract = _parse_ui_contract(data, module_name)
+
     # Parse config section
     config_data = data.get("config", {})
     if not isinstance(config_data, dict):
@@ -437,6 +464,7 @@ def load_manifest(
         name=name,
         version=version,
         description=data.get("description", ""),
+        ui_contract=ui_contract,
         mutable_options=mutable_options,
         immutable_options=immutable_options,
         required_modules=required_modules,
@@ -495,6 +523,44 @@ def load_manifest_from_path(
     )
 
 
+def require_ui_contract(
+    manifest: ModuleManifest, module_name: str | None = None
+) -> None:
+    """Refuse a shipped manifest that declares no supported kit contract.
+
+    Generation and every shipped-manifest reader call this gate: a module's
+    templates may use only the kit contract its embedding release supports, so
+    a missing declaration (SA389) or one outside
+    :data:`~quickscale_core.manifest.schema.SUPPORTED_UI_CONTRACTS` is a hard
+    error there.  Embedded historical copies are read through
+    :func:`get_manifest_for_module`, which does not apply this gate, so an
+    older project stays inspectable and upgradable.
+
+    Args:
+        manifest: The loaded manifest to check.
+        module_name: Module name for the error message; defaults to the
+            manifest's own ``name``.
+
+    Raises:
+        ManifestError: If ``ui_contract`` is absent or unsupported.
+    """
+    if manifest.ui_contract in SUPPORTED_UI_CONTRACTS:
+        return
+    supported = ", ".join(sorted(SUPPORTED_UI_CONTRACTS))
+    declared = manifest.ui_contract
+    detail = (
+        "does not declare 'ui_contract'"
+        if declared is None
+        else f"declares unsupported 'ui_contract' {declared!r}"
+    )
+    raise ManifestError(
+        f"manifest {detail}; add "
+        f"'ui_contract: {CURRENT_UI_CONTRACT}' beside 'version' "
+        f"(this release supports: {supported})",
+        module_name or manifest.name,
+    )
+
+
 def get_manifest_for_module(
     project_path: Path, module_name: str, *, strict: bool = False
 ) -> ModuleManifest | None:
@@ -548,6 +614,7 @@ def get_manifest_for_module(
 __all__ = [
     "ALLOWED_VALIDATION_KEYS",
     "Any",
+    "CURRENT_UI_CONTRACT",
     "ConfigOption",
     "ContractVintage",
     "MANAGED_FILE_ROOT_PREFIX",
@@ -564,6 +631,7 @@ __all__ = [
     "ProjectBlocks",
     "ProjectContractStep",
     "ProjectContractVintage",
+    "SUPPORTED_UI_CONTRACTS",
     "_DERIVATION_LIST_FIELDS",
     "_DERIVATION_SECTION_KEYS",
     "_DERIVATION_TYPES",
@@ -593,6 +661,7 @@ __all__ = [
     "_parse_retired_options",
     "_parse_retired_settings",
     "_parse_throttle_scopes",
+    "_parse_ui_contract",
     "_parse_yaml_content",
     "_selector_chain_yields_unhashable",
     "_validate_computed_template",
@@ -619,6 +688,7 @@ __all__ = [
     "option_type_matches",
     "posixpath",
     "re",
+    "require_ui_contract",
     "string",
     "yaml",
 ]

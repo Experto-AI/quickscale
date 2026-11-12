@@ -325,8 +325,9 @@ def _render_mounted_urls(urls_text: str, app_names: tuple[str, ...]) -> str:
     """Return URLs text that resolves the app routes before every other route.
 
     The app patterns are rebound to the front of ``urlpatterns`` after the
-    existing definition, so the SPA catch-all can never shadow them and no
-    assumption is made about where or how ``urlpatterns`` was initialized.
+    existing definition, so a generated or project-owned route can never
+    shadow them and no assumption is made about where or how ``urlpatterns``
+    was initialized.
     """
     helpers = _urls_helper_names(urls_text)
     if helpers is None:

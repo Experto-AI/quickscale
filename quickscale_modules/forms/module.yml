@@ -4,6 +4,7 @@
 
 name: forms
 version: "0.90.0"
+ui_contract: v1
 description: "Generic, customizable form builder module with admin management and React frontend renderer."
 
 config:
@@ -82,6 +83,7 @@ dependencies:
   - django-filter
   - sqlparse
   - quickscale-core
+  - quickscale-ui
 
 # Frontend resource contract consumed by the managed theme hook
 # (frontend/src/quickscaleSeam.hooks.ts). The schema path is the module API base

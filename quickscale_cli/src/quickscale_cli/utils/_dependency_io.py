@@ -24,11 +24,12 @@ _STORAGE_CLOUD_BACKENDS = frozenset({"r2", "s3"})
 _STORAGE_CLOUD_DEPENDENCIES = frozenset({"boto3", "django-storages"})
 _STORAGE_CLOUD_EXTRA = "cloud"
 _LOCAL_WHEELHOUSE_ENV = "QS_LOCAL_WHEELHOUSE"
-_LOCAL_WHEEL_DISTRIBUTIONS = frozenset({"quickscale-core"})
+_LOCAL_WHEEL_DISTRIBUTIONS = frozenset({"quickscale-core", "quickscale-ui"})
 # Wheelhouse staged next to a locally installed CLI (scripts/install_global.sh).
-# A local (unpublished) build must resolve its own quickscale-core from these
-# wheels; without it every generated project pins a PyPI version that does not
-# exist yet and `poetry lock` fails during `quickscale apply`.
+# A local (unpublished) build must resolve its own quickscale-core and
+# quickscale-ui from these wheels; without them every generated project pins a
+# PyPI version that does not exist yet and `poetry lock` fails during
+# `quickscale apply`.
 _INSTALL_WHEELHOUSE_DIRNAME = "quickscale_wheels"
 
 

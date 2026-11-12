@@ -202,10 +202,10 @@ echo "   ✅ $POETRY_VERSION"
 echo ""
 
 # ---- Provision the installed wheel venv (SA112a) ----
-# The provisioner builds all three wheels from staged copies, installs them
+# The provisioner builds all four wheels from staged copies, installs them
 # into a throwaway venv, retains the exact wheels, and creates the external
 # workdir — all under the output class.  On success stdout is exactly the
-# absolute output dir; all progress/tool chatter and the six [installed-wheel]
+# absolute output dir; all progress/tool chatter and the eight [installed-wheel]
 # markers go to stderr.
 # The output class is transferred only on success (failure/signal paths are
 # the provisioner's own cleanup).

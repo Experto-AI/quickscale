@@ -71,6 +71,13 @@ from quickscale_core.schema.state_schema import (
     QuickScaleState,
     StateManager,
 )
+from quickscale_core.generator.kit_styles import (
+    KIT_STYLES_RELATIVE_PATH,
+    parse_kit_styles_stamp,
+    render_kit_styles,
+)
+from quickscale_core.version import __version__ as _CORE_VERSION
+import quickscale_cli.commands.check_command as _check_command
 
 
 _DECLARED_STEP_IDS = tuple(step.id for step in load_project_contract_vintage().steps)
@@ -2145,6 +2152,7 @@ def _run_no_delta_apply(
     state: QuickScaleState,
     *,
     extra_args: tuple[str, ...] = (),
+    regenerate=None,
 ) -> tuple[object, Mock]:
     """Invoke apply against a no-delta project with command seams stubbed."""
     context = SimpleNamespace(
@@ -2166,9 +2174,9 @@ def _run_no_delta_apply(
         _context, "_resolve_apply_preflight", Mock(return_value=project)
     )
     monkeypatch.setattr(_context, "_prepare_apply_context", Mock(return_value=context))
-    monkeypatch.setattr(
-        _context, "_regenerate_managed_wiring_for_apply", Mock(return_value=True)
-    )
+    if regenerate is None:
+        regenerate = Mock(return_value=True)
+    monkeypatch.setattr(_context, "_regenerate_managed_wiring_for_apply", regenerate)
     monkeypatch.setattr(_context, "_record_regenerated_wiring_hashes", Mock())
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
     monkeypatch.setattr(_generation, "_display_config_summary", Mock())
@@ -2180,6 +2188,52 @@ def _run_no_delta_apply(
 
     result = CliRunner().invoke(apply_command.apply, [str(config_path), *extra_args])
     return result, execute
+
+
+def test_no_delta_apply_repairs_a_stale_kit_stylesheet(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A stale kit stamp reaches the no-delta regeneration and check passes (SA389)."""
+    project = tmp_path / "example"
+    project.mkdir()
+    (project / "quickscale.yml").write_text("version: '1'\n", encoding="utf-8")
+    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    _write_declared_content_checks(project, package="example", modules=())
+    stylesheet = project / KIT_STYLES_RELATIVE_PATH
+    stylesheet.parent.mkdir(parents=True, exist_ok=True)
+    stylesheet.write_text(render_kit_styles("0.0.0-stale"), encoding="utf-8")
+    state = _state("0.90.0", modules=(), adopted_steps=_DECLARED_STEP_IDS)
+    StateManager(project).save(state)
+
+    monkeypatch.setattr(_check_command, "_installed_kit_version", lambda: _CORE_VERSION)
+    monkeypatch.chdir(project)
+    stale_check = CliRunner().invoke(_check_command.check, [])
+    assert stale_check.exit_code == 1, stale_check.output
+    assert "managed UI kit stylesheet is out of date" in stale_check.output
+
+    regenerated: list[object] = []
+
+    def _regenerate(ctx: object, embedded_modules: list[str]) -> bool:
+        regenerated.append(ctx)
+        stylesheet.write_text(render_kit_styles(), encoding="utf-8")
+        return True
+
+    result, execute = _run_no_delta_apply(
+        monkeypatch, tmp_path, project, state, regenerate=_regenerate
+    )
+
+    assert result.exit_code == 0, result.output
+    assert execute.call_count == 0
+    assert len(regenerated) == 1
+    assert parse_kit_styles_stamp(stylesheet.read_text(encoding="utf-8")) == (
+        _CORE_VERSION
+    )
+
+    check_result = CliRunner().invoke(_check_command.check, [])
+
+    assert check_result.exit_code == 0, check_result.output
+    assert "UI kit stylesheet stamp matches" in check_result.output
 
 
 def test_plain_apply_records_all_verified_steps_without_a_flag(

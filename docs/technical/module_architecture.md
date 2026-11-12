@@ -198,6 +198,9 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
 **Constraints:**
 - ✅ Every module MUST have `module.yml` at package root
 - ✅ `module.yml` `version` is the canonical installed-version source after embed
+- ✅ Every shipped `module.yml` declares `ui_contract: v1`, the kit compatibility contract this
+  release supports; generation refuses a manifest that omits it or names another contract, while an
+  embedded historical copy stays readable so an older project can be inspected and upgraded (SA389)
 - ✅ `module.yml` `dependencies` names MUST match the non-baseline runtime package names declared in the module `pyproject.toml`, listing the bare name only; `module.yml` defines the required package set and `pyproject.toml` carries the Poetry specs. Every module declares `quickscale-core`
 - ✅ Mutable options MUST specify `django_setting` key
 - ✅ Immutable options MUST NOT have `django_setting`

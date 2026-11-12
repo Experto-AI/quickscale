@@ -14,7 +14,8 @@ for marketplace verticals (real estate, jobs, events, products).
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `listings`.
 
 Dependencies: Django >= 6.0, Django REST Framework >= 3.18.2, django-filter >= 26.1,
-django-markdownx >= 4.0.11, and Pillow >= 13.0.0,<14.0.0.
+django-markdownx >= 4.0.11, Pillow >= 13.0.0,<14.0.0, and the lockstep
+`quickscale-ui` kit whose `qs_ui` tags render the pages.
 
 ## Configuration
 
@@ -83,6 +84,11 @@ The list view supports query parameters:
 /listings/?status=published
 /listings/?price_min=100&price_max=500&location=LA&status=published
 ```
+
+The filter form is an ordinary GET form enhanced with htmx: it sends `hx-get` to the page URL,
+swaps the results region in place and pushes the filtered URL (`hx-push-url`), so a shared link
+loads the full page. Without htmx, or on a direct page load, the same form submits a plain GET
+and the view returns the full page.
 
 ## URLs
 

@@ -1,53 +1,32 @@
 {% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
 {% block title %}Edit Profile - QuickScale{% endblock %}
-{% block header %}Edit Your Profile{% endblock %}
+
 {% block auth_content %}
-<div class="auth-form-container">
-    <h2>Edit Profile</h2>
-    <p class="auth-subtitle">Update your account information</p>
-
-    <div class="profile-info">
-        <p><strong>📧 Email:</strong> {{ user.email }}</p>
-        <p class="auth-subtitle">
-            <a href="{% url 'account_email' %}">Manage email addresses</a>
-            to change your sign-in and password-reset address.
-        </p>
-    </div>
-
-    <form method="post" class="auth-form">
-        {% csrf_token %}
-
-        {% if form.non_field_errors %}
-        <div class="form-errors">
-            {% for error in form.non_field_errors %}
-            <p class="error">{{ error }}</p>
-            {% endfor %}
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Edit Profile</h1>
+        {% qs_card_description %}Update your account information.{% endqs_card_description %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <div class="mb-6 space-y-1 text-sm">
+            <p><span class="font-medium">Email:</span> <span class="text-muted-foreground">{{ user.email }}</span></p>
+            <p class="text-muted-foreground">
+                <a class="underline underline-offset-4" href="{% url 'account_email' %}">Manage email addresses</a>
+                to change your sign-in and password-reset address.
+            </p>
         </div>
-        {% endif %}
 
-        {% for field in form %}
-        <div class="form-group {% if field.errors %}has-error{% endif %}">
-            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-            {{ field }}
-            {% if field.errors %}
-                {% for error in field.errors %}
-                <span class="error-message">{{ error }}</span>
-                {% endfor %}
-            {% endif %}
-            {% if field.help_text %}
-            <small class="form-text">{{ field.help_text }}</small>
-            {% endif %}
-        </div>
-        {% endfor %}
-
-        <div class="form-actions">
-            <button type="submit" class="btn btn-primary">
-                💾 Save Changes
-            </button>
-            <a href="{% url 'quickscale_auth:profile' %}" class="btn btn-secondary">
-                ❌ Cancel
-            </a>
-        </div>
-    </form>
-</div>
+        <form method="post" class="space-y-4">
+            {% csrf_token %}
+            {{ form }}
+            <div class="flex flex-wrap gap-2">
+                {% qs_button type="submit" %}Save Changes{% endqs_button %}
+                {% url 'quickscale_auth:profile' as profile_url %}
+                {% qs_button variant="secondary" href=profile_url %}Cancel{% endqs_button %}
+            </div>
+        </form>
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

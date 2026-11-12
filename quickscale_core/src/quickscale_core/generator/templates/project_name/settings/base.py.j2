@@ -83,6 +83,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # UI kit template tags and partials (the lockstep quickscale-ui package).
+    "quickscale_ui",
     # Add your apps here
 ]
 
@@ -131,6 +133,12 @@ TEMPLATES = [
         },
     },
 ]
+
+# Forms render through the QuickScale UI kit's field templates, so
+# `{% raw %}{{ form }}{% endraw %}` and allauth's forms come out on the kit component
+# classes. The renderer ships with the quickscale-ui lockstep dependency and
+# needs no project template setup.
+FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"
 
 WSGI_APPLICATION = "{{ package_name }}.wsgi.application"
 

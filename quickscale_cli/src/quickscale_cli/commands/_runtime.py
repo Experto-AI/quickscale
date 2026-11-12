@@ -483,8 +483,10 @@ def _sync_project_module_dependencies_for_apply_impl(
     try:
         if _dependency_sync_ops.sync_project_core_dependency(output_path):
             click.echo("  • Pinned quickscale-core to the local wheelhouse")
+        if _dependency_sync_ops.sync_project_ui_dependency(output_path):
+            click.echo("  • Pinned quickscale-ui to the local wheelhouse")
     except _dependency_io.DependencySyncError as error:
-        click.secho(f"❌ Core dependency sync failed: {error}", fg="red", err=True)
+        click.secho(f"❌ Lockstep dependency sync failed: {error}", fg="red", err=True)
         return False
     if not qs_config.modules:
         return True

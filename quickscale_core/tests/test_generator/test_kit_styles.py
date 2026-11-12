@@ -9,6 +9,7 @@ from pathlib import Path
 from quickscale_core.generator.kit_styles import (
     KIT_STYLES_RELATIVE_PATH,
     KIT_STYLES_SOURCE_PATH,
+    parse_kit_styles_stamp,
     render_kit_styles,
 )
 from quickscale_core.project_state_hashes import DEFAULT_MANAGED_PROJECT_PATHS
@@ -41,6 +42,19 @@ def test_rendered_stylesheet_starts_with_the_version_stamp() -> None:
         f"/* QuickScale UI kit v{__version__} - rendered from quickscale-ui; "
         "do not edit. */\n"
     )
+
+
+def test_stamp_parser_reads_the_rendered_stamp() -> None:
+    """The checker parses the one stamp line the renderer emits (SA389)."""
+    assert parse_kit_styles_stamp(render_kit_styles()) == __version__
+    assert parse_kit_styles_stamp(render_kit_styles("9.8.7")) == "9.8.7"
+
+
+def test_stamp_parser_rejects_an_unstamped_stylesheet() -> None:
+    """A hand edit or an older file without the stamp is not treated as current."""
+    assert parse_kit_styles_stamp("/* hand edited */\n.qs-btn {}\n") is None
+    assert parse_kit_styles_stamp("") is None
+    assert parse_kit_styles_stamp(render_kit_styles().splitlines()[0]) is None
 
 
 def test_rendered_stylesheet_is_a_component_layer_with_the_v1_set() -> None:
@@ -90,8 +104,8 @@ def test_kit_package_version_is_in_lockstep_with_core() -> None:
     assert kit_project["project"]["version"] == __version__
 
 
-def test_generated_theme_templates_do_not_use_kit_classes_yet() -> None:
-    """The shell keeps its own classes until the step-4 template migration."""
+def test_generated_theme_templates_use_kit_tags_not_literal_classes() -> None:
+    """Theme templates render kit components through tags, never class literals."""
     kit_classes = {
         match.group(0)[1:]
         for match in re.finditer(
@@ -118,25 +132,13 @@ def test_generated_theme_templates_do_not_use_kit_classes_yet() -> None:
                 token for token in match.group(1).split() if token.startswith("qs-")
             )
     assert not (consumed & kit_classes), (
-        "generated theme templates must not use kit classes before the step-4 "
-        f"migration: {sorted(consumed & kit_classes)}"
+        "generated theme templates must render kit components through tags, not "
+        f"literal kit classes: {sorted(consumed & kit_classes)}"
     )
 
 
-class _RenderedMessage:
-    """Minimal message object for rendering the shell's message markup."""
-
-    def __init__(self, tags: str) -> None:
-        self.tags = tags
-
-    def __str__(self) -> str:
-        return "Message"
-
-
-def test_shell_message_markup_stays_on_shell_classes() -> None:
-    """Every Django message level renders shell classes, never kit classes."""
-    from django.template import Context, Engine
-
+def test_generated_shell_uses_the_kit_message_region() -> None:
+    """The shell renders Django messages through the kit's ``#qs-messages`` region."""
     base_template = (
         REPO_ROOT
         / "quickscale_core"
@@ -150,26 +152,7 @@ def test_shell_message_markup_stays_on_shell_classes() -> None:
         / "base.html.j2"
     )
     source = base_template.read_text(encoding="utf-8")
-    message_line = next(
-        line.strip()
-        for line in source.splitlines()
-        if "qs-shell-alert-{{ message.tags }}" in line
-    )
-    engine = Engine()
-    kit_classes = {
-        match.group(0)[1:]
-        for match in re.finditer(
-            r"\.qs-[a-z0-9-]+", KIT_STYLESHEET.read_text(encoding="utf-8")
-        )
-    }
-    for level in ("debug", "info", "success", "warning", "error"):
-        rendered = engine.from_string(message_line).render(
-            Context({"message": _RenderedMessage(level)})
-        )
-        match = re.search(r'class="([^"]*)"', rendered)
-        assert match is not None
-        classes = set(match.group(1).split())
-        assert f"qs-shell-alert-{level}" in classes
-        assert not (classes & kit_classes), (
-            f"message level {level!r} renders kit classes: {sorted(classes & kit_classes)}"
-        )
+
+    assert "{% qs_messages %}" in source
+    assert "qs-shell-alert" not in source
+    assert "{% if messages %}" not in source

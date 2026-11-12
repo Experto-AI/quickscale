@@ -445,15 +445,16 @@ def _exact_docker_cleanup(scope: str, cwd: Path, env: dict[str, str]) -> None:
 def _assert_installed_imports(
     venv_dir: Path, work_dir: Path, env: dict[str, str]
 ) -> None:
-    """Prove CLI/core resolve from the disposable venv rather than workspace source."""
+    """Prove CLI/core/kit resolve from the disposable venv rather than workspace source."""
     probe = _run_bounded(
         [
             str(venv_dir / "bin" / "python"),
             "-c",
             (
-                "import pathlib, quickscale_cli, quickscale_core; "
+                "import pathlib, quickscale_cli, quickscale_core, quickscale_ui; "
                 "print(pathlib.Path(quickscale_cli.__file__).resolve()); "
-                "print(pathlib.Path(quickscale_core.__file__).resolve())"
+                "print(pathlib.Path(quickscale_core.__file__).resolve()); "
+                "print(pathlib.Path(quickscale_ui.__file__).resolve())"
             ),
         ],
         cwd=work_dir,
@@ -462,7 +463,7 @@ def _assert_installed_imports(
     )
     _require_success(probe, "installed import probe")
     resolved_paths = [Path(line) for line in probe.stdout.splitlines() if line.strip()]
-    assert len(resolved_paths) == 2
+    assert len(resolved_paths) == 3
     assert all(path.is_relative_to(venv_dir) for path in resolved_paths)
     assert all(not path.is_relative_to(REPO_ROOT) for path in resolved_paths)
 
@@ -490,7 +491,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
         wheelhouse = output_dir / "wheels"
         work_dir = output_dir / "work"
         assert not work_dir.is_relative_to(REPO_ROOT)
-        assert len(tuple(wheelhouse.glob("*.whl"))) == 3
+        assert len(tuple(wheelhouse.glob("*.whl"))) == 4
         artifact_repo, split_refs = _stage_current_module_artifacts(output_dir)
         env = _redirect_quickscale_remote(
             _installed_environment(venv_dir, wheelhouse, project_slug, port),

@@ -62,48 +62,51 @@ _materialize_bundled_manifests()
 
 @pytest.fixture(scope="session")
 def local_core_wheelhouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Return a wheelhouse holding the repository's own quickscale-core wheel.
+    """Return a wheelhouse holding the local quickscale-core and -ui wheels.
 
     The repository version is unpublished while it is still in development, so a
-    generated project's bounded ``quickscale-core`` lockstep pin cannot resolve
-    from PyPI.  E2E tests must exercise the same local-artifact path a
-    development install uses: ``make install`` stages ``<venv>/quickscale_wheels``
-    (read by ``quickscale_cli.utils.module_dependency_sync``) and every generated
-    project resolves its own unpublished core from those wheels.  The wheel is
-    built once per session from the source under test.
+    generated project's bounded ``quickscale-core`` and ``quickscale-ui``
+    lockstep pins cannot resolve from PyPI.  E2E tests must exercise the same
+    local-artifact path a development install uses: ``make install`` stages
+    ``<venv>/quickscale_wheels`` (read by
+    ``quickscale_cli.utils.module_dependency_sync``) and every generated project
+    resolves its own unpublished distributions from those wheels.  The wheels
+    are built once per session from the source under test.
     """
     from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 
     version = (_REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    source_copy = tmp_path_factory.mktemp("quickscale-core-wheel") / "quickscale_core"
-    shutil.copytree(
-        _REPO_ROOT / "quickscale_core",
-        source_copy,
-        ignore=shutil.ignore_patterns(
-            ".venv", "dist", "__pycache__", ".pytest_cache", "*.pyc", "*.pyo"
-        ),
-    )
-    build_result = subprocess.run(
-        ["poetry", "build", "--format", "wheel"],
-        cwd=source_copy,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        env=build_isolated_poetry_env(),
-    )
-    assert build_result.returncode == 0, (
-        "Local quickscale-core wheel build failed:\n"
-        f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
-    )
-    wheelhouse = source_copy / "dist"
-    wheels = sorted(wheelhouse.glob("quickscale_core-*.whl"))
-    assert len(wheels) == 1, (
-        "Expected exactly one local quickscale-core wheel, got "
-        f"{[wheel.name for wheel in wheels]}"
-    )
-    assert wheels[0].name.startswith(f"quickscale_core-{version}-"), (
-        f"Local core wheel does not match VERSION {version}: {wheels[0].name}"
-    )
+    wheelhouse = tmp_path_factory.mktemp("quickscale-wheelhouse")
+    for package in ("quickscale_core", "quickscale_ui"):
+        source_copy = tmp_path_factory.mktemp(f"{package}-wheel") / package
+        shutil.copytree(
+            _REPO_ROOT / package,
+            source_copy,
+            ignore=shutil.ignore_patterns(
+                ".venv", "dist", "__pycache__", ".pytest_cache", "*.pyc", "*.pyo"
+            ),
+        )
+        build_result = subprocess.run(
+            ["poetry", "build", "--format", "wheel"],
+            cwd=source_copy,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env=build_isolated_poetry_env(),
+        )
+        assert build_result.returncode == 0, (
+            f"Local {package} wheel build failed:\n"
+            f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
+        )
+        wheels = sorted((source_copy / "dist").glob(f"{package}-*.whl"))
+        assert len(wheels) == 1, (
+            f"Expected exactly one local {package} wheel, got "
+            f"{[wheel.name for wheel in wheels]}"
+        )
+        assert wheels[0].name.startswith(f"{package}-{version}-"), (
+            f"Local {package} wheel does not match VERSION {version}: {wheels[0].name}"
+        )
+        shutil.copy2(wheels[0], wheelhouse / wheels[0].name)
     return wheelhouse
 
 
@@ -129,11 +132,18 @@ def pin_generated_project_core(local_core_wheelhouse: Path):
     or install a generated project directly must apply the same local-artifact
     pin themselves.
     """
-    from quickscale_cli.utils._dependency_sync_ops import sync_project_core_dependency
+    from quickscale_cli.utils._dependency_sync_ops import (
+        sync_project_core_dependency,
+        sync_project_ui_dependency,
+    )
 
     def _pin(project_path: Path) -> None:
         assert sync_project_core_dependency(project_path, local_core_wheelhouse), (
             "the generated project should declare the bounded quickscale-core "
+            "lockstep pin that the local wheel replaces"
+        )
+        assert sync_project_ui_dependency(project_path, local_core_wheelhouse), (
+            "the generated project should declare the bounded quickscale-ui "
             "lockstep pin that the local wheel replaces"
         )
 

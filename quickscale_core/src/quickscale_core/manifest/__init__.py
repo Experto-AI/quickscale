@@ -54,6 +54,7 @@ from quickscale_core.manifest.loader import (
     load_manifest,
     load_manifest_from_path,
     load_project_contract_vintage,
+    require_ui_contract,
 )
 from quickscale_core.manifest.required_modules import (
     parse_required_module_entry,
@@ -90,8 +91,10 @@ from quickscale_core.manifest.social_manifest import (  # noqa: F401
 )
 from quickscale_core.manifest.schema import (
     CONTRACT_STEP_CLASSES,
+    CURRENT_UI_CONTRACT,
     MANAGED_FILE_ROOT_PREFIX,
     MECHANICAL_CONTRACT_STEP_CLASSES,
+    SUPPORTED_UI_CONTRACTS,
     ConfigOption,
     ContentCheckTarget,
     ContractContentCheck,
@@ -106,6 +109,7 @@ from quickscale_core.manifest.schema import (
 
 __all__ = [
     "CONTRACT_STEP_CLASSES",
+    "CURRENT_UI_CONTRACT",
     "ConfigOption",
     "ContentCheckTarget",
     "ContractContentCheck",
@@ -143,6 +147,7 @@ __all__ = [
     "SOCIAL_STATUS_EMPTY",
     "SOCIAL_STATUS_ENABLED",
     "SOCIAL_STATUS_ERROR",
+    "SUPPORTED_UI_CONTRACTS",
     "SocialProviderMetadata",
     "ValidationRule",
     "WiringProjection",
@@ -163,6 +168,7 @@ __all__ = [
     "render_social_managed_urls_module",
     "render_social_managed_views_module",
     "refresh_managed_adapters",
+    "require_ui_contract",
     "resolve_module_config",
     "resolve_required_modules",
     "resolve_social_target",

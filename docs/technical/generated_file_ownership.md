@@ -213,8 +213,9 @@ design tokens, with each widget state expressed through Radix's attributes
 (``data-state``, ``aria-*``).  Its first line stamps the QuickScale version
 that rendered it.  The theme's user-owned ``frontend/src/index.css`` imports
 it once after the managed ``@source`` list so Tailwind compiles the classes;
-the generated shell keeps its own ``qs-shell-*`` classes, so no template uses
-the kit classes until the base-template migration in design-system step 4.
+the generated ``templates/base.html`` renders its header, main region, flash
+messages and footer through the ``qs_ui`` partials, so the kit classes reach
+the server-rendered shell without a hand-written stylesheet block (SA376).
 It is classified as a recipient-managed protected root file
 (``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
 recipient's copy and never writes donor content over it, and

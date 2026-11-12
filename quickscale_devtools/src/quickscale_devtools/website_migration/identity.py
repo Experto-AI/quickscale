@@ -193,7 +193,9 @@ _IDENTITY_LINE_RULES: dict[
     "templates/500.html": ((re.compile(r"\btitle\b", re.IGNORECASE), ("slug",)),),
     "templates/base.html": (
         (
-            re.compile(r"<title>|qs-topbar-brand|&copy;", re.IGNORECASE),
+            re.compile(
+                r"<title>|qs-topbar-brand|qs_header_brand|&copy;", re.IGNORECASE
+            ),
             ("slug",),
         ),
     ),

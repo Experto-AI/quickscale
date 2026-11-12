@@ -15,6 +15,7 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
     QS_CORE_PIN,
+    QS_UI_PIN,
 )
 
 
@@ -36,6 +37,7 @@ def _render(template_name: str, **overrides: object) -> str:
         "postgres_version": POSTGRES_VERSION,
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
         "quickscale_core_pin": QS_CORE_PIN,
+        "quickscale_ui_pin": QS_UI_PIN,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
     }
@@ -146,6 +148,27 @@ def test_makefile_tenant_isolation_target_requires_the_runtime_role() -> None:
     output_without_orgs = _render("Makefile.j2", selected_modules=["auth"])
 
     assert "test-tenant-isolation:" not in output_without_orgs
+
+
+def test_ci_e2e_job_runs_the_generated_playwright_checks() -> None:
+    """The generated workflow runs the browser checks on a migrated database."""
+    output = _render("github/workflows/ci.yml.j2")
+
+    assert "\n  e2e:\n" in output
+    job = output.split("\n  e2e:\n", 1)[1].split(
+        "\n  # QuickScale module CI jobs (managed)", 1
+    )[0]
+    assert "DATABASE_URL: postgres://postgres@localhost/postgres" in job
+    for command in (
+        "poetry run python manage.py migrate --noinput",
+        "pnpm build",
+        "pnpm exec playwright install --with-deps chromium",
+        "pnpm test:e2e --project=chromium",
+    ):
+        assert command in job
+    assert "http://127.0.0.1:8000/healthcheck/" in job
+    assert "http://127.0.0.1:5173/static/frontend/src/index.css" in job
+    assert 'QS_ALLOW_BYPASSRLS: "1"' in job
 
 
 def test_ci_tenant_isolation_lane_provisions_and_runs_the_restricted_role() -> None:

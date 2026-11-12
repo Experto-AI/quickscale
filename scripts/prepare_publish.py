@@ -24,7 +24,8 @@ Maintainer-only publishing contract
 -----------------------------------
 This helper, together with ``scripts/publish.sh``, publishes ONLY the
 coordinated public release packages listed in :data:`DEFAULT_PACKAGES`
-(``quickscale_core`` → ``quickscale_cli`` → ``quickscale``).
+(``quickscale_core`` → ``quickscale_ui`` → ``quickscale_cli`` →
+``quickscale``).
 
 The maintainer-only package ``quickscale_devtools`` is **intentionally
 excluded** from this flow:
@@ -63,10 +64,11 @@ from typing import Any, Final
 # Public constants
 # ---------------------------------------------------------------------------
 
-# Publish packages in dependency order. The first package has no internal
-# path dependencies, the second depends on the first, and the third depends
-# on the first two. The order matches the existing ``scripts/publish.sh``
-# PACKAGES array so the rewritten graph is identical to the previous flow.
+# Publish packages in dependency order. The UI kit has no sibling dependency,
+# the core build owns the runtime facade, the CLI depends on the core pin, and
+# the umbrella package depends on core and CLI. The order matches the existing
+# ``scripts/publish.sh`` PACKAGES array so the rewritten graph is identical to
+# that flow.
 #
 # NOTE: ``quickscale_devtools`` is intentionally NOT in this tuple. It is
 # a maintainer-only package consumed from the monorepo via the root
@@ -80,6 +82,7 @@ from typing import Any, Final
 # ``quickscale_devtools/pyproject.toml`` in the same change.
 DEFAULT_PACKAGES: Final[tuple[str, ...]] = (
     "quickscale_core",
+    "quickscale_ui",
     "quickscale_cli",
     "quickscale",
 )
@@ -102,6 +105,7 @@ DEFAULT_PACKAGES: Final[tuple[str, ...]] = (
 # guidance.
 PATH_DEPENDENCY_REWRITES: Final[dict[str, dict[str, str]]] = {
     "quickscale_core": {},
+    "quickscale_ui": {},
     "quickscale_cli": {
         "quickscale-core": "quickscale_core",
     },

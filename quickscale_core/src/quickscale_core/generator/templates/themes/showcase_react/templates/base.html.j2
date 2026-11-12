@@ -1,9 +1,13 @@
-{%raw%}{% load static %}<!doctype html>
+{%raw%}{% load static qs_ui %}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    {% if seo %}
+    {% qs_head %}
+    {% else %}
     <title>{% block title %}{%endraw%}{{ project_name }}{%raw%}{% endblock %}</title>
+    {% endif %}
     <link rel="icon" type="image/svg+xml" href="{% static 'frontend/favicon.svg' %}" />
     <script>
         (() => {
@@ -25,114 +29,28 @@
     {% else %}
     <link rel="stylesheet" href="{% static 'frontend/assets/index.css' %}" />
     {% endif %}
-    <style>
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: ui-sans-serif, system-ui, sans-serif;
-            line-height: 1.6;
-            color: var(--foreground);
-            background: var(--background);
-            min-height: 100vh;
-        }
-        button, input, select, textarea { font: inherit; }
-        a { color: var(--primary); text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .qs-topbar {
-            background: var(--card);
-            border-bottom: 1px solid var(--border);
-            padding: 0.75rem 1.5rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            flex-wrap: wrap;
-        }
-        .qs-topbar-brand {
-            font-weight: 600;
-            font-size: 1.125rem;
-            color: var(--foreground);
-        }
-        .qs-topbar-nav {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
-        .qs-topbar-link {
-            font-size: 0.875rem;
-            color: var(--muted-foreground);
-            padding: 0.4rem 0.75rem;
-            border-radius: var(--radius);
-        }
-        .qs-topbar-link:hover {
-            color: var(--accent-foreground);
-            background: var(--accent);
-            text-decoration: none;
-        }
-        .qs-shell-main { max-width: 1120px; margin: 0 auto; padding: 2.5rem 1.5rem; }
-        .qs-shell-messages { margin-bottom: 1.5rem; }
-        .qs-shell-alert {
-            padding: 0.75rem 1rem;
-            border-radius: var(--radius);
-            margin-bottom: 0.5rem;
-            font-size: 0.875rem;
-        }
-        .qs-shell-alert-success, .qs-shell-alert-info {
-            background: var(--secondary);
-            color: var(--secondary-foreground);
-            border: 1px solid var(--border);
-        }
-        .qs-shell-alert-error, .qs-shell-alert-danger {
-            background: color-mix(in oklab, var(--destructive) 12%, transparent);
-            color: var(--destructive);
-            border: 1px solid color-mix(in oklab, var(--destructive) 35%, transparent);
-        }
-        .qs-shell-alert-warning {
-            background: var(--accent);
-            color: var(--accent-foreground);
-            border: 1px solid var(--border);
-        }
-        .qs-shell-footer {
-            text-align: center;
-            padding: 1.5rem;
-            color: var(--muted-foreground);
-            font-size: 0.8rem;
-            border-top: 1px solid var(--border);
-            margin-top: 3rem;
-        }
-    </style>
+    {% block head_extra %}{% endblock %}
     {% block extra_css %}{% endblock %}
 </head>
 <body>
-    <nav class="qs-topbar">
-        <a href="/" class="qs-topbar-brand">{%endraw%}{{ project_name }}{%raw%}</a>
-        <div class="qs-topbar-nav">
-            <a href="/" class="qs-topbar-link">App</a>
-            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED and settings.QS_SOCIAL_LINK_TREE_ENABLED %}
-            <a href="{{ settings.QS_SOCIAL_LINK_TREE_PATH }}" class="qs-topbar-link">Social</a>
-            {% endif %}
-            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QS_SOCIAL_ENABLED and settings.QS_SOCIAL_EMBEDS_ENABLED %}
-            <a href="{{ settings.QS_SOCIAL_EMBEDS_PATH }}" class="qs-topbar-link">Embeds</a>
-            {% endif %}
-        </div>
-    </nav>
+    {% block header %}{% qs_header %}
+        {% qs_header_brand href="/" %}{%endraw%}{{ project_name }}{%raw%}{% endqs_header_brand %}
+        {% block nav %}{% qs_header_nav %}
+            {% qs_header_link href="/" %}App{% endqs_header_link %}
+        {% endqs_header_nav %}{% endblock %}
+    {% endqs_header %}{% endblock %}
 
-    <main class="qs-shell-main">
-        {% if messages %}
-        <div class="qs-shell-messages">
-            {% for message in messages %}
-            <div class="qs-shell-alert qs-shell-alert-{{ message.tags }}">{{ message }}</div>
-            {% endfor %}
-        </div>
-        {% endif %}
+    {% qs_main %}
+        {% qs_messages %}
 
         {% block content %}{% endblock %}
-    </main>
+    {% endqs_main %}
 
-    <footer class="qs-shell-footer">
+    {% block footer %}{% qs_footer %}
         &copy; {% now "Y" %} {%endraw%}{{ project_name }}{%raw%}. Built with QuickScale.
-    </footer>
+    {% endqs_footer %}{% endblock %}
 
     {% block extra_js %}{% endblock %}
+    {% block scripts %}{% endblock %}
 </body>
 </html>{%endraw%}

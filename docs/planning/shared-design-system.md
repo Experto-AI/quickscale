@@ -3,8 +3,9 @@
 Status: direction adopted 2026-11-07. The binding rules live in `decisions.md` (Frontend
 Rendering Decisions, SA241, rewritten), [design_system.md](../technical/design_system.md), and
 [module_architecture.md](../technical/module_architecture.md#module-implementation-checklist);
-this doc is the rationale, the implementation plan, and the open work. No story ID is assigned
-yet. No runtime behavior or template has changed. Written 2026-11-06 on `v90` at `d3a17a6b`,
+this doc is the rationale, the implementation plan, and the open work. Scheduled in the
+[roadmap](../technical/roadmap.md) (SA363–SA388; status in section 7, "Open"); steps 1–3 and 9
+have shipped and M2 is in progress. Written 2026-11-06 on `v90` at `d3a17a6b`,
 restructured 2026-11-07 around a **templates-first base** after a read of the bap-web and
 experto-ai-web sources; the earlier prerender-centric plan is in reserve (section 9).
 
@@ -527,8 +528,10 @@ Other pieces the SPA brought that need a template-side answer:
 ### Migration: big bang
 
 The whole change ships as **one breaking release**, built in verified phases: the kit spike
-(step 1) runs first, then the naming migration (step 0), green on its own before the rest of the
-frontend work (steps 2–15) starts.
+(step 1) runs first; the frontend work (steps 2–14) does not wait on the naming migration
+(step 0). The environment-variable part of step 0 shipped first (SA372, SA373); the package,
+label and folder renames follow as their own migration release, and they move the already
+converted module templates in one mechanical pass (round 14, 2026-11-11).
 Only two downstream sites exist (bap-web, experto-ai-web), both small, so a gradual path is not
 worth its cost.
 
@@ -540,19 +543,19 @@ worth its cost.
   (section 8).
 - The two downstream sites are migrated right after the release (step 15), each in one pass.
 - The release is tracked as milestones, each green on its own (round 9): **M0** spike (step 1,
-  gates everything), **M1** naming (step 0), **M2** kit and base (steps 2–5), **M3** modules and
-  services (steps 6–10), **M4** SPA retirement, islands, dark mode, drift guard (steps 11–14),
+  gates everything), **M1** naming (step 0), **M2** kit, base and module templates
+  (steps 2–8 and 10), **M3** module logic into services (step 9), **M4** SPA retirement, islands, dark mode, drift guard (steps 11–14),
   **M5** downstream (step 15), a follow-up milestone after the release, not part of it
   (round 11). Users still see one breaking release. Emails and i18n are later
   work, outside the release (section 6).
 
 ### Steps
 
-Step numbers are kept as labels because other docs cite them. Execution order: 1, 0, 2–14,
-then 15 after the release (round 11).
+Step numbers are kept as labels because other docs cite them. Execution order: 1, then 2–14
+with step 0's renames as a non-blocking parallel release, then 15 (rounds 11 and 14).
 
 0. **Naming migration.** Apply [naming-conventions.md](naming-conventions.md) "Release work"
-   first, so every later step writes `qs` names: module packages and labels to `qs_<module>`
+   without blocking the frontend steps (round 14): module packages and labels to `qs_<module>`
    (with table, migration-history, content-type, permission, and RLS migrations), settings and
    env vars to `QS_*`, repo tooling to `_QS_*` or make variables. The theme value
    `showcase_react` becomes `standard`, labeled "QuickScale UI" in `quickscale plan` (round 9).
@@ -598,7 +601,8 @@ then 15 after the release (round 11).
    the inline `<style>` in `base.html.j2` with the header, main, and alert partials. Add the form
    renderer (Django `FORM_RENDERER` with field templates built on the partials, so `{{ form }}`
    and `{{ field.as_field_group }}` come out styled, allauth included). Add the static kit
-   script that copies the CSRF cookie into htmx's `X-CSRFToken` header. Turn on the strict CSP
+   script that copies the CSRF cookie into htmx's `X-CSRFToken` header. Ship `quickscale_ui` as a
+   lockstep distribution that generated projects and kit-using modules declare (SA388). Turn on the strict CSP
    (section 4) and ship the `@alpinejs/csp` build. Add the `{% qs_icon %}` tag (Lucide SVGs
    vendored from `lucide-static` into `quickscale_ui`, inlined, `currentColor`; same set as
    island `lucide-react`). Implement the htmx rulebook (section 7, rule text final in round 12)
@@ -731,7 +735,7 @@ less shared.
 
 ### Decision log
 
-Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10, round 14 on 2026-11-10, round 15 on 2026-11-11. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
 round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
@@ -772,7 +776,7 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 9 | Component states use Radix's attribute vocabulary: Alpine widgets set the same `data-state` / `aria-*` attributes Radix sets, and component classes style only those | Steps 1 and 3 |
 | 9 | Kit versioning: `quickscale_ui` ships in lockstep with the other QuickScale packages; `ui_contract: vN` is a separate integer bumped only by a breaking kit change, and each release supports exactly one; the managed kit CSS carries a version stamp that `quickscale check` compares with the installed package | Below |
 | 9 | Theme value `showcase_react` is renamed `standard` in step 0; `quickscale plan` shows it as "QuickScale UI" (pages rendered by Django, with islands) next to "Headless" (`headless`, API only). The label names the option that renders pages with the `quickscale_ui` kit; the config value stays short and descriptive | Step 0 |
-| 9 | One release tracked as milestones: M0 spike (step 1), M1 naming (step 0), M2 kit and base (steps 2–5), M3 modules and services (steps 6–10), M4 SPA retirement, islands, dark mode, drift guard (steps 11–14), M5 downstream (step 15); each milestone is green on its own | Section 5, "Migration" |
+| 9 | One release tracked as milestones: M0 spike (step 1), M1 naming (step 0), M2 kit, base and module templates (steps 2–8 and 10; regrouped 2026-11-10 to match the roadmap), M3 module logic into services (step 9), M4 SPA retirement, islands, dark mode, drift guard (steps 11–14), M5 downstream (step 15); each milestone is green on its own | Section 5, "Migration" |
 | 10 | Accessibility target: WCAG 2.2 AA; axe fails CI on `serious` and `critical` findings; the step 1 exit bar is final (P1) | Step 1; [design_system.md](../technical/design_system.md) |
 | 10 | Tailwind scanning covers embedded modules only this release; a third-party module must be embedded to install; revisit when a real pip-installed module exists (P2) | Step 2 |
 | 10 | Island data path: props and island endpoints use plain selector dicts; island endpoints validate input with Django forms and use no serializers; serializers stay in the opt-in API (P3) | Below |
@@ -796,6 +800,13 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 13 | Drift snapshots: Chromium in the pinned Playwright Docker image, 0.1% tolerance (P14) | Below, "Drift snapshots" |
 | 13 | Performance: blocking asset rule and query cap; Web Vitals and TTFB start as warnings (P15) | Below, "Performance budgets" |
 | 13 | Caching: off by default; on needs the project setting and a per-view public marker; `max-age=300`, `stale-while-revalidate=86400` | Section 4, "Caching" |
+| 14 | Naming renames (step 0 packages, labels, folders) block no frontend step; module templates move under current names and the rename moves them in one mechanical pass. Kit versioning checks (`ui_contract`, kit stylesheet stamp) ship in M2 as SA389 | Section 5, "Migration"; [roadmap](../technical/roadmap.md) |
+| 15 | Steps 11–14 get coarse roadmap tickets now (SA390–SA393, M4), queued behind SA385 and filled out at M2 close | [roadmap](../technical/roadmap.md) |
+| 15 | No effort estimate for the release or SPA retirement; finish M2 and look | Section 6 |
+| 15 | Emails stay plain Django templates with inline CSS; no MJML | Section 6, "Not solved" |
+| 15 | Single language stays, but template strings written or moved from M2 on are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddleware` stays off (P17 unchanged) | Section 4, "Cross-cutting rules" |
+| 15 | Pip-installed module CSS: P2 stands; nothing is designed until a real pip module exists | Step 2 |
+| 15 | `headless`: DRF kept, theme switching refused permanently, parked until a real consumer (closes the round 7 ninja question) | [headless-theme.md](headless-theme.md) |
 
 Decisions not described elsewhere:
 
@@ -965,14 +976,12 @@ htmx rulebook in round 12, P11–P15 and cache lifetimes in round 13 (decision l
 
 **Later or elsewhere**
 
-- Effort estimate for the release and for SPA retirement: after the spike (step 1).
-- Emails: whether they need MJML. When to lift the single-language limit.
 - bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
-  partials as a project-level app (belongs in bap-web planning).
+  partials as a project-level app (belongs in bap-web planning; decided when bap-web migrates).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
-  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, 2026-11-10);
-  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 can now get IDs.
+  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, SA388, 2026-11-10; steps 2–3 shipped as SA365 and SA367);
+  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 got IDs SA390–SA393 in round 15 (2026-11-11).
 
 ## 8. Module contract changes
 

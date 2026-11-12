@@ -22,6 +22,7 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
     QS_CORE_PIN,
+    QS_UI_PIN,
 )
 from quickscale_core.utils.file_utils import (
     ensure_directory,
@@ -543,6 +544,13 @@ class ProjectGenerator:
         output_path: Path,
     ) -> None:
         """Generate project structure in specified directory"""
+        # Refuse a selected module without the supported kit contract (SA389).
+        from quickscale_core.generator.ui_contract import (
+            validate_selected_module_ui_contracts,
+        )
+
+        validate_selected_module_ui_contracts(self.selected_modules)
+
         # The managed theme seam declaration, key manifest, and module hooks
         # (SA276, SA320) render from the shipped module tables and manifests
         # the runtime seam owns — the same content ``apply`` and ``update``
@@ -615,6 +623,7 @@ class ProjectGenerator:
             "postgres_patch_version": POSTGRES_PATCH_VERSION,
             "postgres_docker_tag": POSTGRES_DOCKER_TAG,
             "quickscale_core_pin": QS_CORE_PIN,
+            "quickscale_ui_pin": QS_UI_PIN,
             # Contract value the generated operations guide renders (the one
             # authored Stripe API version constant; no hand-copied literal).
             "stripe_api_version": STRIPE_API_VERSION,

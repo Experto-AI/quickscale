@@ -6,6 +6,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, HttpResponseForbidden
 from django.shortcuts import render
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_POST
 
 from quickscale_ui.htmx import (
     fragment_response,
@@ -90,3 +92,20 @@ def login(request: HttpRequest) -> HttpResponse:
 def server_error(request: HttpRequest) -> HttpResponse:
     """Raise an error the global htmx handler owns."""
     raise RuntimeError("test server error")
+
+
+@ensure_csrf_cookie
+def csrf_page(request: HttpRequest) -> HttpResponse:
+    """Render the page that loads the kit CSRF script.
+
+    ``?meta=1`` renders the server-injected masked token; the default page
+    renders no token, so its script run proves the cookie fallback.
+    """
+    context = {"render_meta_token": request.GET.get("meta") == "1"}
+    return render(request, "htmx/csrf_page.html", context)
+
+
+@require_POST
+def csrf_post(request: HttpRequest) -> HttpResponse:
+    """Answer a CSRF-protected POST the kit script enables."""
+    return HttpResponse("csrf-ok")

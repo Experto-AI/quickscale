@@ -168,8 +168,8 @@ class TestReactNoModulesGeneration:
         assert "social_link_tree_view" not in urls_py
         assert "social_embeds_view" not in urls_py
 
-    def test_urls_has_react_shell_and_spa_catch_all(self) -> None:
-        """Generated urls.py includes the managed URLconf and the SPA catch-all."""
+    def test_urls_has_react_shell_without_spa_catch_all(self) -> None:
+        """Generated urls.py includes the managed URLconf and no SPA catch-all."""
         urls_py = (self.output_path / self.PROJECT_NAME / "urls.py").read_text()
         views_py = (self.output_path / self.PROJECT_NAME / "views.py").read_text()
         assert (
@@ -178,8 +178,11 @@ class TestReactNoModulesGeneration:
         )
         assert f'path("", include("{self.PROJECT_NAME}.urls_modules")),' in urls_py
         assert "react_shell_urlpatterns" not in urls_py
-        # SPA catch-all must be unconditional
-        assert 're_path(r".*", react_shell_view)' in urls_py
+        # The declared shell routes live in urls_modules; an undeclared URL
+        # returns Django's real 404 instead of the SPA document.
+        assert 're_path(r".*", react_shell_view)' not in urls_py
+        assert "react_shell_view" not in urls_py
+        assert "Unmatched URLs return Django's real 404" in urls_py
 
     def test_full_project_structure(self) -> None:
         """Basic generated project structure should be intact."""

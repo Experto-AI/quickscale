@@ -46,7 +46,7 @@ from django.urls import (
     re_path,
     reverse,
 )
-from django.views.generic import TemplateView
+from django.views.generic import RedirectView, TemplateView
 
 from quickscale_core.runtime.seam import module_enabled_setting
 
@@ -102,13 +102,24 @@ def _social_urlpatterns() -> list[ManagedURLPattern]:
     The flat route names ``social-link-tree`` and ``social-embeds`` are the
     theme seam's ``modulePaths`` targets for social (rule 31); they are not a
     module mount, which stays the manifest-declared ``_quickscale/social/``
-    transport include.
+    transport include.  The bare paths redirect to their trailing-slash
+    variants, where an installed and enabled module's ``social/`` page mount
+    renders the payload and an absent or switched-off module reaches the
+    inactive fallback.
     """
     return [
+        re_path(
+            r"^social$",
+            RedirectView.as_view(url="/social/", permanent=True),
+        ),
         re_path(
             r"^social/?$",
             TemplateView.as_view(template_name="social/link_tree.html"),
             name="social-link-tree",
+        ),
+        re_path(
+            r"^social/embeds$",
+            RedirectView.as_view(url="/social/embeds/", permanent=True),
         ),
         re_path(
             r"^social/embeds/?$",

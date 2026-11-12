@@ -14,6 +14,7 @@ from types import ModuleType
 from typing import Any
 
 from django.http import HttpRequest, JsonResponse
+from django.test import RequestFactory
 from django.urls import include, path, resolve, reverse
 
 from quickscale_core.manifest.social_manifest import render_social_managed_urls_module
@@ -161,6 +162,46 @@ def test_emitted_wiring_resolves_and_reverses_the_payload_endpoints() -> None:
         assert reverse("quickscale_managed_social:embeds", urlconf=urlconf) == (
             "/_quickscale/social/embeds/"
         )
+    finally:
+        for name in [*installed, views_module_name]:
+            sys.modules.pop(name, None)
+
+
+def test_emitted_wiring_mounts_the_public_pages_before_the_theme_fallback() -> None:
+    """The manifest's page mount wins over the runtime URLconf's fallback routes."""
+    spec = _social_manifest_adapter({}, project_package=_PROJECT_PACKAGE)
+    emitted = render_urls_modules_py({"social": spec})
+    installed = _install_managed_urlconf(_rendered_namespace())
+    views_module_name = f"{_PROJECT_PACKAGE}.views"
+    try:
+        views_module = ModuleType(views_module_name)
+        views_module.react_shell_view = _stub_payload_view("react_shell")  # type: ignore[attr-defined]
+        views_module.orgs_react_shell_view = _stub_payload_view("orgs_shell")  # type: ignore[attr-defined]
+        sys.modules[views_module_name] = views_module
+        wiring: dict[str, Any] = {
+            "__name__": f"{_PROJECT_PACKAGE}.urls_modules",
+            "__package__": _PROJECT_PACKAGE,
+        }
+        exec(emitted, wiring)  # noqa: S102 - executing the generated artifact
+        urlconf = ModuleType("emitted_social_page_urls")
+        urlconf.urlpatterns = wiring["urlpatterns"]  # type: ignore[attr-defined]
+
+        for bare, canonical in (
+            ("/social", "/social/"),
+            ("/social/embeds", "/social/embeds/"),
+        ):
+            redirect = resolve(bare, urlconf=urlconf)
+            response = redirect.func(
+                RequestFactory().get(bare), *redirect.args, **redirect.kwargs
+            )
+            assert response.status_code == 301
+            assert response.url == canonical
+
+        link_tree = resolve("/social/", urlconf=urlconf)
+        embeds = resolve("/social/embeds/", urlconf=urlconf)
+
+        assert link_tree.func.view_class.__name__ == "SocialLinkTreePageView"
+        assert embeds.func.view_class.__name__ == "SocialEmbedsPageView"
     finally:
         for name in [*installed, views_module_name]:
             sys.modules.pop(name, None)

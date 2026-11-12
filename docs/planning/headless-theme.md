@@ -1,8 +1,9 @@
 # Headless theme: API-only generated projects
 
-Status: proposal. Not on the roadmap and not authoritative; no story ID is assigned yet. Written
+Status: proposal, decisions settled 2026-11-11 (below). Not on the roadmap; no story ID until a real consumer needs it. Written
 2026-11-06 on `v90`; aligned 2026-11-07 with [shared-design-system.md](shared-design-system.md),
-which defines the other frontend option, `standard` ("QuickScale UI"). This option's theme value
+which defines the other frontend option, `standard` ("QuickScale UI"); that plan's M2 is now
+in progress on the roadmap, while this one stays unscheduled. This option's theme value
 is `headless`, shown as "Headless" in `quickscale plan` (names: that doc's § 7, round 9). No
 runtime behavior or template has changed.
 
@@ -75,8 +76,8 @@ deployment values, so they come from env vars, not `quickscale.yml`.
 
 ### Generated API skeleton
 
-Shown with DRF, the framework the modules use and the design-system release keeps. Whether
-`headless` moves to django-ninja is open (below).
+Shown with DRF, the framework the modules use and the design-system release keeps. `headless`
+stays on DRF (decided 2026-11-11).
 
 ```python
 # <package>/api_urls.py, mounted at /api/ by the project urls.py
@@ -97,10 +98,10 @@ urlpatterns = [
 # settings/base.py, headless additions (env var names follow naming-conventions.md)
 INSTALLED_APPS += ["corsheaders"]
 MIDDLEWARE.insert(0, "corsheaders.middleware.CorsMiddleware")
-CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
-CORS_ALLOW_CREDENTIALS = env.bool("CORS_ALLOW_CREDENTIALS", default=False)
+CORS_ALLOWED_ORIGINS = env.list("QS_CORS_ALLOWED_ORIGINS", default=[])
+CORS_ALLOW_CREDENTIALS = env.bool("QS_CORS_ALLOW_CREDENTIALS", default=False)
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
-SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
+SESSION_COOKIE_DOMAIN = env("QS_SESSION_COOKIE_DOMAIN", default=None)
 ```
 
 ## Generator changes
@@ -157,16 +158,11 @@ SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default=None)
    [shared-design-system.md](shared-design-system.md)).
 4. Possibly an `astro` theme that reuses `has_frontend` and the OpenAPI client.
 
-## Open decisions
+## Decisions (2026-11-11)
 
-- **API framework:** stay on DRF (the default: what the modules use, and what the design-system
-  release keeps) or move to django-ninja (lighter, typed, built-in OpenAPI docs). One framework
-  serves both `headless` and the opt-in API on `standard`, so a move to ninja migrates every
-  module. The design-system release enforces the thin-adapter rule (validate, call a service,
-  serialize), which keeps that move mechanical
-  ([shared-design-system.md](shared-design-system.md) § 4, "API layer"). Move only if the headless work
-  shows a concrete gain.
-- **Theme switching on existing projects:** refused in the MVP (Generator changes, item 5);
-  whether to support it later.
-- **Roadmap:** whether to schedule this, and under which story ID. Parked in the roadmap's
-  out-of-scope table behind a headless decision batch (with the API framework and theme switching).
+- **API framework:** stay on DRF with drf-spectacular. django-ninja is not adopted; one framework
+  serves both options and a move would migrate every module for no user-visible gain.
+- **Theme switching on existing projects:** refused permanently, with a clear message (Generator
+  changes, item 5). A wrong choice means generating a new project and moving code by hand.
+- **Roadmap:** parked. No story ID until a real project (bap-web, experto-ai-web, the PDF tools
+  server tier) needs an API-only backend.
