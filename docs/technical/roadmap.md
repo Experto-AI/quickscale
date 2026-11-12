@@ -108,9 +108,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
 Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► SA381 (d) ─► SA383 (c) ──────────────────────┘
-Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
-Next ready work: SA379 (a) (Track 3) in progress; SA377 (b) (Track 1), SA381 (d) (Track 2) and
-SA383 (c) (Track 2) now unblocked.
+Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
+Next ready work: SA384 (e) (Track 3); SA377 (b) (Track 1), SA381 (d) and SA383 (c) (Track 2) now
+unblocked; SA382 (c) (Track 3) waits on SA377 (c).
 base.html order: SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
@@ -127,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | ✓SA379 (b) → SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA381 (d), SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
 | 2 | SA381 (d) → SA383 (c) | SA381 (d) ← SA379 (b); SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA381 (d) and SA383 (c) add their public URLs and browser checks |
-| 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA377 (c); SA384 (e) ← SA379 (b) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
+| 3 | ✓SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA377 (c); SA384 (e) ← SA379 (b) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
 
 **Track states.**
 
@@ -135,7 +135,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA377 (b) | yes | yes | — | after review, serialized queue | — |
 | 2 | SA381 (d), then SA383 (c) | yes | yes | — | after review, serialized queue | — |
-| 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
+| 3 | SA384 (e) | yes | yes | error pages; SA382 (c) after SA377 (c) | after review, serialized queue | — |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (b)–(c) and SA378 (b) edit `base.html` next
 (the last three also generated settings), so they serialize in that order. SA379 (b) landed and
@@ -218,7 +218,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   fresh generated project. **Dependencies:** (b) SA377. **Sizing:** settled rule text, one owner. why → design system step 4
 
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b) Track 1.**
-  **Scope:** (a) library only, no generated file: global htmx error handler, JS-error and
+  **Scope:** (a) ✓ library only, no generated file: global htmx error handler, JS-error and
   CSP-violation reporting (`report-to`) with its report view, island mount-failure state,
   `data-qs-ready`, tested under `quickscale_ui/tests/settings.py`. (b) ✓ the generated Playwright
   harness and three checks on the current shell: JS-off public URL list (modules already moved), JS-on

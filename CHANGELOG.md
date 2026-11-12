@@ -335,6 +335,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     login redirects, no-swap 403 permission messages, 422 invalid forms and parent-page
     redirects for fragment URLs; a kit script sets htmx's `responseHandling` table and
     `quickscale_ui.testing.htmx_request` sends the browser's headers from tests.
+  - **The UI kit detects JavaScript failures.** `quickscale_ui` ships a failure-detection script
+    that reports uncaught errors, unhandled rejections, CSP violations and htmx failures to the
+    new `csp_report` endpoint, shows a visible failure alert, gives islands a mount-failure state
+    and marks the document `data-qs-ready` after initialization; the endpoint accepts the kit's
+    JSON, legacy CSP and Reporting API payloads and logs them for the project's error tracker.
   - **The CLI reports overlapping module URL prefixes.** `quickscale check` reads a project's
     embedded module manifests and fails when a module adds an include target under another
     module's prefix, or one module's mount sits inside another's, before `apply` writes the
