@@ -825,6 +825,9 @@ class TestReactThemeTestingSetup:
         ):
             assert f"path: '{module_path}'" in public_pages
             assert f"module: '{module_name}'" in public_pages
+        # The blog index lists both states a migrated project can serve, so a
+        # data-free database exercises its empty state (SA381 d).
+        assert "content: ['Blog posts', 'No blog posts available.']" in public_pages
         assert "BROWSER_PATHS = ['/', ...PUBLIC_PAGES.map" in public_pages
 
         spec = (e2e_path / "public-pages.spec.ts").read_text()

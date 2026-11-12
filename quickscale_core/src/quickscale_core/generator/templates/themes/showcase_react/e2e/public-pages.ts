@@ -49,9 +49,12 @@ export const PUBLIC_PAGES: readonly PublicPage[] = [
     content: ['Choose a billing plan'],
   },
   {
+    // The blog index is the blog's only public page a data-free database
+    // serves; post, category and tag pages need published content and are
+    // proven server-side by the blog module's own JS-off suite.
     path: '/blog/',
     module: 'blog',
-    content: ['Blog posts'],
+    content: ['Blog posts', 'No blog posts available.'],
   },
   {
     path: '/listings/',

@@ -211,6 +211,7 @@ RETAINED_CLOSED_TICKETS = {
     "SA375",
     "SA376",
     "SA380",
+    "SA381",
     "SA386",
     "SA387",
     "SA388",

@@ -1188,3 +1188,10 @@ steps:
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts: the starter suite filters the listed public pages by the runtime `window.__QUICKSCALE__.modules` seam flags, checks with JavaScript disabled that each installed-and-enabled module page returns 200 and renders one of its supported content states, requires every main-region link the JavaScript-enabled page renders to be present in the server HTML, fails on any uncaught exception or console error with JavaScript enabled, and requires every script and stylesheet URL on those pages to return 200. Test-only: no project runtime behavior changes."
       - "Compare and manually adopt the current .github/workflows/ci.yml e2e job: it runs those checks against a PostgreSQL service database, a built frontend and the Chromium Playwright browser, with Django and Vite started in the background; a project without the frontend removes the job."
       - "The generated playwright.config.ts keeps its HTML report and failure traces under `frontend/node_modules/.cache/`, so a local run never leaves the project working tree dirty and `quickscale apply` can embed modules afterwards."
+
+  - id: sa381d-blog-public-page-state
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the blog index's data-free empty state in the browser checks"
+    adoption_steps:
+      - "Compare and optionally copy the current frontend/e2e/public-pages.ts: the blog index entry lists both states a migrated project can serve, its 'Blog posts' heading and its data-free empty state 'No blog posts available.', so the JavaScript-off check recognizes the empty blog a fresh database renders. Blog post, category and tag pages need published content and stay proven by the blog module's own server-side suite. Test-only: no project runtime behavior changes."
