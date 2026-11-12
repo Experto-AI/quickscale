@@ -107,10 +107,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA376 ─► ✓SA377 (a) ─► SA379 (b) ─► SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
-Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► ✓SA384 (d) ─► ✓SA380 (e) ─► SA381 (c) ─► SA383 (b) ─────────────┘
+Track 2: ✓SA380 (e) ─► SA381 (c) ─► SA383 (b) ─► SA381 (d) ─► SA383 (c) ──────────────────────────────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
-Next ready work: SA379 (a) (Track 3, in progress); SA379 (b) and SA377 (b) (Track 1).
-base.html order: ✓SA380 (e) ─► SA377 (b) ─► (c) ─► SA378 (b)
+Next ready work: SA379 (a) (Track 3), SA379 (b) (Track 1) in progress; SA377 (b) (Track 1);
+SA381 (c), SA383 (b) (Track 2).
+base.html order: SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
 
@@ -124,8 +125,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA379 (b) → SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA377 (b) ← SA380 (e); SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA381 (c), SA382 (c), SA383 (b), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | SA381 (c) → SA383 (b) | SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b) | — | `qs_ui` templatetags with Track 1; `base.html.j2` head edits follow SA380 (e) |
+| 1 | SA379 (b) → SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA381 (d), SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
+| 2 | SA381 (c) → SA383 (b) → SA381 (d) → SA383 (c) | SA381 (d) ← SA379 (b); SA383 (c) ← SA379 (b) | — | (c)/(b) write only blog/auth module tests (and templates a test proves broken); `e2e/public-pages.ts` is Track 1's until SA379 (b) merges, so URL-list edits ride SA381 (d)/SA383 (c) |
 | 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA377 (c); SA384 (e) ← SA379 (b) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
 
 **Track states.**
@@ -133,7 +134,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA379 (b), then SA377 (b) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA381 (c) | no | — | — | after review, serialized queue | SA379 (b) |
+| 2 | SA381 (c), then SA383 (b) | yes | yes | — | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (b)–(c) and SA378 (b) edit `base.html` next
@@ -142,7 +143,7 @@ them: it ships the browser-check harness on the current shell, so module browser
 SA379 (c) adds the CSP and htmx checks on what they emit. Slices with
 browser checks, error pages or generated templates wait on SA379 (b); SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
-(SA379 (a), SA377 (b) and SA378 (b) before SA379 (c); SA382 (c) after SA377 (c); SA381 (c), SA383 (b), SA384 (e) after SA379 (b)) live in the task bodies and
+(SA379 (a), SA377 (b) and SA378 (b) before SA379 (c); SA382 (c) after SA377 (c); SA381 (d), SA383 (c), SA384 (e) after SA379 (b)) live in the task bodies and
 the track board. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -242,10 +243,14 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 (design-system § 7, round 15).
 
 - [ ] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
-  **Scope:** step 6. (a) ✓ templates on partials. (b) ✓ htmx fragments. (c) browser checks; add the public URLs to the SA379 JS-off list.
-  **Files:** `quickscale_modules/blog/src/quickscale_modules_blog/`
-  templates, static; tests. **Acceptance:** (c) JS-off pages complete; blog integration suite.
-  **Dependencies:** (c) SA379 (b), SA380 (e).
+  **Scope:** step 6. (a) ✓ templates on partials. (b) ✓ htmx fragments. (c) server-side JS-off
+  proof: every public blog URL returns the full page with its content, pagination and filters as
+  plain links/GET forms, and no content only an htmx request returns. (d) add the public URLs to the
+  SA379 JS-off list and run the browser checks.
+  **Files:** (c) `quickscale_modules/blog/tests/`, templates only if a test proves one broken. (d)
+  theme `e2e/public-pages.ts`. **Acceptance:** (c) blog integration suite with a rejecting control
+  (an htmx-only fragment fails the check); (d) JS-off browser pages complete.
+  **Dependencies:** (c) none; (d) SA379 (b), after (c).
   **Sizing:** one module, set pattern.
   why → design system step 6
 
@@ -254,19 +259,23 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Files:** `quickscale_modules/listings/src/` templates, static; tests.
   **Acceptance:** listings integration; (c) Back after a pushed URL
   returns the full page; gallery passes axe and keyboard.
-  **Dependencies:** (c) SA379 (b), SA380 (e), SA377 (c). **Sizing:** history and gallery behavior need discovery. why → design system step 7
+  **Dependencies:** (c) SA379 (b), SA377 (c). **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [ ] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
-  **Scope:** step 8. (a) ✓ allauth templates on partials. (b) login, signup, reset, verify and MFA browser flows JS-off and JS-on on a generated
-  project. **Files:** `quickscale_modules/auth/src/quickscale_modules_auth/templates/`, static; tests.
-  **Acceptance:** (b) flows pass JS-off and JS-on. **Dependencies:** (b) SA379 (b), SA376 (b). **Sizing:** many allauth templates, one pattern; flows need browser checks.
+  **Scope:** step 8. (a) ✓ allauth templates on partials. (b) server-side flow tests: login, signup,
+  reset, verify and MFA complete by plain form POST and redirect on the kit templates (extend
+  existing `test_views.py`/`test_templates.py`; cover only gaps). (c) the same flows in the browser,
+  JS-off and JS-on, on a generated project. **Files:** (b) `quickscale_modules/auth/tests/`,
+  templates only if a test proves one broken. (c) theme `e2e/`. **Acceptance:** (b) each flow passes
+  with a rejecting control (bad token/code refused); (c) flows pass JS-off and JS-on.
+  **Dependencies:** (b) none; (c) SA379 (b), after (b). **Sizing:** many allauth templates, one pattern; flows need browser checks.
   why → design system step 8
 
 - [ ] **SA384 — Move the remaining module templates. Tier 2-full; Track 3.**
   **Scope:** step 10. (a) ✓ billing. (b) ✓ CRM. (c) ✓ forms. (d) ✓ Track 2: social link tree and embeds on kit partials instead of a React surface; their public URLs join the SA379 JS-off list (browser checks ride SA379 (b)). (e) error pages.
   **Files:** per slice, the module's templates/static/tests; (d) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/social/`.
   **Acceptance:** each module's integration suite; no module CSS left; error pages render with the
-  kit. **Dependencies:** (d) none; it keeps the current `base.html` blocks and moves with the SA376 (b) adoption step. (e) SA379 (b), SA380 (e). **Sizing:** one slice per module.
+  kit. **Dependencies:** (d) none; it keeps the current `base.html` blocks and moves with the SA376 (b) adoption step. (e) SA379 (b). **Sizing:** one slice per module.
   why → design system step 10
 
 - [ ] **SA385 — Verify and document milestone M2. Tier 2-full; Track 1.**
