@@ -69,31 +69,38 @@ USE_X_FORWARDED_FOR = config("USE_X_FORWARDED_FOR", default=False, cast=bool)
 TRUSTED_PROXY_COUNT = config("TRUSTED_PROXY_COUNT", default=0, cast=int)
 
 
-# ── Content Security Policy (report-only) ────────────────────────────
+# ── Content Security Policy (enforcing) ──────────────────────────────
 #
-# The generated shell sends the design system's policy as
-# ``Content-Security-Policy-Report-Only`` until the emitted pages, the SPA
-# shell and the admin report no violations; a later slice switches the header
-# to enforcing. ``script-src`` allows only same-origin scripts plus the SHA-256
-# hash of the shell's dark-mode bootstrap, the one inline executable script the
-# policy permits. The SPA runtime seam travels in a non-executable
+# The generated shell sends the design system's policy as the enforcing
+# ``Content-Security-Policy`` header. Development keeps the same policy
+# report-only in ``local.py`` because the Vite dev server's hot-reload preamble
+# is an inline script; production (this file) enforces it. ``script-src``
+# allows only same-origin scripts plus the SHA-256 hash of the shell's
+# dark-mode bootstrap, the one inline executable script the policy permits. The
+# SPA runtime seam travels in a non-executable
 # ``<script type="application/json" id="quickscale-config">`` data block, which
 # ``script-src`` does not govern. ``style-src`` keeps ``'unsafe-inline'`` for
 # Radix's injected styles and the error pages; templates write no ``style=""``
-# attributes. Add analytics, CDN or payment origins here when a project uses
+# attributes. ``frame-src`` allows the shipped social gallery's YouTube and
+# TikTok embeds. Add analytics, CDN or payment origins here when a project uses
 # them.
-SECURE_CSP_REPORT_ONLY = {
+SECURE_CSP = {
     "default-src": [CSP.SELF],
     "script-src": [CSP.SELF, "'sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4='"],
     "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
     "img-src": [CSP.SELF, "data:"],
     "font-src": [CSP.SELF],
     "connect-src": [CSP.SELF],
+    "frame-src": [CSP.SELF, "https://www.youtube.com", "https://www.tiktok.com"],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.SELF],
     "form-action": [CSP.SELF],
     "frame-ancestors": [CSP.NONE],
 }
+
+# ``local.py`` keeps this policy report-only under DEBUG. The alias lets the
+# development settings capture it before clearing ``SECURE_CSP``.
+CSP_POLICY = SECURE_CSP
 
 
 # ── Structured logging and correlation ID support ────────────────────

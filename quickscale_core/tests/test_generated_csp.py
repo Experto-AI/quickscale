@@ -1,10 +1,12 @@
-"""Contract tests for the generated project's report-only Content Security Policy.
+"""Contract tests for the generated project's enforcing Content Security Policy.
 
 The generated settings install Django's CSP middleware and send the design
-system's policy as ``Content-Security-Policy-Report-Only``.  The only inline
-executable script on a generated page is the shell's dark-mode bootstrap, and
-its SHA-256 digest is the one hash ``script-src`` allows.  The SPA runtime seam
-travels in a non-executable JSON data block instead of an inline assignment.
+system's policy as the enforcing ``Content-Security-Policy`` header; local
+development keeps the same policy report-only for the Vite dev server's inline
+preamble.  The only inline executable script on a generated page is the shell's
+dark-mode bootstrap, and its SHA-256 digest is the one hash ``script-src``
+allows.  The SPA runtime seam travels in a non-executable JSON data block
+instead of an inline assignment.
 """
 
 from __future__ import annotations
@@ -45,9 +47,13 @@ def _settings_source(project: Path) -> str:
     return (project / "csp_project" / "settings" / "base.py").read_text()
 
 
-def _report_only_policy(settings_source: str) -> dict[str, list[str]]:
-    """Evaluate the generated ``SECURE_CSP_REPORT_ONLY`` dict literal."""
-    marker = "SECURE_CSP_REPORT_ONLY = {"
+def _local_settings_source(project: Path) -> str:
+    return (project / "csp_project" / "settings" / "local.py").read_text()
+
+
+def _enforcing_policy(settings_source: str) -> dict[str, list[str]]:
+    """Evaluate the generated ``SECURE_CSP`` dict literal."""
+    marker = "SECURE_CSP = {"
     assert marker in settings_source
     body = settings_source.split(marker, 1)[1].split("\n}\n", 1)[0]
     expression = ast.parse("{" + body + "\n}", mode="eval")
@@ -57,18 +63,22 @@ def _report_only_policy(settings_source: str) -> dict[str, list[str]]:
     )
 
 
-def test_generated_settings_install_the_report_only_policy(
-    generated_project: Path,
-) -> None:
-    """The middleware is registered and the policy is report-only, not enforcing."""
+def test_generated_settings_enforce_the_policy(generated_project: Path) -> None:
+    """The middleware is registered and the base policy is enforcing."""
     settings_source = _settings_source(generated_project)
 
     assert '"django.middleware.csp.ContentSecurityPolicyMiddleware",' in settings_source
-    assert "SECURE_CSP = {" not in settings_source
+    assert "SECURE_CSP_REPORT_ONLY" not in settings_source
+    assert "CSP_POLICY = SECURE_CSP" in settings_source
 
-    policy = _report_only_policy(settings_source)
+    policy = _enforcing_policy(settings_source)
     assert policy["default-src"] == [CSP.SELF]
     assert policy["style-src"] == [CSP.SELF, CSP.UNSAFE_INLINE]
+    assert policy["frame-src"] == [
+        CSP.SELF,
+        "https://www.youtube.com",
+        "https://www.tiktok.com",
+    ]
     assert policy["object-src"] == [CSP.NONE]
     assert policy["base-uri"] == [CSP.SELF]
     assert policy["frame-ancestors"] == [CSP.NONE]
@@ -78,12 +88,60 @@ def test_generated_settings_install_the_report_only_policy(
     assert "style-src 'self' 'unsafe-inline'" in rendered
 
 
+def test_local_development_keeps_the_policy_report_only(
+    generated_project: Path,
+) -> None:
+    """DEBUG downgrades the same policy to Report-Only for the Vite preamble."""
+    local_source = _local_settings_source(generated_project)
+
+    assert "DEBUG = True" in local_source
+    assert "SECURE_CSP_REPORT_ONLY = CSP_POLICY" in local_source
+    assert "SECURE_CSP = {}" in local_source
+
+
+def test_social_gallery_frames_are_allowed(generated_project: Path) -> None:
+    """The shipped social gallery's provider frames survive enforcement."""
+    policy = _enforcing_policy(_settings_source(generated_project))
+    frame_src = policy["frame-src"]
+
+    assert "https://www.youtube.com" in frame_src
+    assert "https://www.tiktok.com" in frame_src
+
+    embeds = (generated_project / "templates" / "social" / "embeds.html").read_text()
+    assert 'src="{{ embed.embed_url }}"' in embeds
+
+
+def test_an_injected_inline_script_has_no_allowed_hash(
+    generated_project: Path,
+) -> None:
+    """The enforcing policy blocks every inline script but the bootstrap."""
+    policy = _enforcing_policy(_settings_source(generated_project))
+    script_src = policy["script-src"]
+
+    assert script_src[0] == CSP.SELF
+    assert len(script_src) == 2, "script-src must name only 'self' and one hash"
+    assert not any("'unsafe-inline'" in source for source in script_src)
+    assert not any("'unsafe-eval'" in source for source in script_src)
+    assert not any(source.startswith("'nonce-") for source in script_src)
+
+    injected_body = "window.__injected = true"
+    injected_digest = base64.b64encode(
+        hashlib.sha256(injected_body.encode("utf-8")).digest()
+    ).decode()
+    assert f"'sha256-{injected_digest}'" not in script_src
+
+    rendered = build_policy(policy)
+    script_directive = rendered.split("script-src ", 1)[1].split(";", 1)[0]
+    assert "'unsafe-inline'" not in script_directive
+    assert "'unsafe-eval'" not in script_directive
+
+
 def test_base_shell_allows_its_only_inline_script_by_hash(
     generated_project: Path,
 ) -> None:
     """The dark-mode bootstrap is the one inline script and its digest is allowed."""
     base_html = (generated_project / "templates" / "base.html").read_text()
-    policy = _report_only_policy(_settings_source(generated_project))
+    policy = _enforcing_policy(_settings_source(generated_project))
 
     inline = [
         match
@@ -246,6 +304,26 @@ def _sa377b_step():
     )
 
 
+def _sa377c_step():
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa377c-strict-csp-enforcing"
+    )
+
+
+def _sa377c1_step():
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa377c1-strict-csp-enforcing-alias"
+    )
+
+
 def test_contract_step_witnesses_the_spa_transport(
     generated_project: Path, tmp_path: Path
 ) -> None:
@@ -297,3 +375,66 @@ def test_contract_step_rejects_the_pre_change_shell(tmp_path: Path) -> None:
     failures = failed_content_checks((_sa377b_step(),), project, package="csp_project")
 
     assert [failure.path for failure in failures] == ["templates/index.html"]
+
+
+def test_enforcing_step_requires_the_enforcing_policy_and_dev_downgrade(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A project that keeps report-only base settings cannot record enforcement."""
+    from quickscale_core.contracts.adoption_checks import failed_content_checks
+
+    step = _sa377c_step()
+    project = tmp_path / "enforcing_project"
+    shutil.copytree(generated_project, project)
+    base_path = project / "csp_project" / "settings" / "base.py"
+    local_path = project / "csp_project" / "settings" / "local.py"
+
+    assert failed_content_checks((step,), project, package="csp_project") == ()
+
+    base_path.write_text(
+        base_path.read_text().replace("SECURE_CSP = {", "SECURE_CSP_REPORT_ONLY = {", 1)
+    )
+    local_path.write_text(
+        local_path.read_text().replace(
+            "SECURE_CSP_REPORT_ONLY = CSP_POLICY  # noqa: F405\n", ""
+        )
+    )
+
+    failures = failed_content_checks((step,), project, package="csp_project")
+
+    assert [(failure.path, failure.reason) for failure in failures] == [
+        ("csp_project/settings/base.py", "target does not contain the declared text"),
+        (
+            "csp_project/settings/local.py",
+            "target does not contain the declared text",
+        ),
+    ]
+
+
+def test_alias_step_requires_the_captured_policy(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A project that reassigns SECURE_CSP without the alias cannot record."""
+    from quickscale_core.contracts.adoption_checks import failed_content_checks
+
+    step = _sa377c1_step()
+    project = tmp_path / "alias_project"
+    shutil.copytree(generated_project, project)
+    base_path = project / "csp_project" / "settings" / "base.py"
+    local_path = project / "csp_project" / "settings" / "local.py"
+
+    assert failed_content_checks((step,), project, package="csp_project") == ()
+
+    base_path.write_text(base_path.read_text().replace("CSP_POLICY = SECURE_CSP\n", ""))
+    local_path.write_text(
+        local_path.read_text().replace(
+            "SECURE_CSP_REPORT_ONLY = CSP_POLICY", "SECURE_CSP_REPORT_ONLY = SECURE_CSP"
+        )
+    )
+
+    failures = failed_content_checks((step,), project, package="csp_project")
+
+    assert [failure.path for failure in failures] == [
+        "csp_project/settings/base.py",
+        "csp_project/settings/local.py",
+    ]

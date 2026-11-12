@@ -78,7 +78,8 @@
       "sa376b": "Regenerated 2026-11-11 \u2014 the generated templates/base.html renders through the QuickScale UI kit's qs_ui header, main, messages and footer tags with a project-owned nav, no inline <style> block and no module navigation slot; testproject/settings/base.py sets FORM_RENDERER to the kit's QuickScaleFormRenderer; and the public social pages' no-JavaScript notice renders the kit alert instead of the retired shell classes (SA376 slice b). 4 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, templates/social/link_tree.html, and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
       "sa384d": "Regenerated 2026-11-11 \u2014 the public /social and /social/embeds pages render the social module's curated payload server-side on the qs_ui kit instead of mounting a React surface: templates/social/link_tree.html and templates/social/embeds.html now carry the payload loops and the inactive installed-and-enabled fallback, and no longer write window.__QUICKSCALE__.publicPage or load frontend/assets/index.js. 2 fixture hashes updated per variant: templates/social/link_tree.html and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
       "sa380e": "Regenerated 2026-11-12 \u2014 the generated templates/base.html renders the page's `seo` context object through `{% qs_head %}` when a view supplies one and keeps the block-title fallback otherwise (SA380 slice e). 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa377b": "Regenerated 2026-11-12 \u2014 SA377 (b) sends the design system's Content Security Policy report-only, removes the SPA shell's inline runtime-config script, and loads the kit CSRF script. templates/index.html now renders the seam through the new seam_config_json tag as a non-executable JSON data block, frontend/src/lib/quickScaleConfig.ts hydrates window.__QUICKSCALE__ from it before validation, templates/base.html loads quickscale_ui/js/qs-csrf.js, and <package>/settings/base.py registers Django's CSP middleware with SECURE_CSP_REPORT_ONLY. Re-hashed paths: frontend/src/main.tsx, templates/base.html, templates/index.html, testproject/settings/base.py. New paths: frontend/src/lib/quickScaleConfig.ts, frontend/src/test/quickScaleConfig.test.ts. All unrelated paths, hashes, and modes remain authoritative."
+      "sa377b": "Regenerated 2026-11-12 \u2014 SA377 (b) sends the design system's Content Security Policy report-only, removes the SPA shell's inline runtime-config script, and loads the kit CSRF script. templates/index.html now renders the seam through the new seam_config_json tag as a non-executable JSON data block, frontend/src/lib/quickScaleConfig.ts hydrates window.__QUICKSCALE__ from it before validation, templates/base.html loads quickscale_ui/js/qs-csrf.js, and <package>/settings/base.py registers Django's CSP middleware with SECURE_CSP_REPORT_ONLY. Re-hashed paths: frontend/src/main.tsx, templates/base.html, templates/index.html, testproject/settings/base.py. New paths: frontend/src/lib/quickScaleConfig.ts, frontend/src/test/quickScaleConfig.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa377c": "Regenerated 2026-11-12 \u2014 SA377 (c) enforces the generated project's Content Security Policy: <package>/settings/base.py defines SECURE_CSP with a bounded frame-src for the social gallery's YouTube and TikTok embeds, and <package>/settings/local.py keeps the same policy report-only under DEBUG for the Vite dev server's inline hot-reload preamble. 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/local.py. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -682,11 +683,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "b99499f77ec1ec5ce2443c9960eda2e53ab5ab12555c45151b6377a5d7990131"
+      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "0e14fe167e6f2abdaa82ffd8f02be9d2795fbff57a606e01173dc709fc68b646"
+      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1280,11 +1281,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "b99499f77ec1ec5ce2443c9960eda2e53ab5ab12555c45151b6377a5d7990131"
+      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "0e14fe167e6f2abdaa82ffd8f02be9d2795fbff57a606e01173dc709fc68b646"
+      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1878,11 +1879,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "b99499f77ec1ec5ce2443c9960eda2e53ab5ab12555c45151b6377a5d7990131"
+      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "0e14fe167e6f2abdaa82ffd8f02be9d2795fbff57a606e01173dc709fc68b646"
+      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
     },
     "testproject/settings/modules.py": {
       "mode": "644",

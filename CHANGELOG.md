@@ -56,11 +56,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     script fills htmx's `X-CSRFToken` header from the page's meta token or CSRF cookie without
     the page rendering a token, and generated projects declare `@alpinejs/csp` for the kit's
     `Alpine.data()` widgets.
-  - **Generated projects send a report-only Content Security Policy.** A fresh `showcase_react`
-    project installs Django's CSP middleware with a report-only policy (`script-src 'self'` plus
-    the dark-mode bootstrap's hash and `style-src 'self' 'unsafe-inline'`), loads the kit's
-    `qs-csrf.js`, and carries the SPA runtime seam in a non-executable JSON data block hydrated
-    by `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
+  - **Generated projects send an enforcing Content Security Policy.** A fresh `showcase_react`
+    project installs Django's CSP middleware with an enforcing policy (`script-src 'self'` plus
+    the dark-mode bootstrap's hash, `style-src 'self' 'unsafe-inline'`, and a bounded `frame-src`
+    for the social gallery's YouTube and TikTok embeds) and keeps the same policy report-only
+    under `DEBUG` for the Vite dev server; it loads the kit's `qs-csrf.js`
+    and carries the SPA runtime seam in a non-executable JSON data block hydrated by
+    `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
     projects adopt it as a manual contract step.
   - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
     project ships Playwright checks that fail when a server-rendered public page's content or links
