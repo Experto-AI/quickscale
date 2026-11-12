@@ -115,9 +115,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► ✓SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
 Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► ✓SA381 (d) ─► ✓SA383 (c) ──────────────────────┘
-Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► ✓SA384 (e) ─► SA382 (c1) ─► SA382 (c2) ─────────────────────┘
+Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► ✓SA384 (e) ─► ✓SA382 (c1) ─► SA382 (c2) ────────────────────┘
 Track 2 (M4 early slices): SA393 (a) ─► SA391 (a) ─► SA393 (b)
-Next ready work: SA377 (c) (Track 1); SA393 (a), SA391 (a) (Track 2) and SA382 (c1) (Track 3); SA382 (c2) (Track 3) waits on SA377 (c).
+Next ready work: SA377 (c) (Track 1); SA393 (a), SA391 (a) (Track 2); SA382 (c2) (Track 3) waits on SA377 (c) and SA379 (c).
 base.html order: ✓SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393 (c); Track 3 SA391 (b) ──┘
 M5 (after SA393): Track 1 SA394 ─► SA395 ─► SA396 ─► SA397
@@ -135,7 +135,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382 | SA382 (c2) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
 | 2 | SA393 (a) → SA391 (a) → SA393 (b) | SA393 (b) ← SA382 (c1) | SA391 (b), SA393 (c) | Kit-only and manifest-only: `quickscale_ui/tests/` snapshots, `quickscale_ui` island tag, manifest schema/loader, `scripts/module_conventions/`; writes no `base.html`, generated settings, SPA, Vite config or module template |
-| 3 | ✓SA379 (a) → ✓SA384 (e) → SA382 (c1) → SA382 (c2) | SA382 (c2) ← SA377 (c), SA379 (c) | SA385, SA393 (b) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; SA382 (c1) writes only `listing_detail.html`, `tests/test_templates.py` and `tests/test_views.py`; SA382 (c2) shares `e2e/public-pages.ts`/`public-pages.spec.ts` with SA379 (c), which runs first; the error pages landed on the SA380 (e) head |
+| 3 | ✓SA379 (a) → ✓SA384 (e) → ✓SA382 (c1) → SA382 (c2) | SA382 (c2) ← SA377 (c), SA379 (c) | SA385, SA393 (b) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; SA382 (c1) writes only `listing_detail.html`, `tests/test_templates.py` and `tests/test_views.py`; SA382 (c2) shares `e2e/public-pages.ts`/`public-pages.spec.ts` with SA379 (c), which runs first; the error pages landed on the SA380 (e) head |
 
 **Track states.**
 
@@ -143,14 +143,14 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA377 (c) | yes | yes | — | after review, serialized queue | — |
 | 2 | SA393 (a) | yes | yes | — | after review, serialized queue | — |
-| 3 | SA382 (c1) | yes | — | — | after review, serialized queue | — |
+| 3 | SA382 (c2) | no | — | — | after review, serialized queue | SA377 (c), SA379 (c) |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (c) and SA378 (b) edit `base.html` next
 (both also edit generated settings), so they serialize in that order. SA379 (b) landed and
 ships the browser-check harness on the current shell, so module browser slices can start; SA379 (c)
 adds the CSP and htmx checks on what they emit. SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
-(SA378 (b) before SA379 (c); SA382 (c2) after SA377 (c); SA382 (c1) independent) live in the task
+(SA378 (b) before SA379 (c); SA382 (c2) after SA377 (c) and SA379 (c)) live in the task
 bodies and the track board. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -255,7 +255,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 - [x] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
 
 - [ ] **SA382 — Move listings onto kit partials. Tier 2-full; Track 3.**
-  **Scope:** step 7. (a) ✓ templates on partials. (b) ✓ htmx filter fragments. (c1) gallery: the
+  **Scope:** step 7. (a) ✓ templates on partials. (b) ✓ htmx filter fragments. (c1) ✓ gallery: the
   featured image opens in the kit's native-`<dialog>` lightbox with Alpine state, with template
   tests. (c2) browser checks, public URLs in the SA379 list.
   **Files:** (c1) `quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_detail.html`;
