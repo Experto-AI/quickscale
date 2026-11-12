@@ -105,3 +105,23 @@ class TestChildTemplates:
         content = (CHILD_DIR / "listing_detail.html").read_text()
         assert "{% qs_card %}" in content
         assert "{% qs_card_content %}" in content
+
+    def test_detail_renders_the_featured_image_through_the_kit_dialog(self):
+        """The featured image opens in the kit's native-<dialog> lightbox."""
+        content = (CHILD_DIR / "listing_detail.html").read_text()
+        assert "{% load i18n %}" in content
+        start = content.index("{% if listing.featured_image %}")
+        featured_image_block = content[start : content.index("{% endif %}", start)]
+        for tag in (
+            '{% translate "View featured image" as',
+            "{% qs_dialog trigger=",
+            "{% qs_dialog_body %}",
+            "{% endqs_dialog_body %}",
+            "{% endqs_dialog %}",
+        ):
+            assert tag in featured_image_block, tag
+        # The title is a template variable, not a quoted literal, and the
+        # module composes the kit tag instead of writing <dialog> itself.
+        assert "title=listing.title" in featured_image_block
+        assert 'title="{{' not in featured_image_block
+        assert "<dialog" not in content

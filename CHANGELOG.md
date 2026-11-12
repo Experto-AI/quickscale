@@ -77,7 +77,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Listings pages render on the kit.** The listings index and detail pages use the `qs_ui`
     partials and kit classes instead of a module stylesheet, so
     `quickscale_listings/css/listings.css` is no longer shipped; the filter form stays a plain
-    GET form and htmx swaps the results fragment from the same URL with `hx-push-url`.
+    GET form and htmx swaps the results fragment from the same URL with `hx-push-url`, and the
+    detail page renders its featured image through the kit's native `<dialog>` lightbox.
   - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
     `qs_ui` partials and kit classes instead of a module stylesheet, so
     `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling
