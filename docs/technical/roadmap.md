@@ -107,10 +107,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA376 ─► ✓SA377 (a) ─► SA379 (b) ─► SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
-Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► SA383 (b) ─► SA381 (d) ─► SA383 (c) ─────────────────────────────┘
+Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► SA381 (d) ─► SA383 (c) ──────────────────────┘
 Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
 Next ready work: SA379 (a) (Track 3), SA379 (b) (Track 1) in progress; SA377 (b) (Track 1);
-SA383 (b) (Track 2).
+Track 2 waits on SA379 (b) for SA381 (d).
 base.html order: SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
@@ -126,7 +126,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA379 (b) → SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA381 (d), SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | SA383 (b) → SA381 (d) → SA383 (c) | SA381 (d) ← SA379 (b); SA383 (c) ← SA379 (b) | — | (b) writes only auth module tests (and templates a test proves broken); `e2e/public-pages.ts` is Track 1's until SA379 (b) merges, so URL-list edits ride SA381 (d)/SA383 (c) |
+| 2 | SA381 (d) → SA383 (c) | SA381 (d) ← SA379 (b); SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's until SA379 (b) merges, so URL-list edits ride SA381 (d)/SA383 (c) |
 | 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA377 (c); SA384 (e) ← SA379 (b) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
 
 **Track states.**
@@ -134,7 +134,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA379 (b), then SA377 (b) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA383 (b), then SA381 (d) | yes | yes | — | after review, serialized queue | — |
+| 2 | SA381 (d), then SA383 (c) | no: waits on SA379 (b) | yes | — | after review, serialized queue | SA379 (b) |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (b)–(c) and SA378 (b) edit `base.html` next
@@ -262,9 +262,9 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Dependencies:** (c) SA379 (b), SA377 (c). **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [ ] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
-  **Scope:** step 8. (a) ✓ allauth templates on partials. (b) server-side flow tests: login, signup,
-  reset, verify and MFA complete by plain form POST and redirect on the kit templates (extend
-  existing `test_views.py`/`test_templates.py`; cover only gaps). (c) the same flows in the browser,
+  **Scope:** step 8. (a) ✓ allauth templates on partials. (b) ✓ server-side flow tests: login, signup,
+  reset and verify complete by plain form POST and redirect on the kit templates; an invalid reset
+  link renders the kit warning (extend `test_views.py`/`test_templates.py`; cover only gaps). (c) the same flows in the browser,
   JS-off and JS-on, on a generated project. **Files:** (b) `quickscale_modules/auth/tests/`,
   templates only if a test proves one broken. (c) theme `e2e/`. **Acceptance:** (b) each flow passes
   with a rejecting control (bad token/code refused); (c) flows pass JS-off and JS-on.

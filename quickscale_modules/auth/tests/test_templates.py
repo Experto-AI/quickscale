@@ -238,6 +238,16 @@ class TestRenderedPages:
         assert 'class="qs-card"' in signup_closed
         assert "Sign Up Closed" in signup_closed
 
+    def test_password_reset_from_key_invalid_link_renders_the_kit_warning(self, client):
+        url = reverse("account_reset_password_from_key", args=["1", "invalid-token"])
+        response = client.get(url)
+        content = response.content.decode()
+
+        assert response.status_code == 200
+        assert 'class="qs-alert qs-alert-warning"' in content
+        assert "invalid" in content.lower()
+        assert 'name="password1"' not in content
+
     def test_verified_email_required_renders_through_the_kit(self):
         from django.template.loader import render_to_string
 

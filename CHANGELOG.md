@@ -79,7 +79,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the preserved `#form-root` element.
   - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
     the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
-    stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped.
+    stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped; an invalid or already-used
+    password-reset link renders the kit warning and a fresh-link action instead of a dead form.
   - **Django forms render on the kit classes.** Setting
     `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
