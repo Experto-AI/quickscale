@@ -313,28 +313,26 @@ class TestReactThemeUserWorkflow:
 
         # ── Exact projectName binding proof in the Django template ──
         # The template (templates/index.html.j2 → templates/index.html)
-        # injects projectName: "{{ project_name }}" into the
-        # window.__QUICKSCALE__ runtime config.  After generation, the
-        # rendered template must contain the exact binding pattern.
+        # passes the project name to {% seam_config_json %}, which emits the
+        # runtime seam as a non-executable JSON data block.  The theme's static
+        # reader then hydrates window.__QUICKSCALE__ before validation.
         index_template = (project_path / "templates" / "index.html").read_text()
         assert project_name in index_template
-        assert "window.__QUICKSCALE__" in index_template
-        # Exact binding: projectName: "my_real_project_name"
-        exact_binding = f'projectName: "{project_name}"'
+        exact_binding = f'project_name="{project_name}"'
         assert exact_binding in index_template, (
             f"Expected exact projectName binding {exact_binding!r} not found "
-            "in generated templates/index.html — the project name may appear "
-            "elsewhere in the template but not as the window.__QUICKSCALE__ "
-            "projectName injection"
+            "in generated templates/index.html"
         )
-        # Prove the binding is inside the window.__QUICKSCALE__ config object
-        qs_start = index_template.find("window.__QUICKSCALE__")
-        qs_context_window = index_template[qs_start : qs_start + 500]
-        assert exact_binding in qs_context_window, (
-            f"projectName binding {exact_binding!r} not found inside the "
-            "window.__QUICKSCALE__ runtime config context — name may "
-            "appear elsewhere in the template but not as the intended injection"
-        )
+        assert "{% seam_config_json" in index_template
+        assert "window.__QUICKSCALE__ = {" not in index_template
+
+        quick_scale_config = (
+            project_path / "frontend" / "src" / "lib" / "quickScaleConfig.ts"
+        ).read_text()
+        assert "SEAM_CONFIG_ELEMENT_ID" in quick_scale_config
+        assert "window.__QUICKSCALE__" in quick_scale_config
+        main_tsx = (project_path / "frontend" / "src" / "main.tsx").read_text()
+        assert "hydrateQuickScaleConfig()" in main_tsx
 
         # ── Recursive scan: project_name literal forbidden in frontend source ──
         # Every generated frontend/src/ file must NOT contain the project

@@ -1381,18 +1381,17 @@ class TestReactThemeModuleActivationMatrix:
 
         index_html = (output_path / "templates" / "index.html").read_text()
         assert "{% load static quickscale_seam %}" in index_html
-        modules_block = index_html.split("modules: {", 1)[1].split("owner: {", 1)[0]
-        assert "{% seam_module_flags %}" in modules_block
-        assert "{% seam_module_paths %}" in index_html.split("modulePaths: {", 1)[1]
-        assert (
-            "{% seam_module_document_paths %}"
-            in index_html.split("moduleDocumentPaths: {", 1)[1]
-        )
+        assert '{% seam_config_json project_name="react_module_matrix" %}' in index_html
+        # SA377 (b): the seam is one JSON data block, not an inline assignment.
+        assert "window.__QUICKSCALE__ = {" not in index_html
+        assert "{% seam_module_flags %}" not in index_html
+        assert "{% seam_module_paths %}" not in index_html
+        assert "{% seam_module_document_paths %}" not in index_html
         # Rule 31: neither an activation test nor a per-module key stays in the
         # emitted file; the runtime tag owns both.
         assert "INSTALLED_APPS" not in index_html
         for module in self.APP_BACKED_MODULES:
-            assert f"{module}:" not in modules_block
+            assert f"{module}:" not in index_html
         assert "teams:" not in index_html
 
     @pytest.mark.parametrize(
@@ -1455,8 +1454,10 @@ class TestReactThemeModuleActivationMatrix:
 
         # Rule 31: the activation condition and the {% url %}-based paths live
         # in the runtime tag library; the emitted template names neither.
-        assert "{% seam_module_flags %}" in index_html
-        assert "{% seam_module_paths %}" in index_html
+        assert (
+            '{% seam_config_json project_name="react_social_activation" %}'
+            in index_html
+        )
         assert "quickscale_modules_social" not in index_html
         assert "social-link-tree" not in index_html
         assert "social-embeds" not in index_html
@@ -1468,18 +1469,15 @@ class TestReactThemeModuleActivationMatrix:
         generator.generate("react_seam_paths", output_path)
 
         index_html = (output_path / "templates" / "index.html").read_text()
-        module_paths_section = index_html.split("modulePaths: {", 1)[1].split(
-            "\n        }", 1
-        )[0]
 
-        assert "{% seam_module_paths %}" in module_paths_section
+        assert '{% seam_config_json project_name="react_seam_paths" %}' in index_html
         for mount_literal in (
             '"/crm/"',
             '"/analytics/"',
             '"/social"',
             '"/social/embeds"',
         ):
-            assert mount_literal not in module_paths_section, (
+            assert mount_literal not in index_html, (
                 f"modulePaths must not carry the mount literal {mount_literal}"
             )
 
@@ -1493,22 +1491,16 @@ class TestReactThemeModuleActivationMatrix:
         generator.generate("react_billing_window_config", output_path)
 
         index_html = (output_path / "templates" / "index.html").read_text()
-        window_config = index_html.split("window.__QUICKSCALE__ = {", 1)[1].split(
-            "};", 1
-        )[0]
 
         # Rule 31: the flags render through the runtime tag; the emitted file
         # carries no literal per-module key, and billing has no modulePaths
         # entry (D1 Option B: removed until the session-sync contract exists).
-        assert "{% seam_module_flags %}" in window_config
-        module_paths_section = (
-            window_config.split("modulePaths: {", 1)[1].split("\n        }", 1)[0]
-            if "modulePaths: {" in window_config
-            else ""
+        assert (
+            '{% seam_config_json project_name="react_billing_window_config" %}'
+            in index_html
         )
-        assert "billing:" not in window_config
-        assert "billing:" not in module_paths_section
-        assert "/billing/dashboard/" not in window_config
+        assert "billing:" not in index_html
+        assert "/billing/dashboard/" not in index_html
 
     def test_react_theme_billing_test_fixtures_no_module_path(self, tmp_path):
         """Generated test fixtures must not include modulePaths.billing (D1-REV-001)."""
@@ -1698,10 +1690,10 @@ class TestReactThemeModuleActivationMatrix:
         assert "social: string" in declaration
         assert "QuickScaleOwnerMode" in use_modules
         assert (
-            "mode: \"{% if settings.QS_ORGS_MODE == 'saas' %}saas{% else %}solo{% endif %}\""
+            '{% seam_config_json project_name="react_operational_modules" %}'
             in index_html
         )
-        assert "request.org.slug|escapejs" in index_html
+        assert "window.__QUICKSCALE__ = {" not in index_html
 
         assert "key: 'backups'" in dashboard
         assert "name: 'Backups'" in dashboard

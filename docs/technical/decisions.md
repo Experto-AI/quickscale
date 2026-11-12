@@ -950,7 +950,9 @@ project-owned nav template, header-action include slots for modules, and island 
 **Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on
 the same theme version. Project- and module-specific facts flow only through the existing
 `window.__QUICKSCALE__` runtime seam — never baked into frontend source at generation time.
-No second injection mechanism.
+No second injection mechanism. The shell emits the seam as one non-executable
+`<script type="application/json">` data block and one static reader assigns
+`window.__QUICKSCALE__` from it; that transport is not a second channel.
 
 **Module availability:** the generator emits **every** module's frontend files unconditionally;
 absence of a module is expressed only as a runtime flag (`false`), gating routes/rendering.
