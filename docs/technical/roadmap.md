@@ -3,23 +3,16 @@
 > Related docs: [Architecture audit](../others/arch-audit.md) | [Technical audit](../others/tech-audit.md) | [Coherence audit](../others/coherence-audit.md) | [Architecture](module_architecture.md) | [Technical guide](development.md) | [Decisions](decisions.md) | [Validation policy](validation_policy.md) | [Changelog](../../CHANGELOG.md)
 >
 > Findings basis: the audits of `e885a1077edcad4d4b931eca9f422d1fdddd8f0e` (2026-11-04), schemas
-> `arch-audit/v11`, `tech-audit/v6`, `coherence-audit/v2` (no `run` field; treated as complete).
-> 0.89.0 closed the previous schedule; this schedule addresses the new findings only.
+> `arch-audit/v11`, `tech-audit/v6`, `coherence-audit/v2` (prompt `deep-coherence-audit/v3`, at
+> `6d6f1f86`); no `run` field. 0.89.0 closed the previous schedule; this schedule addresses the new findings only.
 >
 > Open work only. Closed work is one line in the CHANGELOG; evidence for each finding lives in the audits.
 
 ## Goal and finish line
 
 1. The env-var rename ships (SA372, SA373); naming slices N2+ stay out of scope.
-2. Milestone M2 (part of v0.90, like M4 and M5): design-system steps 4–8 and 10 (plan § 5 M2) — kit partials,
-   base, CSP, htmx, SEO head and module templates (SA375–SA385, SA388, SA389). Milestone M4 (steps 11–14:
-   SPA retirement, islands, dark mode, drift guard) is queued as coarse tickets SA390–SA393 behind SA385;
-   their bodies are filled out at M2 close. Milestone M5 is the real-world check, in this order:
-   all tasks above, then a full quality check (SA394), then human-launched architecture,
-   technical and coherence audits (SA398), then the fixing tasks they produce (SA399), then the
-   full quality check again and a fresh base project (SA400), then the two website migrations,
-   experto-ai-web (SA395) and bap-web (SA396). Each step loops fix → recheck until it passes;
-   only when all pass does the release ship (SA397).
+2. M2 (design-system steps 4–8, 10), M4 (steps 11–14) and M5 (quality check, audits and their
+   fixes, fresh base project, both site migrations) pass in order; then SA397 ships v0.90.
 3. SA339 production activation stays a watch until the first real upload or erasure.
 4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
@@ -69,10 +62,9 @@ references identify source findings, not evidence that their proposed checks hav
 | Apply resume intent | arch `apply-resume-unbound-intent` | Bounded immutable-intent option, not a per-step workflow engine. Changed/unidentified intent refuses; never auto-reset uncertain effects. |
 | Purge authority | arch `media-ownership-unmodeled` | Additive preparation and isolated validation only. Production replay/cutover is unscheduled; see the SA339 activation watch. |
 | Terminal outcomes | coherence `deploy-cancellation-exit-code`, `command-failure-exit-contract` | Terminal declines and operational errors exit nonzero; completed/no-op exits 0; usage errors 2. |
-| v0.90 contents (2026-11-12) | user decision | One release: env-var rename, M2, M4 and M5. SA397 publishes it after the site migrations pass. |
-| Naming vs site migrations (2026-11-12) | user decision | Package and label slices N2–N13 stay after M5; the two sites get a second, mechanical pass for them (N15). |
+| v0.90 contents | user decision | One release: env-var rename, M2, M4 and M5. SA397 publishes it after the site migrations pass. |
 | bap-web properties (2026-11-12) | design-system § 7 Open | Stays a project-owned app on the kit partials, not moved into `listings`. The property portal chain (SA153, SA154) stays out of scope. |
-| Naming scope this release | [naming plan](../planning/naming-conventions.md) | v0.90 ships the env-var rename (SA372, SA373). Package and label slices N2–N8 wait for the migration release and block nothing: M2 moves templates under current names, and the rename moves them again mechanically (2026-11-11). |
+| Naming scope this release | [naming plan](../planning/naming-conventions.md), user decision | Package and label slices N2–N13 wait for the migration release after M5 and block nothing; the two sites get a second, mechanical pass for them (N15). |
 | Migration freeze (MIG) | naming plan § migration freeze | Re-freeze at the migration release: one new `0001_initial` per module under its `qs_` label; downstream sites move by a tested operator script or backup and restore. No edits to frozen files. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 
@@ -104,7 +96,7 @@ scope, sizing, write ownership and acceptance.
 | SA393 | M4: drift guard (step 14) | 1 | SA391, SA392 | Optional |
 | SA394 | M5: full quality check | 1 | SA393 | Optional |
 | SA398 | M5: human-launched arch/tech/coherence audits | 1 | SA394 | Optional |
-| SA399 | M5: fix the audit findings | 1 | SA398 | Optional |
+| SA399 | M5: schedule the audit findings | 1 | SA398 | Optional |
 | SA400 | M5: full quality check again and fresh base project | 1 | SA399 | Optional |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA400 | Optional |
 | SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Optional |
@@ -116,17 +108,12 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 `v90`.
 
 ```text
-         Q (M2 base)                                              R (M2 modules)
-Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► ✓SA377 (b) ─► ✓SA377 (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
-Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► ✓SA381 (d) ─► ✓SA383 (c) ──────────────────────┘
-Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► ✓SA384 (e) ─► ✓SA382 (c1) ─► SA382 (c2) ────────────────────┘
-Track 2 (M4 early slices): ✓SA393 (a) ─► SA391 (a)
-Track 3 (M4 early slices): SA393 (b)
-Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2); SA393 (b) (Track 3);
-SA382 (c2) (Track 3) waits on SA379 (c).
-base.html order: ✓SA377 (b) ─► ✓SA377 (c) ─► SA378 (b)
-M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393 (c); Track 3 SA391 (b) ──┘
-M5 (after SA393): Track 1 SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
+         M2 close                              M4 (after SA385)
+Track 1: SA378 (b) ─► SA379 (c) ─► SA385 ─► SA390 ─► SA392 ─► SA393 (c)
+Track 2: SA391 (a) ─────────────────────┘                        │
+Track 3: SA393 (b) ─► SA382 (c2) ───────┘  SA391 (b) ────────────┘
+M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
+Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2); SA393 (b) (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -139,34 +126,35 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA379 (b) → ✓SA377 (b) → ✓SA377 (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382 | SA382 (c2) | `base.html.j2`: ✓SA377 (b) → ✓SA377 (c) → SA378 (b); generated settings: ✓SA377 (b) → ✓SA377 (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | ✓SA393 (a) → SA391 (a) | — | SA391 (b), SA393 (c) | Kit-only and manifest-only: `quickscale_ui/tests/` snapshots, `quickscale_ui` island tag, manifest schema/loader; writes no `base.html`, generated settings, SPA, Vite config or module template |
-| 3 | ✓SA379 (a) → ✓SA384 (e) → ✓SA382 (c1) → SA393 (b) → SA382 (c2) | SA393 (b) —; SA382 (c2) ← SA379 (c) | SA385 | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; SA382 (c1) writes only `listing_detail.html`, `tests/test_templates.py` and `tests/test_views.py`; SA393 (b) writes only `scripts/module_conventions/` and its tests; SA382 (c2) shares `e2e/public-pages.ts`/`public-pages.spec.ts` with SA379 (c), which runs first; the error pages landed on the SA380 (e) head |
+| 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
+| 2 | SA391 (a) | — | SA391 (b) | Manifest schema/loader, check command, `quickscale_ui` templatetags and tests only |
+| 3 | SA393 (b) → SA382 (c2) → SA391 (b) | SA382 (c2) ← SA379 (c); SA391 (b) ← SA385, SA391 (a) | SA385 | SA393 (b) writes only `scripts/module_conventions/` and its tests |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA378 (b) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA391 (a) | yes | yes | — | after review, serialized queue | — |
-| 3 | SA393 (b), then SA382 (c2) | yes | — | — | after review, serialized queue | SA382 (c2): SA379 (c) |
+| 1 | SA378 (b) | yes | yes | generator tests, fresh-project rule tests | after review, serialized queue | — |
+| 2 | SA391 (a) | yes | yes | manifest and `quickscale_ui` tests | after review, serialized queue | — |
+| 3 | SA393 (b) | yes | yes | `scripts/module_conventions/` tests | after review, serialized queue | — |
 
-SA380 (e) seeded the `base.html` head and landed; SA377 (c) landed and enforces the policy, and
-SA378 (b) edits `base.html` and the generated settings next. SA379 (b) landed and ships the
-browser-check harness on the current shell, so module browser slices can start; SA379 (c) adds the
-CSP and htmx checks on what they emit. SA379 (b) lists the public URLs of modules already moved.
-SA385 consumes M2. Track 3 picked up SA393 (b), the `scripts/module_conventions/` check, from Track 2
-so it can run while SA382 (c2) waits; Track 2 keeps SA391 (a) after SA393 (a) landed. SA382 (c1) landed;
-SA382 (c2) waits on SA379 (c). Track 1 has one ready item (SA378 (b)); SA379 (c) follows it and
-shares the theme `e2e/` files with SA382 (c2), so no second disjoint item moves onto Track 1.
-Slice-level edges a ticket row cannot express (SA378 (b) before SA379 (c); SA382 (c2) after SA382 (c1)
-and SA379 (c)) live in the task bodies and the track board. These are the complete task dependencies.
+### Audit integration — tiering, tracks and batches
+
+| Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
+|---|---|---|---|---|---|
+| SA378, SA379, SA382, SA385 | design system steps 4, 7; M2 close | 2-full | 1 (SA382: 3) | see scheduling table | M2 |
+| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391 (a) 2; SA391 (b), SA393 (b) 3 | SA385, except SA391 (a), SA393 (b) | M4 |
+| SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
+
+M2 is a chain through SA385; SA391 (a) and SA393 (b) write no M2 file, so they run now. M4 splits
+at SA385, M5 is serial. Slice edges: SA378 (b) before SA379 (c) before SA382 (c2). These are the
+complete task dependencies.
 
 ### Ownership and merge coordination
 
-- Track 1 owns: the SA385 closeout; `quickscale_ui`, theme base templates, generated settings (SA376–SA378, SA379 (b)).
-- Track 2 owns: blog, auth and social templates (SA381, SA383, SA384 (d)); the M4 early slice SA391 (a).
-- Track 3 owns: listings, billing, CRM and forms templates (SA382, SA384 (a)–(c)); the SA379 (a) kit failure-detection library; the M4 early slice SA393 (b).
+- Track 1 owns: theme base templates, generated settings, theme `e2e/`, `ci.yml.j2`; SA385 and M4/M5 closeouts.
+- Track 2 owns: the manifest `islands:` schema/loader and the `quickscale_ui` island tag (SA391 (a)).
+- Track 3 owns: listings templates (SA382); `scripts/module_conventions/` (SA393 (b)); SA391 (b) generator Vite entries.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -220,7 +208,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Files:** (b) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, generated settings template, generator tests.
   **Acceptance:** one test per rule, each with a rejecting control (a 403 out-of-band message shows,
   an expired session redirects the full page, a fragment URL opened directly returns the page) on a
-  fresh generated project. **Dependencies:** (b) none (SA377 landed). **Sizing:** settled rule text, one owner. why → design system step 4
+  fresh generated project. **Dependencies:** (b) none. **Sizing:** settled rule text, one owner. why → design system step 4
 
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b), (c) Track 1.**
   **Scope:** (a) ✓ library only, no generated file: global htmx error handler, JS-error and
@@ -274,9 +262,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 
 #### Milestone M4 — SPA retirement, islands, dark mode, drift guard (steps 11–14)
 
-Coarse tickets (2026-11-11): scope, files, acceptance and sizing are written at M2 close (SA385).
-Exception (2026-11-12): slices that write no M2 file are pulled forward to an idle track (SA391 (a)
-and SA393 (a) on Track 2, SA393 (b) on Track 3); their remaining slices still wait on SA385.
+SA385 splits SA390, SA392, SA391 (b) and SA393 (c) into Tier 1/2 slices; none is dispatched before.
 
 - [ ] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
   Scope: step 11. Dependencies: SA385.
@@ -307,20 +293,17 @@ and SA393 (a) on Track 2, SA393 (b) on Track 3); their remaining slices still wa
   **Files:** (a) `quickscale_ui/tests/`; (b) `scripts/module_conventions/` new rule and registry,
   its tests. **Acceptance:** each snapshot and check fails on a seeded drift (changed class,
   module CSS file, kit class in a module template, missing `ui_contract`) and passes on the
-  current tree. **Dependencies:** (a) none; (b) none (SA382 (c1) landed);
+  current tree. **Dependencies:** (a) none; (b) none;
   (c) SA391, SA392. **Sizing:** (a), (b) one owner each; (c) filled out at SA385.
 
 #### Milestone M5 — real-world check (step 15)
 
 The two website migrations are the last proof that everything works. Order: every task above
-lands, then SA394 checks quality, then the human launches the three audits (SA398), then their
-findings become fixing tasks (SA399), then SA400 reruns the quality check and builds a fresh base
-project, then the sites migrate one at a time, then the release ships. **Fix until pass:** each step that fails is fixed and rerun until it
-is green; a step is never closed red and the next step never starts on a red one. A fault found
+lands, then SA394, SA398, SA399, SA400, the two sites, the release. **Fix until pass:** a step is
+never closed red and the next never starts on a red one. A fault found
 in a site migration is fixed in QuickScale (with its test), not by a site-only workaround; the
 site itself is fixed only for project-owned code. After a QuickScale fix during SA395 or SA396,
-rerun the SA400 checks before continuing. Bodies are
-filled out at M4 close (SA393). Every push, deploy, restore and deletion is operator-gated.
+rerun the SA400 checks before continuing. Every push, deploy, restore and deletion is operator-gated.
 
 - [ ] **SA394 — Run the full quality check. Tier 2-full; Track 1.**
   Scope: `make ci-e2e`, then `make release-gate` on the completed implementation. Fix and rerun
@@ -330,10 +313,9 @@ filled out at M4 close (SA393). Every push, deploy, restore and deletion is oper
   report in `docs/others/` (`arch-audit.md`, `tech-audit.md`, `coherence-audit.md`) with a fresh
   header. No AI session starts this task on its own. Acceptance: three reports audited at the same
   commit. Dependencies: SA394.
-- [ ] **SA399 — Fix the audit findings. Tier 2-full; Track 1.**
-  Scope: first, add the fixing tasks to this roadmap: every open finding from SA398 becomes a
-  Tier 1/2 task (new ID, scheduling-table row, body) or a retained watch with a trigger. Then
-  deliver those tasks and reconcile each audit. This ticket closes when the last one lands.
+- [ ] **SA399 — Schedule the audit findings. Tier 1; Track 1.**
+  Scope: every open SA398 finding becomes a Tier 1/2 ticket (new ID, row, body) or a watch with a
+  trigger; SA400 then depends on those tickets. Acceptance: FILL-IN CHECKLIST passes.
   Dependencies: SA398.
 - [ ] **SA400 — Rerun the full quality check and build a fresh base project. Tier 2-full; Track 1.**
   Scope: `make ci-e2e`, then `make release-gate` after the audit fixes; generate a new project
@@ -344,11 +326,10 @@ filled out at M4 close (SA393). Every push, deploy, restore and deletion is oper
   Tailwind 4; tested deploy-revert path. Fix (site and QuickScale) and rerun until the site
   passes. Dependencies: SA400.
 - [ ] **SA396 — Migrate bap-web. Tier 2-full; Track 1.**
-  Scope: step 15: search, gallery, then the contact questionnaire, plus logged-in screens; the
-  `properties` app stays project-owned on the kit partials; drop the static `/properties/`
-  sitemap entry and delete the 12 demo production listings (operator-gated); tested
-  deploy-revert path. Fix (site and QuickScale) and rerun until the site passes.
-  Dependencies: SA395.
+  Scope: step 15. (a) search, gallery, contact questionnaire and logged-in screens; `properties`
+  stays project-owned on the kit partials; tested deploy-revert path. (b) after a verified backup,
+  drop the static `/properties/` sitemap entry and delete the 12 demo production listings
+  (operator-gated). Fix and rerun until the site passes. Dependencies: SA395; (b) after (a).
 - [ ] **SA397 — Release v0.90. Tier 2-full; Track 1.**
   Scope: only when SA395, SA396 and SA400 are green on the final commit: rerun `make release-gate`, merge
   `v90` into `main`, tag, publish to PyPI, CHANGELOG and release notes. Tag push and PyPI upload
@@ -389,7 +370,6 @@ in generated projects.
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
-| Templates-first design system | Steps 4–8 and 10 are M2 (SA375–SA385, SA388, SA389); steps 11–14 are M4 (SA390–SA393); step 15 is M5 (SA394–SA396, SA398–SA400). Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | M2 (SA385) |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), story ID. DRF stays and theme switching is refused permanently (2026-11-11); scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked);
@@ -426,9 +406,9 @@ every data-migration slice names a backup-based rollback and downstream parity c
 [architecture](../others/arch-audit.md), [technical](../others/tech-audit.md) and
 [coherence](../others/coherence-audit.md) audits own deferred findings, watch notes and growth triggers.
 
-**Coverage limits:** standing scope rules, presence contracts and resource safeguards live in
-[decisions](decisions.md) and [validation policy](validation_policy.md#candidate-review-and-integration).
-The closeout task does not turn audit coverage limits into blanket closure claims.
+**Coverage limits:** see [decisions](decisions.md) and [validation policy](validation_policy.md#candidate-review-and-integration).
+Not `complete`: coherence `coverage` rows B–U marked `partial` (P, Q inert). Continuation: SA398 reruns all three audits.
+The closeout task does not turn these into blanket closure claims.
 
 ## References
 
