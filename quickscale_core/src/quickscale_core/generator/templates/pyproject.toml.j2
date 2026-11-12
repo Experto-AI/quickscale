@@ -11,6 +11,9 @@ python = "{{ python_constraint }}"
 Django = "{{ django_constraint }}"
 quickscale-core = "{{ quickscale_core_pin }}"
 quickscale-ui = "{{ quickscale_ui_pin }}"
+# The kit's htmx helpers read ``request.htmx``; the pair of middleware
+# entries in settings/base.py imports this package.
+django-htmx = "^1.29.0"
 psycopg2-binary = "^2.9.12"
 python-decouple = "^3.8"
 whitenoise = "^6.12.0"

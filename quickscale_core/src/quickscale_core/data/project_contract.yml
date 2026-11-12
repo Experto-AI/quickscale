@@ -1270,3 +1270,20 @@ steps:
     adoption_steps:
       - "Compare and optionally copy the current frontend/e2e/auth-flows.spec.ts: it drives the generated signup, login, logout, password-reset and email-confirmation pages with JavaScript disabled and enabled, fails when a kit form stops submitting or a redirect disappears, requires an invalid reset link to render the kit warning, requires an invalid confirmation link to render its invalid message without a confirm form, and skips the whole suite unless the runtime seam reports the auth module installed and enabled. Test-only: no project runtime behavior changes."
       - "A project whose test harness can mint a password-reset and an email-confirmation link exports QS_E2E_AUTH_RESET_PATH and QS_E2E_AUTH_CONFIRM_PATH (plus the _JS_ON names) to complete those token flows in the browser; without them only those checks skip, and the rest of the suite still runs. Each link is single-use, so the JavaScript-enabled run needs its own pair and only the Chromium project consumes a pair."
+
+  - id: sa378b-htmx-middleware
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/base.py"
+          contains: "django_htmx.middleware.HtmxMiddleware"
+        - path: "{package}/settings/base.py"
+          contains: "quickscale_ui.middleware.QuickScaleHtmxMiddleware"
+        - path: "pyproject.toml"
+          contains: "django-htmx"
+    minimum: "0.90.0"
+    title: "Adopt the htmx middleware and the django-htmx dependency"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/base.py: add `django_htmx.middleware.HtmxMiddleware` followed directly by `quickscale_ui.middleware.QuickScaleHtmxMiddleware` to `MIDDLEWARE`, after the session, authentication and messages middleware. The first sets `request.htmx`; the second swaps pending messages out-of-band into the shell's single `#qs-messages` region, turns an anonymous login redirect on an htmx request into `HX-Redirect` with `?next=` from `HX-Current-URL`, and answers a 403 with `HX-Reswap: none` plus an out-of-band permission message."
+      - "Compare and manually adopt the current pyproject.toml: declare `django-htmx = \"^1.29.0\"` in `[tool.poetry.dependencies]` and refresh `poetry.lock` with `poetry lock`. The kit middleware imports `django_htmx`, so a project that registers it without the dependency fails to start."
+      - "Keep the shell's single `#qs-messages` region rendered by `{% qs_messages %}`; the kit middleware appends its out-of-band copy to htmx responses, and views never write that markup themselves. A project that has not adopted the kit shell (the `sa376b-kit-base-shell-form-renderer` step) renders the region itself."

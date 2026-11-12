@@ -134,6 +134,14 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # The kit's htmx rulebook. ``HtmxMiddleware`` sets ``request.htmx`` and
+    # ``QuickScaleHtmxMiddleware`` swaps pending messages out-of-band into the
+    # shell's #qs-messages region, turns a login redirect on an htmx request
+    # into HX-Redirect with ?next=, and answers a 403 with HX-Reswap: none and
+    # an out-of-band permission message. Keep this pair after the session,
+    # authentication and messages middleware and in this order.
+    "django_htmx.middleware.HtmxMiddleware",
+    "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 

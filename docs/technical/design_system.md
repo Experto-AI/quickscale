@@ -186,7 +186,9 @@ HTML is the page".
   request becomes `HX-Redirect` to login with `?next=` from `HX-Current-URL`, refused when that
   header is missing; 403 sends `HX-Reswap: none` and an
   out-of-band permission message; invalid forms re-render with 422; 5xx replaces the body; other
-  4xx show the visible error message.
+  4xx show the visible error message. A fresh generated project declares `django-htmx`, installs
+  `HtmxMiddleware` followed by the kit middleware after the session, authentication and messages
+  middleware, and renders the shell's single `#qs-messages` region.
 - ✅ Same-page fragments use the page URL and a `{% partialdef %}`; shared or lazy fragments get
   their own sub-path URL named `qs_<module>:<thing>_fragment`, which redirects non-htmx requests to
   its parent page. History-restore requests (`HX-History-Restore-Request`) always get the full

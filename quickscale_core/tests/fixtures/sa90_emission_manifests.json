@@ -130,7 +130,8 @@
     "sa379b": "Regenerated 2026-11-12 \u2014 SA379 (b) adds the generated public-page Playwright checks and the CI e2e job: frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts are emitted, and frontend/playwright.config.ts keeps its report and traces under node_modules/.cache; .github/workflows/ci.yml runs the checks against a PostgreSQL service, a built frontend and a Chromium browser. All three variants updated for the new files and the two changed paths; all unrelated paths, hashes and modes remain authoritative.",
     "sa381d": "Regenerated 2026-11-12 \u2014 SA381 (d) lists the blog index's data-free empty state alongside its heading in frontend/e2e/public-pages.ts, so a migrated project with no posts exercises the JS-off browser check. 1 fixture hash updated per variant: frontend/e2e/public-pages.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "sa384e": "Regenerated 2026-11-12 \u2014 SA384 (e) moves the generated error pages onto the qs_ui kit and makes the 500 handler request-context-free: templates/404.html and templates/500.html render kit card, alert and button partials with no inline stylesheet, testproject/views.py renders 500.html through render_to_string with only the settings context and returns HttpResponseServerError, and tests/test_example.py asserts the kit markup and renders the custom 404 page through the handler with DEBUG off. 5 fixture hashes updated per variant: templates/404.html, templates/500.html, testproject/views.py, tests/test_example.py, frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa383c": "Regenerated 2026-11-12 \u2014 SA383 (c) adds the generated account-flow Playwright checks: frontend/e2e/auth-flows.spec.ts drives signup, login, logout, password reset and email confirmation with JavaScript disabled and enabled, gates the suite on the runtime auth flag, and renders the invalid-token warning states. All three variants updated for the new file; all unrelated paths, hashes, and modes remain authoritative."
+    "sa383c": "Regenerated 2026-11-12 \u2014 SA383 (c) adds the generated account-flow Playwright checks: frontend/e2e/auth-flows.spec.ts drives signup, login, logout, password reset and email confirmation with JavaScript disabled and enabled, gates the suite on the runtime auth flag, and renders the invalid-token warning states. All three variants updated for the new file; all unrelated paths, hashes, and modes remain authoritative.",
+    "sa378b": "Regenerated 2026-11-12 \u2014 SA378 (b) wires the htmx rulebook into generated projects: pyproject.toml declares django-htmx, and testproject/settings/base.py installs django_htmx.middleware.HtmxMiddleware followed by quickscale_ui.middleware.QuickScaleHtmxMiddleware after the session, authentication and messages middleware. 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -615,7 +616,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
+      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -683,7 +684,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
+      "sha256": "dfbc6f25f15d1c6061e9a6d7a5ba6b18fe84a01861feb8a6c38ae60c7318520c"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1213,7 +1214,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
+      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1281,7 +1282,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
+      "sha256": "dfbc6f25f15d1c6061e9a6d7a5ba6b18fe84a01861feb8a6c38ae60c7318520c"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1811,7 +1812,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "53ef088a2455757e846ff411216e66e54183c09ea7ba603d09525357b7b27c46"
+      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1879,7 +1880,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "60d7a90cd982d7b94c463538e0616cb6d668a1360759a78d6389943834b5c5d9"
+      "sha256": "dfbc6f25f15d1c6061e9a6d7a5ba6b18fe84a01861feb8a6c38ae60c7318520c"
     },
     "testproject/settings/local.py": {
       "mode": "644",

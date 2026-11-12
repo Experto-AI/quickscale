@@ -204,9 +204,11 @@ starter theme imports from `lucide-react`, vendored under `src/quickscale_ui/ico
 
 ## htmx
 
-The kit implements the design-system htmx rulebook on `django-htmx`. Add
-`django_htmx.middleware.HtmxMiddleware` and `quickscale_ui.middleware.QuickScaleHtmxMiddleware`
-to `MIDDLEWARE`, in that order and after the messages middleware. The kit middleware swaps
+The kit implements the design-system htmx rulebook on `django-htmx`. A fresh generated project
+declares `django-htmx` and installs `django_htmx.middleware.HtmxMiddleware` and
+`quickscale_ui.middleware.QuickScaleHtmxMiddleware` in `MIDDLEWARE`, in that order and after the
+session, authentication and messages middleware. An existing project adds the same pair (the
+`sa378b-htmx-middleware` contract step). The kit middleware swaps
 pending messages out-of-band into `#qs-messages`, turns a login redirect on an htmx request
 into `HX-Redirect` with `?next=` from `HX-Current-URL`, and turns a 403 into `HX-Reswap: none`
 plus an out-of-band permission message. A login redirect without `HX-Current-URL` is refused

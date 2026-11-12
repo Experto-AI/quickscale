@@ -104,8 +104,10 @@ environment variable from the per-environment list in the Railway guide.
 - **htmx responses follow the kit rulebook.** `quickscale_ui` ships `django-htmx` response helpers
   and middleware for out-of-band flash messages, `HX-Redirect` completing submits and login
   redirects, no-swap 403 permission messages, 422 invalid forms and parent-page redirects for
-  fragment URLs; a kit script sets htmx's `responseHandling` table and
-  `quickscale_ui.testing.htmx_request` sends the browser's headers from tests.
+  fragment URLs; a fresh generated project declares `django-htmx`, installs both middleware
+  entries in that order, and renders the shell's single `#qs-messages` region; a kit script sets
+  htmx's `responseHandling` table and `quickscale_ui.testing.htmx_request` sends the browser's
+  headers from tests.
 - **Environment variables use the `QS_` namespace.** Core, CLI, deploy and module settings read
   `QS_RUNTIME_DB_URL`, `QS_PRIVILEGED_COMMAND`, `QS_<MODULE>_*` and the other `QS_` names, a
   retired `QUICKSCALE_*` or `RUNTIME_*` product name is no longer read, and a retired module

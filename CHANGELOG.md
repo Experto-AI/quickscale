@@ -364,8 +364,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **htmx responses follow the kit rulebook.** `quickscale_ui` ships `django-htmx` response
     helpers and middleware for out-of-band flash messages, `HX-Redirect` completing submits and
     login redirects, no-swap 403 permission messages, 422 invalid forms and parent-page
-    redirects for fragment URLs; a kit script sets htmx's `responseHandling` table and
-    `quickscale_ui.testing.htmx_request` sends the browser's headers from tests.
+    redirects for fragment URLs; a fresh generated project declares `django-htmx`, installs both
+    middleware entries in that order, and renders the shell's single `#qs-messages` region; a
+    kit script sets htmx's `responseHandling` table and `quickscale_ui.testing.htmx_request`
+    sends the browser's headers from tests.
   - **The UI kit detects JavaScript failures.** `quickscale_ui` ships a failure-detection script
     that reports uncaught errors, unhandled rejections, CSP violations and htmx failures to the
     new `csp_report` endpoint, shows a visible failure alert, gives islands a mount-failure state
