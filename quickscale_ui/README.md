@@ -207,6 +207,37 @@ and keeps a caller-supplied header, so the page itself can stay token-free and c
 after htmx on pages that make non-GET htmx requests; the browser suite proves that a POST carrying
 its header passes Django's CSRF check and that the same POST without the header is rejected.
 
+## Failure detection
+
+`static/quickscale_ui/js/qs-errors.js` is the kit's P10 detection script. Load it as a module on
+every page. It reports uncaught errors, unhandled rejections, `securitypolicyviolation` events
+and htmx `responseError`/`sendError` failures to the project's report endpoint, shows the
+visible "Something went wrong, reload the page and try again." alert on htmx failures, gives
+islands a visible mount-failure state and sets `data-qs-ready` on `<html>` once the handlers are
+installed, so a synthetic check can alert on a page that never becomes ready.
+
+Mount the report view and point the document at it:
+
+```python
+# urls.py
+path("", include("quickscale_ui.urls")),
+```
+
+```django
+<html data-qs-report-url="{% url 'quickscale_ui:csp_report' %}">
+```
+
+The endpoint accepts the kit's JSON reports, the legacy CSP `application/csp-report` format and
+the Reporting API `application/reports+json` format, rejects the wrong method, content type,
+shape or an oversized body, and logs each report to the `quickscale_ui.reporting` logger;
+connect that logger to the project's error tracker. A `report-to` directive in `SECURE_CSP`
+also needs the project's `Reporting-Endpoints` header (for example `qs-csp="/csp-report/"`);
+the legacy `report-uri` directive needs no extra header.
+
+Islands call `islandFailed(element, error)` from their mount helper when mounting throws; the
+element gets `data-state="error"` and a visible kit alert. htmx failures replace the page with
+the server's error page on a 5xx and show the alert on any other failure.
+
 ## Tests
 
 The default suite needs only Python:
@@ -225,6 +256,12 @@ npm install
 npm run build
 cd ../..
 poetry run pytest quickscale_ui/tests -m browser -q
+```
+
+The failure-detection checks load `qs-errors.js` directly and need no scratch build:
+
+```bash
+poetry run pytest quickscale_ui/tests/test_error_detection_browser.py -m browser -q
 ```
 
 To view the comparison page manually:

@@ -126,7 +126,8 @@
     "sa372a-changed-paths": [],
     "sa380d": "Regenerated 2026-11-11 \u2014 SA380 (d) removes the generated SPA catch-all so an unmatched URL gets Django's real 404: testproject/urls.py drops the unconditional re_path catch-all and its now-unused re_path/react_shell_view imports and documents the public entry; tests/test_example.py gains a declared-shell-route render check and an undeclared-URL 404 check. 2 fixture hashes updated per variant: testproject/urls.py and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa377a": "Regenerated 2026-11-12 \u2014 SA377 (a) declares @alpinejs/csp for the kit widgets: frontend/package.json gains the dependency and frontend/pnpm-lock.yaml resolves it with @vue/reactivity 3.5.45. 2 fixture hashes updated per variant: frontend/package.json and frontend/pnpm-lock.yaml. All unrelated paths, hashes and modes remain authoritative.",
-    "sa379b": "Regenerated 2026-11-12 \u2014 SA379 (b) adds the generated public-page Playwright checks and the CI e2e job: frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts are emitted, and frontend/playwright.config.ts keeps its report and traces under node_modules/.cache; .github/workflows/ci.yml runs the checks against a PostgreSQL service, a built frontend and a Chromium browser. All three variants updated for the new files and the two changed paths; all unrelated paths, hashes and modes remain authoritative."
+    "sa379b": "Regenerated 2026-11-12 \u2014 SA379 (b) adds the generated public-page Playwright checks and the CI e2e job: frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts are emitted, and frontend/playwright.config.ts keeps its report and traces under node_modules/.cache; .github/workflows/ci.yml runs the checks against a PostgreSQL service, a built frontend and a Chromium browser. All three variants updated for the new files and the two changed paths; all unrelated paths, hashes and modes remain authoritative.",
+    "sa381d": "Regenerated 2026-11-12 \u2014 SA381 (d) lists the blog index's data-free empty state alongside its heading in frontend/e2e/public-pages.ts, so a migrated project with no posts exercises the JS-off browser check. 1 fixture hash updated per variant: frontend/e2e/public-pages.ts. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -219,7 +220,7 @@
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
-      "sha256": "692b4031ae2456d4bc48fa57f091cba2877601cc923b334e91a0df30877cfe37"
+      "sha256": "db2d8f4e36e847ae95dacb0c1cad9fe31eb1daceb4d428e71906a370a160fdd8"
     },
     "frontend/eslint.config.js": {
       "mode": "644",
@@ -813,7 +814,7 @@
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
-      "sha256": "692b4031ae2456d4bc48fa57f091cba2877601cc923b334e91a0df30877cfe37"
+      "sha256": "db2d8f4e36e847ae95dacb0c1cad9fe31eb1daceb4d428e71906a370a160fdd8"
     },
     "frontend/eslint.config.js": {
       "mode": "644",
@@ -1407,7 +1408,7 @@
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
-      "sha256": "692b4031ae2456d4bc48fa57f091cba2877601cc923b334e91a0df30877cfe37"
+      "sha256": "db2d8f4e36e847ae95dacb0c1cad9fe31eb1daceb4d428e71906a370a160fdd8"
     },
     "frontend/eslint.config.js": {
       "mode": "644",

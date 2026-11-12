@@ -89,9 +89,8 @@ scope, sizing, write ownership and acceptance.
 | SA377 | M2: strict CSP, Alpine CSP build, htmx CSRF script | 1 | — | Optional |
 | SA378 | M2: htmx rulebook on `django-htmx` | 1 | SA377 | Optional |
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
-| SA381 | M2: blog on kit partials | 2 | SA379 | Optional |
 | SA382 | M2: listings on kit partials | 3 | SA377, SA379 | Optional |
-| SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
+| SA383 | M2: auth on kit partials | 2 | — | Optional |
 | SA384 | M2: remaining module templates | 3 | SA379 | Optional |
 | SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384 | Optional |
 | SA390 | M4: retire the SPA (step 11) | 1 | SA385 | Optional |
@@ -107,10 +106,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Q (M2 base)                                              R (M2 modules)
 Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► ✓SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
-Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► SA381 (d) ─► SA383 (c) ──────────────────────┘
-Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
-Next ready work: SA379 (a) (Track 3) in progress; SA377 (c) (Track 1), SA381 (d) (Track 2) and
-SA383 (c) (Track 2) now unblocked.
+Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► ✓SA381 (d) ─► SA383 (c) ──────────────────────┘
+Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► SA384 (e) ─► SA382 (c) ─────────────────────────────────────┘
+Next ready work: SA384 (e) (Track 3); SA377 (c) (Track 1) and SA383 (c) (Track 2) now unblocked;
+SA382 (c) (Track 3) waits on SA377 (c).
 base.html order: ✓SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
@@ -125,24 +124,24 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA381 (d), SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | SA381 (d) → SA383 (c) | SA381 (d) ← SA379 (b); SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA381 (d) and SA383 (c) add their public URLs and browser checks |
-| 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA377 (c); SA384 (e) ← SA379 (b) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
+| 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
+| 2 | ✓SA381 (d) → SA383 (c) | SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA383 (c) adds its public URLs and browser checks |
+| 3 | ✓SA379 (a) → SA384 (e) → SA382 (c) | SA384 (e) ← SA379 (b); SA382 (c) ← SA379 (b), SA377 (c) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA377 (c) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA381 (d), then SA383 (c) | yes | yes | — | after review, serialized queue | — |
-| 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
+| 2 | SA383 (c) | yes | yes | — | after review, serialized queue | — |
+| 3 | SA384 (e) | yes | yes | error pages; SA382 (c) after SA377 (c) | after review, serialized queue | — |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (c) and SA378 (b) edit `base.html` next
 (the last three also generated settings), so they serialize in that order. SA379 (b) landed and
 ships the browser-check harness on the current shell, so module browser slices can start; SA379 (c)
 adds the CSP and htmx checks on what they emit. SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
-(SA379 (a), SA377 (b) and SA378 (b) before SA379 (c); SA382 (c) after SA377 (c); SA381 (d), SA383 (c), SA384 (e) after SA379 (b)) live in the task bodies and
+(SA379 (a), SA377 (b) and SA378 (b) before SA379 (c); SA382 (c) after SA377 (c); SA383 (c) and SA384 (e) after SA379 (b)) live in the task bodies and
 the track board. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -221,7 +220,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   fresh generated project. **Dependencies:** (b) SA377. **Sizing:** settled rule text, one owner. why → design system step 4
 
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b) Track 1.**
-  **Scope:** (a) library only, no generated file: global htmx error handler, JS-error and
+  **Scope:** (a) ✓ library only, no generated file: global htmx error handler, JS-error and
   CSP-violation reporting (`report-to`) with its report view, island mount-failure state,
   `data-qs-ready`, tested under `quickscale_ui/tests/settings.py`. (b) ✓ the generated Playwright
   harness and three checks on the current shell: JS-off public URL list (modules already moved), JS-on
@@ -244,17 +243,7 @@ to the SA379 JS-off list and assesses the module's vintage gate. Template string
 moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddleware` stays off
 (design-system § 7, round 15).
 
-- [ ] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
-  **Scope:** step 6. (a) ✓ templates on partials. (b) ✓ htmx fragments. (c) ✓ server-side JS-off
-  proof: every public blog URL returns the full page with its content, pagination and filters as
-  plain links/GET forms, and no content only an htmx request returns. (d) add the public URLs to
-  the SA379 JS-off list and run the browser checks.
-  **Files:** (c) `quickscale_modules/blog/tests/`, templates only if a test proves one broken. (d)
-  theme `e2e/public-pages.ts`. **Acceptance:** (c) blog integration suite with a rejecting control
-  (an htmx-only fragment fails the check); (d) JS-off browser pages complete.
-  **Dependencies:** (c) none; (d) SA379 (b), after (c).
-  **Sizing:** one module, set pattern.
-  why → design system step 6
+- [x] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
 
 - [ ] **SA382 — Move listings onto kit partials. Tier 2-full; Track 3.**
   **Scope:** step 7. (a) ✓ templates on partials. (b) ✓ htmx filter fragments. (c) gallery via Alpine and `<dialog>`, browser checks, public URLs in the SA379 list.
