@@ -23,6 +23,12 @@ from .base import *  # noqa: F403, F405
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
+# The Vite dev server injects an inline hot-reload preamble, which the strict
+# policy would block. Keep the same policy report-only in development; the base
+# settings enforce it everywhere else.
+SECURE_CSP_REPORT_ONLY = SECURE_CSP  # noqa: F405
+SECURE_CSP = {}
+
 
 # Browser-facing Vite port. Docker/E2E can remap the host publication while
 # Vite continues to listen on its container-internal port.
