@@ -954,6 +954,9 @@ Decisions not described elsewhere:
   References are PNGs in git, reviewed in the PR diff; on failure CI uploads Playwright's HTML
   report. Keyboard, axe and behavior tests may also run in Firefox and WebKit when cheap;
   screenshot comparison is Chromium only.
+  **Implementation note (2026-11-12).** The kit drift guard uses DOM/state, computed-style
+  (light/dark) and head references in `quickscale_ui/tests`; the pinned-image PNG comparison
+  moves to SA393 (c) by user decision.
 - **Performance budgets (round 13, P15).** (1) Asset rule, blocking from day one: a Playwright
   test loads each public page from the step 5 list and records every script and stylesheet. A page
   without islands may load only htmx, the Alpine CSP build, the kit script, and the kit and project

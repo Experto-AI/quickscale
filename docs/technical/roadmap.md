@@ -116,8 +116,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► ✓SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
 Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► ✓SA381 (d) ─► ✓SA383 (c) ──────────────────────┘
 Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► ✓SA384 (e) ─► SA382 (c) ────────────────────────────────────┘
-Track 2 (M4 early slices): SA393 (a) ─► SA391 (a) ─► SA393 (b)
-Next ready work: SA377 (c) (Track 1); SA393 (a), SA391 (a) (Track 2); SA382 (c) (Track 3) waits on SA377 (c).
+Track 2 (M4 early slices): ✓SA393 (a) ─► SA391 (a) ─► SA393 (b)
+Next ready work: SA377 (c) (Track 1); SA391 (a) (Track 2); SA382 (c) (Track 3) waits on SA377 (c).
 base.html order: ✓SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393 (c); Track 3 SA391 (b) ──┘
 M5 (after SA393): Track 1 SA394 ─► SA395 ─► SA396 ─► SA397
@@ -134,7 +134,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382 | SA382 (c) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | SA393 (a) → SA391 (a) → SA393 (b) | SA393 (b) ← SA382 (c) | SA391 (b), SA393 (c) | Kit-only and manifest-only: `quickscale_ui/tests/` snapshots, `quickscale_ui` island tag, manifest schema/loader, `scripts/module_conventions/`; writes no `base.html`, generated settings, SPA, Vite config or module template |
+| 2 | ✓SA393 (a) → SA391 (a) → SA393 (b) | SA393 (b) ← SA382 (c) | SA391 (b), SA393 (c) | Kit-only and manifest-only: `quickscale_ui/tests/` snapshots, `quickscale_ui` island tag, manifest schema/loader, `scripts/module_conventions/`; writes no `base.html`, generated settings, SPA, Vite config or module template |
 | 3 | ✓SA379 (a) → ✓SA384 (e) → SA382 (c) | SA382 (c) ← SA377 (c) | SA385, SA393 (b) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; the error pages landed on the SA380 (e) head |
 
 **Track states.**
@@ -142,7 +142,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA377 (c) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA393 (a) | yes | yes | — | after review, serialized queue | — |
+| 2 | SA391 (a) | yes | yes | — | after review, serialized queue | — |
 | 3 | SA382 (c) | no | — | — | after review, serialized queue | SA377 (c) |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (c) and SA378 (b) edit `base.html` next
@@ -156,7 +156,7 @@ the track board. These are the complete task dependencies.
 ### Ownership and merge coordination
 
 - Track 1 owns: the SA385 closeout; `quickscale_ui`, theme base templates, generated settings (SA376–SA378, SA379 (b)).
-- Track 2 owns: blog, auth and social templates (SA381, SA383, SA384 (d)); the M4 early slices SA391 (a), SA393 (a), (b).
+- Track 2 owns: blog, auth and social templates (SA381, SA383, SA384 (d)); the M4 early slices SA391 (a), SA393 (b).
 - Track 3 owns: listings, billing, CRM and forms templates (SA382, SA384 (a)–(c)); the SA379 (a) kit failure-detection library.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
@@ -296,12 +296,13 @@ their remaining slices still wait on SA385.
   Scope: step 13; shares `base.html` with
   SA390, so it follows it. Dependencies: SA390.
 - [ ] **SA393 — Add the drift guard. Tier 2-full; (a), (b) Track 2, (c) Track 1.**
-  **Scope:** step 14. (a) kit regression snapshots of every partial (header, card, button set,
+  **Scope:** step 14. (a) ✓ kit regression snapshots of every partial (header, card, button set,
   alert, form fields, widgets in each state) plus axe and keyboard-flow checks for dialog,
   dropdown and tabs, in the `quickscale_ui` browser tests. (b) the conventions check in
   `scripts/module_conventions/` against module CSS, direct kit class names in module templates
-  and a missing `ui_contract` declaration. (c) partial-vs-island parity for components an island
-  reuses, and the generated-page snapshots after dark mode.
+  and a missing `ui_contract` declaration. (c) the pinned-Chromium PNG visual lane (kit partials and
+  generated pages, light and dark), filled out at SA385; partial-vs-island parity for components an
+  island reuses, and the generated-page snapshots after dark mode.
   **Files:** (a) `quickscale_ui/tests/`; (b) `scripts/module_conventions/` new rule and registry,
   its tests. **Acceptance:** each snapshot and check fails on a seeded drift (changed class,
   module CSS file, kit class in a module template, missing `ui_contract`) and passes on the

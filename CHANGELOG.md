@@ -49,6 +49,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the kit classes, with Radix state attributes and WAI-ARIA keyboard behavior;
     `QS_UI_EXTRA_VARIANTS` adds project-declared variants that a sync test checks against the
     stylesheets.
+  - **The UI kit guards component drift.** The kit's browser tests compare every component
+    partial's DOM, state attributes and light/dark computed styles, plus the document head, against
+    checked-in references, so a changed class or component style fails until the reference is
+    deliberately regenerated.
   - **The UI kit's template tags live in private modules.** The `qs_ui` library keeps its name and
     every tag, filter and signature while the implementation is split so each source file stays
     under the quality gate's large-file limit.
