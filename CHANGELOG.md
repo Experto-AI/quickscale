@@ -53,6 +53,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     partial's DOM, state attributes and light/dark computed styles, plus the document head, against
     checked-in references, so a changed class or component style fails until the reference is
     deliberately regenerated.
+  - **The module conventions gate guards the UI contract.** A module manifest without a supported
+    `ui_contract`, a module template writing a kit component class directly, or a module stylesheet
+    that is not a listed content stylesheet fails `make check-module-conventions`.
   - **The UI kit's template tags live in private modules.** The `qs_ui` library keeps its name and
     every tag, filter and signature while the implementation is split so each source file stays
     under the quality gate's large-file limit.

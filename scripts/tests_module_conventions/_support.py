@@ -8,12 +8,25 @@ from pathlib import Path
 
 from scripts import check_module_conventions as checker
 from scripts.check_module_conventions import Corpus, Module
+from scripts.module_conventions.rules_ui import KIT_STYLESHEET
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+#: A minimal kit stylesheet: the class inventory rule 51 reads from the shipped
+#: kit CSS, under the same repo path.  The live-tree control pins the real path.
+KIT_CSS = """\
+@layer components {
+  .qs-btn { @apply inline-flex; }
+  .qs-btn-primary { @apply bg-primary text-white; }
+  .qs-card { @apply rounded-lg border; }
+  .qs-alert { @apply border; }
+}
+"""
 
 
 GOLDEN_MANIFEST: dict[str, object] = {
     "name": "demo",
+    "ui_contract": "v1",
     "config": {
         "mutable": {
             "enabled": {
@@ -404,6 +417,7 @@ def _corpus(*modules: Module, extra_dirs: tuple[str, ...] = ()) -> Corpus:
         script_files={},
         mypy_ini=mypy_ini,
         core_conventions_text=CORE_CONVENTIONS,
+        product_files={KIT_STYLESHEET: KIT_CSS},
     )
 
 
