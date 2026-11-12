@@ -1,5 +1,6 @@
 """Tests for auth module views"""
 
+import re
 from contextlib import contextmanager
 from typing import Any
 
@@ -3278,3 +3279,238 @@ def test_account_delete_serializes_a_post_check_superuser_checkout() -> None:
                 PurchaseCheckout.Status.OPEN,
             ),
         ).exists()
+
+
+# ------------------------------------------------------------------
+# server-side account flows (SA383 (b))
+#
+# Every shipped flow completes the way a browser without JavaScript does:
+# a GET renders the kit form, a plain form POST redirects on success, and
+# the rejecting control leaves the account state unchanged.
+# ------------------------------------------------------------------
+
+
+def _assert_kit_page(response) -> str:
+    """Assert a rendered page carries the kit card markup and return its HTML."""
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert 'class="qs-card"' in html
+    return html
+
+
+def _assert_kit_form_page(response) -> str:
+    """Assert a rendered form page carries the kit field markup."""
+    html = _assert_kit_page(response)
+    assert 'class="qs-field"' in html
+    return html
+
+
+def _password_reset_url(mailoutbox) -> str:
+    """Return the reset link the last password-reset email carried."""
+    match = re.search(
+        r"https?://[^\s/]+/accounts/password/reset/key/[^\s]+",
+        mailoutbox[-1].body,
+    )
+    assert match is not None, "the reset mail carried no reset link"
+    return match.group(0)
+
+
+def _tampered_reset_url(url: str) -> str:
+    """Return *url* with only its reset token replaced by an invalid one."""
+    tampered, replacements = re.subn(
+        r"(/key/[0-9A-Za-z]+)-[^/]+/$", r"\1-invalid-token/", url
+    )
+    assert replacements == 1, "the reset link did not carry a user id and token"
+    return tampered
+
+
+@pytest.mark.django_db
+class TestAccountFlows:
+    """The shipped account flows complete by plain form POST and redirect."""
+
+    def test_login_completes_by_plain_form_post(
+        self, anonymous_client, user, user_data
+    ):
+        page = anonymous_client.get(reverse("account_login"))
+        html = _assert_kit_form_page(page)
+        assert 'data-auth-view="login"' in html
+
+        response = anonymous_client.post(
+            reverse("account_login"),
+            {"login": user_data["email"], "password": user_data["password"]},
+        )
+
+        assert response.status_code == 302
+        assert anonymous_client.session.get("_auth_user_id") == str(user.pk)
+
+    def test_login_rejects_a_wrong_password(self, anonymous_client, user, user_data):
+        response = anonymous_client.post(
+            reverse("account_login"),
+            {"login": user_data["email"], "password": "not-the-password"},
+        )
+        html = _assert_kit_form_page(response)
+
+        assert 'class="qs-alert qs-alert-error"' in html
+        assert anonymous_client.session.get("_auth_user_id") is None
+
+    def test_signup_completes_by_plain_form_post(self, anonymous_client):
+        page = anonymous_client.get(reverse("account_signup"))
+        html = _assert_kit_form_page(page)
+        assert "Create Account" in html
+
+        response = anonymous_client.post(
+            reverse("account_signup"),
+            {
+                "email": "new-signup@example.com",
+                "username": "new-signup",
+                "password1": "NewSignupPass123!",
+                "password2": "NewSignupPass123!",
+            },
+        )
+
+        from django.contrib.auth import get_user_model
+
+        created = get_user_model().objects.get(email="new-signup@example.com")
+        assert response.status_code == 302
+        assert created.username == "new-signup"
+        assert anonymous_client.session.get("_auth_user_id") == str(created.pk)
+
+    def test_signup_rejects_an_existing_address(
+        self, anonymous_client, user, user_data
+    ):
+        from django.contrib.auth import get_user_model
+
+        before = get_user_model().objects.count()
+        response = anonymous_client.post(
+            reverse("account_signup"),
+            {
+                "email": user_data["email"],
+                "username": "duplicate-address",
+                "password1": "DuplicatePass123!",
+                "password2": "DuplicatePass123!",
+            },
+        )
+        html = _assert_kit_form_page(response)
+
+        assert 'class="qs-alert qs-alert-error"' in html
+        assert get_user_model().objects.count() == before
+        assert anonymous_client.session.get("_auth_user_id") is None
+
+    def test_password_reset_completes_by_plain_form_post(
+        self, anonymous_client, user, user_data, mailoutbox
+    ):
+        page = anonymous_client.get(reverse("account_reset_password"))
+        _assert_kit_form_page(page)
+
+        requested = anonymous_client.post(
+            reverse("account_reset_password"), {"email": user_data["email"]}
+        )
+        assert requested.status_code == 302
+        assert requested.url == reverse("account_reset_password_done")
+        assert len(mailoutbox) == 1
+        reset_url = _password_reset_url(mailoutbox)
+
+        key_page = anonymous_client.get(reset_url)
+        assert key_page.status_code == 302
+        set_password_url = key_page.url
+        _assert_kit_form_page(anonymous_client.get(set_password_url))
+
+        completed = anonymous_client.post(
+            set_password_url,
+            {
+                "password1": "ReplacementPass123!",
+                "password2": "ReplacementPass123!",
+            },
+        )
+
+        assert completed.status_code == 302
+        assert completed.url == reverse("account_reset_password_from_key_done")
+        user.refresh_from_db()
+        assert user.check_password("ReplacementPass123!")
+
+        rejected = anonymous_client.post(
+            reverse("account_login"),
+            {"login": user_data["email"], "password": user_data["password"]},
+        )
+        assert rejected.status_code == 200
+        assert anonymous_client.session.get("_auth_user_id") is None
+
+        accepted = anonymous_client.post(
+            reverse("account_login"),
+            {"login": user_data["email"], "password": "ReplacementPass123!"},
+        )
+        assert accepted.status_code == 302
+        assert anonymous_client.session.get("_auth_user_id") == str(user.pk)
+
+    def test_password_reset_rejects_a_tampered_key(
+        self, anonymous_client, user, user_data, mailoutbox
+    ):
+        original_hash = user.password
+        anonymous_client.post(
+            reverse("account_reset_password"), {"email": user_data["email"]}
+        )
+        tampered_url = _tampered_reset_url(_password_reset_url(mailoutbox))
+
+        page = anonymous_client.get(tampered_url)
+        html = _assert_kit_page(page)
+        assert 'class="qs-alert qs-alert-warning"' in html
+        assert "invalid" in html.lower()
+        assert 'name="password1"' not in html
+
+        posted = anonymous_client.post(
+            tampered_url,
+            {
+                "password1": "TamperedPass123!",
+                "password2": "TamperedPass123!",
+            },
+        )
+        _assert_kit_page(posted)
+        user.refresh_from_db()
+        assert user.password == original_hash
+
+    def test_email_verification_completes_by_plain_form_post(
+        self, anonymous_client, user
+    ):
+        from allauth.account.models import EmailAddress, EmailConfirmationHMAC
+
+        address = EmailAddress.objects.create(
+            user=user,
+            email=user.email,
+            verified=False,
+            primary=True,
+        )
+        url = reverse(
+            "account_confirm_email", args=[EmailConfirmationHMAC(address).key]
+        )
+        page = anonymous_client.get(url)
+        html = _assert_kit_page(page)
+        assert "Confirm Email Address" in html
+        assert 'name="csrfmiddlewaretoken"' in html
+
+        response = anonymous_client.post(url)
+
+        assert response.status_code == 302
+        address.refresh_from_db()
+        assert address.verified is True
+
+    def test_email_verification_rejects_a_tampered_key(self, anonymous_client, user):
+        from allauth.account.models import EmailAddress
+
+        address = EmailAddress.objects.create(
+            user=user,
+            email=user.email,
+            verified=False,
+            primary=True,
+        )
+        url = reverse("account_confirm_email", args=["invalid-token"])
+
+        page = anonymous_client.get(url)
+        html = _assert_kit_page(page)
+        assert "expired or is invalid" in html
+        address.refresh_from_db()
+        assert address.verified is False
+
+        response = anonymous_client.post(url)
+        assert response.status_code == 404
+        address.refresh_from_db()
+        assert address.verified is False

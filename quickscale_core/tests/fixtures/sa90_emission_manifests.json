@@ -76,7 +76,8 @@
       "sa373c": "Regenerated 2026-11-10 \u2014 blog, listings, orgs, and auth settings and environment variables renamed to QS_<MODULE>_* (SA373 slice c). templates/index.html re-hashed in all three variants because owner.mode reads settings.QS_ORGS_MODE. All unrelated paths, hashes, and modes remain authoritative.",
       "sa388": "Regenerated 2026-11-11 \u2014 the generated project declares the bounded quickscale-ui lockstep pin and installs quickscale_ui in INSTALLED_APPS (SA388). 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa376b": "Regenerated 2026-11-11 \u2014 the generated templates/base.html renders through the QuickScale UI kit's qs_ui header, main, messages and footer tags with a project-owned nav, no inline <style> block and no module navigation slot; testproject/settings/base.py sets FORM_RENDERER to the kit's QuickScaleFormRenderer; and the public social pages' no-JavaScript notice renders the kit alert instead of the retired shell classes (SA376 slice b). 4 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, templates/social/link_tree.html, and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa384d": "Regenerated 2026-11-11 \u2014 the public /social and /social/embeds pages render the social module's curated payload server-side on the qs_ui kit instead of mounting a React surface: templates/social/link_tree.html and templates/social/embeds.html now carry the payload loops and the inactive installed-and-enabled fallback, and no longer write window.__QUICKSCALE__.publicPage or load frontend/assets/index.js. 2 fixture hashes updated per variant: templates/social/link_tree.html and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative."
+      "sa384d": "Regenerated 2026-11-11 \u2014 the public /social and /social/embeds pages render the social module's curated payload server-side on the qs_ui kit instead of mounting a React surface: templates/social/link_tree.html and templates/social/embeds.html now carry the payload loops and the inactive installed-and-enabled fallback, and no longer write window.__QUICKSCALE__.publicPage or load frontend/assets/index.js. 2 fixture hashes updated per variant: templates/social/link_tree.html and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa380e": "Regenerated 2026-11-12 \u2014 the generated templates/base.html renders the page's `seo` context object through `{% qs_head %}` when a view supplies one and keeps the block-title fallback otherwise (SA380 slice e). 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -633,7 +634,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "48880bb0f265833e534f361703cc8996d120a4e6cc4d8f96110a834c23d15a01"
+      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1219,7 +1220,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "48880bb0f265833e534f361703cc8996d120a4e6cc4d8f96110a834c23d15a01"
+      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
     },
     "templates/index.html": {
       "mode": "644",
@@ -1805,7 +1806,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "48880bb0f265833e534f361703cc8996d120a4e6cc4d8f96110a834c23d15a01"
+      "sha256": "9f31c3ae2acf58e4ef53e39843e0af2000e594d2b310acedb2347a68507050cd"
     },
     "templates/index.html": {
       "mode": "644",

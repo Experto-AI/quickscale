@@ -3,7 +3,11 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    {% if seo %}
+    {% qs_head %}
+    {% else %}
     <title>{% block title %}{%endraw%}{{ project_name }}{%raw%}{% endblock %}</title>
+    {% endif %}
     <link rel="icon" type="image/svg+xml" href="{% static 'frontend/favicon.svg' %}" />
     <script>
         (() => {

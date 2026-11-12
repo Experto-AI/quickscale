@@ -63,10 +63,11 @@ environment variable from the per-environment list in the Railway guide.
 - **Organization lists keep every page.** The organization JSON API returns one bare page sized by
   `QS_ORGS_ORGANIZATIONS_PER_PAGE`, and the generated theme follows pages to the empty
   page, so a multi-membership account keeps every workspace reachable.
-- **SEO context and sitemaps ship.** Blog and listings views pass a `seo` context (title,
-  description, canonical URL, Open Graph fields and optional JSON-LD) that `{% qs_head %}` renders;
-  filtered and page-2+ lists are `noindex` with a canonical to the unfiltered page, and
-  `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
+- **SEO context and sitemaps ship.** The generated `templates/base.html` renders a page's `seo`
+  context through `{% qs_head %}` (title, description, canonical URL, Open Graph fields and optional
+  JSON-LD), and blog and listings views pass that context; filtered and page-2+ lists are `noindex`
+  with a canonical to the unfiltered page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list
+  their public URLs.
 - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update`, and `remove` accept
   `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and upgrade
   automation run without reproducing a keystroke sequence.

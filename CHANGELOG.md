@@ -84,16 +84,18 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the preserved `#form-root` element.
   - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
     the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
-    stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped.
+    stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped; an invalid or already-used
+    password-reset link renders the kit warning and a fresh-link action instead of a dead form.
   - **Django forms render on the kit classes.** Setting
     `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
     `{% qs_icon %}` inlines the vendored Lucide icon set on `currentColor` and rejects an unknown
     name.
-  - **Public pages carry SEO metadata and sitemaps.** Blog and listings views pass a `seo` context
-    (title, description, canonical URL, Open Graph fields and optional JSON-LD) that
-    `{% qs_head %}` renders; filtered and page-2+ lists are `noindex` with a canonical to the
-    unfiltered page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
+  - **Public pages carry SEO metadata and sitemaps.** The generated `templates/base.html` renders a
+    page's `seo` context through `{% qs_head %}` (title, description, Open Graph, canonical and
+    optional JSON-LD), while a page without one keeps its plain title; blog and listings views pass
+    that context, filtered and page-2+ lists are `noindex` with a canonical to the unfiltered page,
+    and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
   - **Unpublished content returns real HTTP statuses.** A blog post or listing that was never
     published returns 404, a previously published one returns 410 Gone, and a renamed slug
     permanently redirects to the object's current URL.
