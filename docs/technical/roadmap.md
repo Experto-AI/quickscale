@@ -113,7 +113,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: ✓SA376 ─► ✓SA377 (a) ─► ✓SA379 (b) ─► ✓SA377 (b) ─► (c) ─► SA378 (b) ─► SA379 (c) ─► SA385
 Track 2: ✓SA380 (e) ─► ✓SA381 (c) ─► ✓SA383 (b) ─► ✓SA381 (d) ─► ✓SA383 (c) ──────────────────────┘
 Track 3: ✓SA384 (c) ─► ✓SA379 (a) ─► ✓SA384 (e) ─► SA382 (c) ────────────────────────────────────┘
-Next ready work: SA377 (c) (Track 1) and SA383 (c) (Track 2); SA382 (c) (Track 3) waits on SA377 (c).
+Next ready work: SA377 (c) (Track 1); SA382 (c) (Track 3) waits on SA377 (c).
 base.html order: ✓SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 M5 (after SA393): Track 1 SA394 ─► SA395 ─► SA396 ─► SA397
@@ -129,8 +129,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382, SA383 | SA382 (c), SA383 (c) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | ✓SA381 (d) → SA383 (c) | — | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA383 (c) adds its public URLs and browser checks |
+| 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382 | SA382 (c) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
+| 2 | — | — | — | M2 complete; blog, auth and social templates landed |
 | 3 | ✓SA379 (a) → ✓SA384 (e) → SA382 (c) | SA382 (c) ← SA377 (c) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; the error pages landed on the SA380 (e) head |
 
 **Track states.**
@@ -138,7 +138,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA377 (c) | yes | yes | — | after review, serialized queue | — |
-| 2 | SA383 (c) | yes | yes | — | after review, serialized queue | — |
+| 2 | — | — | — | — | — | no queued ticket; M4/M5 bodies land at SA385/SA393 |
 | 3 | SA382 (c) | no | — | — | after review, serialized queue | SA377 (c) |
 
 SA380 (e) seeded the `base.html` head and landed; SA377 (c) and SA378 (b) edit `base.html` next
