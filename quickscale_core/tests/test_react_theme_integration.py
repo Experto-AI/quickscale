@@ -849,6 +849,47 @@ class TestReactThemeTestingSetup:
         assert "node_modules/.cache/playwright-report" in config
         assert "node_modules/.cache/playwright-results" in config
 
+    def test_generated_auth_flow_e2e_checks_cover_both_javascript_modes(self, tmp_path):
+        """The generated harness drives the kit account flows (SA383 c)."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_auth_flow_e2e_test"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        spec_path = output_path / "frontend" / "e2e" / "auth-flows.spec.ts"
+        assert spec_path.exists(), "the generated account flow suite is missing"
+        spec = spec_path.read_text()
+
+        # Both modes drive the same kit forms, so a script-dependent field or
+        # redirect fails with JavaScript disabled as well as enabled.
+        assert "javaScriptEnabled: false" in spec
+        assert "javaScriptEnabled: true" in spec
+        assert "test.use({ javaScriptEnabled: mode.javaScriptEnabled })" in spec
+        for route in (
+            "/accounts/signup/",
+            "/accounts/login/",
+            "/accounts/logout/",
+            "/accounts/profile/",
+            "/accounts/password/reset/",
+            "/accounts/password/reset/done/",
+            "/accounts/confirm-email/",
+        ):
+            assert route in spec, f"the account suite does not cover {route}"
+
+        # The invalid-token states always run; a harness that can mint a token
+        # provides these paths so the completing flows run in the browser too.
+        assert "QS_E2E_AUTH_RESET_PATH${mode.envSuffix}" in spec
+        assert "QS_E2E_AUTH_CONFIRM_PATH${mode.envSuffix}" in spec
+        assert "no seeded password-reset link was provided" in spec
+        assert "no seeded email-confirmation link was provided" in spec
+        assert "an invalid reset link renders the kit warning" in spec
+        assert "an invalid confirmation link renders the invalid state" in spec
+        assert "moduleFlags.auth !== true" in spec
+        assert "__QUICKSCALE__" in spec
+        assert "test.info().project.name !== 'chromium'" in spec
+        assert "test.only" not in spec
+
 
 @pytest.mark.integration
 class TestReactThemeBaseTemplate:

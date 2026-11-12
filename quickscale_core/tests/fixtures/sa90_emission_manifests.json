@@ -126,7 +126,8 @@
     "sa380d": "Regenerated 2026-11-11 \u2014 SA380 (d) removes the generated SPA catch-all so an unmatched URL gets Django's real 404: testproject/urls.py drops the unconditional re_path catch-all and its now-unused re_path/react_shell_view imports and documents the public entry; tests/test_example.py gains a declared-shell-route render check and an undeclared-URL 404 check. 2 fixture hashes updated per variant: testproject/urls.py and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa377a": "Regenerated 2026-11-12 \u2014 SA377 (a) declares @alpinejs/csp for the kit widgets: frontend/package.json gains the dependency and frontend/pnpm-lock.yaml resolves it with @vue/reactivity 3.5.45. 2 fixture hashes updated per variant: frontend/package.json and frontend/pnpm-lock.yaml. All unrelated paths, hashes and modes remain authoritative.",
     "sa379b": "Regenerated 2026-11-12 \u2014 SA379 (b) adds the generated public-page Playwright checks and the CI e2e job: frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts are emitted, and frontend/playwright.config.ts keeps its report and traces under node_modules/.cache; .github/workflows/ci.yml runs the checks against a PostgreSQL service, a built frontend and a Chromium browser. All three variants updated for the new files and the two changed paths; all unrelated paths, hashes and modes remain authoritative.",
-    "sa381d": "Regenerated 2026-11-12 \u2014 SA381 (d) lists the blog index's data-free empty state alongside its heading in frontend/e2e/public-pages.ts, so a migrated project with no posts exercises the JS-off browser check. 1 fixture hash updated per variant: frontend/e2e/public-pages.ts. All unrelated paths, hashes, and modes remain authoritative."
+    "sa381d": "Regenerated 2026-11-12 \u2014 SA381 (d) lists the blog index's data-free empty state alongside its heading in frontend/e2e/public-pages.ts, so a migrated project with no posts exercises the JS-off browser check. 1 fixture hash updated per variant: frontend/e2e/public-pages.ts. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa383c": "Regenerated 2026-11-12 \u2014 SA383 (c) adds the generated account-flow Playwright checks: frontend/e2e/auth-flows.spec.ts drives signup, login, logout, password reset and email confirmation with JavaScript disabled and enabled, and renders the invalid-token warning states. All three variants updated for the new file; all unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -208,6 +209,10 @@
     "frontend/design/tokens.css": {
       "mode": "644",
       "sha256": "5518c1d0c5b7fea2613fc520e8a60b87032a0860d9aff2f056f669436ec342b2"
+    },
+    "frontend/e2e/auth-flows.spec.ts": {
+      "mode": "644",
+      "sha256": "cf338c01fb2d33bf5d78ee36f0561623c65d02fe1158edbb0050c00d92ccd796"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
@@ -795,6 +800,10 @@
       "mode": "644",
       "sha256": "5518c1d0c5b7fea2613fc520e8a60b87032a0860d9aff2f056f669436ec342b2"
     },
+    "frontend/e2e/auth-flows.spec.ts": {
+      "mode": "644",
+      "sha256": "cf338c01fb2d33bf5d78ee36f0561623c65d02fe1158edbb0050c00d92ccd796"
+    },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
       "sha256": "259408b87188dd29c60f41870ebe3f89ae1f401bbd4d6169f9668fc93cc1be14"
@@ -1380,6 +1389,10 @@
     "frontend/design/tokens.css": {
       "mode": "644",
       "sha256": "5518c1d0c5b7fea2613fc520e8a60b87032a0860d9aff2f056f669436ec342b2"
+    },
+    "frontend/e2e/auth-flows.spec.ts": {
+      "mode": "644",
+      "sha256": "cf338c01fb2d33bf5d78ee36f0561623c65d02fe1158edbb0050c00d92ccd796"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",

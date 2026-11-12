@@ -1195,3 +1195,11 @@ steps:
     title: "Adopt the blog index's data-free empty state in the browser checks"
     adoption_steps:
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts: the blog index entry lists both states a migrated project can serve, its 'Blog posts' heading and its data-free empty state 'No blog posts available.', so the JavaScript-off check recognizes the empty blog a fresh database renders. Blog post, category and tag pages need published content and stay proven by the blog module's own server-side suite. Test-only: no project runtime behavior changes."
+
+  - id: sa383c-auth-flow-browser-checks
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the generated account-flow browser checks"
+    adoption_steps:
+      - "Compare and optionally copy the current frontend/e2e/auth-flows.spec.ts: it drives the generated signup, login, logout, password-reset and email-confirmation pages with JavaScript disabled and enabled, fails when a kit form stops submitting or a redirect disappears, requires an invalid reset link to render the kit warning, requires an invalid confirmation link to render its invalid message without a confirm form, and skips the whole suite unless the runtime seam reports the auth module installed and enabled. Test-only: no project runtime behavior changes."
+      - "A project whose test harness can mint a password-reset and an email-confirmation link exports QS_E2E_AUTH_RESET_PATH and QS_E2E_AUTH_CONFIRM_PATH (plus the _JS_ON names) to complete those token flows in the browser; without them only those checks skip, and the rest of the suite still runs. Each link is single-use, so the JavaScript-enabled run needs its own pair and only the Chromium project consumes a pair."

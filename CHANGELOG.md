@@ -85,7 +85,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
     the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
     stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped; an invalid or already-used
-    password-reset link renders the kit warning and a fresh-link action instead of a dead form.
+    password-reset link renders the kit warning and a fresh-link action instead of a dead form. A
+    fresh generated project's browser suite drives signup, login, logout and both password-reset
+    and email-confirmation completion when a harness seeds those single-use links, with JavaScript
+    disabled and enabled.
   - **Django forms render on the kit classes.** Setting
     `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
     `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;

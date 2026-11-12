@@ -11,6 +11,13 @@ pass there; then each generated check is seeded with one fault and must fail:
 * JS-off links: an installed module page's content link becomes JS-inserted.
 * JS-on: a page raises an uncaught exception.
 * assets: a stylesheet URL returns 404.
+* account forms: a login form loses its CSRF token, so the browser flow fails.
+
+The generated account suite runs with JavaScript disabled and enabled; the
+harness mints one password-reset and one email-confirmation link per mode so
+the browser completes those token-consuming flows instead of skipping them,
+then disables the auth module and proves the suite skips rather than requesting
+unmounted account URLs.
 
 The suite also proves the runtime module gating: with billing enabled the
 generated checks visit ``/billing/pricing/``; with billing disabled they skip
@@ -23,6 +30,7 @@ migrates and serves a project plus a Node toolchain, so it runs from
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -49,11 +57,13 @@ from test_generated_project_runtime import (
 pytestmark = pytest.mark.e2e
 
 PLAYWRIGHT_SPEC = "e2e/public-pages.spec.ts"
+AUTH_SPEC = "e2e/auth-flows.spec.ts"
 JS_OFF_GREP = "without JavaScript"
 LINK_GREP = "keeps its links in the HTML"
 JS_ON_GREP = "raises no page or console errors"
 ASSET_GREP = "loads every script and stylesheet"
 AUTH_LINK_GREP = "/accounts/login/ keeps its links in the HTML"
+AUTH_LOGIN_GREP = "logging in lands on the profile page"
 BILLING_GREP = "/billing/pricing/"
 
 MODULE_NAMES = ("auth", "billing", "notifications", "orgs", "social")
@@ -81,6 +91,55 @@ JS_ON_SEED = "<script>throw new Error('seeded uncaught exception');</script></bo
 ASSET_SEED = (
     '<link rel="stylesheet" href="/static/frontend/assets/seeded-missing.css" /></head>'
 )
+
+#: Marks the one JSON line the seed script prints, so Django's own output can
+#: surround it without confusing the parser.
+AUTH_SEED_MARKER = "QS_AUTH_SEED="
+
+#: Creates one user per browser mode and prints the reset and confirmation
+#: links allauth would have emailed. Each link is single-use, so the suite's
+#: JavaScript-disabled and JavaScript-enabled runs read separate pairs.
+AUTH_SEED_SCRIPT = f"""
+import json
+
+from allauth.account.forms import default_token_generator
+from allauth.account.models import EmailAddress, EmailConfirmationHMAC
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from django.utils.http import int_to_base36
+
+users = get_user_model().objects
+links = {{}}
+for key, username, email in (
+    ("javascript_disabled", "e2e-auth-flow-disabled", "e2e-auth-flow-disabled@example.com"),
+    ("javascript_enabled", "e2e-auth-flow-enabled", "e2e-auth-flow-enabled@example.com"),
+):
+    user = users.create_user(
+        username=username,
+        email=email,
+        password="E2eAuthFlowSeed123!",
+    )
+    address = EmailAddress.objects.create(
+        user=user,
+        email=user.email,
+        primary=True,
+        verified=False,
+    )
+    links[key] = {{
+        "reset": reverse(
+            "account_reset_password_from_key",
+            kwargs={{
+                "uidb36": int_to_base36(user.pk),
+                "key": default_token_generator.make_token(user),
+            }},
+        ),
+        "confirm": reverse(
+            "account_confirm_email",
+            args=[EmailConfirmationHMAC(address).key],
+        ),
+    }}
+print("{AUTH_SEED_MARKER}" + json.dumps(links))
+"""
 
 
 def _run(
@@ -272,13 +331,19 @@ def _restart_django(
 
 
 def _run_playwright(
-    frontend_path: Path, base_url: str, *arguments: str
+    frontend_path: Path,
+    base_url: str,
+    *arguments: str,
+    spec: str = PLAYWRIGHT_SPEC,
+    extra_environment: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the generated suite against *base_url* without CI retries."""
+    """Run one generated suite against *base_url* without CI retries."""
     environment = {key: value for key, value in os.environ.items() if key != "CI"}
     environment["PLAYWRIGHT_BASE_URL"] = base_url
+    if extra_environment is not None:
+        environment.update(extra_environment)
     return _run(
-        ["pnpm", "test:e2e", PLAYWRIGHT_SPEC, *arguments],
+        ["pnpm", "test:e2e", spec, *arguments],
         cwd=frontend_path,
         timeout=600,
         environment=environment,
@@ -286,7 +351,12 @@ def _run_playwright(
 
 
 def _run_grep(
-    frontend_path: Path, base_url: str, pattern: str
+    frontend_path: Path,
+    base_url: str,
+    pattern: str,
+    *,
+    spec: str = PLAYWRIGHT_SPEC,
+    extra_environment: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return _run_playwright(
         frontend_path,
@@ -294,6 +364,31 @@ def _run_grep(
         "--project=chromium",
         "--grep",
         pattern,
+        spec=spec,
+        extra_environment=extra_environment,
+    )
+
+
+def _mint_auth_flow_paths(
+    project_path: Path, *, environment: dict[str, str]
+) -> dict[str, dict[str, str]]:
+    """Create the seed users and return each mode's reset and confirmation links."""
+    result = _run(
+        ["poetry", "run", "python", "manage.py", "shell", "-c", AUTH_SEED_SCRIPT],
+        cwd=project_path,
+        timeout=120,
+        environment=environment,
+    )
+    assert result.returncode == 0, (
+        "minting the auth flow links failed:\n"
+        f"stdout: {result.stdout}\nstderr: {result.stderr}"
+    )
+    for line in reversed(result.stdout.splitlines()):
+        if line.startswith(AUTH_SEED_MARKER):
+            return json.loads(line.removeprefix(AUTH_SEED_MARKER))
+    raise AssertionError(
+        "the auth seed script printed no link payload:\n"
+        f"stdout: {result.stdout}\nstderr: {result.stderr}"
     )
 
 
@@ -344,6 +439,9 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
     settings_path.write_text(
         settings_path.read_text(encoding="utf-8")
         + f'\nDEBUG = True\nQS_FRONTEND_ORIGIN = "http://127.0.0.1:{vite_port}"\n'
+        "\n# The account flow checks request a password reset; keep the mail in\n"
+        "# process instead of the base settings' SMTP backend.\n"
+        'EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"\n'
     )
 
     frontend_path = project_path / "frontend"
@@ -396,6 +494,38 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
         assert "<h1" not in social_html
         assert "Welcome back" in _served_text(f"{base_url}/accounts/login/")
         assert "Choose a billing plan" in _served_text(f"{base_url}/billing/pricing/")
+
+        # The account suite completes the kit forms with JavaScript disabled
+        # and enabled. One seed user per mode supplies the reset and
+        # confirmation tokens only Django can mint; each link is single-use,
+        # so the enabled mode reads its own pair.
+        auth_links = _mint_auth_flow_paths(project_path, environment=django_environment)
+        auth_environment = {
+            "QS_E2E_AUTH_RESET_PATH": auth_links["javascript_disabled"]["reset"],
+            "QS_E2E_AUTH_CONFIRM_PATH": auth_links["javascript_disabled"]["confirm"],
+            "QS_E2E_AUTH_RESET_PATH_JS_ON": auth_links["javascript_enabled"]["reset"],
+            "QS_E2E_AUTH_CONFIRM_PATH_JS_ON": auth_links["javascript_enabled"][
+                "confirm"
+            ],
+        }
+        auth_fresh = _run_playwright(
+            frontend_path,
+            base_url,
+            "--project=chromium",
+            spec=AUTH_SPEC,
+            extra_environment=auth_environment,
+        )
+        assert auth_fresh.returncode == 0, (
+            "the generated account suite failed on a fresh project:\n"
+            f"stdout: {auth_fresh.stdout}\nstderr: {auth_fresh.stderr}"
+        )
+        assert " passed" in auth_fresh.stdout, (
+            "no account flow test executed:\n" + auth_fresh.stdout
+        )
+        assert "skipped" not in auth_fresh.stdout, (
+            "the account suite skipped a flow the harness seeded a link for:\n"
+            + auth_fresh.stdout
+        )
 
         base_template = project_path / "templates" / "base.html"
         link_tree_template = project_path / "templates" / "social" / "link_tree.html"
@@ -458,6 +588,34 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             assert seeded.returncode != 0, (
                 "the link check passed while an installed module page's content "
                 "link was added only by client-side JavaScript"
+            )
+        finally:
+            auth_login_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # A login form without its CSRF token must fail the browser flow.
+        original = _seed(auth_login_template, "{% csrf_token %}", "")
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            seeded = _run_grep(
+                frontend_path,
+                base_url,
+                AUTH_LOGIN_GREP,
+                spec=AUTH_SPEC,
+                extra_environment=auth_environment,
+            )
+            assert seeded.returncode != 0, (
+                "the account suite passed while the login form carried no CSRF token"
             )
         finally:
             auth_login_template.write_text(original, encoding="utf-8")
@@ -536,6 +694,33 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
         )
         assert "passed" not in skipped.stdout, (
             "a disabled billing module page test executed:\n" + skipped.stdout
+        )
+
+        # F-001 control: an installed-but-disabled auth module is skipped as a
+        # whole, not requested as unmounted account URLs.
+        _set_module_enabled(project_path, "auth", False)
+        django_process = _restart_django(
+            django_process,
+            project_path,
+            port=django_port,
+            environment=django_environment,
+        )
+        skipped = _run_playwright(
+            frontend_path,
+            base_url,
+            "--project=chromium",
+            spec=AUTH_SPEC,
+        )
+        assert skipped.returncode == 0, (
+            "the disabled auth module's flow tests failed instead of skipping:\n"
+            f"stdout: {skipped.stdout}\nstderr: {skipped.stderr}"
+        )
+        assert "skipped" in skipped.stdout, (
+            "the disabled auth module's flow tests did not report a skip:\n"
+            + skipped.stdout
+        )
+        assert "passed" not in skipped.stdout, (
+            "a disabled auth module flow test executed:\n" + skipped.stdout
         )
     finally:
         _stop_process(vite_process)
