@@ -134,8 +134,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382 | SA382 (c2) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | SA393 (a) → SA391 (a) → SA393 (b) | SA393 (b) ← SA382 (c1) | SA391 (b), SA393 (c) | Kit-only and manifest-only: `quickscale_ui/tests/` snapshots, `quickscale_ui` island tag, manifest schema/loader, `scripts/module_conventions/`; writes no `base.html`, generated settings, SPA, Vite config or module template |
-| 3 | ✓SA379 (a) → ✓SA384 (e) → ✓SA382 (c1) → SA382 (c2) | SA382 (c2) ← SA377 (c), SA379 (c) | SA385, SA393 (b) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; SA382 (c1) writes only `listing_detail.html`, `tests/test_templates.py` and `tests/test_views.py`; SA382 (c2) shares `e2e/public-pages.ts`/`public-pages.spec.ts` with SA379 (c), which runs first; the error pages landed on the SA380 (e) head |
+| 2 | SA393 (a) → SA391 (a) → SA393 (b) | — | SA391 (b), SA393 (c) | Kit-only and manifest-only: `quickscale_ui/tests/` snapshots, `quickscale_ui` island tag, manifest schema/loader, `scripts/module_conventions/`; writes no `base.html`, generated settings, SPA, Vite config or module template |
+| 3 | ✓SA379 (a) → ✓SA384 (e) → ✓SA382 (c1) → SA382 (c2) | SA382 (c2) ← SA377 (c), SA379 (c) | SA385 | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; SA382 (c1) writes only `listing_detail.html`, `tests/test_templates.py` and `tests/test_views.py`; SA382 (c2) shares `e2e/public-pages.ts`/`public-pages.spec.ts` with SA379 (c), which runs first; the error pages landed on the SA380 (e) head |
 
 **Track states.**
 
@@ -312,7 +312,7 @@ their remaining slices still wait on SA385.
   **Files:** (a) `quickscale_ui/tests/`; (b) `scripts/module_conventions/` new rule and registry,
   its tests. **Acceptance:** each snapshot and check fails on a seeded drift (changed class,
   module CSS file, kit class in a module template, missing `ui_contract`) and passes on the
-  current tree. **Dependencies:** (a) none; (b) SA382 (c1) (last module template move);
+  current tree. **Dependencies:** (a) none; (b) none (SA382 (c1) landed);
   (c) SA391, SA392. **Sizing:** (a), (b) one owner each; (c) filled out at SA385.
 
 #### Milestone M5 — real-world check (step 15)
