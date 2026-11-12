@@ -124,9 +124,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA379 (c) ← SA379 (a); SA385 ← SA382–SA384 | SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
-| 2 | ✓SA381 (d) → SA383 (c) | SA383 (c) ← SA379 (b) | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA383 (c) adds its public URLs and browser checks |
-| 3 | ✓SA379 (a) → SA384 (e) → SA382 (c) | SA384 (e) ← SA379 (b); SA382 (c) ← SA379 (b), SA377 (c) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
+| 1 | ✓SA379 (b) → ✓SA377 (b) → (c) → SA378 (b) → SA379 (c) → SA385 | SA385 ← SA382–SA384 | SA382 (c), SA383 (c), SA384 (e) | `base.html.j2`: SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA379 (b)/(c) write only the theme `e2e/` and `ci.yml.j2`; no Track 1 slice writes the kit JS SA379 (a) owns |
+| 2 | ✓SA381 (d) → SA383 (c) | — | — | `e2e/public-pages.ts` is Track 1's through SA379 (b); SA383 (c) adds its public URLs and browser checks |
+| 3 | ✓SA379 (a) → SA384 (e) → SA382 (c) | SA382 (c) ← SA377 (c) | SA379 (c) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html` on the SA380 (e) head |
 
 **Track states.**
 
@@ -141,7 +141,7 @@ SA380 (e) seeded the `base.html` head and landed; SA377 (c) and SA378 (b) edit `
 ships the browser-check harness on the current shell, so module browser slices can start; SA379 (c)
 adds the CSP and htmx checks on what they emit. SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
-(SA379 (a), SA377 (b) and SA378 (b) before SA379 (c); SA382 (c) after SA377 (c); SA383 (c) and SA384 (e) after SA379 (b)) live in the task bodies and
+(SA378 (b) before SA379 (c); SA382 (c) after SA377 (c)) live in the task bodies and
 the track board. These are the complete task dependencies.
 
 ### Ownership and merge coordination
