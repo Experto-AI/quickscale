@@ -238,6 +238,34 @@ Islands call `islandFailed(element, error)` from their mount helper when mountin
 element gets `data-state="error"` and a visible kit alert. htmx failures replace the page with
 the server's error page on a 5xx and show the alert on any other failure.
 
+## Islands
+
+A module declares each custom-element island in its manifest as a `{tag, entry}` pair:
+
+```yaml
+islands:
+  - tag: qs-blog-plan-picker
+    entry: islands/plan_picker.tsx
+```
+
+The tag must be a lowercase custom-element name carrying the module's
+`qs-<module>-` stem, and `entry` is the module-relative file that registers the
+element. `quickscale check` refuses a malformed tag, a tag another installed
+module already declares, and an entry that does not resolve to a file inside
+the module.
+
+Render the element from a template and pass its props as a mapping:
+
+```django
+{% load qs_ui %}
+{% qs_island tag="qs-blog-plan-picker" props=plan_picker_props %}
+```
+
+The tag writes the custom element with the JSON `data-qs-props` payload and
+`x-ignore`, so Alpine leaves the island's subtree to React. When the island's
+mount throws, call `islandFailed(element, error)`; the element gets
+`data-state="error"` and the visible kit alert.
+
 ## Tests
 
 The default suite needs only Python:

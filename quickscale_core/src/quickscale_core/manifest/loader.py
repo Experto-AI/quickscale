@@ -59,6 +59,7 @@ from quickscale_core.manifest.loader_options import (
     _validate_validation_block,
 )
 from quickscale_core.manifest.loader_frontend import _parse_frontend_resources
+from quickscale_core.manifest.loader_islands import _parse_islands
 from quickscale_core.manifest.loader_project_blocks import _parse_project_blocks
 from quickscale_core.manifest.loader_sections import (
     _parse_ci_environment,
@@ -283,6 +284,7 @@ _TOP_LEVEL_MANIFEST_KEYS = frozenset(
         "ci_env",
         "project_blocks",
         "frontend_resources",
+        "islands",
         "operations",
         "throttle_scopes",
         "derivation",
@@ -432,6 +434,9 @@ def load_manifest(
     # Parse frontend resource declarations (additive; None when absent)
     frontend_resources = _parse_frontend_resources(data, module_name)
 
+    # Parse island declarations (additive; empty when absent)
+    islands = _parse_islands(data, name)
+
     # Parse generated-project block declarations (additive; None when absent)
     project_blocks = _parse_project_blocks(
         data, module_name, {**mutable_options, **immutable_options}
@@ -473,6 +478,7 @@ def load_manifest(
         ci_env=ci_env,
         project_blocks=project_blocks,
         frontend_resources=frontend_resources,
+        islands=islands,
         operations=operations,
         throttle_scopes=throttle_scopes,
         derivation_rules=derivation.get("normalization_rules", []),
@@ -653,6 +659,7 @@ __all__ = [
     "_parse_contract_vintage",
     "_parse_derivation_section",
     "_parse_frontend_resources",
+    "_parse_islands",
     "_parse_managed_files",
     "_parse_operations",
     "_parse_project_blocks",

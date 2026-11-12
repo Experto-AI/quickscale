@@ -326,6 +326,32 @@ class FrontendResources:
 
 
 @dataclass(frozen=True)
+class IslandDeclaration:
+    """One custom-element island a module declares (SA391).
+
+    Declared in the top-level ``islands`` list: ``tag`` is the custom-element
+    name the module defines (``qs-<module>-<purpose>``) and ``entry`` is the
+    module-relative file that registers it.  The declaration is the manifest's
+    source for the island's Vite entry, and ``quickscale check`` proves the
+    entry resolves inside the installed module and that the tag is unique
+    across installed modules.  The manifest carries no per-island options:
+    props travel on the element's ``data-qs-props`` attribute and each tag owns
+    one entry file.
+
+    Attributes:
+        tag: The custom-element name, lowercase ASCII with a hyphen and
+            prefixed by the manifest's own module stem.
+        entry: The module-relative file that defines and registers the
+            element, for example ``islands/plan_picker.tsx``.  Its existence
+            is checked against the installed module, never at load time, so an
+            embedded historical copy stays readable.
+    """
+
+    tag: str
+    entry: str
+
+
+@dataclass(frozen=True)
 class MakeTarget:
     """One generated-project ``make`` target a module declares.
 
@@ -412,6 +438,14 @@ class ModuleManifest:
 
     The generated project's managed ``quickscaleSeam.hooks.ts`` renders it;
     see :class:`FrontendResources`."""
+
+    islands: tuple[IslandDeclaration, ...] = ()
+    """The module's declared custom-element islands (SA391).
+
+    Empty when the manifest declares none.  Each declaration is the
+    manifest's source for one Vite entry, and ``quickscale check`` proves each
+    entry resolves inside the installed module and each tag is unique across
+    modules; see :class:`IslandDeclaration`."""
 
     project_blocks: ProjectBlocks | None = None
     """The module's declared generated-project blocks, or ``None`` when absent.

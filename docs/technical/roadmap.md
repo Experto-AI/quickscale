@@ -110,10 +110,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          M2 close                              M4 (after SA385)
 Track 1: SA378 (b) ─► SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
-Track 2: SA391 (a) ─► SA392 (a) ────────┴─► SA391 (b) ────────────┤
+Track 2: ✓SA391 (a) ─► SA392 (a) ───────┴─► SA391 (b) ────────────┤
 Track 3: ✓SA393 (b) ─► SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2).
+Next ready work: SA378 (b) (Track 1); SA392 (a) (Track 2).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -127,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA392 (b) ← SA392 (a); SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
-| 2 | SA391 (a) → SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a), SA392 (a) share `quickscale_ui` templatetags and tests, so serial; SA391 (a) also manifest schema/loader, check command; (b) generator Vite entries, disjoint from SA390 |
+| 2 | ✓SA391 (a) → SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a) landed, writing the manifest schema/loader, check command and `quickscale_ui` tag; it and SA392 (a) share `quickscale_ui` templatetags and tests, so serial; (b) generator Vite entries, disjoint from SA390 |
 | 3 | ✓SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) landed, writing only `scripts/module_conventions/` and its tests |
 
 **Track states.**
@@ -135,7 +135,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA378 (b) | yes | yes | generator tests, fresh-project rule tests | after review, serialized queue | — |
-| 2 | SA391 (a) | yes | yes | manifest and `quickscale_ui` tests | after review, serialized queue | — |
+| 2 | SA392 (a) | yes | yes | dark-mode toggle and bootstrap tests | after review, serialized queue | — |
 | 3 | SA382 (c2) | no | — | — | after review, serialized queue | SA379 (c) |
 
 ### Audit integration — tiering, tracks and batches
@@ -143,13 +143,12 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA378, SA379, SA382, SA385 | design system steps 4, 7; M2 close | 2-full | 1 (SA382: 3) | see scheduling table | M2 |
-| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA391 (a), SA392 (a), SA393 (b) | M4 |
+| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA392 (a) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-M2 is a chain through SA385; SA391 (a) and SA392 (a) write no M2 file, so they run now, and
-SA393 (b) has landed. M4 splits
-at SA385, M5 is serial. Slice edges: SA378 (b) before SA379 (c) before SA382 (c2). These are the
-complete task dependencies.
+M2 is a chain through SA385; SA392 (a) writes no M2 file, so it runs now, and SA391 (a) and
+SA393 (b) have landed. M4 splits at SA385, M5 is serial. Slice edges: SA378 (b) before SA379 (c)
+before SA382 (c2). These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -268,7 +267,7 @@ SA385 splits SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices; non
 - [ ] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
   Scope: step 11. Dependencies: SA385.
 - [ ] **SA391 — Ship the island convention. Tier 2-full; Track 2.**
-  **Scope:** step 12. (a) manifest and kit only: the manifest `islands:` field (tag name + entry
+  **Scope:** step 12. (a) ✓ manifest and kit only: the manifest `islands:` field (tag name + entry
   file under `modules/<name>/`) in the schema and loader, its `quickscale check` validation, and
   the `{% qs_island %}` tag with the custom-element wrapper and mount-failure state in
   `quickscale_ui`, tested under `quickscale_ui/tests/settings.py`; no generator, Vite, `base.html`

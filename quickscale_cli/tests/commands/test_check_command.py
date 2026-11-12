@@ -25,20 +25,21 @@ def _module(
     project: Path,
     name: str,
     *projections: dict[str, object],
-) -> None:
+    islands: list[dict[str, str]] | None = None,
+    declared_name: str | None = None,
+) -> Path:
     """Write one embedded module manifest under ``modules/<name>/``."""
     module_dir = project / "modules" / name
     module_dir.mkdir(parents=True)
-    (module_dir / "module.yml").write_text(
-        yaml.safe_dump(
-            {
-                "name": name,
-                "version": "0.90.0",
-                "derivation": {"wiring_projections": list(projections)},
-            },
-            sort_keys=False,
-        )
-    )
+    payload: dict[str, object] = {
+        "name": declared_name or name,
+        "version": "0.90.0",
+        "derivation": {"wiring_projections": list(projections)},
+    }
+    if islands is not None:
+        payload["islands"] = islands
+    (module_dir / "module.yml").write_text(yaml.safe_dump(payload, sort_keys=False))
+    return module_dir
 
 
 def _url_include(prefix: str, target: str) -> dict[str, object]:
@@ -283,6 +284,114 @@ class TestCheckCommandUrlPrefixes:
 
             assert result.exit_code == 1
             assert "Installed module manifest error" in result.output
+
+
+class TestCheckCommandIslands:
+    """The check command validates island declarations across installed modules."""
+
+    def _write_entry(self, module_dir: Path, entry: str) -> None:
+        path = module_dir / entry
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("export {};\n")
+
+    def test_valid_island_declaration_passes(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            module_dir = _module(
+                project,
+                "blog",
+                islands=[{"tag": "qs-blog-feed", "entry": "islands/feed.tsx"}],
+            )
+            self._write_entry(module_dir, "islands/feed.tsx")
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 0
+            assert "Checked 1 declared island" in result.output
+            assert "tags are unique and entry files resolve" in result.output
+
+    def test_missing_entry_file_is_rejected(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _module(
+                project,
+                "blog",
+                islands=[{"tag": "qs-blog-feed", "entry": "islands/feed.tsx"}],
+            )
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 1
+            assert "Island entry file not found" in result.output
+            assert "modules/blog/islands/feed.tsx" in result.output
+            assert "tag 'qs-blog-feed'" in result.output
+
+    def test_duplicate_tag_across_modules_is_rejected(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            first = _module(
+                project,
+                "blog-a",
+                declared_name="blog",
+                islands=[{"tag": "qs-blog-feed", "entry": "islands/feed.tsx"}],
+            )
+            second = _module(
+                project,
+                "blog-b",
+                declared_name="blog",
+                islands=[{"tag": "qs-blog-feed", "entry": "islands/feed.tsx"}],
+            )
+            self._write_entry(first, "islands/feed.tsx")
+            self._write_entry(second, "islands/feed.tsx")
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 1
+            assert "Module island tag conflict detected" in result.output
+            assert (
+                "modules 'blog-a' and 'blog-b' both declare island tag "
+                "'qs-blog-feed'" in result.output
+            )
+
+    def test_tag_without_module_prefix_is_rejected_at_load(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _module(
+                project,
+                "blog",
+                islands=[{"tag": "qs-crm-feed", "entry": "islands/feed.tsx"}],
+            )
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 1
+            assert "Installed module manifest error" in result.output
+            assert "must start with 'qs-blog-'" in result.output
+
+    def test_escaping_entry_is_rejected_at_load(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _module(
+                project,
+                "blog",
+                islands=[{"tag": "qs-blog-feed", "entry": "../feed.tsx"}],
+            )
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 1
+            assert "Installed module manifest error" in result.output
+            assert "no empty, '.' or '..' segment" in result.output
 
 
 class TestCheckCommandKitStylesheet:

@@ -214,6 +214,11 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   `frontend/src/quickscaleSeam.hooks.ts` renders them, and a user-owned page imports them instead
   of restating a subpath or response shape. The closed-world emission check rejects either shape in
   a user-owned file (Module Conventions rule 31)
+- ✅ A module that ships a custom-element island declares it in `islands` as a `{tag, entry}`
+  pair: the tag is a `qs-<module>-` custom-element name and the entry is a module-relative
+  file. The loader refuses a malformed tag, a non-module-relative entry or a repeated tag;
+  `quickscale check` refuses a duplicate tag across installed modules and an entry that does
+  not resolve to a file inside its module (SA391)
 - ✅ A module that contributes to the generated project's user-owned root files declares it in
   `project_blocks`: `make_targets` and `make_test_env` render into the `Makefile` region,
   `ci_steps` and `ci_jobs` into the CI workflow's two regions, and `compose_env` names the
