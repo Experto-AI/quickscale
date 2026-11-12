@@ -86,8 +86,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA382 | M2: listings on kit partials | 3 | — | Optional |
-| SA385 | M2: verify and document the milestone | 1 | SA382 | Optional |
+| SA385 | M2: verify and document the milestone | 1 | — | Optional |
 | SA390 | M4: retire the SPA (step 11) | 1 | SA385 | Optional |
 | SA391 | M4: island convention (step 12) | 2 | SA385 | Optional |
 | SA392 | M4: dark mode (step 13) | 1 | SA390 | Optional |
@@ -109,9 +108,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          M2 close                              M4 (after SA385)
 Track 1: ✓SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
 Track 2: ✓SA391 (a) ─► ✓SA392 (a) ───────┴─► SA391 (b) ────────────┤
-Track 3: ✓SA393 (b) ─► SA382 (c2) ───────┘
+Track 3: ✓SA393 (b) ─► ✓SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Next ready work: SA382 (c2) (Track 3).
+Next ready work: SA385 (Track 1).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -124,29 +123,29 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA393 (c) ← SA391 | — | SA379 (c) landed, writing theme `e2e/public-pages*.ts` and generated settings; SA382 (c2) may now write theme `e2e/public-pages*` |
+| 1 | SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA393 (c) ← SA391 | — | SA379 (c) and SA382 (c2) landed, so theme `e2e/public-pages*`, the generated widget runtime and generated settings are free |
 | 2 | ✓SA391 (a) → ✓SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a) and SA392 (a) landed, writing the manifest schema/loader, check command and `quickscale_ui` tag plus the kit dark-mode toggle; they shared `quickscale_ui` templatetags and tests, so ran serial; (b) generator Vite entries, disjoint from SA390 |
-| 3 | ✓SA393 (b) → SA382 (c2) | — | SA385 | SA393 (b) landed, writing only `scripts/module_conventions/` and its tests; SA379 (c) landed, so the theme `e2e/public-pages*` files are free |
+| 3 | ✓SA393 (b) → ✓SA382 (c2) | — | — | SA393 (b) and SA382 (c2) landed; the Track 3 queue is complete |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA385 | no | — | — | after review, serialized queue | SA382 |
+| 1 | SA385 | yes | yes | — | after review, serialized queue | — |
 | 2 | SA391 (b) | no | — | — | after review, serialized queue | SA385 |
-| 3 | SA382 (c2) | yes | yes | back-navigation and gallery browser checks; public URLs in the generated JS-off list | after review, serialized queue | — |
+| 3 | — | no | — | — | — | queue complete; idle |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA382, SA385 | design system step 7; M2 close | 2-full | 3 (SA385: 1) | see scheduling table | M2 |
+| SA385 | M2 close | 2-full | 1 | — | M2 |
 | SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA392 (a) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-M2 is a chain through SA385; SA379 (c), SA391 (a), SA392 (a) and SA393 (b) have landed. M4
-splits at SA385, M5 is serial. Slice edges: SA379 (c) landed, so SA382 (c2) may start. These are
-the complete task dependencies.
+M2 is a chain through SA385; SA379 (c), SA391 (a), SA392 (a), SA393 (b) and SA382 (c2) have
+landed. M4 splits at SA385, M5 is serial. Slice edges are satisfied: SA382 (c2) landed, so SA385
+may start. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -215,19 +214,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 
 - [x] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
 
-- [ ] **SA382 — Move listings onto kit partials. Tier 2-full; Track 3.**
-  **Scope:** step 7. (a) ✓ templates on partials. (b) ✓ htmx filter fragments. (c1) ✓ gallery: the
-  featured image opens in the kit's native-`<dialog>` lightbox with Alpine state, with template
-  tests. (c2) browser checks, public URLs in the generated JS-off list.
-  **Files:** (c1) `quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_detail.html`;
-  `quickscale_modules/listings/tests/test_templates.py`, `quickscale_modules/listings/tests/test_views.py`;
-  (c2) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/public-pages.ts`,
-  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/public-pages.spec.ts`,
-  `quickscale_core/tests/test_generated_e2e_harness.py`, `quickscale_core/tests/fixtures/sa90_emission_manifests.json`.
-  **Acceptance:** listings integration; (c1) the detail page renders the featured image through the
-  kit dialog; (c2) Back after a pushed URL returns the full page; gallery passes axe and keyboard.
-  **Dependencies:** (c1) none; (c2) after (c1); SA379 (c) landed, so the shared e2e files are free.
-  **Sizing:** history and gallery behavior need discovery. why → design system step 7
+- [x] **SA382 — Move listings onto kit partials. Tier 2-full; Track 3.**
 
 - [x] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
 
@@ -236,7 +223,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 - [ ] **SA385 — Verify and document milestone M2. Tier 2-full; Track 1.**
   **Scope:** release gate, design-system plan status, CHANGELOG, roadmap. **Files:** CHANGELOG, this
   roadmap, `shared-design-system.md`. **Acceptance:** `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** SA382 (SA388 and SA389 landed). Also fills out the SA390–SA393 bodies from
+  **Dependencies:** none; SA388 and SA389 landed. Also fills out the SA390–SA393 bodies from
   what M2 taught. why → milestone closeout
 
 #### Milestone M4 — SPA retirement, islands, dark mode, drift guard (steps 11–14)

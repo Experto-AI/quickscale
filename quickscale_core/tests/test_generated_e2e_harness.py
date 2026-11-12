@@ -16,6 +16,8 @@ pass there; then each generated check is seeded with one fault and must fail:
   origin also fail it, proving the exemption is not self-authorizing.
 * readiness: removing the failure-detection module leaves `data-qs-ready` unset.
 * account forms: a login form loses its CSRF token, so the browser flow fails.
+* listings Back: htmx stops pushing the filtered results URL.
+* listings gallery: a featured image loses its kit dialog trigger.
 
 The generated account suite runs with JavaScript disabled and enabled; the
 harness mints one password-reset and one email-confirmation link per mode so
@@ -71,6 +73,8 @@ CSP_GREP = "raises no CSP violations"
 AUTH_LINK_GREP = "/accounts/login/ keeps its links in the HTML"
 AUTH_LOGIN_GREP = "logging in lands on the profile page"
 BILLING_GREP = "/billing/pricing/"
+BACK_GREP = "Back after a pushed listing filter returns the full page"
+GALLERY_GREP = "the listing gallery passes axe and keyboard"
 
 MODULE_NAMES = (
     "auth",
@@ -168,6 +172,47 @@ for key, username, email in (
         ),
     }}
 print("{AUTH_SEED_MARKER}" + json.dumps(links))
+"""
+
+#: Marks the one JSON line the listing seed prints.
+LISTING_SEED_MARKER = "QS_LISTING_SEED="
+
+#: Creates the published listing the gallery check opens. The featured image
+#: lives under MEDIA_ROOT so the DEBUG media view serves it, and the listing is
+#: owned by the System org because anonymous readers see System content.
+LISTING_SEED_SCRIPT = f"""
+import base64
+from pathlib import Path
+
+from django.conf import settings
+from django.utils import timezone
+
+from quickscale_modules_listings.models import Listing
+from quickscale_modules_orgs.current_org import org_scope
+from quickscale_modules_orgs.models import Organization
+
+image = Path(settings.MEDIA_ROOT) / "listings" / "images" / "gallery.png"
+image.parent.mkdir(parents=True, exist_ok=True)
+image.write_bytes(
+    base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
+    )
+)
+organization = Organization.objects.get_system_org()
+with org_scope(organization):
+    listing = Listing.objects.create(
+        title="Featured gallery listing",
+        slug="featured-gallery-listing",
+        description="A listing with a featured image.",
+        price="125.00",
+        location="Test City",
+        status=Listing.Status.PUBLISHED,
+        published_at=timezone.now(),
+        featured_image_alt="Front of the gallery",
+        featured_image="listings/images/gallery.png",
+        organization=organization,
+    )
+print("{LISTING_SEED_MARKER}" + str(listing.pk))
 """
 
 
@@ -421,6 +466,24 @@ def _mint_auth_flow_paths(
     )
 
 
+def _seed_gallery_listing(project_path: Path, *, environment: dict[str, str]) -> None:
+    """Create the published listing the gallery check opens."""
+    result = _run(
+        ["poetry", "run", "python", "manage.py", "shell", "-c", LISTING_SEED_SCRIPT],
+        cwd=project_path,
+        timeout=120,
+        environment=environment,
+    )
+    assert result.returncode == 0, (
+        "seeding the gallery listing failed:\n"
+        f"stdout: {result.stdout}\nstderr: {result.stderr}"
+    )
+    assert LISTING_SEED_MARKER in result.stdout, (
+        "the listing seed printed no primary key:\n"
+        f"stdout: {result.stdout}\nstderr: {result.stderr}"
+    )
+
+
 def _seed(path: Path, old: str, new: str) -> str:
     """Replace one fragment and return the original file content for restore."""
     content = path.read_text(encoding="utf-8")
@@ -499,6 +562,7 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
     vite_process: subprocess.Popen[str] | None = None
     try:
         _run_migrations(project_path, project_name)
+        _seed_gallery_listing(project_path, environment=django_environment)
 
         django_port = _free_port()
         while django_port == vite_port:
@@ -521,6 +585,24 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
         assert fresh.returncode == 0, (
             "the generated suite failed on a fresh project:\n"
             f"stdout: {fresh.stdout}\nstderr: {fresh.stderr}"
+        )
+
+        # The seeded listing and the filtered URL feed the new listings checks.
+        back_fresh = _run_grep(frontend_path, base_url, BACK_GREP)
+        assert back_fresh.returncode == 0, (
+            "the generated listings Back check failed on a fresh project:\n"
+            f"stdout: {back_fresh.stdout}\nstderr: {back_fresh.stderr}"
+        )
+        assert "passed" in back_fresh.stdout, (
+            "no listings Back check executed:\n" + back_fresh.stdout
+        )
+        gallery_fresh = _run_grep(frontend_path, base_url, GALLERY_GREP)
+        assert gallery_fresh.returncode == 0, (
+            "the generated listing gallery check failed on a fresh project:\n"
+            f"stdout: {gallery_fresh.stdout}\nstderr: {gallery_fresh.stderr}"
+        )
+        assert "passed" in gallery_fresh.stdout, (
+            "no listing gallery check executed:\n" + gallery_fresh.stdout
         )
 
         # F-001 control: the installed-social empty state renders no heading,
@@ -575,6 +657,26 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             / "quickscale_auth"
             / "account"
             / "login.html"
+        )
+        listing_list_template = (
+            project_path
+            / "modules"
+            / "listings"
+            / "src"
+            / "quickscale_modules_listings"
+            / "templates"
+            / "quickscale_listings"
+            / "listing_list.html"
+        )
+        listing_detail_template = (
+            project_path
+            / "modules"
+            / "listings"
+            / "src"
+            / "quickscale_modules_listings"
+            / "templates"
+            / "quickscale_listings"
+            / "listing_detail.html"
         )
 
         original = _seed(link_tree_template, SOCIAL_EMPTY_MARKER, SOCIAL_EMPTY_SEED)
@@ -801,6 +903,67 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             )
         finally:
             base_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # A filter that no longer pushes its URL must fail the Back check: the
+        # browser cannot reach the filtered history entry to restore.
+        original = _seed(
+            listing_list_template,
+            'hx-push-url="true"',
+            'hx-push-url="false"',
+        )
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            seeded = _run_grep(frontend_path, base_url, BACK_GREP)
+            assert seeded.returncode != 0, (
+                "the listings Back check passed while htmx no longer pushed "
+                "the filtered results URL"
+            )
+        finally:
+            listing_list_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # A featured image without its kit dialog trigger must fail the gallery
+        # check instead of passing an axe scan of nothing.
+        original = _seed(
+            listing_detail_template,
+            "{% qs_dialog trigger=view_image_label title=listing.title %}",
+            "{% if False %}{% qs_dialog trigger=view_image_label title=listing.title %}",
+        )
+        _seed(
+            listing_detail_template,
+            "{% endqs_dialog %}",
+            "{% endqs_dialog %}{% endif %}",
+        )
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            seeded = _run_grep(frontend_path, base_url, GALLERY_GREP)
+            assert seeded.returncode != 0, (
+                "the listing gallery check passed while the featured image "
+                "rendered without the kit dialog trigger"
+            )
+        finally:
+            listing_detail_template.write_text(original, encoding="utf-8")
             django_process = _restart_django(
                 django_process,
                 project_path,

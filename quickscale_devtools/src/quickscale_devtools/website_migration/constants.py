@@ -383,6 +383,10 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/e2e/home.spec.ts",
     "frontend/e2e/public-pages.ts",
     "frontend/e2e/public-pages.spec.ts",
+    "frontend/e2e/auth-flows.spec.ts",
+    # The shell's Alpine entry is user-owned frontend source like the theme
+    # entry files above; fresh-first keeps the recipient's copy.
+    "frontend/src/alpine.ts",
     # ---- shadcn/ui components (user-owned after generation) ----
     "frontend/src/components/ui/checkbox.tsx",
     "frontend/src/components/ui/radio-group.tsx",

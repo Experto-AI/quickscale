@@ -59,7 +59,15 @@ export const PUBLIC_PAGES: readonly PublicPage[] = [
   {
     path: '/listings/',
     module: 'listings',
-    content: ['Listings'],
+    content: ['Listings', 'No listings available.'],
+  },
+  {
+    // A filtered listing URL is public state: the index form stays a plain GET
+    // form, so a reader without JavaScript reaches the same filtered page an
+    // htmx swap shows. The empty state covers a data-free database.
+    path: '/listings/?status=published',
+    module: 'listings',
+    content: ['Listings', 'No listings available.'],
   },
   {
     path: '/accounts/login/',

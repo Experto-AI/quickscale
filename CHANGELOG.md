@@ -95,7 +95,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     partials and kit classes instead of a module stylesheet, so
     `quickscale_listings/css/listings.css` is no longer shipped; the filter form stays a plain
     GET form and htmx swaps the results fragment from the same URL with `hx-push-url`, and the
-    detail page renders its featured image through the kit's native `<dialog>` lightbox.
+    detail page renders its featured image through the kit's native `<dialog>` lightbox. A fresh
+    generated project's browser suite restores the full page after Back from a filtered listing
+    URL, checks the gallery dialog with axe and the keyboard, and lists the filtered listings
+    state among its JavaScript-off public pages.
   - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
     `qs_ui` partials and kit classes instead of a module stylesheet, so
     `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling
@@ -369,7 +372,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     redirects for fragment URLs; a fresh generated project declares `django-htmx`, installs both
     middleware entries in that order, and renders the shell's single `#qs-messages` region; a
     kit script sets htmx's `responseHandling` table and `quickscale_ui.testing.htmx_request`
-    sends the browser's headers from tests.
+    sends the browser's headers from tests. The shell loads the Django-shipped htmx build and
+    the theme's Alpine entry with the kit's widget and boot scripts, so htmx filters push
+    history and the kit's Alpine widgets initialize on server-rendered pages.
   - **The UI kit detects JavaScript failures.** `quickscale_ui` ships a failure-detection script
     that reports uncaught errors, unhandled rejections, CSP violations and htmx failures to the
     new `csp_report` endpoint, shows a visible failure alert, gives islands a mount-failure state
