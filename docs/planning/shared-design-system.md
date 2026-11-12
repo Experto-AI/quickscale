@@ -977,8 +977,8 @@ htmx rulebook in round 12, P11–P15 and cache lifetimes in round 13 (decision l
 
 **Later or elsewhere**
 
-- bap-web listings: migrate the `properties` app to the listings module, or keep it on the same
-  partials as a project-level app (belongs in bap-web planning; decided when bap-web migrates).
+- bap-web listings: **decided 2026-11-12**: the `properties` app stays a project-level app on the
+  kit partials, not moved into the listings module (SA396).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
   SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, SA388, 2026-11-10; steps 2–3 shipped as SA365 and SA367);

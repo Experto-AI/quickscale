@@ -11,7 +11,7 @@
 ## Goal and finish line
 
 1. The env-var rename ships (SA372, SA373); naming slices N2+ stay out of scope.
-2. Milestone M2 (not part of v0.90): design-system steps 4–8 and 10 (plan § 5 M2) — kit partials,
+2. Milestone M2 (part of v0.90, like M4 and M5): design-system steps 4–8 and 10 (plan § 5 M2) — kit partials,
    base, CSP, htmx, SEO head and module templates (SA375–SA385, SA388, SA389). Milestone M4 (steps 11–14:
    SPA retirement, islands, dark mode, drift guard) is queued as coarse tickets SA390–SA393 behind SA385;
    their bodies are filled out at M2 close. Milestone M5 is the real-world check, in this order:
@@ -67,6 +67,9 @@ references identify source findings, not evidence that their proposed checks hav
 | Apply resume intent | arch `apply-resume-unbound-intent` | Bounded immutable-intent option, not a per-step workflow engine. Changed/unidentified intent refuses; never auto-reset uncertain effects. |
 | Purge authority | arch `media-ownership-unmodeled` | Additive preparation and isolated validation only. Production replay/cutover is unscheduled; see the SA339 activation watch. |
 | Terminal outcomes | coherence `deploy-cancellation-exit-code`, `command-failure-exit-contract` | Terminal declines and operational errors exit nonzero; completed/no-op exits 0; usage errors 2. |
+| v0.90 contents (2026-11-12) | user decision | One release: env-var rename, M2, M4 and M5. SA397 publishes it after the site migrations pass. |
+| Naming vs site migrations (2026-11-12) | user decision | Package and label slices N2–N13 stay after M5; the two sites get a second, mechanical pass for them (N15). |
+| bap-web properties (2026-11-12) | design-system § 7 Open | Stays a project-owned app on the kit partials, not moved into `listings`. The property portal chain (SA153, SA154) stays out of scope. |
 | Naming scope this release | [naming plan](../planning/naming-conventions.md) | v0.90 ships the env-var rename (SA372, SA373). Package and label slices N2–N8 wait for the migration release and block nothing: M2 moves templates under current names, and the rename moves them again mechanically (2026-11-11). |
 | Migration freeze (MIG) | naming plan § migration freeze | Re-freeze at the migration release: one new `0001_initial` per module under its `qs_` label; downstream sites move by a tested operator script or backup and restore. No edits to frozen files. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
@@ -310,8 +313,10 @@ filled out at M4 close (SA393). Every push, deploy, restore and deletion is oper
   Tailwind 4; tested deploy-revert path. Fix (site and QuickScale) and rerun until the site
   passes. Dependencies: SA394.
 - [ ] **SA396 — Migrate bap-web. Tier 2-full; Track 1.**
-  Scope: step 15: search, gallery, then the contact questionnaire, plus logged-in screens;
-  tested deploy-revert path. Fix (site and QuickScale) and rerun until the site passes.
+  Scope: step 15: search, gallery, then the contact questionnaire, plus logged-in screens; the
+  `properties` app stays project-owned on the kit partials; drop the static `/properties/`
+  sitemap entry and delete the 12 demo production listings (operator-gated); tested
+  deploy-revert path. Fix (site and QuickScale) and rerun until the site passes.
   Dependencies: SA395.
 - [ ] **SA397 — Release v0.90. Tier 2-full; Track 1.**
   Scope: only when SA394–SA396 are green on the final commit: rerun `make release-gate`, merge
@@ -355,7 +360,6 @@ in generated projects.
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
 | Templates-first design system | Steps 4–8 and 10 are M2 (SA375–SA385, SA388, SA389); steps 11–14 are M4 (SA390–SA393); step 15 is M5 (SA394–SA396). Naming slices: table below. Plan: [shared-design-system.md](../planning/shared-design-system.md) § 5. | M2 (SA385) |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), story ID. DRF stays and theme switching is refused permanently (2026-11-11); scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
-| bap-web follow-ups | Project-owned, not QuickScale tickets: omit the static `/properties/` sitemap entry while listings are disabled (serves not-found with HTTP 200); delete the 12 demo production listings (operator-gated). | bap-web owner |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked);
 The env renames in N9, N13, N14 and each module slice are SA372/SA373. Unchanged: product packages,
