@@ -267,7 +267,7 @@ SA385 splits SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices; non
 - [ ] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
   Scope: step 11. Dependencies: SA385.
 - [ ] **SA391 — Ship the island convention. Tier 2-full; Track 2.**
-  **Scope:** step 12. (a) manifest and kit only: the manifest `islands:` field (tag name + entry
+  **Scope:** step 12. (a) ✓ manifest and kit only: the manifest `islands:` field (tag name + entry
   file under `modules/<name>/`) in the schema and loader, its `quickscale check` validation, and
   the `{% qs_island %}` tag with the custom-element wrapper and mount-failure state in
   `quickscale_ui`, tested under `quickscale_ui/tests/settings.py`; no generator, Vite, `base.html`

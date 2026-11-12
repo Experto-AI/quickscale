@@ -1,9 +1,10 @@
 """Check command for validating a project's installed module wiring.
 
-Implements `quickscale check`: the first rule fails when two installed modules
-declare overlapping URL prefixes (Module Conventions rule 41); the second fails
-when the managed kit stylesheet's stamp names a different ``quickscale-ui``
-version than the installed package (SA389).
+Implements `quickscale check`: module URL prefixes must not overlap (Module
+Conventions rule 41); two installed modules must not declare the same island
+tag and every declared island entry must resolve inside its module (SA391);
+and the managed kit stylesheet's stamp must name the installed
+``quickscale-ui`` version (SA389).
 
 The implementation lives in the private sibling module ``_check_context``;
 this module owns the public command surface and resolves collaborators
@@ -22,6 +23,11 @@ from quickscale_cli.cli_help import QuickScaleCommand
 from quickscale_core.generator.kit_styles import (
     KIT_STYLES_RELATIVE_PATH,
     parse_kit_styles_stamp,
+)
+from quickscale_core.islands import (
+    declared_islands,
+    find_island_tag_conflicts,
+    missing_island_entries,
 )
 from quickscale_core.manifest.loader import ManifestError
 from quickscale_core.url_prefixes import (
@@ -101,6 +107,8 @@ def check() -> None:
     Reads every embedded module manifest under ``modules/`` and fails when a
     module adds an include target under another module's URL prefix, or when
     one module's prefix is nested inside another module's prefix.  Fails when
+    two installed modules declare the same island tag, or when a declared
+    island entry does not resolve to a file inside its module.  Fails when
     ``frontend/src/quickscaleUi.css`` is stamped with a different
     ``quickscale-ui`` version than the installed package.
     """
@@ -156,6 +164,46 @@ def check() -> None:
         )
         raise click.Abort()
 
+    island_tags = {
+        module_name: declared_islands(manifest)
+        for module_name, manifest in manifests.items()
+    }
+    island_conflicts = find_island_tag_conflicts(island_tags)
+    if island_conflicts:
+        click.secho(
+            "\n❌ Module island tag conflict detected:",
+            fg="red",
+            err=True,
+            bold=True,
+        )
+        for conflict in island_conflicts:
+            click.echo(f"  • {conflict.describe()}.", err=True)
+        click.echo(
+            "\n💡 An island tag names one entry across installed modules; rename "
+            "one module's tag in its module.yml, then run 'quickscale check' again.",
+            err=True,
+        )
+        raise click.Abort()
+
+    missing_entries = missing_island_entries(project_path, manifests)
+    if missing_entries:
+        click.secho(
+            "\n❌ Island entry file not found:",
+            fg="red",
+            err=True,
+            bold=True,
+        )
+        for missing in missing_entries:
+            click.echo(f"  • {missing.describe()}.", err=True)
+        click.echo(
+            "\n💡 Add the declared entry file under the module directory, then "
+            "run 'quickscale check' again.",
+            err=True,
+        )
+        raise click.Abort()
+
+    island_count = sum(len(manifest.islands) for manifest in manifests.values())
+
     if kit_version is not None:
         click.secho(
             f"✅ UI kit stylesheet stamp matches quickscale-ui v{kit_version}.",
@@ -167,5 +215,12 @@ def check() -> None:
             f"✅ Checked {len(manifests)} installed {noun}: URL prefixes do not overlap.",
             fg="green",
         )
+        if island_count:
+            island_noun = "island" if island_count == 1 else "islands"
+            click.secho(
+                f"✅ Checked {island_count} declared {island_noun}: tags are "
+                "unique and entry files resolve.",
+                fg="green",
+            )
         return
     click.secho("✅ No installed modules declare URL prefixes.", fg="green")

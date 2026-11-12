@@ -35,6 +35,7 @@ class FakeMessage:
 ALL_COMPONENTS = """
 {% load qs_ui %}
 {% qs_alert variant="info" %}{% qs_alert_title %}Title{% endqs_alert_title %}{% qs_alert_description %}Description{% endqs_alert_description %}{% endqs_alert %}
+{% qs_island tag="qs-demo-kit" props=island_props %}
 {% qs_icon "check" %}
 {% qs_label for_id="id_field" %}Label{% endqs_label %}
 {% qs_input id="id_field" name="field" %}
@@ -80,7 +81,11 @@ ALL_COMPONENTS = """
 
 
 def test_every_partial_renders_only_kit_classes() -> None:
-    html = render(ALL_COMPONENTS, messages=[FakeMessage("info")])
+    html = render(
+        ALL_COMPONENTS,
+        messages=[FakeMessage("info")],
+        island_props={"plan": "pro"},
+    )
     class_values = re.findall(r'class="([^"]*)"', html)
     tokens = {token for value in class_values for token in value.split()}
     assert tokens

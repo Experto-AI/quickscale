@@ -90,6 +90,7 @@ from quickscale_ui.templatetags._head import (
     qs_icon as qs_icon,
     vendored_icons as vendored_icons,
 )
+from quickscale_ui.templatetags._islands import qs_island as qs_island
 from quickscale_ui.templatetags._layout import (
     qs_dialog as qs_dialog,
     qs_dialog_body as qs_dialog_body,

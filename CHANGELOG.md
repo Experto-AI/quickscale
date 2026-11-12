@@ -35,6 +35,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     version-stamped managed `frontend/src/quickscaleUi.css` with the kit's `@layer components`
     classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
     the design tokens through Radix state attributes; the theme entry imports it.
+  - **Modules declare custom-element islands.** A module manifest's `islands:` field lists
+    `{tag, entry}` pairs, the `{% qs_island %}` kit tag renders the element with its JSON
+    `data-qs-props` payload, and `quickscale check` refuses a malformed tag, a tag another
+    installed module declares, or an entry file that does not resolve inside its module.
   - **The generated shell renders on the kit.** A fresh `showcase_react` project's
     `templates/base.html` renders its header, main region, flash messages and footer through the
     `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
