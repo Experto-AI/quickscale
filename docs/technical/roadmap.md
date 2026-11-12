@@ -91,7 +91,7 @@ scope, sizing, write ownership and acceptance.
 | SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
 | SA380 | M2: SEO head, sitemaps, real 404s | 2 | — | Optional |
 | SA381 | M2: blog on kit partials | 2 | SA379, SA380 | Optional |
-| SA382 | M2: listings on kit partials | 3 | SA379, SA380 | Optional |
+| SA382 | M2: listings on kit partials | 3 | SA377, SA379, SA380 | Optional |
 | SA383 | M2: auth on kit partials | 2 | SA381 | Optional |
 | SA384 | M2: remaining module templates | 3 | SA379, SA380 | Optional |
 | SA385 | M2: verify and document the milestone | 1 | SA382, SA383, SA384 | Optional |
@@ -107,10 +107,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Q (M2 base)                                              R (M2 modules)
-Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► ✓SA376 ─► SA377 (a) ─► (b) ─► SA378 (b) ─► SA379 (b) ─► SA385
-Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► ✓SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ───────┘
-Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ──────────────────────────────┘
-Next ready work: SA379 (a) (Track 3); SA377 (a) waits on SA379 (a), SA380 (e) on the base.html chain
+Track 1: ✓SA370 ─► ✓SA388 ─► ✓SA389 ─► ✓SA376 ─► SA377 (a) ─► (b) ─► (c) ─► SA378 (b) ─► SA379 (b) ─► SA385
+Track 2: ✓SA381 (b) ─► ✓SA380 (d) ─► ✓SA384 (d) ─► SA380 (e) ─► SA381 (c) ─► SA383 (b) ──────────────┘
+Track 3: ✓SA384 (c) ─► SA379 (a) ─► SA382 (c) ─► SA384 (e) ─────────────────────────────────────┘
+Next ready work: SA379 (a) (Track 3, in progress); SA377 (a) (Track 1); SA380 (e) (Track 2).
+base.html order: SA380 (e) ─► SA377 (b) ─► (c) ─► SA378 (b)
 M4 (after SA385): Track 1 SA390 ─► SA392 ─► SA393; Track 3 SA391 ──┘
 ```
 
@@ -124,23 +125,24 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA377 (a) → (b) → SA378 (b) → SA379 (b) → SA385 | SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA380 (e), SA382 (c), SA383 (b), SA384 (e) | generated pyproject/settings, `base.html.j2`: SA377 → SA378 (b) → SA380 (e); `quickscale_ui/.../js/` with Track 3: SA379 (a) before SA377 (a) |
-| 2 | SA380 (e) → SA381 (c) → SA383 (b) | SA380 (e) ← SA376 (b), after the base.html chain; SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b) | SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; generated `urls.py.j2`: SA380 (d) only; social module `urls.py`/`views.py`: SA384 (d) only |
-| 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA382 (b), SA379 (b), SA380 (e); SA384 (e) ← SA379 (b), SA380 (e) | SA379 (b) | SA379 (a) writes `quickscale_ui/.../js/` before SA377 (a); error pages extend `base.html`, so after SA380 (e) |
+| 1 | SA377 (a) → (b) → (c) → SA378 (b) → SA379 (b) → SA385 | SA377 (b) ← SA380 (e), SA379 (a); SA379 (b) ← SA379 (a); SA385 ← SA382–SA384 | SA382 (c), SA383 (b), SA384 (e) | `base.html.j2`: SA380 (e) → SA377 (b) → (c) → SA378 (b); generated settings: SA377 (b) → (c) → SA378 (b); SA377 (a) writes only a new kit JS file and theme `package.json`, never `qs-ui.js`/`qs-htmx.js` or files SA379 (a) creates |
+| 2 | SA380 (e) → SA381 (c) → SA383 (b) | SA381 (c) ← SA379 (b); SA383 (b) ← SA379 (b) | SA377 (b), SA382 (c), SA384 (e) | `qs_ui` templatetags with Track 1; SA380 (e) edits only the `<head>` title/meta region of `base.html.j2` |
+| 3 | SA379 (a) → SA382 (c) → SA384 (e) | SA382 (c) ← SA379 (b), SA380 (e), SA377 (c); SA384 (e) ← SA379 (b), SA380 (e) | SA377 (b), SA379 (b) | SA379 (a) owns the kit JS files it creates and `qs-htmx.js`; error pages extend `base.html`, so after SA380 (e) |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA377 (a) | no | no | — | after review, serialized queue | SA379 (a) |
-| 2 | SA380 (e) | no | — | — | — | base.html chain (SA377 → SA378 (b)) |
+| 1 | SA377 (a) | yes | yes | — | after review, serialized queue | — |
+| 2 | SA380 (e) | yes | yes | — | after review, serialized queue | — |
 | 3 | SA379 (a) | yes | yes | in progress | after review, serialized queue | — |
 
-SA377 and SA378 (b) both edit `base.html` or generated settings, so they serialize;
-SA379 (b) checks what they emit. SA384 (d) touched neither `base.html` nor settings and landed; SA380 (e) needs the new `base.html` for `qs_head` and follows the base.html chain. Slices with
+SA380 (e), SA377 (b)–(c) and SA378 (b) all edit `base.html` (the last three also generated settings), so they
+serialize in that order; SA380 (e) goes first because its dependencies (SA376 (b), SA380 (d)) have
+landed and SA377 (b) also waits on SA379 (a). SA379 (b) checks what they emit. Slices with
 browser checks, error pages or generated templates wait on SA379 and SA380 (e); SA379 (b) lists the
 public URLs of modules already moved. SA385 consumes M2. Slice-level edges a ticket row cannot express
-(SA379 (a) before SA377 (a); SA383 (b) after SA379 (b) and SA376 (b)) live in the task bodies and
+(SA379 (a) and SA380 (e) before SA377 (b); SA382 (c) after SA377 (c); SA383 (b) after SA379 (b)) live in the task bodies and
 the track board. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -194,15 +196,18 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 - [x] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`.**
 
 - [ ] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
-  **Scope:** (a) list every inline script and style on generated pages and the SPA shell, remove
-  them, ship the `@alpinejs/csp` build and the CSRF-cookie → `X-CSRFToken` kit script, and send the
-  § 4 policy as `Content-Security-Policy-Report-Only`; one inline it cannot remove stops the slice.
-  (b) switch the header to enforcing, with the adoption step.
+  **Scope:** (a) kit pieces only, no `base.html` or settings edit: the CSRF-cookie → `X-CSRFToken`
+  kit script as a new file under `quickscale_ui/.../js/` and the `@alpinejs/csp` build in the theme
+  `package.json`. (b) list every inline script and style on generated pages and the SPA shell, remove
+  them, load the (a) pieces and send the § 4 policy as `Content-Security-Policy-Report-Only`; one
+  inline it cannot remove stops the slice. (c) switch the header to enforcing, with the adoption step.
   **Files:** generated settings template, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
   theme `package.json`, CSP tests.
-  **Acceptance:** (a) generated pages, SPA shell and admin report zero violations; under the kit test
-  settings an htmx POST passes CSRF via the kit script (the generated-project check rides SA378 (b)). (b) an injected inline script is blocked. **Dependencies:** SA376; (b) after (a).
-  **Sizing:** (b) is the risky all-page transition, alone. why → design system step 4
+  **Acceptance:** (a) under the kit test settings an htmx POST passes CSRF via the kit script, with a
+  rejecting control (no token → 403); the theme builds with the CSP Alpine build. (b) generated pages,
+  SPA shell and admin report zero violations (the generated-project CSRF check rides SA378 (b)).
+  (c) an injected inline script is blocked. **Dependencies:** (a) none; (b) SA379 (a), SA380 (e), after
+  (a); (c) after (b). **Sizing:** (c) is the risky all-page transition, alone. why → design system step 4
 
 - [ ] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
   **Scope:** § 7 rules on `django-htmx`. (a) ✓ kit library. (b) generated projects add the
@@ -220,7 +225,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   already moved. **Files:** (a) `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`, CSP report
   view, `quickscale_ui/tests/`. (b) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/`, `ci.yml.j2`. **Acceptance:** (a) each handler and
   report path has a rejecting control under the kit test settings; (b) each check fails on a seeded
-  fault and passes on a fresh project; release gate green (CI touched). **Dependencies:** (a) lands before SA377 (a) (shared kit JS); (b) SA379 (a), SA378 (b).
+  fault and passes on a fresh project; release gate green (CI touched). **Dependencies:** (a) lands before SA377 (b), which loads the kit JS; (b) SA379 (a), SA378 (b).
   **Sizing:** CI infrastructure, so release gate. why → design system step 4
 
 - [ ] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
@@ -231,7 +236,8 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   **Files:** (d) generated `urls.py` template, generator tests. (e) `base.html.j2`, generator tests.
   **Acceptance:** (d) every shell route still serves the SPA and a random URL returns 404 on a fresh
   generated project. (e) the head renders the page's `seo` including JSON-LD.
-  **Dependencies:** (d) none (no `base.html` or settings edit); (e) SA376 (b), after (d).
+  **Dependencies:** (d) none (no `base.html` or settings edit); (e) SA376 (b), after (d); it goes
+  before SA377 (b) on `base.html`.
   **Sizing:** (d) changes routing for every page, so it is its own slice. why → design system step 5
 
 #### Milestone M2 — module templates (steps 6–8, 10)
@@ -254,7 +260,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Files:** `quickscale_modules/listings/src/` templates, static; tests.
   **Acceptance:** listings integration; (c) Back after a pushed URL
   returns the full page; gallery passes axe and keyboard.
-  **Dependencies:** (c) SA379 (b), SA380 (e), SA377 (b). **Sizing:** history and gallery behavior need discovery. why → design system step 7
+  **Dependencies:** (c) SA379 (b), SA380 (e), SA377 (c). **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [ ] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
   **Scope:** step 8. (a) ✓ allauth templates on partials. (b) login, signup, reset, verify and MFA browser flows JS-off and JS-on on a generated
