@@ -139,6 +139,9 @@ from scripts.module_conventions.rules_settings import (
     rule_42_settings_snapshots,
     rule_43_optional_senders,
 )
+from scripts.module_conventions.rules_ui import (
+    rule_51_module_ui,
+)
 from scripts.module_conventions.rules_webhooks import (
     rule_26_webhooks,
 )
@@ -205,6 +208,7 @@ __all__ = [
     "rule_48_replacement_values",
     "rule_4_public_surface",
     "rule_50_notification_links",
+    "rule_51_module_ui",
     "rule_5_dependency_direction",
     "rule_6_no_legacy_names",
     "rule_7_urls",
