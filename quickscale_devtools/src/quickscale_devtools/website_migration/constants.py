@@ -78,6 +78,8 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     "tests/test_example.py",
     "frontend/package.json",
     "frontend/e2e/home.spec.ts",
+    "frontend/e2e/public-pages.ts",
+    "frontend/e2e/public-pages.spec.ts",
     "frontend/src/hooks/useModules.ts",
     "templates/404.html",
     "templates/500.html",
@@ -350,6 +352,7 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/src/lib/analytics.ts",
     "frontend/src/lib/csrf.ts",
     "frontend/src/lib/validateQuickScaleSeam.ts",
+    "frontend/src/lib/quickScaleConfig.ts",
     # Generated frontend tests share category U7's user-owned disposition
     # (generated_file_ownership.md). Fresh-first does not replace or merge
     # them; enumerate each path so new test artifacts still require review.
@@ -360,6 +363,7 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/src/test/analytics.test.ts",
     "frontend/src/test/csrf.test.tsx",
     "frontend/src/test/validateQuickScaleSeam.test.ts",
+    "frontend/src/test/quickScaleConfig.test.ts",
     "frontend/src/test/viteAssetRouting.test.ts",
     "frontend/src/test/RootDispatch.test.tsx",
     "frontend/src/test/PublicSocialPages.test.tsx",
@@ -377,6 +381,8 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/src/test/useOrgNavigation.test.tsx",
     "frontend/src/test/useOrgs.test.tsx",
     "frontend/e2e/home.spec.ts",
+    "frontend/e2e/public-pages.ts",
+    "frontend/e2e/public-pages.spec.ts",
     # ---- shadcn/ui components (user-owned after generation) ----
     "frontend/src/components/ui/checkbox.tsx",
     "frontend/src/components/ui/radio-group.tsx",

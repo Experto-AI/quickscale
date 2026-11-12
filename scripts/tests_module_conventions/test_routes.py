@@ -757,7 +757,9 @@ def test_authentication_classes_closed_world_controls() -> None:
     assert _violations(checker.rule_9_http_apis, webhook_like) == []
 
 
-_SEAM = (
+_SEAM = '{% load static quickscale_seam %}\n{% seam_config_json project_name="probe" %}\n'
+
+_LEGACY_SEAM = (
     "{% load static quickscale_seam %}\n"
     "{% seam_module_flags %}\n"
     "{% seam_module_paths %}\n"
@@ -768,7 +770,10 @@ _SEAM = (
 def test_theme_seam_control() -> None:
     good = _SEAM
     assert checker.rule_31_theme_seam(_seam_corpus(good)) == []
-    missing = _seam_corpus("{% load static quickscale_seam %}\n{% seam_module_flags %}\n")
+    # A project that has not adopted the JSON transport still passes with the
+    # three pre-JSON seam tags.
+    assert checker.rule_31_theme_seam(_seam_corpus(_LEGACY_SEAM)) == []
+    missing = _seam_corpus("{% load static quickscale_seam %}\n")
     assert any("does not render" in violation for violation in checker.rule_31_theme_seam(missing))
     missing_api_paths = _seam_corpus(
         "{% load static quickscale_seam %}\n{% seam_module_flags %}\n{% seam_module_paths %}\n"
@@ -781,6 +786,11 @@ def test_theme_seam_control() -> None:
     assert any(
         "does not load the quickscale_seam tag library" in violation
         for violation in checker.rule_31_theme_seam(unloaded)
+    )
+    unloaded_json = _seam_corpus('{% seam_config_json project_name="probe" %}')
+    assert any(
+        "does not load the quickscale_seam tag library" in violation
+        for violation in checker.rule_31_theme_seam(unloaded_json)
     )
     literal_line = _seam_corpus('{% seam_module_flags %}\n"demo": true,\n{% seam_module_paths %}\n')
     assert any(

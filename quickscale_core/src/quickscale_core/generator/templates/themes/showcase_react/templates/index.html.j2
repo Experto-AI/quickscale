@@ -15,27 +15,15 @@
   </head>
   <body>
     <div id="root"></div>
-    <script>
-      window.__QUICKSCALE__ = {
-        projectName: "{%endraw%}{{ project_name }}{%raw%}",
-        modules: {
-{% seam_module_flags %}
-        },
-        owner: {
-          mode: "{% if settings.QS_ORGS_MODE == 'saas' %}saas{% else %}solo{% endif %}",
-          currentOrgSlug: {% if request.org and request.org.slug %}"{{ request.org.slug|escapejs }}"{% else %}null{% endif %}
-        },
-        modulePaths: {
-{% seam_module_paths %}
-        },
-        moduleApiPaths: {
-{% seam_module_api_paths %}
-        },
-        moduleDocumentPaths: {
-{% seam_module_document_paths %}
-        }
-      };
-    </script>{%endraw%}
+    {% comment %}
+    The runtime seam below is non-executable JSON data: window.__QUICKSCALE__
+    carries modules through seam_module_flags, modulePaths through
+    seam_module_paths, moduleApiPaths through seam_module_api_paths, and
+    moduleDocumentPaths through seam_module_document_paths, with owner.mode
+    read from settings.QS_ORGS_MODE. frontend/src/lib/quickScaleConfig.ts
+    hydrates the global from this block before the validator runs.
+    {% endcomment %}
+    {% seam_config_json project_name="{%endraw%}{{ project_name }}" %}
     <script type="module" src="{%raw%}{% static 'frontend/assets/index.js' %}{%endraw%}"></script>
   </body>
 </html>

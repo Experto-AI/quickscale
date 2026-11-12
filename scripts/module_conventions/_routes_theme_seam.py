@@ -26,17 +26,27 @@ THEME_SEAM_TEMPLATES: tuple[str, ...] = (THEME_SEAM_TEMPLATE,)
 #: (``quickscale_core.runtime.seam_tags``).
 SEAM_LIBRARY_LOAD = re.compile(r"{%\s*load\b[^%]*\bquickscale_seam\b[^%]*%}")
 
+#: The current producer renders the whole seam as one non-executable JSON data
+#: block; the theme's static reader hydrates it before validation.
+SEAM_CONFIG_TAG = re.compile(r"{%\s*seam_config_json\b")
+
+#: The pre-JSON producer rendered the same discovery through three separate
+#: tags.  A project that has not adopted the JSON transport still satisfies
+#: rule 31 with all three.
+LEGACY_SEAM_TAGS: tuple[str, ...] = (
+    "{% seam_module_flags %}",
+    "{% seam_module_paths %}",
+    "{% seam_module_api_paths %}",
+)
+
 
 def _seam_tag_violations(rel: str, template: str) -> list[str]:
     """Return rule 31's missing-tag and missing-library violations for one producer."""
     violations: list[str] = []
-    for tag in (
-        "{% seam_module_flags %}",
-        "{% seam_module_paths %}",
-        "{% seam_module_api_paths %}",
-    ):
-        if tag not in template:
-            violations.append(f"rule 31: {rel} does not render {tag}")
+    if SEAM_CONFIG_TAG.search(template) is None:
+        for tag in LEGACY_SEAM_TAGS:
+            if tag not in template:
+                violations.append(f"rule 31: {rel} does not render {tag}")
     if SEAM_LIBRARY_LOAD.search(template) is None:
         violations.append(f"rule 31: {rel} does not load the quickscale_seam tag library")
     return violations
@@ -85,7 +95,8 @@ def rule_31_theme_seam(corpus: Corpus) -> list[str]:
     The statically checkable clauses of the seam's producer, the theme's
     ``index.html.j2``: it loads the ``quickscale_seam`` runtime tag library and
     renders the discovered flags, paths, and module API bases (rule 41) through
-    its tags instead of literal module lines or mount paths, and it carries no
+    ``seam_config_json``'s JSON data block (or the three pre-JSON seam tags)
+    instead of literal module lines or mount paths, and it carries no
     ``INSTALLED_APPS`` test (the runtime library holds it).  The public social
     pages render their content server-side and keep their installed-and-enabled
     guard, so they are not seam producers.  A loaded core tree without the
