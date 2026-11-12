@@ -86,8 +86,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA379 | M2: P10 failure detection and Playwright checks | 1 | — | Optional |
-| SA382 | M2: listings on kit partials | 3 | SA379 | Optional |
+| SA382 | M2: listings on kit partials | 3 | — | Optional |
 | SA385 | M2: verify and document the milestone | 1 | SA382 | Optional |
 | SA390 | M4: retire the SPA (step 11) | 1 | SA385 | Optional |
 | SA391 | M4: island convention (step 12) | 2 | SA385 | Optional |
@@ -108,11 +107,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          M2 close                              M4 (after SA385)
-Track 1: SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
+Track 1: ✓SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
 Track 2: ✓SA391 (a) ─► ✓SA392 (a) ───────┴─► SA391 (b) ────────────┤
 Track 3: ✓SA393 (b) ─► SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Next ready work: SA379 (c) (Track 1).
+Next ready work: SA382 (c2) (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -125,29 +124,29 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA393 (c) ← SA391 | SA382 (c2) | SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
+| 1 | SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA393 (c) ← SA391 | — | SA379 (c) landed, writing theme `e2e/public-pages*.ts` and generated settings; SA382 (c2) may now write theme `e2e/public-pages*` |
 | 2 | ✓SA391 (a) → ✓SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a) and SA392 (a) landed, writing the manifest schema/loader, check command and `quickscale_ui` tag plus the kit dark-mode toggle; they shared `quickscale_ui` templatetags and tests, so ran serial; (b) generator Vite entries, disjoint from SA390 |
-| 3 | ✓SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) landed, writing only `scripts/module_conventions/` and its tests |
+| 3 | ✓SA393 (b) → SA382 (c2) | — | SA385 | SA393 (b) landed, writing only `scripts/module_conventions/` and its tests; SA379 (c) landed, so the theme `e2e/public-pages*` files are free |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA379 (c) | yes | yes | CSP-violation and `data-qs-ready` checks, generated CI, release gate | after review, serialized queue | — |
+| 1 | SA385 | no | — | — | after review, serialized queue | SA382 |
 | 2 | SA391 (b) | no | — | — | after review, serialized queue | SA385 |
-| 3 | SA382 (c2) | no | — | — | after review, serialized queue | SA379 (c) |
+| 3 | SA382 (c2) | yes | yes | back-navigation and gallery browser checks; public URLs in the generated JS-off list | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA379, SA382, SA385 | design system steps 4, 7; M2 close | 2-full | 1 (SA382: 3) | see scheduling table | M2 |
+| SA382, SA385 | design system step 7; M2 close | 2-full | 3 (SA385: 1) | see scheduling table | M2 |
 | SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA392 (a) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-M2 is a chain through SA385; SA391 (a), SA392 (a) and SA393 (b) have landed. M4 splits at
-SA385, M5 is serial. Slice edges: SA379 (c) before SA382 (c2). These are the
-complete task dependencies.
+M2 is a chain through SA385; SA379 (c), SA391 (a), SA392 (a) and SA393 (b) have landed. M4
+splits at SA385, M5 is serial. Slice edges: SA379 (c) landed, so SA382 (c2) may start. These are
+the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -203,27 +202,14 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [x] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
 
-- [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b), (c) Track 1.**
-  **Scope:** (a) ✓ library only, no generated file: global htmx error handler, JS-error and
-  CSP-violation reporting (`report-to`) with its report view, island mount-failure state,
-  `data-qs-ready`, tested under `quickscale_ui/tests/settings.py`. (b) ✓ the generated Playwright
-  harness and three checks on the current shell: JS-off public URL list (modules already moved), JS-on
-  page errors (`pageerror`/console), asset URLs return 200; CI runs them. (c) the CSP-violation check
-  and the `data-qs-ready` wait, on the SA377 (c) header and SA378 (b) rules. **Files:** (a)
-  `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`, CSP report view, `quickscale_ui/tests/`.
-  (b), (c) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/`,
-  `quickscale_core/src/quickscale_core/generator/templates/github/workflows/ci.yml.j2`, generator tests.
-  **Acceptance:** (a) each handler and report path has a rejecting control under the kit test
-  settings; (b), (c) each check fails on a seeded fault and passes on a fresh project; release gate
-  green (CI touched). **Dependencies:** (a) none; (b) none; (c) SA379 (a) and SA378 (b), both landed.
-  **Sizing:** CI infrastructure, so release gate. why → design system step 4
+- [x] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b), (c) Track 1.**
 
 - [x] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
 
 #### Milestone M2 — module templates (steps 6–8, 10)
 
 Each step moves module templates onto kit partials, deletes the module CSS, adds its public URLs
-to the SA379 JS-off list and assesses the module's vintage gate. Template strings a slice writes or
+to the generated JS-off list and assesses the module's vintage gate. Template strings a slice writes or
 moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddleware` stays off
 (design-system § 7, round 15).
 
@@ -232,7 +218,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 - [ ] **SA382 — Move listings onto kit partials. Tier 2-full; Track 3.**
   **Scope:** step 7. (a) ✓ templates on partials. (b) ✓ htmx filter fragments. (c1) ✓ gallery: the
   featured image opens in the kit's native-`<dialog>` lightbox with Alpine state, with template
-  tests. (c2) browser checks, public URLs in the SA379 list.
+  tests. (c2) browser checks, public URLs in the generated JS-off list.
   **Files:** (c1) `quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_detail.html`;
   `quickscale_modules/listings/tests/test_templates.py`, `quickscale_modules/listings/tests/test_views.py`;
   (c2) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/public-pages.ts`,
@@ -240,7 +226,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   `quickscale_core/tests/test_generated_e2e_harness.py`, `quickscale_core/tests/fixtures/sa90_emission_manifests.json`.
   **Acceptance:** listings integration; (c1) the detail page renders the featured image through the
   kit dialog; (c2) Back after a pushed URL returns the full page; gallery passes axe and keyboard.
-  **Dependencies:** (c1) none; (c2) after (c1), and SA379 (c) first on the shared e2e files.
+  **Dependencies:** (c1) none; (c2) after (c1); SA379 (c) landed, so the shared e2e files are free.
   **Sizing:** history and gallery behavior need discovery. why → design system step 7
 
 - [x] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**

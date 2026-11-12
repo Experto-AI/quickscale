@@ -178,7 +178,9 @@ HTML is the page".
   uncaught exceptions, console errors and CSP violations, and a check that every script and
   stylesheet URL returns 200. Production reports JS errors and CSP violations, one global htmx
   error handler reports and shows "Something went wrong, reload", islands show a visible error
-  state on mount failure, and kit JS sets `data-qs-ready` on `<html>`.
+  state on mount failure, and kit JS sets `data-qs-ready` on `<html>`. Fresh generated projects
+  load the kit script as a module on every page, mount the kit's `/csp-report/` view, prove both
+  with the browser checks, and keep the report-only policy in development.
 - ❌ A silent no-op on an htmx error.
 - ✅ htmx responses use the `quickscale_ui` helpers on `django-htmx`: `HX-Redirect` after a
   completing submit; fragments for inline actions; messages out-of-band into `#qs-messages` via

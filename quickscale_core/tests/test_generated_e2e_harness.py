@@ -11,6 +11,10 @@ pass there; then each generated check is seeded with one fault and must fail:
 * JS-off links: an installed module page's content link becomes JS-inserted.
 * JS-on: a page raises an uncaught exception.
 * assets: a stylesheet URL returns 404.
+* CSP: an unhashed inline script trips the policy violation check; a
+  non-development cross-origin stylesheet and a script from the development
+  origin also fail it, proving the exemption is not self-authorizing.
+* readiness: removing the failure-detection module leaves `data-qs-ready` unset.
 * account forms: a login form loses its CSRF token, so the browser flow fails.
 
 The generated account suite runs with JavaScript disabled and enabled; the
@@ -62,11 +66,22 @@ JS_OFF_GREP = "without JavaScript"
 LINK_GREP = "keeps its links in the HTML"
 JS_ON_GREP = "raises no page or console errors"
 ASSET_GREP = "loads every script and stylesheet"
+READY_GREP = "marks the document ready"
+CSP_GREP = "raises no CSP violations"
 AUTH_LINK_GREP = "/accounts/login/ keeps its links in the HTML"
 AUTH_LOGIN_GREP = "logging in lands on the profile page"
 BILLING_GREP = "/billing/pricing/"
 
-MODULE_NAMES = ("auth", "billing", "notifications", "orgs", "social")
+MODULE_NAMES = (
+    "auth",
+    "billing",
+    "blog",
+    "listings",
+    "notifications",
+    "orgs",
+    "social",
+    "storage",
+)
 
 SOCIAL_EMPTY_MARKER = '{% translate "Ready for the first link" %}'
 SOCIAL_EMPTY_SEED = (
@@ -91,6 +106,20 @@ JS_ON_SEED = "<script>throw new Error('seeded uncaught exception');</script></bo
 ASSET_SEED = (
     '<link rel="stylesheet" href="/static/frontend/assets/seeded-missing.css" /></head>'
 )
+CSP_SEED = "<script>window.__qsSeededInline = true;</script></body>"
+CSP_FOREIGN_ORIGIN_SEED = (
+    '<link rel="stylesheet" href="http://127.0.0.1:9/seeded.css" /></head>'
+)
+FAILURE_DETECTION_SCRIPT = (
+    '<script type="module" '
+    "src=\"{% static 'quickscale_ui/js/qs-errors.js' %}\"></script>"
+)
+
+
+def _csp_exempt_origin_script_seed(vite_port: int) -> str:
+    """Return a script from the development origin the CSP check must reject."""
+    return f'<script src="http://127.0.0.1:{vite_port}/seeded.js"></script></body>'
+
 
 #: Marks the one JSON line the seed script prints, so Django's own output can
 #: surround it without confusing the parser.
@@ -433,6 +462,9 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
     _install_project_dependencies(project_path)
     _write_postgres_test_settings(project_path, project_name, postgres_url)
     vite_port = _free_port()
+    # The emitted CSP check exempts only the configured development origin,
+    # so the Playwright process receives the same origin the project serves.
+    monkeypatch.setenv("QS_FRONTEND_ORIGIN", f"http://127.0.0.1:{vite_port}")
     settings_path = project_path / project_name / "settings" / "test_smoke.py"
     # Serve the built React assets from STATICFILES_DIRS without collectstatic,
     # and point the template at the Vite instance this test starts.
@@ -662,6 +694,110 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             seeded = _run_grep(frontend_path, base_url, ASSET_GREP)
             assert seeded.returncode != 0, (
                 "the asset check passed while a stylesheet URL returned 404"
+            )
+        finally:
+            base_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # An unhashed inline script must trip the CSP check. The shell's one
+        # permitted inline script is the theme bootstrap; this seed is not it.
+        original = _seed(base_template, "</body>", CSP_SEED)
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            assert "qsSeededInline" in _served_text(f"{base_url}/social/")
+            seeded = _run_grep(frontend_path, base_url, CSP_GREP)
+            assert seeded.returncode != 0, (
+                "the CSP check passed while an unhashed inline script was injected"
+            )
+        finally:
+            base_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # A cross-origin stylesheet that is not the configured development
+        # origin must trip the CSP check even though the shell itself loads
+        # cross-origin styles in DEBUG.
+        original = _seed(base_template, "</head>", CSP_FOREIGN_ORIGIN_SEED)
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            assert "127.0.0.1:9/seeded.css" in _served_text(f"{base_url}/social/")
+            seeded = _run_grep(frontend_path, base_url, CSP_GREP)
+            assert seeded.returncode != 0, (
+                "the CSP check passed while a non-development cross-origin "
+                "stylesheet was loaded"
+            )
+        finally:
+            base_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # A script from the development origin is not a development asset
+        # load; the CSP check must not exempt it.
+        original = _seed(
+            base_template, "</body>", _csp_exempt_origin_script_seed(vite_port)
+        )
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            assert "seeded.js" in _served_text(f"{base_url}/social/")
+            seeded = _run_grep(frontend_path, base_url, CSP_GREP)
+            assert seeded.returncode != 0, (
+                "the CSP check passed while a script from the development origin "
+                "was loaded"
+            )
+        finally:
+            base_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # A shell without the kit's failure-detection module never marks the
+        # document ready, so the ready check must fail.
+        original = _seed(base_template, FAILURE_DETECTION_SCRIPT, "")
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            assert "quickscale_ui/js/qs-errors.js" not in _served_text(
+                f"{base_url}/social/"
+            )
+            seeded = _run_grep(frontend_path, base_url, READY_GREP)
+            assert seeded.returncode != 0, (
+                "the ready check passed while the page never loaded the kit's "
+                "failure-detection script"
             )
         finally:
             base_template.write_text(original, encoding="utf-8")

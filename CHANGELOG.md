@@ -81,9 +81,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     projects adopt it as a manual contract step.
   - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
     project ships Playwright checks that fail when a server-rendered public page's content or links
-    depend on JavaScript, when a page raises an uncaught exception or console error, or when a
-    script or stylesheet URL returns non-200; the generated CI runs them against a migrated
-    database and a built frontend.
+    depend on JavaScript, when a page raises an uncaught exception or console error, when a
+    script or stylesheet URL returns non-200, when a page reports a CSP violation outside the
+    development asset server, or when the kit never marks the document `data-qs-ready`; the
+    generated shell loads the kit's failure-detection script and mounts its `/csp-report/` view,
+    and the generated CI runs the checks against a migrated database and a built frontend.
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.

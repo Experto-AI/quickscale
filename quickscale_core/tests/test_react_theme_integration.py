@@ -803,10 +803,10 @@ class TestReactThemeTestingSetup:
         assert "http://127.0.0.1:8000" in config
         assert "webServer" not in config
 
-    def test_generated_public_page_e2e_checks_cover_js_off_errors_and_assets(
+    def test_generated_public_page_e2e_checks_cover_the_p10_browser_checks(
         self, tmp_path
     ):
-        """The generated harness carries the three P10 browser checks (SA379 b)."""
+        """The generated harness carries every P10 browser check (SA379 b, c)."""
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "react_public_e2e_test"
         output_path = tmp_path / project_name
@@ -842,12 +842,43 @@ class TestReactThemeTestingSetup:
         assert "script[src]" in spec
         assert 'link[rel="stylesheet"][href]' in spec
         assert "page.request.get(url)" in spec
+        # SA379 (c): the JS-on checks wait for the kit readiness marker and
+        # fail on a policy violation outside the development asset server.
+        assert "securitypolicyviolation" in spec
+        assert "data-qs-ready" in spec
+        assert "marks the document ready" in spec
+        assert "raises no CSP violations" in spec
+        assert "content-security-policy-report-only" in spec.lower()
+        assert "isDevelopmentAssetViolation" in spec
+        assert "developmentAssetOrigin" in spec
+        assert "applyRootEnvironment" in spec
+        assert "QS_FRONTEND_ORIGIN" in public_pages
+        assert "QS_FRONTEND_HOST_PORT" in public_pages
 
         config = (output_path / "frontend" / "playwright.config.ts").read_text()
         # Reports and traces stay inside the gitignored dependency tree so a
         # local run cannot leave the working tree dirty.
         assert "node_modules/.cache/playwright-report" in config
         assert "node_modules/.cache/playwright-results" in config
+        # The config reads the project's root .env so a local run resolves the
+        # same development origin Django and Vite use.
+        assert "loadEnv" in config
+        assert "applyRootEnvironment" in config
+
+    def test_generated_shell_wires_the_failure_detection(self, tmp_path):
+        """Both shells load the kit script and the URLconf mounts its view."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_failure_detection_wiring"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        for template_name in ("base.html", "index.html"):
+            template = (output_path / "templates" / template_name).read_text()
+            assert "quickscale_ui/js/qs-errors.js" in template, template_name
+
+        urls_py = (output_path / project_name / "urls.py").read_text()
+        assert 'include("quickscale_ui.urls")' in urls_py
 
     def test_generated_auth_flow_e2e_checks_cover_both_javascript_modes(self, tmp_path):
         """The generated harness drives the kit account flows (SA383 c)."""

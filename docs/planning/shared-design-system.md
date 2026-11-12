@@ -243,9 +243,10 @@ built-in CSP support. The CSP build accepts only a restricted expression syntax,
 logic lives in `Alpine.data()` components registered in JS files and attributes reference them
 (`x-data="qsDropdown"`, `@click="toggle"`); htmx `hx-on` inline handlers are not used. The policy:
 
-- `script-src 'self'` plus the **hash** of the one inline script, the dark-mode bootstrap. A hash,
-  not a nonce: the script never changes, and a nonce baked into a cached page would be reused.
-  Every other script (CSRF header setup, Alpine components, islands) is a static file.
+- `script-src 'self'` plus the **hashes** of the two fixed inline scripts: the shell's fallback
+  dark-mode bootstrap and the kit `qs_head` bootstrap. A hash, not a nonce: the scripts never
+  change, and a nonce baked into a cached page would be reused. Every other script (CSRF header
+  setup, Alpine components, islands) is a static file.
 - `style-src 'self' 'unsafe-inline'`: Radix (inside islands) injects `<style>` elements, and
   injected styles are a low risk. Templates still write no `style=""` attributes.
 - Extra origins (analytics, CDN, Stripe) come from settings, not hand-edited headers.

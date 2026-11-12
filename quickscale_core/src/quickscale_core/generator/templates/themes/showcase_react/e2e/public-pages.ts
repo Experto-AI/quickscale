@@ -73,3 +73,47 @@ export const PUBLIC_PAGES: readonly PublicPage[] = [
  * because it mounts the React app; the public pages carry their own content.
  */
 export const BROWSER_PATHS = ['/', ...PUBLIC_PAGES.map((page) => page.path)]
+
+/**
+ * Resolve the browser-visible development asset origin from the project's
+ * supported configuration: an explicit `QS_FRONTEND_ORIGIN`, else the
+ * localhost origin derived from `QS_FRONTEND_HOST_PORT` (default 5173), the
+ * same rule Django's local settings and Vite use. Returns null for a malformed
+ * value so the CSP check exempts nothing.
+ */
+export function developmentAssetOrigin(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const configured = (environment.QS_FRONTEND_ORIGIN ?? '').trim()
+  const port = (environment.QS_FRONTEND_HOST_PORT ?? '5173').trim()
+  const candidate = configured || `http://localhost:${port}`
+  try {
+    return new URL(candidate).origin
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Apply the root `.env` fallbacks to the process environment without inventing
+ * values. Assigning an absent key to `process.env` would store the literal
+ * string `"undefined"`, which would defeat the resolver's defaults; exported
+ * values keep precedence.
+ */
+export function applyRootEnvironment(
+  environment: Record<string, string | undefined>,
+  target: Record<string, string | undefined> = process.env,
+): void {
+  if (
+    environment.QS_FRONTEND_ORIGIN !== undefined &&
+    target.QS_FRONTEND_ORIGIN === undefined
+  ) {
+    target.QS_FRONTEND_ORIGIN = environment.QS_FRONTEND_ORIGIN
+  }
+  if (
+    environment.QS_FRONTEND_HOST_PORT !== undefined &&
+    target.QS_FRONTEND_HOST_PORT === undefined
+  ) {
+    target.QS_FRONTEND_HOST_PORT = environment.QS_FRONTEND_HOST_PORT
+  }
+}

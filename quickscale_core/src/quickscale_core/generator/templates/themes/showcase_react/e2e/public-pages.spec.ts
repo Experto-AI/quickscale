@@ -1,7 +1,12 @@
 import { test, expect } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
 
-import { BROWSER_PATHS, PUBLIC_PAGES } from './public-pages'
+import {
+  BROWSER_PATHS,
+  PUBLIC_PAGES,
+  applyRootEnvironment,
+  developmentAssetOrigin,
+} from './public-pages'
 import type { PublicPage } from './public-pages'
 
 type ModuleFlags = Record<string, boolean>
@@ -57,12 +62,137 @@ function activeBrowserPaths(): readonly string[] {
   ]
 }
 
+type CspViolation = {
+  blockedURI: string
+  effectiveDirective: string
+  violatedDirective: string
+}
+
+/**
+ * Wait for the kit's failure detector to initialize.
+ *
+ * `qs-errors.js` installs the global error, rejection, CSP and htmx handlers
+ * and then marks `<html data-qs-ready>`. A page that never carries the marker
+ * has lost its failure detection, so the wait turns that regression into a
+ * browser failure instead of a silent one.
+ */
+async function waitForReady(page: Page, path: string): Promise<void> {
+  try {
+    await page.waitForFunction(
+      () => document.documentElement.hasAttribute('data-qs-ready'),
+      undefined,
+      { timeout: 10_000 },
+    )
+  } catch {
+    throw new Error(
+      `${path} never marked the document ready; the kit's failure-detection script did not initialize`,
+    )
+  }
+}
+
+/**
+ * The CSP check exempts only the development asset origin, only under the
+ * report-only development policy, and only for asset loads, so an enforcing
+ * policy or any other cross-origin resource still fails.
+ */
+function isDevelopmentAssetViolation(
+  violation: CspViolation,
+  reportOnly: boolean,
+): boolean {
+  const configuredOrigin = developmentAssetOrigin()
+  if (
+    !reportOnly ||
+    configuredOrigin === null ||
+    !/^https?:/i.test(violation.blockedURI)
+  ) {
+    return false
+  }
+  let origin: string
+  try {
+    origin = new URL(violation.blockedURI).origin
+  } catch {
+    return false
+  }
+  return (
+    origin === configuredOrigin &&
+    /^(style-src|font-src|img-src)/.test(violation.effectiveDirective)
+  )
+}
+
+/** The SA377 policy: same-origin scripts plus the two fixed bootstraps. */
+function expectStrictPolicy(
+  path: string,
+  headers: Record<string, string>,
+): { reportOnly: boolean } {
+  const enforcing = headers['content-security-policy']
+  const reportOnlyPolicy = headers['content-security-policy-report-only']
+  const policy = enforcing ?? reportOnlyPolicy
+  expect(policy, `${path} must send a Content Security Policy header`).toBeTruthy()
+  const scriptSrc = (policy ?? '')
+    .split(';')
+    .map((directive) => directive.trim())
+    .find((directive) => directive.startsWith('script-src '))
+  expect(scriptSrc, `${path} must declare script-src`).toBeTruthy()
+  expect(scriptSrc).toContain("'self'")
+  expect(scriptSrc).toMatch(/'sha256-[A-Za-z0-9+/=]+'/)
+  expect(scriptSrc).not.toContain("'unsafe-inline'")
+  expect(scriptSrc).not.toContain("'unsafe-eval'")
+  return { reportOnly: enforcing === undefined && reportOnlyPolicy !== undefined }
+}
+
 /** Absolute hrefs of the page's main-region links. */
 async function mainLinkHrefs(page: Page): Promise<string[]> {
   return page.locator('main a[href]').evaluateAll((anchors) =>
     anchors.map((anchor) => anchor.href),
   )
 }
+
+test('resolves the development asset origin from the project settings', () => {
+  expect(
+    developmentAssetOrigin({
+      QS_FRONTEND_ORIGIN: '',
+      QS_FRONTEND_HOST_PORT: '5174',
+    }),
+  ).toBe('http://localhost:5174')
+  expect(
+    developmentAssetOrigin({ QS_FRONTEND_ORIGIN: '  https://tunnel.example/  ' }),
+  ).toBe('https://tunnel.example')
+  expect(developmentAssetOrigin({ QS_FRONTEND_ORIGIN: 'not a url' })).toBeNull()
+  expect(developmentAssetOrigin({})).toBe('http://localhost:5173')
+})
+
+test('applies root environment defaults without inventing values', () => {
+  const originalOrigin = process.env.QS_FRONTEND_ORIGIN
+  const originalPort = process.env.QS_FRONTEND_HOST_PORT
+  try {
+    delete process.env.QS_FRONTEND_ORIGIN
+    delete process.env.QS_FRONTEND_HOST_PORT
+    applyRootEnvironment({})
+    expect(process.env.QS_FRONTEND_ORIGIN).toBeUndefined()
+    expect(developmentAssetOrigin()).toBe('http://localhost:5173')
+
+    applyRootEnvironment({ QS_FRONTEND_HOST_PORT: '5174' })
+    expect(process.env.QS_FRONTEND_ORIGIN).toBeUndefined()
+    expect(developmentAssetOrigin()).toBe('http://localhost:5174')
+
+    applyRootEnvironment({
+      QS_FRONTEND_ORIGIN: '',
+      QS_FRONTEND_HOST_PORT: '5174',
+    })
+    expect(developmentAssetOrigin()).toBe('http://localhost:5174')
+  } finally {
+    if (originalOrigin === undefined) {
+      delete process.env.QS_FRONTEND_ORIGIN
+    } else {
+      process.env.QS_FRONTEND_ORIGIN = originalOrigin
+    }
+    if (originalPort === undefined) {
+      delete process.env.QS_FRONTEND_HOST_PORT
+    } else {
+      process.env.QS_FRONTEND_HOST_PORT = originalPort
+    }
+  }
+})
 
 test.beforeAll(async ({ browser }) => {
   moduleFlags = await readModuleFlags(browser)
@@ -203,6 +333,70 @@ test.describe('pages with JavaScript enabled', () => {
           const assetResponse = await page.request.get(url)
           expect(assetResponse.status(), `${url} must return HTTP 200`).toBe(200)
         }
+      } finally {
+        await context.close()
+      }
+    })
+
+    test(`${path} marks the document ready`, async ({ browser }) => {
+      if (path !== '/' && !activeBrowserPaths().includes(path)) {
+        test.skip(true, `${path} belongs to a module that is not enabled`)
+      }
+
+      const context = await browser.newContext()
+      const page = await context.newPage()
+
+      try {
+        const response = await page.goto(path, { waitUntil: 'domcontentloaded' })
+        expect(response?.status(), `${path} must return HTTP 200`).toBe(200)
+        await waitForReady(page, path)
+      } finally {
+        await context.close()
+      }
+    })
+
+    test(`${path} raises no CSP violations`, async ({ browser }) => {
+      if (path !== '/' && !activeBrowserPaths().includes(path)) {
+        test.skip(true, `${path} belongs to a module that is not enabled`)
+      }
+
+      const context = await browser.newContext()
+      const page = await context.newPage()
+      await page.addInitScript(() => {
+        const violations: CspViolation[] = []
+        const target = window as unknown as {
+          __qsCspViolations?: CspViolation[]
+        }
+        target.__qsCspViolations = violations
+        document.addEventListener('securitypolicyviolation', (event) => {
+          violations.push({
+            blockedURI: event.blockedURI,
+            effectiveDirective: event.effectiveDirective,
+            violatedDirective: event.violatedDirective,
+          })
+        })
+      })
+
+      try {
+        const response = await page.goto(path, { waitUntil: 'networkidle' })
+        expect(response?.status(), `${path} must return HTTP 200`).toBe(200)
+        const { reportOnly } = expectStrictPolicy(path, response?.headers() ?? {})
+
+        // Let a violation raised during load reach the init-script listener.
+        await page.waitForTimeout(250)
+        const violations = await page.evaluate(() => {
+          const target = window as unknown as {
+            __qsCspViolations?: CspViolation[]
+          }
+          return target.__qsCspViolations ?? []
+        })
+        const unexpected = violations.filter(
+          (violation) => !isDevelopmentAssetViolation(violation, reportOnly),
+        )
+        expect(
+          unexpected,
+          `${path} raised CSP violations outside the development asset server`,
+        ).toEqual([])
       } finally {
         await context.close()
       }

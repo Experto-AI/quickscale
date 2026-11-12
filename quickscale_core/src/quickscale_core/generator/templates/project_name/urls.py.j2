@@ -62,6 +62,11 @@ def readiness(request: HttpRequest) -> HttpResponse:
 urlpatterns = [
     path("healthcheck/", healthcheck, name="healthcheck"),
     path("ready/", readiness, name="readiness"),
+    # The kit's failure-report view. The shell loads
+    # `quickscale_ui/js/qs-errors.js`, which posts JavaScript errors, unhandled
+    # rejections, CSP violations and htmx failures to the kit's default
+    # `/csp-report/` path.
+    path("", include("quickscale_ui.urls")),
     path("admin/", admin.site.urls),
     # The managed URLconf holds every module-facing route and include: the
     # theme's shell routes and each installed and enabled module's URLs and

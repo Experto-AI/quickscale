@@ -3,10 +3,11 @@
 The generated settings install Django's CSP middleware and send the design
 system's policy as the enforcing ``Content-Security-Policy`` header; local
 development keeps the same policy report-only for the Vite dev server's inline
-preamble.  The only inline executable script on a generated page is the shell's
-dark-mode bootstrap, and its SHA-256 digest is the one hash ``script-src``
-allows.  The SPA runtime seam travels in a non-executable JSON data block
-instead of an inline assignment.
+preamble.  The only inline executable scripts on generated pages are the shell's
+fallback dark-mode bootstrap and the kit's ``qs_head`` bootstrap emitted on SEO
+pages; their SHA-256 digests are the hashes ``script-src`` allows.  The SPA
+runtime seam travels in a non-executable JSON data block instead of an inline
+assignment.
 """
 
 from __future__ import annotations
@@ -114,12 +115,28 @@ def test_social_gallery_frames_are_allowed(generated_project: Path) -> None:
 def test_an_injected_inline_script_has_no_allowed_hash(
     generated_project: Path,
 ) -> None:
-    """The enforcing policy blocks every inline script but the bootstrap."""
+    """The enforcing policy blocks every inline script but the bootstraps."""
+    from quickscale_ui.theme import theme_bootstrap_csp_sources
+
     policy = _enforcing_policy(_settings_source(generated_project))
     script_src = policy["script-src"]
 
     assert script_src[0] == CSP.SELF
-    assert len(script_src) == 2, "script-src must name only 'self' and one hash"
+    assert len(script_src) == 3, (
+        "script-src must name only 'self' and the two fixed bootstrap hashes"
+    )
+    base_html = (generated_project / "templates" / "base.html").read_text()
+    inline = [
+        match
+        for match in SCRIPT_ELEMENT.finditer(base_html)
+        if "src=" not in match.group("attrs")
+    ]
+    body = inline[0].group("body")
+    digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode()
+    assert set(script_src[1:]) == {
+        f"'sha256-{digest}'",
+        *theme_bootstrap_csp_sources(),
+    }
     assert not any("'unsafe-inline'" in source for source in script_src)
     assert not any("'unsafe-eval'" in source for source in script_src)
     assert not any(source.startswith("'nonce-") for source in script_src)
@@ -136,10 +153,19 @@ def test_an_injected_inline_script_has_no_allowed_hash(
     assert "'unsafe-eval'" not in script_directive
 
 
+def test_seo_head_bootstrap_hash_is_allowed(generated_project: Path) -> None:
+    """SEO pages emit the kit bootstrap; its hash must be allowed too."""
+    from quickscale_ui.theme import theme_bootstrap_csp_sources
+
+    policy = _enforcing_policy(_settings_source(generated_project))
+
+    assert set(theme_bootstrap_csp_sources()) <= set(policy["script-src"])
+
+
 def test_base_shell_allows_its_only_inline_script_by_hash(
     generated_project: Path,
 ) -> None:
-    """The dark-mode bootstrap is the one inline script and its digest is allowed."""
+    """The shell's fallback bootstrap is its one inline script and is allowed."""
     base_html = (generated_project / "templates" / "base.html").read_text()
     policy = _enforcing_policy(_settings_source(generated_project))
 
@@ -157,6 +183,16 @@ def test_base_shell_allows_its_only_inline_script_by_hash(
     assert "quickscale_ui/js/qs-csrf.js" in base_html
     assert "<style" not in base_html
     assert not re.search(r'\sstyle="', base_html)
+
+
+def test_generated_shell_loads_the_failure_detector(generated_project: Path) -> None:
+    """Every generated page loads the kit script and mounts its report view."""
+    for template_name in ("base.html", "index.html"):
+        source = (generated_project / "templates" / template_name).read_text()
+        assert "quickscale_ui/js/qs-errors.js" in source, template_name
+
+    urls_source = (generated_project / "csp_project" / "urls.py").read_text()
+    assert 'include("quickscale_ui.urls")' in urls_source
 
 
 def test_spa_shell_has_no_inline_script(generated_project: Path) -> None:
@@ -208,7 +244,7 @@ def test_only_the_hashed_bootstrap_uses_an_inline_script(
             if template_path.name == "base.html" and "theme-storage" in match.group(
                 "body"
             ):
-                continue  # the one hash-allowlisted bootstrap
+                continue  # the shell's hash-allowlisted fallback bootstrap
             unexpected.append(str(template_path.relative_to(generated_project)))
 
     assert not unexpected, (

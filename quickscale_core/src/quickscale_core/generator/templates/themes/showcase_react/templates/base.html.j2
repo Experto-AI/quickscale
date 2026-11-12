@@ -24,6 +24,7 @@
             document.documentElement.classList.add(theme);
         })();
     </script>
+    <script type="module" src="{% static 'quickscale_ui/js/qs-errors.js' %}"></script>
     {% if settings.DEBUG %}
     <link rel="stylesheet" href="{{ settings.QS_FRONTEND_ORIGIN|default:'http://localhost:5173' }}/static/frontend/src/index.css" />
     {% else %}

@@ -92,7 +92,9 @@ pnpm build
 
 `pnpm test:e2e` needs the Django stack running (`quickscale up`): the React app
 validates `window.__QUICKSCALE__`, which the Django-rendered document injects
-and Vite alone does not.
+and Vite alone does not. The Playwright config loads the project root `.env`, so
+the browser checks resolve the same `QS_FRONTEND_ORIGIN` and
+`QS_FRONTEND_HOST_PORT` as Django and Vite; an exported value still wins.
 
 ### Production Build
 

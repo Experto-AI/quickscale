@@ -1,11 +1,23 @@
+import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { loadEnv } from 'vite';
+
+import { applyRootEnvironment } from './e2e/public-pages';
 
 /**
- * Read environment variables from file.
- * https://github.com/motdotla/dotenv
+ * Read the project's root `.env` so the emitted browser checks resolve the
+ * same `QS_FRONTEND_ORIGIN` and `QS_FRONTEND_HOST_PORT` Django and Vite use.
+ * An exported value still wins over the file. `pnpm test:e2e` runs from
+ * `frontend/`, so the project root is one level up.
  */
-// import dotenv from 'dotenv';
-// dotenv.config({ path: path.resolve(__dirname, '.env') });
+applyRootEnvironment({
+  ...loadEnv(
+    process.env.NODE_ENV ?? 'development',
+    path.resolve(process.cwd(), '..'),
+    '',
+  ),
+  ...process.env,
+});
 
 /**
  * See https://playwright.dev/docs/test-configuration.
