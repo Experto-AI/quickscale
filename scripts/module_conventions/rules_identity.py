@@ -178,6 +178,7 @@ RULE_37_ALLOWED_LITERAL_FILES: frozenset[tuple[str, str]] = frozenset(
         ("scripts", "module_conventions/rules_package.py"),
         ("scripts", "module_conventions/rules_routes.py"),
         ("scripts", "module_conventions/rules_settings.py"),
+        ("scripts", "module_conventions/rules_ui.py"),
         ("scripts", "module_conventions/rules_webhooks.py"),
     }
 )

@@ -1,4 +1,4 @@
-"""Server-side JS-off proof for the blog's public pages (SA381 (c)).
+"""Server-side JS-off proof for the blog's public pages.
 
 Every public blog page is a complete server-rendered document.  A plain GET,
 with no htmx headers, returns the full page with its post content, category

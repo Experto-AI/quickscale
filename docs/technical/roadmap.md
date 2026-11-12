@@ -111,9 +111,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          M2 close                              M4 (after SA385)
 Track 1: SA378 (b) ─► SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
 Track 2: SA391 (a) ─► SA392 (a) ────────┴─► SA391 (b) ────────────┤
-Track 3: SA393 (b) ─► SA382 (c2) ───────┘
+Track 3: ✓SA393 (b) ─► SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2); SA393 (b) (Track 3).
+Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -128,7 +128,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA392 (b) ← SA392 (a); SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
 | 2 | SA391 (a) → SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a), SA392 (a) share `quickscale_ui` templatetags and tests, so serial; SA391 (a) also manifest schema/loader, check command; (b) generator Vite entries, disjoint from SA390 |
-| 3 | SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) writes only `scripts/module_conventions/` and its tests |
+| 3 | ✓SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) landed, writing only `scripts/module_conventions/` and its tests |
 
 **Track states.**
 
@@ -136,7 +136,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA378 (b) | yes | yes | generator tests, fresh-project rule tests | after review, serialized queue | — |
 | 2 | SA391 (a) | yes | yes | manifest and `quickscale_ui` tests | after review, serialized queue | — |
-| 3 | SA393 (b) | yes | yes | `scripts/module_conventions/` tests | after review, serialized queue | — |
+| 3 | SA382 (c2) | no | — | — | after review, serialized queue | SA379 (c) |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -146,7 +146,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA391 (a), SA392 (a), SA393 (b) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-M2 is a chain through SA385; SA391 (a), SA392 (a) and SA393 (b) write no M2 file, so they run now. M4 splits
+M2 is a chain through SA385; SA391 (a) and SA392 (a) write no M2 file, so they run now, and
+SA393 (b) has landed. M4 splits
 at SA385, M5 is serial. Slice edges: SA378 (b) before SA379 (c) before SA382 (c2). These are the
 complete task dependencies.
 
@@ -293,7 +294,7 @@ SA385 splits SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices; non
 - [ ] **SA393 — Add the drift guard. Tier 2-full; (a) Track 2, (b) Track 3, (c) Track 1.**
   **Scope:** step 14. (a) ✓ kit regression snapshots of every partial (header, card, button set,
   alert, form fields, widgets in each state) plus axe and keyboard-flow checks for dialog,
-  dropdown and tabs, in the `quickscale_ui` browser tests. (b) the conventions check in
+  dropdown and tabs, in the `quickscale_ui` browser tests. (b) ✓ the conventions check in
   `scripts/module_conventions/` against module CSS, direct kit class names in module templates
   and a missing `ui_contract` declaration. (c) the pinned-Chromium PNG visual lane (kit partials and
   generated pages, light and dark), filled out at SA385; partial-vs-island parity for components an

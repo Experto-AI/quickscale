@@ -826,7 +826,7 @@ action in its README's Public surface (rule 19).
   package spec in the module `pyproject.toml`.
 
 **40. Enforcement.** A conformance test over every `module.yml`, every module's source, and core's
-and the CLI's option handling fails on each of rules 1–39, 42–48, and 50 (rule 21 stays a review rule
+and the CLI's option handling fails on each of rules 1–39, 42–48, and 50–51 (rule 21 stays a review rule
 with each module's write-effect rollback test; rule 27 through the user-FK conformance gate; rule 30
 in `apply` itself; rules 41 and 46 through the covered rules that carry their clauses; rule 49
 through the closed-world inventory test and orgs' `W006` check): names, suffixes and types, `_ENABLED`
@@ -852,11 +852,8 @@ root `mypy.ini` module sections and any per-module `[tool.mypy]` table, literal 
 outside the modules, option keys and command names in READMEs, and `required_modules` specifiers
 and `implies`, settings snapshots outside `_settings.py` or in `__all__` and cross-module settings
 objects, `OrganizationMembership` queries outside orgs that filter by a string `role=`, and
-`except Exception` around another module's service call, identity redaction matchers and
-replacement-value sentinels, and a hand-stamped notification person-link key — with a control case proving
-each rule rejects a violation. The layer table, each
-foundation's published extension bases, and every listed exception live in one test-owned
-mapping that mirrors this section.
+`except Exception` around another module's service call, identity redaction matchers and replacement-value sentinels, a hand-stamped notification person-link key, a missing or unsupported `ui_contract`, a kit class in a module template, and an unlisted module stylesheet — with a control case proving each rule rejects a violation. The layer table,
+each foundation's published extension bases, and every listed exception live in one test-owned mapping that mirrors this section.
 
 **41. Module UI paths.**
 - ✅ A path that serves a module's UI, React shell routes included, is declared by that module's
@@ -997,3 +994,5 @@ mapping that mirrors this section.
   already-stored messages: a context built in a helper cannot be told apart statically from an
   unrelated use, so the harness rejects the spelling itself. A key assembled from variables, or
   written through `setdefault`/`setattr`, is outside the detector and stays a review rule.
+
+**51. Module UI contract.** Every shipped manifest declares a supported `ui_contract`; a module template renders components only through the `qs_<component>` tags, and a module ships only the listed content stylesheets ([design system](design_system.md#templates)).
