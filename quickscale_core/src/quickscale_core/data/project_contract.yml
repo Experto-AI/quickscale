@@ -1195,3 +1195,20 @@ steps:
     title: "Adopt the blog index's data-free empty state in the browser checks"
     adoption_steps:
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts: the blog index entry lists both states a migrated project can serve, its 'Blog posts' heading and its data-free empty state 'No blog posts available.', so the JavaScript-off check recognizes the empty blog a fresh database renders. Blog post, category and tag pages need published content and stay proven by the blog module's own server-side suite. Test-only: no project runtime behavior changes."
+
+  - id: sa384e-kit-error-pages
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/404.html"
+          contains: "{% qs_card %}"
+        - path: "templates/500.html"
+          contains: "{% qs_card %}"
+        - path: "{package}/views.py"
+          contains: 'render_to_string("500.html"'
+    minimum: "0.90.0"
+    title: "Adopt the kit error pages and the database-free 500 handler"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/404.html and templates/500.html: both extend base.html, load the `qs_ui` kit, translate their copy, and render the message through the kit's card, alert and button partials with no inline `<style>` block. The module hints keep the `accounts/` and `billing/` guidance and render them as kit alerts. Adopt the kit first (`sa388-ui-kit-lockstep`): a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Compare and manually adopt the current `<package>/views.py` `custom_500_view`: it renders `500.html` through `render_to_string` with only the project settings context and returns `HttpResponseServerError`, so the request context processors (and with them the session and messages database reads) never run while a failing request is explained. Keep the `request` parameter for Django's handler contract and the custom handler registration in urls.py."
+      - "Compare and adopt the current `tests/test_example.py`: `test_unknown_url_returns_404` requests an undeclared URL with `DEBUG` off and asserts the custom 404 page's kit card and copy, and `test_error_handlers_render` asserts both handlers' kit markup. The browser suite cannot prove this page because its test settings run with `DEBUG=True`, where Django serves its technical 404 instead of `handler404`."

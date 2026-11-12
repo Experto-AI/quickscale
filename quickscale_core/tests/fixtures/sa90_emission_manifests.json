@@ -126,7 +126,8 @@
     "sa380d": "Regenerated 2026-11-11 \u2014 SA380 (d) removes the generated SPA catch-all so an unmatched URL gets Django's real 404: testproject/urls.py drops the unconditional re_path catch-all and its now-unused re_path/react_shell_view imports and documents the public entry; tests/test_example.py gains a declared-shell-route render check and an undeclared-URL 404 check. 2 fixture hashes updated per variant: testproject/urls.py and tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa377a": "Regenerated 2026-11-12 \u2014 SA377 (a) declares @alpinejs/csp for the kit widgets: frontend/package.json gains the dependency and frontend/pnpm-lock.yaml resolves it with @vue/reactivity 3.5.45. 2 fixture hashes updated per variant: frontend/package.json and frontend/pnpm-lock.yaml. All unrelated paths, hashes and modes remain authoritative.",
     "sa379b": "Regenerated 2026-11-12 \u2014 SA379 (b) adds the generated public-page Playwright checks and the CI e2e job: frontend/e2e/public-pages.ts and frontend/e2e/public-pages.spec.ts are emitted, and frontend/playwright.config.ts keeps its report and traces under node_modules/.cache; .github/workflows/ci.yml runs the checks against a PostgreSQL service, a built frontend and a Chromium browser. All three variants updated for the new files and the two changed paths; all unrelated paths, hashes and modes remain authoritative.",
-    "sa381d": "Regenerated 2026-11-12 \u2014 SA381 (d) lists the blog index's data-free empty state alongside its heading in frontend/e2e/public-pages.ts, so a migrated project with no posts exercises the JS-off browser check. 1 fixture hash updated per variant: frontend/e2e/public-pages.ts. All unrelated paths, hashes, and modes remain authoritative."
+    "sa381d": "Regenerated 2026-11-12 \u2014 SA381 (d) lists the blog index's data-free empty state alongside its heading in frontend/e2e/public-pages.ts, so a migrated project with no posts exercises the JS-off browser check. 1 fixture hash updated per variant: frontend/e2e/public-pages.ts. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa384e": "Regenerated 2026-11-12 \u2014 SA384 (e) moves the generated error pages onto the qs_ui kit and makes the 500 handler request-context-free: templates/404.html and templates/500.html render kit card, alert and button partials with no inline stylesheet, testproject/views.py renders 500.html through render_to_string with only the settings context and returns HttpResponseServerError, and tests/test_example.py asserts the kit markup and renders the custom 404 page through the handler with DEBUG off. 5 fixture hashes updated per variant: templates/404.html, templates/500.html, testproject/views.py, tests/test_example.py, frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -619,11 +620,11 @@
     },
     "templates/404.html": {
       "mode": "644",
-      "sha256": "56e8e586a57fe99f9c577dcc62ba355a0a286199565529225015865c1c7f1061"
+      "sha256": "a8fee7b6b8b752efb779ee2e81c72ba91fd0e75826fab2a7b136d0bbc8efde57"
     },
     "templates/500.html": {
       "mode": "644",
-      "sha256": "919268fa0c9742970c8874b5e536059e86cf64e4b5a244d6ca554ed326e42dfa"
+      "sha256": "5e5c94a828463394604d1fb8becacf1cc445e0720b6c8d7958c3bf0293361b9c"
     },
     "templates/admin/app_index.html": {
       "mode": "644",
@@ -691,7 +692,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "23c1f5811eeb0ed5d03f0c059b201559561cee518f69bed3fb4b7f49a1440e9b"
+      "sha256": "6b3159f7d75e61ca314c24c1df50796c27509db40e604e30f23ec1afc899ba90"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -707,7 +708,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
+      "sha256": "f02f367ef6bcc03b088408b43159704ade1d1e527f34610c7ffb357f7b4e0f4f"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -1205,11 +1206,11 @@
     },
     "templates/404.html": {
       "mode": "644",
-      "sha256": "56e8e586a57fe99f9c577dcc62ba355a0a286199565529225015865c1c7f1061"
+      "sha256": "a8fee7b6b8b752efb779ee2e81c72ba91fd0e75826fab2a7b136d0bbc8efde57"
     },
     "templates/500.html": {
       "mode": "644",
-      "sha256": "919268fa0c9742970c8874b5e536059e86cf64e4b5a244d6ca554ed326e42dfa"
+      "sha256": "5e5c94a828463394604d1fb8becacf1cc445e0720b6c8d7958c3bf0293361b9c"
     },
     "templates/admin/app_index.html": {
       "mode": "644",
@@ -1277,7 +1278,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "23c1f5811eeb0ed5d03f0c059b201559561cee518f69bed3fb4b7f49a1440e9b"
+      "sha256": "6b3159f7d75e61ca314c24c1df50796c27509db40e604e30f23ec1afc899ba90"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -1293,7 +1294,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
+      "sha256": "f02f367ef6bcc03b088408b43159704ade1d1e527f34610c7ffb357f7b4e0f4f"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -1791,11 +1792,11 @@
     },
     "templates/404.html": {
       "mode": "644",
-      "sha256": "56e8e586a57fe99f9c577dcc62ba355a0a286199565529225015865c1c7f1061"
+      "sha256": "a8fee7b6b8b752efb779ee2e81c72ba91fd0e75826fab2a7b136d0bbc8efde57"
     },
     "templates/500.html": {
       "mode": "644",
-      "sha256": "919268fa0c9742970c8874b5e536059e86cf64e4b5a244d6ca554ed326e42dfa"
+      "sha256": "5e5c94a828463394604d1fb8becacf1cc445e0720b6c8d7958c3bf0293361b9c"
     },
     "templates/admin/app_index.html": {
       "mode": "644",
@@ -1863,7 +1864,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "23c1f5811eeb0ed5d03f0c059b201559561cee518f69bed3fb4b7f49a1440e9b"
+      "sha256": "6b3159f7d75e61ca314c24c1df50796c27509db40e604e30f23ec1afc899ba90"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -1879,7 +1880,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "46432fbbeeaebda65698f4bbb220d906df655db6e17b0f46f1f11884b0e125ef"
+      "sha256": "f02f367ef6bcc03b088408b43159704ade1d1e527f34610c7ffb357f7b4e0f4f"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",

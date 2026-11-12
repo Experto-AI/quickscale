@@ -377,6 +377,8 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/src/test/useOrgNavigation.test.tsx",
     "frontend/src/test/useOrgs.test.tsx",
     "frontend/e2e/home.spec.ts",
+    "frontend/e2e/public-pages.ts",
+    "frontend/e2e/public-pages.spec.ts",
     # ---- shadcn/ui components (user-owned after generation) ----
     "frontend/src/components/ui/checkbox.tsx",
     "frontend/src/components/ui/radio-group.tsx",

@@ -82,6 +82,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Forms pages render on the kit.** The forms public page uses the `qs_ui` card and alert
     partials inside the kit's Tailwind layout, and the project-owned form renderer mounts into
     the preserved `#form-root` element.
+  - **Generated error pages render on the kit.** The generated `templates/404.html` and
+    `templates/500.html` render through the `qs_ui` card, alert and button partials with no
+    inline stylesheet, and the 500 handler renders without the request context so a database or
+    session failure cannot break the page.
   - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
     the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
     stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped; an invalid or already-used

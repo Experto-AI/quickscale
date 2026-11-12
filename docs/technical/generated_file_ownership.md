@@ -396,7 +396,8 @@ classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead.
   ``frontend/src/test/useOrgs.test.tsx``,
   ``frontend/src/test/validateQuickScaleSeam.test.ts``,
   ``frontend/src/test/viteAssetRouting.test.ts``,
- ``frontend/e2e/home.spec.ts``.
+ ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
+ ``frontend/e2e/public-pages.spec.ts``.
  Rationale: User-editable application source, styles, type declarations,
  utility helpers, and test files. They are not structural migration targets;
  generated identity text in ``frontend/e2e/home.spec.ts`` is reconciled on the
