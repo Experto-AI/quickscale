@@ -243,10 +243,10 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 (design-system § 7, round 15).
 
 - [ ] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
-  **Scope:** step 6. (a) ✓ templates on partials. (b) ✓ htmx fragments. (c) server-side JS-off
+  **Scope:** step 6. (a) ✓ templates on partials. (b) ✓ htmx fragments. (c) ✓ server-side JS-off
   proof: every public blog URL returns the full page with its content, pagination and filters as
-  plain links/GET forms, and no content only an htmx request returns. (d) add the public URLs to the
-  SA379 JS-off list and run the browser checks.
+  plain links/GET forms, and no content only an htmx request returns. (d) add the public URLs to
+  the SA379 JS-off list and run the browser checks.
   **Files:** (c) `quickscale_modules/blog/tests/`, templates only if a test proves one broken. (d)
   theme `e2e/public-pages.ts`. **Acceptance:** (c) blog integration suite with a rejecting control
   (an htmx-only fragment fails the check); (d) JS-off browser pages complete.
