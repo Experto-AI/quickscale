@@ -52,6 +52,11 @@
     {% endqs_footer %}{% endblock %}
 
     {% block extra_js %}{% endblock %}
+    <script type="module" src="{% static 'frontend/assets/alpine.js' %}"></script>
+    <script src="{% static 'django_htmx/htmx-2.min.js' %}" defer></script>
+    <script type="module" src="{% static 'quickscale_ui/js/qs-htmx.js' %}"></script>
+    <script type="module" src="{% static 'quickscale_ui/js/qs-ui.js' %}"></script>
+    <script type="module" src="{% static 'quickscale_ui/js/qs-boot.js' %}"></script>
     <script type="module" src="{% static 'quickscale_ui/js/qs-csrf.js' %}"></script>
     {% block scripts %}{% endblock %}
 </body>

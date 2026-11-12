@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 import {
   BROWSER_PATHS,
@@ -10,6 +11,8 @@ import {
 import type { PublicPage } from './public-pages'
 
 type ModuleFlags = Record<string, boolean>
+
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
 let moduleFlags: ModuleFlags = {}
 
@@ -402,4 +405,158 @@ test.describe('pages with JavaScript enabled', () => {
       }
     })
   }
+})
+
+test.describe('listings filters and gallery', () => {
+  test('Back after a pushed listing filter returns the full page', async ({
+    browser,
+  }) => {
+    test.skip(
+      moduleFlags.listings !== true,
+      'listings module is not installed and enabled',
+    )
+
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    try {
+      await page.goto('/listings/', { waitUntil: 'networkidle' })
+      expect(
+        await page.evaluate(
+          () =>
+            Boolean((window as unknown as { htmx?: unknown }).htmx),
+        ),
+        'the generated shell must load htmx on a public page',
+      ).toBe(true)
+
+      await page.locator('#listing-filter-location').fill('Back navigation')
+      await page.evaluate(() => {
+        ;(window as unknown as { __qsFilterPushSeen?: boolean })
+          .__qsFilterPushSeen = true
+      })
+      const filterResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes('location=Back') &&
+          response.request().headers()['hx-request'] === 'true',
+      )
+      await page.getByRole('button', { name: 'Apply filters' }).click()
+      await filterResponse
+      await page.waitForURL(/[?&]location=Back/)
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __qsFilterPushSeen?: boolean })
+              .__qsFilterPushSeen === true,
+        ),
+        'the filter must swap the results through htmx instead of reloading the page',
+      ).toBe(true)
+
+      // htmx sends this request when Back misses its history cache; the server
+      // must answer with the full page, never the results fragment.
+      const restore = await page.request.get(
+        '/listings/?location=Back+navigation',
+        {
+          headers: {
+            'HX-Request': 'true',
+            'HX-History-Restore-Request': 'true',
+          },
+        },
+      )
+      expect(restore.status()).toBe(200)
+      const restored = await restore.text()
+      expect(restored.toLowerCase()).toContain('<!doctype html>')
+      expect(restored).toContain('Filter listings')
+      expect(restored).toContain('Back navigation')
+
+      await page.goto('/')
+      await page.goBack()
+      await page.waitForURL(/[?&]location=Back/)
+      const mainText = await page.locator('main').first().innerText()
+      expect(mainText).toContain('Filter listings')
+      await expect(page.locator('#listing-filter-location')).toHaveValue(
+        'Back navigation',
+      )
+      await expect(page.locator('#listing-results')).toBeVisible()
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('the listing gallery passes axe and keyboard', async ({ browser }) => {
+    test.skip(
+      moduleFlags.listings !== true,
+      'listings module is not installed and enabled',
+    )
+
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    try {
+      await page.goto('/listings/', { waitUntil: 'networkidle' })
+      const detailHref = await page.locator('main a[href]').evaluateAll(
+        (anchors) =>
+          anchors
+            .map((anchor) => anchor.getAttribute('href') ?? '')
+            .find((href) => /^\/listings\/[^/]+\/$/.test(href)),
+      )
+      if (detailHref === undefined) {
+        test.skip(true, 'no published listing has a detail page')
+        return
+      }
+      await page.goto(detailHref, { waitUntil: 'networkidle' })
+
+      const featuredImage = page.locator('main img').first()
+      if ((await featuredImage.count()) === 0) {
+        test.skip(true, 'the listing has no featured image')
+        return
+      }
+
+      // A featured image must open through the kit dialog from its real
+      // trigger: the shell loads Alpine and registers the kit components, so a
+      // keyboard user activating the trigger must see the gallery.
+      const trigger = page.locator('button.qs-dialog-trigger').first()
+      expect(
+        await trigger.count(),
+        'a listing featured image must render through the kit dialog trigger',
+      ).toBe(1)
+      await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+
+      const dialog = page.locator('dialog.qs-dialog').first()
+      await trigger.focus()
+      await page.keyboard.press('Enter')
+      await expect(dialog).toBeVisible()
+      await expect(page.locator('dialog .qs-dialog-title')).not.toHaveText('')
+
+      const accessibility = await new AxeBuilder({ page })
+        .withTags(AXE_TAGS)
+        .analyze()
+      expect(
+        accessibility.violations,
+        JSON.stringify(accessibility.violations, null, 2),
+      ).toEqual([])
+
+      await page.keyboard.press('Tab')
+      // The native modal keeps focus in the dialog or at its cyclic body stop,
+      // the same rule the kit's dialog keyboard test applies.
+      expect(
+        await page.evaluate(() => {
+          const element = document.querySelector('dialog.qs-dialog')
+          const active = document.activeElement
+          return (
+            element !== null &&
+            (element.contains(active) || active === document.body)
+          )
+        }),
+        'keyboard focus must stay inside the open gallery dialog',
+      ).toBe(true)
+      await expect(dialog).toBeVisible()
+
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      expect(
+        await trigger.evaluate((element) => element === document.activeElement),
+        'Escape must return focus to the gallery trigger',
+      ).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
 })

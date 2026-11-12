@@ -180,6 +180,12 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
       manifest: true,
       rollupOptions: {
+        // The shell loads the Alpine entry by its stable name; index.html
+        // remains the React host entry.
+        input: {
+          index: path.resolve(__dirname, 'index.html'),
+          alpine: path.resolve(__dirname, 'src/alpine.ts'),
+        },
         output: {
           manualChunks: quickscaleManualChunks,
           // Use consistent filenames for Django template compatibility

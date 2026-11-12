@@ -1307,3 +1307,26 @@ steps:
       - "Compare and manually adopt the current <package>/settings/base.py: add `django_htmx.middleware.HtmxMiddleware` followed directly by `quickscale_ui.middleware.QuickScaleHtmxMiddleware` to `MIDDLEWARE`, after the session, authentication and messages middleware. The first sets `request.htmx`; the second swaps pending messages out-of-band into the shell's single `#qs-messages` region, turns an anonymous login redirect on an htmx request into `HX-Redirect` with `?next=` from `HX-Current-URL`, and answers a 403 with `HX-Reswap: none` plus an out-of-band permission message."
       - "Compare and manually adopt the current pyproject.toml: declare `django-htmx = \"^1.29.0\"` in `[tool.poetry.dependencies]` and refresh `poetry.lock` with `poetry lock`. The kit middleware imports `django_htmx`, so a project that registers it without the dependency fails to start."
       - "Keep the shell's single `#qs-messages` region rendered by `{% qs_messages %}`; the kit middleware appends its out-of-band copy to htmx responses, and views never write that markup themselves. A project that has not adopted the kit shell (the `sa376b-kit-base-shell-form-renderer` step) renders the region itself."
+
+  - id: sa382c-generated-widget-runtime-and-listings-checks
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "django_htmx/htmx-2.min.js"
+        - path: "templates/base.html"
+          contains: "frontend/assets/alpine.js"
+        - path: "templates/base.html"
+          contains: "quickscale_ui/js/qs-ui.js"
+        - path: "frontend/vite.config.ts"
+          contains: "src/alpine.ts"
+        - path: "frontend/src/vite-env.d.ts"
+          contains: "declare module '@alpinejs/csp'"
+        - path: "{package}/settings/base.py"
+          contains: "\"django_htmx\""
+    minimum: "0.90.0"
+    title: "Adopt the shell widget runtime and the listings browser checks"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/base.html and <package>/settings/base.py: the shell loads the htmx build (`django_htmx/htmx-2.min.js`), the theme's Alpine entry (`frontend/assets/alpine.js`), and the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules, and `django_htmx` joins `INSTALLED_APPS` so its static build is served; the kit registers its Alpine components and the boot module starts Alpine, so `hx-push-url` filters and the kit dialog widgets work on generated pages. Rebuild the frontend (`pnpm build`) after adopting."
+      - "Compare and manually adopt the current frontend/vite.config.ts, frontend/src/alpine.ts and frontend/src/vite-env.d.ts: the Vite build emits the stable `assets/alpine.js` entry that exposes the CSP Alpine build on `window.Alpine`, next to the React host entry, and `vite-env.d.ts` declares `@alpinejs/csp` because the package ships no declaration file — strict TypeScript compilation rejects the entry without it. Without the entry the shell's Alpine scripts do not load and the kit widgets never initialize."
+      - "Compare and optionally copy the current frontend/e2e/public-pages.ts, frontend/e2e/public-pages.spec.ts and frontend/package.json: the JavaScript-off public-page list carries the filtered /listings/?status=published state, and the browser suite observes the htmx filter response and URL push, checks that Back after the filtered URL returns the full page — a history-restore request answers with the full document, not the results fragment — and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern. Add the test-only `@axe-core/playwright` dev dependency and refresh frontend/pnpm-lock.yaml before running the suite."

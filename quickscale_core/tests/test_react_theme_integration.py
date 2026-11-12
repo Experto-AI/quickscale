@@ -214,6 +214,8 @@ class TestReactThemeGeneration:
         assert "@vitejs/plugin-react" in dev_deps
         assert "vitest" in dev_deps
         assert "@playwright/test" in dev_deps
+        # The generated gallery check scans the open dialog with axe.
+        assert "@axe-core/playwright" in dev_deps
         assert "tailwindcss" in dev_deps
         assert re.fullmatch(r"\^24\.\d+\.\d+", dev_deps["@types/node"])
         assert re.fullmatch(r"\^6\.\d+\.\d+", dev_deps["@vitejs/plugin-react"])
@@ -864,6 +866,61 @@ class TestReactThemeTestingSetup:
         # same development origin Django and Vite use.
         assert "loadEnv" in config
         assert "applyRootEnvironment" in config
+
+    def test_generated_listings_browser_checks_cover_back_and_gallery(self, tmp_path):
+        """The generated listings checks cover Back, axe and keyboard (SA382 c2)."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_listings_e2e_test"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        e2e_path = output_path / "frontend" / "e2e"
+        public_pages = (e2e_path / "public-pages.ts").read_text()
+        assert "path: '/listings/?status=published'" in public_pages
+        assert "content: ['Listings', 'No listings available.']" in public_pages
+
+        spec = (e2e_path / "public-pages.spec.ts").read_text()
+        assert "Back after a pushed listing filter returns the full page" in spec
+        assert "HX-History-Restore-Request" in spec
+        assert "'hx-request'" in spec
+        assert "__qsFilterPushSeen" in spec
+        assert "the listing gallery passes axe and keyboard" in spec
+        assert "AxeBuilder" in spec
+        assert "keyboard.press('Enter')" in spec
+        assert "aria-haspopup" in spec
+
+        package = json.loads((output_path / "frontend" / "package.json").read_text())
+        assert "@axe-core/playwright" in package["devDependencies"]
+
+    def test_generated_shell_loads_the_widget_runtime(self, tmp_path):
+        """The shell loads htmx, Alpine and the kit widget modules (SA382 c2)."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_widget_runtime"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        base_html = (output_path / "templates" / "base.html").read_text()
+        for script in (
+            "django_htmx/htmx-2.min.js",
+            "frontend/assets/alpine.js",
+            "quickscale_ui/js/qs-htmx.js",
+            "quickscale_ui/js/qs-ui.js",
+            "quickscale_ui/js/qs-boot.js",
+        ):
+            assert script in base_html, f"the shell does not load {script}"
+
+        settings_py = (output_path / project_name / "settings" / "base.py").read_text()
+        assert '"django_htmx"' in settings_py
+
+        vite_config = (output_path / "frontend" / "vite.config.ts").read_text()
+        assert "src/alpine.ts" in vite_config
+        assert (output_path / "frontend" / "src" / "alpine.ts").exists()
+        assert (
+            "declare module '@alpinejs/csp'"
+            in (output_path / "frontend" / "src" / "vite-env.d.ts").read_text()
+        )
 
     def test_generated_shell_wires_the_failure_detection(self, tmp_path):
         """Both shells load the kit script and the URLconf mounts its view."""

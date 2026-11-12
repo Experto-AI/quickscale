@@ -234,6 +234,13 @@ the fragment, and a history-restore request gets the full page. `static/quicksca
 sets htmx's `responseHandling` table, and `quickscale_ui.testing.htmx_request` sends the headers
 a browser's htmx sends from tests.
 
+A generated project's `templates/base.html` loads the Django-shipped htmx build, the theme's
+`assets/alpine.js` entry, and the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules in that
+order. `django_htmx` must be in `INSTALLED_APPS` so staticfiles serves the htmx build; `qs-ui.js`
+registers the kit's Alpine components against the global the theme entry exposes, and `qs-boot.js`
+starts Alpine after that registration. A project that loads the components without the boot module
+renders the widget markup but never initializes it.
+
 `static/quickscale_ui/js/qs-csrf.js` fills htmx's `X-CSRFToken` header from the page's
 `meta[name="csrf-token"]` tag or, when it is absent, the `csrftoken` cookie. It skips safe methods
 and keeps a caller-supplied header, so the page itself can stay token-free and cache-safe. Load it
