@@ -86,8 +86,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA378 | M2: htmx rulebook on `django-htmx` | 1 | — | Optional |
-| SA379 | M2: P10 failure detection and Playwright checks | 1 | SA378 | Optional |
+| SA379 | M2: P10 failure detection and Playwright checks | 1 | — | Optional |
 | SA382 | M2: listings on kit partials | 3 | SA379 | Optional |
 | SA385 | M2: verify and document the milestone | 1 | SA382 | Optional |
 | SA390 | M4: retire the SPA (step 11) | 1 | SA385 | Optional |
@@ -109,11 +108,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          M2 close                              M4 (after SA385)
-Track 1: SA378 (b) ─► SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
+Track 1: SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
 Track 2: SA391 (a) ─► SA392 (a) ────────┴─► SA391 (b) ────────────┤
 Track 3: SA393 (b) ─► SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Next ready work: SA378 (b) (Track 1); SA391 (a) (Track 2); SA393 (b) (Track 3).
+Next ready work: SA379 (c) (Track 1); SA391 (a) (Track 2); SA393 (b) (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -126,7 +125,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA392 (b) ← SA392 (a); SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
+| 1 | SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA392 (b) ← SA392 (a); SA393 (c) ← SA391 | SA382 (c2) | SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
 | 2 | SA391 (a) → SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a), SA392 (a) share `quickscale_ui` templatetags and tests, so serial; SA391 (a) also manifest schema/loader, check command; (b) generator Vite entries, disjoint from SA390 |
 | 3 | SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) writes only `scripts/module_conventions/` and its tests |
 
@@ -134,7 +133,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA378 (b) | yes | yes | generator tests, fresh-project rule tests | after review, serialized queue | — |
+| 1 | SA379 (c) | yes | yes | CSP-violation and `data-qs-ready` checks, generated CI, release gate | after review, serialized queue | — |
 | 2 | SA391 (a) | yes | yes | manifest and `quickscale_ui` tests | after review, serialized queue | — |
 | 3 | SA393 (b) | yes | yes | `scripts/module_conventions/` tests | after review, serialized queue | — |
 
@@ -142,12 +141,12 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA378, SA379, SA382, SA385 | design system steps 4, 7; M2 close | 2-full | 1 (SA382: 3) | see scheduling table | M2 |
+| SA379, SA382, SA385 | design system steps 4, 7; M2 close | 2-full | 1 (SA382: 3) | see scheduling table | M2 |
 | SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA391 (a), SA392 (a), SA393 (b) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
 M2 is a chain through SA385; SA391 (a), SA392 (a) and SA393 (b) write no M2 file, so they run now. M4 splits
-at SA385, M5 is serial. Slice edges: SA378 (b) before SA379 (c) before SA382 (c2). These are the
+at SA385, M5 is serial. Slice edges: SA379 (c) before SA382 (c2). These are the
 complete task dependencies.
 
 ### Ownership and merge coordination
@@ -202,13 +201,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
 
 - [x] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
 
-- [ ] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
-  **Scope:** § 7 rules on `django-htmx`. (a) ✓ kit library. (b) generated projects add the
-  middleware and `django-htmx`, and `base.html` gets the `#qs-messages` out-of-band region.
-  **Files:** (b) `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`, generated settings template, generator tests.
-  **Acceptance:** one test per rule, each with a rejecting control (a 403 out-of-band message shows,
-  an expired session redirects the full page, a fragment URL opened directly returns the page) on a
-  fresh generated project. **Dependencies:** (b) none. **Sizing:** settled rule text, one owner. why → design system step 4
+- [x] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
 
 - [ ] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b), (c) Track 1.**
   **Scope:** (a) ✓ library only, no generated file: global htmx error handler, JS-error and
@@ -222,7 +215,7 @@ assesses the vintage gate and ships adoption steps for user-owned theme files.
   `quickscale_core/src/quickscale_core/generator/templates/github/workflows/ci.yml.j2`, generator tests.
   **Acceptance:** (a) each handler and report path has a rejecting control under the kit test
   settings; (b), (c) each check fails on a seeded fault and passes on a fresh project; release gate
-  green (CI touched). **Dependencies:** (a) none; (b) none; (c) SA379 (a), SA378 (b).
+  green (CI touched). **Dependencies:** (a) none; (b) none; (c) SA379 (a) and SA378 (b), both landed.
   **Sizing:** CI infrastructure, so release gate. why → design system step 4
 
 - [x] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
