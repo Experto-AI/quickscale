@@ -126,7 +126,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA392 (b) ← SA392 (a); SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
+| 1 | SA378 (b) → SA379 (c) → SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA385 ← SA382; SA393 (c) ← SA391 | SA382 (c2) | SA378 (b) owns `base.html.j2` and generated settings; SA379 (c) and SA382 (c2) share theme `e2e/public-pages*.ts`, SA379 (c) first |
 | 2 | ✓SA391 (a) → ✓SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a) and SA392 (a) landed, writing the manifest schema/loader, check command and `quickscale_ui` tag plus the kit dark-mode toggle; they shared `quickscale_ui` templatetags and tests, so ran serial; (b) generator Vite entries, disjoint from SA390 |
 | 3 | ✓SA393 (b) → SA382 (c2) | SA382 (c2) ← SA379 (c) | SA385 | SA393 (b) landed, writing only `scripts/module_conventions/` and its tests |
 
