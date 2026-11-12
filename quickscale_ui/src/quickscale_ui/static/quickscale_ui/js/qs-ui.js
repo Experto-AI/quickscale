@@ -8,6 +8,8 @@
  * kit-specific state classes.
  */
 
+import { qsThemeToggle } from './qs-theme.js';
+
 const MENU_ITEM = '[role="menuitem"]:not([data-disabled="true"])';
 
 export function qsDropdown() {
@@ -352,6 +354,7 @@ export function registerQuickScaleUI(Alpine) {
   Alpine.data('qsTabs', qsTabs);
   Alpine.data('qsToast', qsToast);
   Alpine.data('qsAvatar', qsAvatar);
+  Alpine.data('qsThemeToggle', qsThemeToggle);
 }
 
 if (typeof window !== 'undefined') {

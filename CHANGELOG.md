@@ -53,6 +53,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the kit classes, with Radix state attributes and WAI-ARIA keyboard behavior;
     `QS_UI_EXTRA_VARIANTS` adds project-declared variants that a sync test checks against the
     stylesheets.
+  - **The kit ships the dark-mode preference.** `{% qs_theme_toggle %}` renders an Alpine toggle
+    that stores the light/dark choice in `localStorage` (defaulting to the OS setting), and
+    `{% qs_head %}` emits the pre-paint bootstrap whose CSP hash
+    `quickscale_ui.theme.theme_bootstrap_csp_sources()` adds to a project's `script-src`.
   - **The UI kit guards component drift.** The kit's browser tests compare every component
     partial's DOM, state attributes and light/dark computed styles, plus the document head, against
     checked-in references, so a changed class or component style fails until the reference is
