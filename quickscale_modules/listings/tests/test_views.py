@@ -570,6 +570,50 @@ class TestListingDetailView:
         assert "Styled content" in html
         assert "quickscale_listings/css/listings.css" not in html
 
+    def test_listing_detail_renders_the_featured_image_through_the_kit_dialog(
+        self, client, listing_factory
+    ):
+        """The featured image opens in the kit's native-<dialog> lightbox."""
+        listing = listing_factory(
+            title="Gallery Listing",
+            status="published",
+            featured_image="listings/images/gallery.png",
+            featured_image_alt="Front of the gallery",
+        )
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'x-data="qsDialog"' in html
+        assert '<dialog class="qs-dialog"' in html
+        assert 'aria-haspopup="dialog"' in html
+        assert 'data-state="closed"' in html
+        assert ">View featured image</button>" in html
+        dialog_heading = html.split('class="qs-dialog-title"', 1)[1].split("</h2>", 1)[
+            0
+        ]
+        assert "Gallery Listing" in dialog_heading
+        assert "{{ listing.title }}" not in html
+        dialog_body = html.split('class="qs-dialog-body"', 1)[1].split("</dialog>", 1)[
+            0
+        ]
+        assert 'src="/media/listings/images/gallery.png"' in dialog_body
+        assert 'alt="Front of the gallery"' in dialog_body
+
+    def test_listing_detail_without_a_featured_image_renders_no_dialog(
+        self, client, published_listing
+    ):
+        """A listing without a featured image renders no lightbox."""
+        response = client.get(
+            reverse("concrete_listing_detail", args=[published_listing.slug])
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'x-data="qsDialog"' not in html
+        assert "<dialog" not in html
+
     def test_anonymous_detail_shows_system_org_listing(self, client, published_listing):
         """Anonymous detail must show System-org published listings."""
         from quickscale_modules_orgs.current_org import reset_current_org_id
