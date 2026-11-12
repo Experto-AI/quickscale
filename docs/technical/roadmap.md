@@ -149,9 +149,11 @@ SA378 (b) edits `base.html` and the generated settings next. SA379 (b) landed an
 browser-check harness on the current shell, so module browser slices can start; SA379 (c) adds the
 CSP and htmx checks on what they emit. SA379 (b) lists the public URLs of modules already moved.
 SA385 consumes M2. Track 2's early M4 slices (SA393 (a), SA391 (a), SA393 (b)) land before M4.
-SA382 (c1) landed; SA382 (c2) waits on SA379 (c). Slice-level edges a ticket row cannot express
-(SA378 (b) before SA379 (c); SA382 (c2) after SA382 (c1) and SA379 (c)) live in the task bodies and
-the track board. These are the complete task dependencies.
+SA382 (c1) landed; SA382 (c2) waits on SA379 (c). Track 1 has one ready item (SA378 (b)); SA379 (c)
+follows it and shares the theme `e2e/` files with SA382 (c2), so no second disjoint item moves onto
+Track 1. Slice-level edges a ticket row cannot express (SA378 (b) before SA379 (c); SA382 (c2) after
+SA382 (c1) and SA379 (c)) live in the task bodies and the track board. These are the complete task
+dependencies.
 
 ### Ownership and merge coordination
 
