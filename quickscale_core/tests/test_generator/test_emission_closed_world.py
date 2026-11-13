@@ -64,6 +64,7 @@ from quickscale_core.contracts.module_catalog import MODULE_CATALOG
 from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.generator import ProjectGenerator, get_generator_emission_mapping
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
+from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import (
     OPERATIONS_PAGE_RELATIVE_PATH,
     operations_sections,
@@ -107,6 +108,10 @@ _MANAGED_SEAM_PATHS = frozenset(
 #: The generated managed CI environment file: the module-owned CI values
 #: live there by design (SA286).
 _MANAGED_CI_PATH = frozenset({CI_ENVIRONMENT_RELATIVE_PATH})
+
+#: The generated managed island registry: it lists the declared island tags
+#: and their managed Vite shims, so it is not user-owned theme source (SA391).
+_MANAGED_ISLAND_PATH = frozenset({ISLAND_ENTRIES_RELATIVE_PATH})
 
 #: The generated managed operations page: the module-owned operations text
 #: lives there by design (SA286).
@@ -262,11 +267,14 @@ def _scan_kind(emitted_path: str, package_name: str) -> str | None:
     ``quickscale-operations.md`` page (SA286).  User-owned TypeScript is
     every emitted ``.ts``/``.tsx`` file under ``frontend/`` except the
     generated managed seam files, which carry the module set and each
-    module's frontend resource contract by design (SA276, SA320).
+    module's frontend resource contract by design (SA276, SA320), and the
+    managed island registry, which lists the declared island tags and their
+    shims by design (SA391).
     """
     if (
         emitted_path in _MANAGED_SEAM_PATHS
         or emitted_path in _MANAGED_CI_PATH
+        or emitted_path in _MANAGED_ISLAND_PATH
         or emitted_path in _MANAGED_OPERATIONS_PATH
     ):
         return None
@@ -824,6 +832,14 @@ def test_scan_set_excludes_only_the_managed_files() -> None:
     assert kinds.get(CI_ENVIRONMENT_RELATIVE_PATH) is None
     assert CI_ENVIRONMENT_RELATIVE_PATH in mapping
     assert kinds.get(".github/workflows/ci.yml") == "ci_workflow"
+    # The managed island registry is excluded; a project island in the theme
+    # is user-owned and scanned.
+    assert kinds.get(ISLAND_ENTRIES_RELATIVE_PATH) is None
+    assert ISLAND_ENTRIES_RELATIVE_PATH in mapping
+    assert (
+        _scan_kind("frontend/src/islands/blog-reading.tsx", _PROJECT_NAME)
+        == "typescript"
+    )
     # The managed operations page is excluded; the user-owned guide that
     # links it is scanned (SA286).
     assert kinds.get(OPERATIONS_PAGE_RELATIVE_PATH) is None

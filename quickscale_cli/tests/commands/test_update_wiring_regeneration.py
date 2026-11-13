@@ -1029,6 +1029,56 @@ def test_journal_dirty_paths_allows_only_region_changes(
     assert _journal_dirty_paths(tmp_path, journal, "myapp") == ["Makefile"]
 
 
+def test_journal_dirty_paths_allows_regenerated_island_files(
+    tmp_path: Path,
+) -> None:
+    """A resumed update accepts its own island registry and shim rewrites."""
+    from types import SimpleNamespace
+
+    from quickscale_cli.commands._module_update import _journal_dirty_paths
+
+    (tmp_path / "README.md").write_text("baseline\n")
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=tmp_path, check=True, capture_output=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    journal = SimpleNamespace(
+        targets=[SimpleNamespace(name="auth")], pre_update_head=head
+    )
+
+    shim = (
+        tmp_path
+        / "frontend"
+        / "src"
+        / "islands"
+        / "quickscale"
+        / "qs-blog-reading-progress.ts"
+    )
+    shim.parent.mkdir(parents=True)
+    shim.write_text("// regenerated shim\n")
+    registry = tmp_path / "frontend" / "src" / "quickscaleIslands.ts"
+    registry.write_text("// regenerated registry\n")
+    assert _journal_dirty_paths(tmp_path, journal, "myapp") == []
+
+    (tmp_path / "frontend" / "src" / "islands" / "operator.ts").write_text(
+        "// operator island\n"
+    )
+    assert _journal_dirty_paths(tmp_path, journal, "myapp") == [
+        "frontend/src/islands/operator.ts"
+    ]
+
+
 def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> None:
     """Commit-then-resume keeps operator content outside a managed region."""
     from types import SimpleNamespace

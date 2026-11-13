@@ -16,8 +16,11 @@ Templates under ``email/`` and ``admin/`` follow the software that loads them
 from __future__ import annotations
 
 import ast
-from ipaddress import ip_address
+import os
 import re
+import subprocess
+import sys
+from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -491,6 +494,93 @@ def test_generated_django_and_vite_origin_validators_share_a_corpus(
         with pytest.raises(ValueError, match="must be a canonical HTTP\\(S\\) origin"):
             validator(configured_origin)
         assert repr(configured_origin) in vite_test
+
+
+def test_generated_local_settings_bracket_an_ipv6_dev_server_host(
+    generated_project_path: Path,
+) -> None:
+    """django-vite receives a bracketed IPv6 authority, not a bare address."""
+    shim_dir = generated_project_path.parent / "ipv6-shims"
+    shim_dir.mkdir()
+    (shim_dir / "dj_database_url.py").write_text(
+        "from urllib.parse import urlsplit\n"
+        "\n"
+        "\n"
+        "def parse(url, conn_max_age=0, conn_health_checks=False, engine=None, **kwargs):\n"
+        "    parts = urlsplit(url)\n"
+        "    return {\n"
+        "        'ENGINE': engine or 'django.db.backends.postgresql',\n"
+        "        'NAME': (parts.path or '/').lstrip('/'),\n"
+        "        'USER': parts.username or '',\n"
+        "        'PASSWORD': parts.password or '',\n"
+        "        'HOST': parts.hostname or '',\n"
+        "        'PORT': str(parts.port or ''),\n"
+        "        'CONN_MAX_AGE': conn_max_age,\n"
+        "        'CONN_HEALTH_CHECKS': conn_health_checks,\n"
+        "    }\n",
+        encoding="utf-8",
+    )
+    environment = dict(os.environ)
+    environment.update(
+        {
+            "QS_FRONTEND_ORIGIN": "http://[::1]:5173",
+            "DATABASE_URL": "postgresql://probe:probe@localhost:5432/probe",
+            "ALLOWED_HOSTS": "localhost",
+            "PYTHONPATH": os.pathsep.join(
+                part
+                for part in (
+                    str(shim_dir),
+                    str(generated_project_path),
+                    environment.get("PYTHONPATH"),
+                )
+                if part
+            ),
+        }
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from django.conf import settings\n"
+                "settings.configure(STATIC_URL='/static/')\n"
+                "from testproject.settings.local import DJANGO_VITE\n"
+                "from django_vite.core.asset_loader import (\n"
+                "    DjangoViteAppClient, DjangoViteConfig,\n"
+                ")\n"
+                "client = DjangoViteAppClient(DjangoViteConfig(**DJANGO_VITE['default']))\n"
+                "print(client.get_dev_server_url(\n"
+                "    'src/islands/quickscale/qs-blog-reading-progress.ts'\n"
+                "))\n"
+            ),
+        ],
+        cwd=generated_project_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == (
+        "http://[::1]:5173/static/frontend/src/islands/quickscale/"
+        "qs-blog-reading-progress.ts"
+    )
+
+
+def test_island_dependency_plugin_uses_vite_resolution() -> None:
+    """External module imports must keep Vite's optimizer in charge.
+
+    Returning ``require.resolve`` paths from the pre-resolution plugin served
+    React's CommonJS files to the browser, so the dev-server island failed
+    before mounting. The plugin must ask Vite's resolver from the frontend
+    entry instead, which yields the optimized ESM dependency.
+    """
+    vite_config = (ROOT / THEME_ROOT / "vite.config.ts").read_text()
+
+    assert "this.resolve(source, path.join(__dirname, 'src/main.tsx')," in vite_config
+    assert "skipSelf: true" in vite_config
+    assert "createRequire" not in vite_config
 
 
 def test_generated_react_hosts_do_not_override_the_shell_token_stylesheet(

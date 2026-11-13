@@ -161,13 +161,17 @@ and `quickscale update` regenerate both. A page loads its island through django-
 {% qs_island tag="qs-blog-reading-progress" %}
 {% block extra_js %}
 {{ block.super }}
+{% vite_react_refresh %}
 {% vite_asset "src/islands/quickscale/qs-blog-reading-progress.ts" %}
 {% endblock %}
 ```
 
-Only that page requests the island bundle. Islands render in light DOM, so page CSS and tokens
-apply. A project adds its own islands as `.ts`/`.tsx` files directly under `src/islands/`;
-shared helpers there use an underscore prefix (`_defineIsland.tsx`) and are not build entries.
+Only that page requests the island bundle. `{% vite_react_refresh %}` emits the React
+plugin's development preamble and nothing in production; without it the Vite dev server's
+transformed island module throws before it mounts. Islands render in light DOM, so page CSS
+and tokens apply. A project adds its own islands as `.ts`/`.tsx` files directly under
+`src/islands/`; shared helpers there use an underscore prefix (`_defineIsland.tsx`) and are not
+build entries.
 The mount helper wires a failure to the kit's visible island error state. Island components use
 the kit React components under `src/components/kit/`, which write the same `qs-` classes as the
 Django partials instead of shadcn utility strings.

@@ -18,6 +18,8 @@ pass there; then each generated check is seeded with one fault and must fail:
 * account forms: a login form loses its CSRF token, so the browser flow fails.
 * listings Back: htmx stops pushing the filtered results URL.
 * listings gallery: a featured image loses its kit dialog trigger.
+* island mount: the seeded blog post's reading-progress island must render,
+  and removing its Vite entry makes the check fail.
 
 The generated account suite runs with JavaScript disabled and enabled; the
 harness mints one password-reset and one email-confirmation link per mode so
@@ -64,6 +66,7 @@ pytestmark = pytest.mark.e2e
 
 PLAYWRIGHT_SPEC = "e2e/public-pages.spec.ts"
 AUTH_SPEC = "e2e/auth-flows.spec.ts"
+ISLAND_SPEC = "e2e/island.spec.ts"
 JS_OFF_GREP = "without JavaScript"
 LINK_GREP = "keeps its links in the HTML"
 JS_ON_GREP = "raises no page or console errors"
@@ -75,6 +78,7 @@ AUTH_LOGIN_GREP = "logging in lands on the profile page"
 BILLING_GREP = "/billing/pricing/"
 BACK_GREP = "Back after a pushed listing filter returns the full page"
 GALLERY_GREP = "the listing gallery passes axe and keyboard"
+ISLAND_GREP = "the blog reading-progress island mounts"
 
 MODULE_NAMES = (
     "auth",
@@ -213,6 +217,32 @@ with org_scope(organization):
         organization=organization,
     )
 print("{LISTING_SEED_MARKER}" + str(listing.pk))
+"""
+
+#: Marks the one JSON line the blog seed prints.
+BLOG_SEED_MARKER = "QS_BLOG_SEED="
+
+#: Creates the published post whose page loads the documented reading-progress
+#: island. The post is owned by the System org because anonymous readers see
+#: System content, so the browser check reaches it without a session.
+BLOG_SEED_SCRIPT = f"""
+from django.utils import timezone
+
+from quickscale_modules_blog.models import Post
+from quickscale_modules_orgs.current_org import org_scope
+from quickscale_modules_orgs.models import Organization
+
+organization = Organization.objects.get_system_org()
+with org_scope(organization):
+    post = Post.objects.create(
+        title="Island check post",
+        slug="island-check",
+        content="The reading-progress island mounts on this post.",
+        status=Post.Status.PUBLISHED,
+        published_at=timezone.now(),
+        organization=organization,
+    )
+print("{BLOG_SEED_MARKER}" + str(post.pk))
 """
 
 
@@ -484,6 +514,24 @@ def _seed_gallery_listing(project_path: Path, *, environment: dict[str, str]) ->
     )
 
 
+def _seed_blog_post(project_path: Path, *, environment: dict[str, str]) -> None:
+    """Create the published post whose page carries the island example."""
+    result = _run(
+        ["poetry", "run", "python", "manage.py", "shell", "-c", BLOG_SEED_SCRIPT],
+        cwd=project_path,
+        timeout=120,
+        environment=environment,
+    )
+    assert result.returncode == 0, (
+        "seeding the island-check post failed:\n"
+        f"stdout: {result.stdout}\nstderr: {result.stderr}"
+    )
+    assert BLOG_SEED_MARKER in result.stdout, (
+        "the blog seed printed no primary key:\n"
+        f"stdout: {result.stdout}\nstderr: {result.stderr}"
+    )
+
+
 def _seed(path: Path, old: str, new: str) -> str:
     """Replace one fragment and return the original file content for restore."""
     content = path.read_text(encoding="utf-8")
@@ -534,6 +582,20 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
     settings_path.write_text(
         settings_path.read_text(encoding="utf-8")
         + f'\nDEBUG = True\nQS_FRONTEND_ORIGIN = "http://127.0.0.1:{vite_port}"\n'
+        "\n# DEBUG alone does not switch django-vite: base.py captured the value at\n"
+        "# import time. Point the loader at this test's Vite server so the island\n"
+        "# check exercises the external-source development resolver, not the built\n"
+        "# manifest bundle.\n"
+        "DJANGO_VITE = {\n"
+        '    "default": {\n'
+        '        "dev_mode": True,\n'
+        '        "dev_server_protocol": "http",\n'
+        '        "dev_server_host": "127.0.0.1",\n'
+        f'        "dev_server_port": {vite_port},\n'
+        '        "manifest_path": BASE_DIR / "static" / "frontend" / ".vite" / "manifest.json",  # noqa: F405\n'
+        '        "static_url_prefix": "frontend",\n'
+        "    }\n"
+        "}\n"
         "\n# DEBUG templates load the Vite-served stylesheet from this cross-origin\n"
         "# server, so keep the generated policy report-only as settings.local does.\n"
         "SECURE_CSP_REPORT_ONLY = CSP_POLICY  # noqa: F405\n"
@@ -563,6 +625,7 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
     try:
         _run_migrations(project_path, project_name)
         _seed_gallery_listing(project_path, environment=django_environment)
+        _seed_blog_post(project_path, environment=django_environment)
 
         django_port = _free_port()
         while django_port == vite_port:
@@ -603,6 +666,31 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
         )
         assert "passed" in gallery_fresh.stdout, (
             "no listing gallery check executed:\n" + gallery_fresh.stdout
+        )
+
+        # The seeded post's page loads the documented island through the Vite
+        # development server. A raw CommonJS React file or a missing entry
+        # leaves the custom element empty, so this check fails there.
+        island_fresh = _run_grep(frontend_path, base_url, ISLAND_GREP, spec=ISLAND_SPEC)
+        assert island_fresh.returncode == 0, (
+            "the generated island mount check failed on a fresh project:\n"
+            f"stdout: {island_fresh.stdout}\nstderr: {island_fresh.stderr}"
+        )
+        assert "passed" in island_fresh.stdout, (
+            "no island mount check executed:\n" + island_fresh.stdout
+        )
+        assert "skipped" not in island_fresh.stdout, (
+            "the island mount check skipped although the harness seeded its post:\n"
+            + island_fresh.stdout
+        )
+        post_html = _served_text(f"{base_url}/blog/post/island-check/")
+        assert (
+            f"http://127.0.0.1:{vite_port}/static/frontend/src/islands/quickscale/"
+            "qs-blog-reading-progress.ts" in post_html
+        ), "the post page did not load the island from the Vite development server"
+        assert "assets/island-qs-blog-reading-progress.js" not in post_html, (
+            "the post page loaded the built island bundle instead of the "
+            "development entry"
         )
 
         # F-001 control: the installed-social empty state renders no heading,
@@ -677,6 +765,16 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             / "templates"
             / "quickscale_listings"
             / "listing_detail.html"
+        )
+        blog_post_template = (
+            project_path
+            / "modules"
+            / "blog"
+            / "src"
+            / "quickscale_modules_blog"
+            / "templates"
+            / "quickscale_blog"
+            / "post_detail.html"
         )
 
         original = _seed(link_tree_template, SOCIAL_EMPTY_MARKER, SOCIAL_EMPTY_SEED)
@@ -964,6 +1062,34 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             )
         finally:
             listing_detail_template.write_text(original, encoding="utf-8")
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+
+        # A page that no longer loads the island entry must fail the mount
+        # check instead of passing an empty custom element.
+        original = _seed(
+            blog_post_template,
+            '{% vite_asset "src/islands/quickscale/qs-blog-reading-progress.ts" %}',
+            "",
+        )
+        try:
+            django_process = _restart_django(
+                django_process,
+                project_path,
+                port=django_port,
+                environment=django_environment,
+            )
+            seeded = _run_grep(frontend_path, base_url, ISLAND_GREP, spec=ISLAND_SPEC)
+            assert seeded.returncode != 0, (
+                "the island mount check passed while the post page loaded no "
+                "island entry"
+            )
+        finally:
+            blog_post_template.write_text(original, encoding="utf-8")
             django_process = _restart_django(
                 django_process,
                 project_path,

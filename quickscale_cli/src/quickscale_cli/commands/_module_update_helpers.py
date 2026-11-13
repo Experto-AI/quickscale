@@ -33,6 +33,7 @@ import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.project_state_hashes as _project_state_hashes
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.utils.git_errors as _git_errors
+from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import (
     managed_region_paths,
     strip_managed_region_content,
@@ -194,6 +195,7 @@ def _journal_dirty_paths(
                 f"{package}/settings/modules.py",
                 f"{package}/urls_modules.py",
                 f"{package}/quickscale_managed",
+                ISLAND_SHIM_DIRECTORY,
                 *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
             }
         )
