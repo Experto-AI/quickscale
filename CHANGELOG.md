@@ -43,6 +43,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     dashboard, profile, settings and module pages as Django templates on the QuickScale UI kit;
     the React shell, its client seam and page tests are gone, and analytics loads as a static
     build-time module from `base.html`.
+  - **Islands build and load per page.** A fresh `showcase_react` project emits the managed
+    `frontend/src/quickscaleIslands.ts` registry and one Vite shim per declared island, and a
+    page loads its own island entry through django-vite so a page without an island requests no
+    island bundle; a production image ships the built Vite manifest the loader reads. The kit
+    React components under `frontend/src/components/kit/` render on the same `qs-` classes as the
+    Django partials, and the blog post page ships the documented reading-progress example island.
   - **The generated shell renders on the kit.** A fresh `showcase_react` project's
     `templates/base.html` renders its header, main region, flash messages and footer through the
     `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`

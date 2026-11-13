@@ -43,10 +43,16 @@ from quickscale_core.generator import ProjectGenerator
 SLUG = "deploy-posture-probe"
 PACKAGE = SLUG.replace("-", "_")
 
-# Fresh generated projects currently emit no deploy-tagged warnings.  An entry
-# belongs here only with a recorded reason; a template change that introduces a
-# new warning fails the gate until this baseline is deliberately amended.
-ALLOWED_DEPLOY_WARNINGS: frozenset[str] = frozenset()
+# An entry belongs here only with a recorded reason; a template change that
+# introduces a new warning fails the gate until this baseline is deliberately
+# amended.
+#
+# django_vite.W001: this probe runs `check --deploy` on a freshly generated
+# project before any frontend build, so Vite's production manifest does not
+# exist yet. A real deployment builds the frontend in the Dockerfile and copies
+# the built manifest beside the assets, so the warning is a probe-only artifact;
+# no generated-tree check can replace that Dockerfile copy.
+ALLOWED_DEPLOY_WARNINGS: frozenset[str] = frozenset({"django_vite.W001"})
 
 # Cell name -> the USE_X_FORWARDED_FOR value the generated production settings
 # read from the environment.

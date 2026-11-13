@@ -1,9 +1,12 @@
+import fs from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import { isIP, type Socket } from 'node:net'
 import path from 'path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+
+import { QS_ISLAND_ENTRIES } from './src/quickscaleIslands'
 
 function quickscaleManualChunks(id: string): string | undefined {
   const normalizedId = id.replace(/\\/g, '/')
@@ -27,6 +30,75 @@ function quickscaleManualChunks(id: string): string | undefined {
   }
 
   return 'vendor'
+}
+
+// Module island sources live under ../modules/<name>/, outside this Vite
+// root. A bare package import from such a file cannot resolve through this
+// project's node_modules by directory walk, so ask Vite to resolve the bare
+// import as if the frontend's own entry imported it. Returning a raw
+// require.resolve path instead would bypass Vite's dependency optimizer and
+// serve React's CommonJS files to the browser. Relative imports and virtual
+// ids keep their normal resolution.
+function quickscaleIslandDependencies(): Plugin {
+  return {
+    name: 'quickscale-island-dependencies',
+    enforce: 'pre',
+    async resolveId(source, importer) {
+      if (
+        !importer ||
+        source.startsWith('.') ||
+        source.startsWith('/') ||
+        source.includes(':')
+      ) {
+        return null
+      }
+
+      if (!path.relative(__dirname, importer).startsWith('..')) {
+        return null
+      }
+
+      return this.resolve(source, path.join(__dirname, 'src/main.tsx'), {
+        skipSelf: true,
+      })
+    },
+  }
+}
+
+// One build entry per declared module island. The generated registry carries
+// the tag and its managed shim, so a manifest that adds an island needs no
+// hand edit here.
+function quickscaleModuleIslandInputs(): Record<string, string> {
+  return Object.fromEntries(
+    QS_ISLAND_ENTRIES.map((island) => [
+      `island-${island.tag}`,
+      path.resolve(__dirname, island.shim),
+    ]),
+  )
+}
+
+// Project islands are ordinary files under src/islands/; one entry per file.
+// A shared helper is prefixed with an underscore and is not an entry. The
+// managed shim directory sits below this one and is not matched.
+function quickscaleProjectIslandInputs(): Record<string, string> {
+  const islandDirectory = path.resolve(__dirname, 'src/islands')
+  if (!fs.existsSync(islandDirectory)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    fs
+      .readdirSync(islandDirectory, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          !entry.name.startsWith('_') &&
+          /\.(?:ts|tsx)$/.test(entry.name),
+      )
+      .map((entry) => [
+        `island-${entry.name.replace(/\.[^.]+$/, '')}`,
+        path.resolve(islandDirectory, entry.name),
+      ]),
+  )
 }
 
 function quickscaleCanonicalHostname(hostname: string): boolean {
@@ -135,7 +207,12 @@ export default defineConfig(({ mode }) => {
   const frontendAllowedHosts = [frontendOrigin.hostname]
 
   return {
-    plugins: [quickscaleExactHostPlugin(frontendOrigin), tailwindcss(), react()],
+    plugins: [
+      quickscaleIslandDependencies(),
+      quickscaleExactHostPlugin(frontendOrigin),
+      tailwindcss(),
+      react(),
+    ],
     base: '/static/frontend/',
     resolve: {
       alias: {
@@ -146,6 +223,11 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       allowedHosts: frontendAllowedHosts,
+      fs: {
+        // A module island entry is imported from ../modules/<name>/; the dev
+        // server must serve that file outside its frontend root.
+        allow: [__dirname, path.resolve(__dirname, '..')],
+      },
       proxy: {
         '/_quickscale': { target: 'http://localhost:8000', changeOrigin: true },
         '/admin': { target: 'http://localhost:8000', changeOrigin: true },
@@ -173,6 +255,8 @@ export default defineConfig(({ mode }) => {
           index: path.resolve(__dirname, 'src/index.css'),
           alpine: path.resolve(__dirname, 'src/alpine.ts'),
           analytics: path.resolve(__dirname, 'src/analytics.ts'),
+          ...quickscaleModuleIslandInputs(),
+          ...quickscaleProjectIslandInputs(),
         },
         output: {
           manualChunks: quickscaleManualChunks,

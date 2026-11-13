@@ -55,6 +55,7 @@ MANAGED_DESTINATIONS = frozenset(
         "{package}/urls_modules.py",
         "frontend/src/quickscaleSources.css",
         "frontend/src/quickscaleUi.css",
+        "frontend/src/quickscaleIslands.ts",
         ".github/quickscale-ci-env",
         "quickscale-operations.md",
     }

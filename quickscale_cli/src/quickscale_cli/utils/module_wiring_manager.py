@@ -24,6 +24,11 @@ from quickscale_core.generator.ci_environment import (
     render_ci_environment,
     seed_local_environment,
 )
+from quickscale_core.generator.island_entries import (
+    island_sources,
+    load_declared_islands,
+    sync_island_files,
+)
 from quickscale_core.generator.operations_page import (
     OPERATIONS_PAGE_RELATIVE_PATH,
     render_operations_page,
@@ -348,7 +353,22 @@ def _write_tailwind_sources(project_path: Path, module_names: list[str]) -> None
     """
     target_path = project_path / TAILWIND_SOURCES_RELATIVE_PATH
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(render_tailwind_sources(module_names))
+    target_path.write_text(
+        render_tailwind_sources(
+            module_names, island_sources(load_declared_islands(module_names))
+        )
+    )
+
+
+def _write_island_files(project_path: Path, module_names: list[str]) -> None:
+    """Write the managed island registry and its Vite entry shims (SA391).
+
+    The registry and one shim per declared island render from the embedded
+    modules' manifests. Apply, embed, update, and remove regenerate them
+    alongside the managed wiring files, and a shim the current set no longer
+    names is deleted, so removing a module leaves no stale build entry.
+    """
+    sync_island_files(project_path, load_declared_islands(module_names))
 
 
 def _write_kit_styles(project_path: Path) -> None:
@@ -380,6 +400,7 @@ def _write_wiring_files(
     try:
         write_managed_wiring(package_dir, specs)
         _write_tailwind_sources(project_path, sorted(specs))
+        _write_island_files(project_path, sorted(specs))
         _write_kit_styles(project_path)
         _write_ci_environment(project_path, ci_entries)
         _seed_local_environment(project_path, ci_entries)

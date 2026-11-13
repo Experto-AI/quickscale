@@ -159,7 +159,7 @@ def test_escaping_or_malformed_entry_is_refused(entry: str) -> None:
 def test_shipped_manifest_without_islands_still_loads() -> None:
     repo_root = Path(__file__).resolve().parent.parent.parent
     manifest = load_manifest_from_path(
-        repo_root / "quickscale_modules" / "blog" / "module.yml"
+        repo_root / "quickscale_modules" / "listings" / "module.yml"
     )
 
     assert manifest.islands == ()

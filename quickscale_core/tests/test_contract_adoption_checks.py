@@ -868,3 +868,68 @@ def test_sa367_adoption_requires_both_social_templates(tmp_path: Path) -> None:
         result.outcome == CHECK_PASSED
         for result in check_contract_content(step, tmp_path, package="example")
     )
+
+
+def _write_sa391b_targets(root: Path, *, tsconfig_paths: str) -> None:
+    """Write every sa391b target with the given tsconfig paths body."""
+    (root / "frontend" / "src" / "islands" / "quickscale").mkdir(
+        parents=True, exist_ok=True
+    )
+    (root / "frontend" / "src" / "components" / "kit").mkdir(
+        parents=True, exist_ok=True
+    )
+    (root / "example" / "settings").mkdir(parents=True, exist_ok=True)
+    (root / "frontend" / "vite.config.ts").write_text(
+        "quickscale-island-dependencies\n", encoding="utf-8"
+    )
+    (root / "frontend" / "src" / "islands" / "_defineIsland.tsx").write_text(
+        "export function defineIsland() {}\n", encoding="utf-8"
+    )
+    (root / "frontend" / "src" / "components" / "kit" / "button.tsx").write_text(
+        "qs-btn-primary\n", encoding="utf-8"
+    )
+    (root / "example" / "settings" / "base.py").write_text(
+        'INSTALLED_APPS = ["django_vite"]\n', encoding="utf-8"
+    )
+    (root / "pyproject.toml").write_text('django-vite = "^3.2.0"\n', encoding="utf-8")
+    (root / "frontend" / "src" / "quickscaleIslands.ts").write_text(
+        "export const QS_ISLAND_ENTRIES = []\n", encoding="utf-8"
+    )
+    (root / "frontend" / "tsconfig.json").write_text(tsconfig_paths, encoding="utf-8")
+    (root / "Dockerfile").write_text(
+        "COPY /app/static/frontend/.vite /app/static/frontend/.vite\n",
+        encoding="utf-8",
+    )
+
+
+def test_sa391b_adoption_requires_the_island_typescript_paths(
+    tmp_path: Path,
+) -> None:
+    """A pre-island tsconfig keeps the island step outstanding."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa391b-island-convention"
+    )
+
+    _write_sa391b_targets(
+        tmp_path,
+        tsconfig_paths='{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}',
+    )
+    failed = [
+        result
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    ]
+    assert [result.path for result in failed] == ["frontend/tsconfig.json"]
+
+    _write_sa391b_targets(
+        tmp_path,
+        tsconfig_paths=(
+            '{"compilerOptions": {"paths": {"@/*": ["./src/*"], '
+            '"react-dom": ["./node_modules/@types/react-dom"]}}}'
+        ),
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )

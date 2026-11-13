@@ -1,6 +1,7 @@
 """Constants, path inventories, and static grammars for website migration."""
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
+from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
 from quickscale_core.generator.kit_styles import KIT_STYLES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
 from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
@@ -140,7 +141,7 @@ FRESH_FIRST_UTILITY_DIRS = (
 )
 
 
-FRESH_FIRST_COMPONENT_DIR_SKIP = {"ui"}
+FRESH_FIRST_COMPONENT_DIR_SKIP = {"kit", "ui"}
 
 
 FRESH_FIRST_REPLACED_ROOT_FILES = ("frontend/src/App.tsx",)
@@ -192,6 +193,7 @@ FRESH_FIRST_PROTECTED_ROOT_FILES = (
     "railway.json",
     TAILWIND_SOURCES_RELATIVE_PATH,
     KIT_STYLES_RELATIVE_PATH,
+    ISLAND_ENTRIES_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
 )
@@ -341,6 +343,11 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/src/posthog-js.d.ts",
     "frontend/src/alpine.ts",
     "frontend/src/analytics.ts",
+    "frontend/src/islands/_defineIsland.tsx",
+    "frontend/src/components/kit/",
+    "frontend/src/test/islands.test.tsx",
+    "frontend/src/test/kitComponents.test.tsx",
+    "frontend/e2e/island.spec.ts",
     "frontend/e2e/home.spec.ts",
     "frontend/e2e/public-pages.ts",
     "frontend/e2e/public-pages.spec.ts",

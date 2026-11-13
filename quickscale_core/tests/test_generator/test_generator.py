@@ -1001,6 +1001,9 @@ class TestSa90MappingDrivenGeneration:
         from quickscale_core.generator.ci_environment import (
             CI_ENVIRONMENT_RELATIVE_PATH,
         )
+        from quickscale_core.generator.island_entries import (
+            ISLAND_ENTRIES_RELATIVE_PATH,
+        )
         from quickscale_core.generator.kit_styles import (
             KIT_STYLES_RELATIVE_PATH,
             render_kit_styles,
@@ -1026,6 +1029,7 @@ class TestSa90MappingDrivenGeneration:
             OPERATIONS_PAGE_RELATIVE_PATH,
             TAILWIND_SOURCES_RELATIVE_PATH,
             KIT_STYLES_RELATIVE_PATH,
+            ISLAND_ENTRIES_RELATIVE_PATH,
         )
 
         gen = ProjectGenerator(theme="showcase_react")
@@ -1055,10 +1059,21 @@ class TestSa90MappingDrivenGeneration:
         gen.generate("validname", output)
 
         emitted = (output / TAILWIND_SOURCES_RELATIVE_PATH).read_text()
-        assert emitted == render_tailwind_sources(["blog", "crm"])
+        from quickscale_core.generator.island_entries import (
+            island_sources,
+            load_declared_islands,
+        )
+
+        expected_sources = render_tailwind_sources(
+            ["blog", "crm"],
+            island_sources(load_declared_islands(["blog", "crm"])),
+        )
+        assert emitted == expected_sources
         assert '@source "../../modules/blog";' in emitted
         assert '@source "../../modules/crm";' in emitted
-        assert emitted.count('@source "../../modules/') == 2
+        assert '@source "../../modules/blog/islands/reading_progress.tsx";' in emitted
+        # Two module folders plus the blog island's declared entry.
+        assert emitted.count('@source "../../modules/') == 3
 
     def test_managed_ci_environment_file_is_emitted_verbatim(
         self, tmp_path: Path

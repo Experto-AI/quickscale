@@ -24,8 +24,8 @@ that serves both. It does not cover the QuickScale CLI or the generator internal
 they determine emitted frontend paths.
 
 **Shipped state.** The React single-page application is retired. Every page, public and
-logged-in, is a Django template on the QuickScale UI kit; React remains only for islands,
-which the island convention (SA391 (b)) adds. There is no client-side router and no SPA
+logged-in, is a Django template on the QuickScale UI kit; React remains only for declared
+islands, loaded per page through django-vite. There is no client-side router and no SPA
 catch-all.
 
 ---
@@ -33,8 +33,8 @@ catch-all.
 ## The one-sentence architecture
 
 **A generated QuickScale project is a Django application that renders every page as a template
-on the `quickscale_ui` kit and builds only the shared stylesheet, the Alpine widget runtime and
-a dormant analytics module with Vite.**
+on the `quickscale_ui` kit, builds the shared stylesheet, Alpine runtime and dormant analytics
+module with Vite, and mounts declared React islands only on the pages that request them.**
 
 ## Where the frontend lives
 
@@ -51,7 +51,7 @@ There is currently exactly one theme, `showcase_react`.
 | `themes/showcase_react/<root files>` | `frontend/` |
 
 This routing is authoritative in `_THEME_DEST_MAP` and `_THEME_SUBDIR_MAP`
-(`quickscale_core/src/quickscale_core/generator/generator.py`) and is consumed by the SA66
+(`quickscale_core/src/quickscale_core/generator/emission_mapping.py`) and is consumed by the SA66
 conformance gate. The theme's `templates/` subdirectory is deliberately re-homed to the
 project template root — the Django template loader must find `base.html`, `dashboard.html`,
 `profile.html` and `settings.html` as top-level templates.
@@ -102,13 +102,14 @@ proxy as well, or it 404s under `pnpm dev` while working in production.
 ```
 development: frontend/src/index.css ──Vite :5173──▶ /static/frontend/src/index.css
 
-production:  frontend/ ──vite build──▶ static/frontend/assets/{index.css,alpine.js,analytics.js}
-                                           │
+production:  frontend/ ──vite build──▶ static/frontend/assets/{index.css,alpine.js,analytics.js,island-<tag>.js}
+                                           │  + static/frontend/.vite/manifest.json
                                  STATICFILES_DIRS = [BASE_DIR / "static"]
                                            │
                                     collectstatic ──▶ staticfiles/
                                            │
                       {% static 'frontend/assets/...' %} in templates
+                      {% vite_asset "src/islands/quickscale/<tag>.ts" %} on an island page
 ```
 
 Contract points, all of which must move together:
@@ -120,8 +121,12 @@ Contract points, all of which must move together:
   so Django templates can hard-reference them. Do not enable content hashing without first
   switching the templates to a manifest-driven tag.
 - Vite inputs are the stylesheet (`src/index.css` → `assets/index.css`), the Alpine runtime
-  (`src/alpine.ts` → `assets/alpine.js`) and the dormant analytics module
-  (`src/analytics.ts` → `assets/analytics.js`). There is no `index.html` input.
+  (`src/alpine.ts` → `assets/alpine.js`), the dormant analytics module
+  (`src/analytics.ts` → `assets/analytics.js`), and one entry per declared module or project
+  island. There is no `index.html` input.
+- `manifest: true` is consumed by django-vite for island entries: a page's `{% vite_asset %}`
+  resolves its built filename, and the production Dockerfile copies
+  `static/frontend/.vite/manifest.json` beside the assets.
 - There is no Node runtime in production. Only the Docker build stage runs pnpm.
 
 In development, Vite listens on `:5173`, serves the stylesheet entry at
@@ -189,6 +194,7 @@ The module-specific states and exceptions:
 | `forms` | Django `FormPageView` renders the form, validates through the module service, re-renders 422 or shows success; the JSON API stays a thin adapter |
 | `social` | Django `/social/` and `/social/embeds/` pages with the inactive fallback |
 | `analytics` | Django dashboard |
+| islands | Declared per module or project page; the entry loads only on that page and the kit React components live in `frontend/src/components/kit/` |
 
 The module JSON APIs the SPA used stay thin adapters over services. CRM and forms expose an
 `api_enabled` manifest option that now defaults off, so a standard project opts in before those
@@ -203,7 +209,7 @@ mounted. The API is never a page's rendering path.
 | --- | --- | --- |
 | Django view and service behavior | pytest + pytest-django | package and module `tests/` |
 | Browser behavior | Playwright | `frontend/e2e/` |
-| Island unit/component (future) | Vitest + Testing Library | `frontend/src/islands/` |
+| Island unit/component | Vitest + Testing Library | `frontend/src/islands/`, `frontend/src/test/` |
 
 The generated Playwright suite covers the server-rendered pages: JS-off public content and
 links, JS-on errors/CSP/assets/readiness, the listings htmx Back path and gallery keyboard/axe
@@ -224,16 +230,18 @@ checks, and both JavaScript modes for the allauth flows. `scripts/lint_frontend.
    `templates/quickscale_<module>/base.html`.**
 5. **New UI is a template on `quickscale_ui`.** No new SPA pages, no ad-hoc CSS.
 6. **Do not hash Vite output filenames** unless templates switch to the manifest first.
-7. **React only inside islands.** An island gets its props from `data-*` or a JSON child and
-   declares its entry in the module manifest's `islands:` field.
+7. **React only inside islands.** An island gets its props from `data-qs-props` or a JSON child
+   and declares its entry in the module manifest's `islands:` field; the page opts in with
+   `{% vite_asset %}`.
 
 ---
 
 ## Known gaps
 
-- **Islands are not shipped yet.** SA391 (b) adds the Vite entries, `django-vite` loading and
-  the kit React components; until then `frontend/src/islands/` is empty and no page requests an
-  island bundle.
+- **Islands ship with a per-page manifest.** A module declares `{tag, entry}` in `module.yml`,
+  the generator writes `src/quickscaleIslands.ts` and one shim under `src/islands/quickscale/`,
+  and the page loads its entry through django-vite. The embedded blog module's
+  `qs-blog-reading-progress` is the documented example.
 - **Website migration still carries legacy donor SPA pages.** The migration tool copies a legacy
   donor's `App.tsx` and custom pages when it finds them, because there is no automatic React-to-
   template conversion. The site migrations (SA395/SA396) must move those pages onto templates.

@@ -171,7 +171,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "7d4662e8903415191c92c93373d5015d112884a0477581c22eb54c572664a408"
+      "sha256": "40adf5b34866fccff248274be32c179fc861887b296023bb07fe36b94fb285ad"
     },
     "Makefile": {
       "mode": "644",
@@ -225,6 +225,10 @@
       "mode": "644",
       "sha256": "412308891e11883c5296876ba58ef28f1d18acf8055d25dd2cbb56a2c9394e05"
     },
+    "frontend/e2e/island.spec.ts": {
+      "mode": "644",
+      "sha256": "3320e54c7e2bdc6d390f80f5da5c7825bef493ccef42a6bc324d4786caeb5c38"
+    },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
       "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
@@ -265,13 +269,41 @@
       "mode": "644",
       "sha256": "b57c581fb26eb6d97977086d595be0526c3757e4781a876f1da0384dfbc0a089"
     },
+    "frontend/src/components/kit/alert.tsx": {
+      "mode": "644",
+      "sha256": "528817ed126e5e646752cc0597751b7068804745397db12481b36e25b3cf4470"
+    },
+    "frontend/src/components/kit/badge.tsx": {
+      "mode": "644",
+      "sha256": "a38c7d4174c0aa6d06a5134fe52fdf9d2dd2aa0de2c8aaf90ac422f20680c97d"
+    },
+    "frontend/src/components/kit/button.tsx": {
+      "mode": "644",
+      "sha256": "a54878a9c4884dea5b23ff6fe33c36327bad160d9049cc3c9e2550cf3c146ccf"
+    },
+    "frontend/src/components/kit/card.tsx": {
+      "mode": "644",
+      "sha256": "93a193ca8c9e761e673631dbea8b55c8e1a1fe3cefae880515d44941e6483df1"
+    },
+    "frontend/src/components/kit/index.ts": {
+      "mode": "644",
+      "sha256": "706571fc404f8e9beb6c99acba8ecfc3c56c5a5bb3f4c6f090cfc53f7a388234"
+    },
     "frontend/src/index.css": {
       "mode": "644",
       "sha256": "d3321ab66c4f3ebb3cbf78a3b5ca65b0c4d4a697cd7222ec2cab6afd9b155c9d"
     },
+    "frontend/src/islands/_defineIsland.tsx": {
+      "mode": "644",
+      "sha256": "39b7bb802c13448f87d7448925717d3dd7af49010ea92d6b09ca5c9cb46e56e7"
+    },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
+    },
+    "frontend/src/quickscaleIslands.ts": {
+      "mode": "644",
+      "sha256": "6e2934e6667a2e96035c77eb3cac559c2cdd0d09c4002975c917aaa9a6faee3e"
     },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
@@ -281,17 +313,25 @@
       "mode": "644",
       "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
     },
+    "frontend/src/test/islands.test.tsx": {
+      "mode": "644",
+      "sha256": "37b2f115de0344e0c3d512ca46ca2e0c2417151fa70395a0c85016145c37447c"
+    },
+    "frontend/src/test/kitComponents.test.tsx": {
+      "mode": "644",
+      "sha256": "9eacf30029c536498914626a02c8e50ad3644eaf22ce57766f82de786fda466f"
+    },
     "frontend/src/vite-env.d.ts": {
       "mode": "644",
       "sha256": "f185c091021a61fd8f7462d9338206ea6b40085d22e47bc702370566d9066390"
     },
     "frontend/tsconfig.json": {
       "mode": "644",
-      "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
+      "sha256": "bb2c0ccb40911defff820830b4bd2cd3d401feafb48a91c5735fc265385004e3"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "a162fa8b0c9c1f7d47cfb367b5b6f05ae94898389e76c8816d5cb9941b267095"
+      "sha256": "0bfd54e147028160636ea328e7179c4a790be3b0685dfe1fd1d31a6cb1daeebc"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -307,7 +347,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
+      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -383,11 +423,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "91ce4293dc5ab4662d24bcee2f9481f94258782f3d41000a11ca62dab51a5d00"
+      "sha256": "2afd1f8d82a0f90c7c6c39d371488768a47354344ed53ee594b0314fbc309c8e"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
+      "sha256": "c457d2c6e7c560ab43623dcb04bfc744e62de4f07d9638462450d593897cd529"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -465,7 +505,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "7d4662e8903415191c92c93373d5015d112884a0477581c22eb54c572664a408"
+      "sha256": "40adf5b34866fccff248274be32c179fc861887b296023bb07fe36b94fb285ad"
     },
     "Makefile": {
       "mode": "644",
@@ -519,6 +559,10 @@
       "mode": "644",
       "sha256": "412308891e11883c5296876ba58ef28f1d18acf8055d25dd2cbb56a2c9394e05"
     },
+    "frontend/e2e/island.spec.ts": {
+      "mode": "644",
+      "sha256": "3320e54c7e2bdc6d390f80f5da5c7825bef493ccef42a6bc324d4786caeb5c38"
+    },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
       "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
@@ -559,13 +603,41 @@
       "mode": "644",
       "sha256": "b57c581fb26eb6d97977086d595be0526c3757e4781a876f1da0384dfbc0a089"
     },
+    "frontend/src/components/kit/alert.tsx": {
+      "mode": "644",
+      "sha256": "528817ed126e5e646752cc0597751b7068804745397db12481b36e25b3cf4470"
+    },
+    "frontend/src/components/kit/badge.tsx": {
+      "mode": "644",
+      "sha256": "a38c7d4174c0aa6d06a5134fe52fdf9d2dd2aa0de2c8aaf90ac422f20680c97d"
+    },
+    "frontend/src/components/kit/button.tsx": {
+      "mode": "644",
+      "sha256": "a54878a9c4884dea5b23ff6fe33c36327bad160d9049cc3c9e2550cf3c146ccf"
+    },
+    "frontend/src/components/kit/card.tsx": {
+      "mode": "644",
+      "sha256": "93a193ca8c9e761e673631dbea8b55c8e1a1fe3cefae880515d44941e6483df1"
+    },
+    "frontend/src/components/kit/index.ts": {
+      "mode": "644",
+      "sha256": "706571fc404f8e9beb6c99acba8ecfc3c56c5a5bb3f4c6f090cfc53f7a388234"
+    },
     "frontend/src/index.css": {
       "mode": "644",
       "sha256": "d3321ab66c4f3ebb3cbf78a3b5ca65b0c4d4a697cd7222ec2cab6afd9b155c9d"
     },
+    "frontend/src/islands/_defineIsland.tsx": {
+      "mode": "644",
+      "sha256": "39b7bb802c13448f87d7448925717d3dd7af49010ea92d6b09ca5c9cb46e56e7"
+    },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
+    },
+    "frontend/src/quickscaleIslands.ts": {
+      "mode": "644",
+      "sha256": "6e2934e6667a2e96035c77eb3cac559c2cdd0d09c4002975c917aaa9a6faee3e"
     },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
@@ -575,17 +647,25 @@
       "mode": "644",
       "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
     },
+    "frontend/src/test/islands.test.tsx": {
+      "mode": "644",
+      "sha256": "37b2f115de0344e0c3d512ca46ca2e0c2417151fa70395a0c85016145c37447c"
+    },
+    "frontend/src/test/kitComponents.test.tsx": {
+      "mode": "644",
+      "sha256": "9eacf30029c536498914626a02c8e50ad3644eaf22ce57766f82de786fda466f"
+    },
     "frontend/src/vite-env.d.ts": {
       "mode": "644",
       "sha256": "f185c091021a61fd8f7462d9338206ea6b40085d22e47bc702370566d9066390"
     },
     "frontend/tsconfig.json": {
       "mode": "644",
-      "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
+      "sha256": "bb2c0ccb40911defff820830b4bd2cd3d401feafb48a91c5735fc265385004e3"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "a162fa8b0c9c1f7d47cfb367b5b6f05ae94898389e76c8816d5cb9941b267095"
+      "sha256": "0bfd54e147028160636ea328e7179c4a790be3b0685dfe1fd1d31a6cb1daeebc"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -601,7 +681,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
+      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -677,11 +757,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "91ce4293dc5ab4662d24bcee2f9481f94258782f3d41000a11ca62dab51a5d00"
+      "sha256": "2afd1f8d82a0f90c7c6c39d371488768a47354344ed53ee594b0314fbc309c8e"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
+      "sha256": "c457d2c6e7c560ab43623dcb04bfc744e62de4f07d9638462450d593897cd529"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -759,7 +839,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "7d4662e8903415191c92c93373d5015d112884a0477581c22eb54c572664a408"
+      "sha256": "40adf5b34866fccff248274be32c179fc861887b296023bb07fe36b94fb285ad"
     },
     "Makefile": {
       "mode": "644",
@@ -813,6 +893,10 @@
       "mode": "644",
       "sha256": "412308891e11883c5296876ba58ef28f1d18acf8055d25dd2cbb56a2c9394e05"
     },
+    "frontend/e2e/island.spec.ts": {
+      "mode": "644",
+      "sha256": "3320e54c7e2bdc6d390f80f5da5c7825bef493ccef42a6bc324d4786caeb5c38"
+    },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
       "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
@@ -853,21 +937,61 @@
       "mode": "644",
       "sha256": "b57c581fb26eb6d97977086d595be0526c3757e4781a876f1da0384dfbc0a089"
     },
+    "frontend/src/components/kit/alert.tsx": {
+      "mode": "644",
+      "sha256": "528817ed126e5e646752cc0597751b7068804745397db12481b36e25b3cf4470"
+    },
+    "frontend/src/components/kit/badge.tsx": {
+      "mode": "644",
+      "sha256": "a38c7d4174c0aa6d06a5134fe52fdf9d2dd2aa0de2c8aaf90ac422f20680c97d"
+    },
+    "frontend/src/components/kit/button.tsx": {
+      "mode": "644",
+      "sha256": "a54878a9c4884dea5b23ff6fe33c36327bad160d9049cc3c9e2550cf3c146ccf"
+    },
+    "frontend/src/components/kit/card.tsx": {
+      "mode": "644",
+      "sha256": "93a193ca8c9e761e673631dbea8b55c8e1a1fe3cefae880515d44941e6483df1"
+    },
+    "frontend/src/components/kit/index.ts": {
+      "mode": "644",
+      "sha256": "706571fc404f8e9beb6c99acba8ecfc3c56c5a5bb3f4c6f090cfc53f7a388234"
+    },
     "frontend/src/index.css": {
       "mode": "644",
       "sha256": "d3321ab66c4f3ebb3cbf78a3b5ca65b0c4d4a697cd7222ec2cab6afd9b155c9d"
+    },
+    "frontend/src/islands/_defineIsland.tsx": {
+      "mode": "644",
+      "sha256": "39b7bb802c13448f87d7448925717d3dd7af49010ea92d6b09ca5c9cb46e56e7"
+    },
+    "frontend/src/islands/quickscale/qs-blog-reading-progress.ts": {
+      "mode": "644",
+      "sha256": "b06e7b19398bf1106ff6e61826fb1c4b12c475f00d13774e156f9a7641a03f22"
     },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
     },
+    "frontend/src/quickscaleIslands.ts": {
+      "mode": "644",
+      "sha256": "dc770963a02681a97ead917f0440ea35296e97c92ec6b7c5d31be378cc82894b"
+    },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
-      "sha256": "b0afb2af7b2612f503144706d52e9be50521653d7dd71cd58d61ad18dc94a91c"
+      "sha256": "f516e32dfd7c7bedc794484eda1ef32afed42a09776fe7a74831e4be2592d580"
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
       "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
+    },
+    "frontend/src/test/islands.test.tsx": {
+      "mode": "644",
+      "sha256": "37b2f115de0344e0c3d512ca46ca2e0c2417151fa70395a0c85016145c37447c"
+    },
+    "frontend/src/test/kitComponents.test.tsx": {
+      "mode": "644",
+      "sha256": "9eacf30029c536498914626a02c8e50ad3644eaf22ce57766f82de786fda466f"
     },
     "frontend/src/vite-env.d.ts": {
       "mode": "644",
@@ -875,11 +999,11 @@
     },
     "frontend/tsconfig.json": {
       "mode": "644",
-      "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
+      "sha256": "bb2c0ccb40911defff820830b4bd2cd3d401feafb48a91c5735fc265385004e3"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "a162fa8b0c9c1f7d47cfb367b5b6f05ae94898389e76c8816d5cb9941b267095"
+      "sha256": "0bfd54e147028160636ea328e7179c4a790be3b0685dfe1fd1d31a6cb1daeebc"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -895,7 +1019,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
+      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -971,11 +1095,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "91ce4293dc5ab4662d24bcee2f9481f94258782f3d41000a11ca62dab51a5d00"
+      "sha256": "2afd1f8d82a0f90c7c6c39d371488768a47354344ed53ee594b0314fbc309c8e"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
+      "sha256": "c457d2c6e7c560ab43623dcb04bfc744e62de4f07d9638462450d593897cd529"
     },
     "testproject/settings/modules.py": {
       "mode": "644",

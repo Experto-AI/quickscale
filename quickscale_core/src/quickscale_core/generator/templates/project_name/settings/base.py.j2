@@ -127,6 +127,9 @@ INSTALLED_APPS = [
     "quickscale_ui",
     # Serves the htmx build the shell loads for the kit's htmx rulebook.
     "django_htmx",
+    # Reads Vite's build manifest so each page loads its own island entry by
+    # its hashed production filename (or from the dev server while DEBUG).
+    "django_vite",
     # Add your apps here
 ]
 
@@ -267,6 +270,20 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+
+# Vite asset loading (django-vite).
+#
+# The build writes its manifest under the static root; each page loads only
+# the entries its templates name (the shared shell entry and its own island
+# entries). Development overrides the origin and host with the validated
+# QS_FRONTEND_* settings in local.py.
+DJANGO_VITE: dict[str, dict[str, object]] = {
+    "default": {
+        "dev_mode": DEBUG,
+        "manifest_path": BASE_DIR / "static" / "frontend" / ".vite" / "manifest.json",
+        "static_url_prefix": "frontend",
+    }
+}
 
 # WhiteNoise configuration for efficient static file serving
 STORAGES = {

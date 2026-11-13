@@ -1,5 +1,5 @@
 {% extends "quickscale_blog/base.html" %}
-{% load qs_ui %}
+{% load django_vite qs_ui %}
 
 {% block title %}{{ post.title }} - Blog{% endblock %}
 
@@ -44,5 +44,15 @@
     <footer>
         {% qs_button variant="link" href=blog_url %}&larr; Back to all posts{% endqs_button %}
     </footer>
+
+    {# The island entry loads only on this page; other pages request no bundle. #}
+    {% qs_island tag="qs-blog-reading-progress" %}
 </article>
+{% endblock %}
+
+{% block extra_js %}
+{{ block.super }}
+{# The Vite React plugin requires its refresh preamble in development. #}
+{% vite_react_refresh %}
+{% vite_asset "src/islands/quickscale/qs-blog-reading-progress.ts" %}
 {% endblock %}

@@ -103,9 +103,14 @@ frontend/
 │   └── tokens.css
 ├── public/              # Static assets
 ├── src/
+│   ├── components/
+│   │   └── kit/         # Kit React components (qs- component classes)
+│   ├── islands/         # Project islands + the island mount helper
+│   │   └── quickscale/  # Managed Vite shims for module islands
 │   ├── analytics.ts     # Dormant PostHog page-view module loaded by base.html
 │   ├── alpine.ts        # Alpine CSP runtime loaded by base.html
 │   ├── index.css        # Imports the design layer and generated stylesheets
+│   ├── quickscaleIslands.ts   # Managed island tag → Vite shim registry
 │   ├── quickscaleSources.css  # Managed Tailwind @source list
 │   └── quickscaleUi.css       # Managed QuickScale UI kit component classes
 ├── package.json
@@ -126,6 +131,30 @@ links and embeds server-side through the `qs_ui` kit.
 
 ## Islands
 
-`src/islands/` holds project-owned islands. The island convention (manifest declarations,
-Vite entries, `{% qs_island %}` and the kit React components) ships in the next M4 slice;
-until then this directory is empty and no page requests an island bundle.
+An island is a custom element backed by React. A module declares each one in its `module.yml`
+`islands:` list (`tag` plus the module-relative `entry`), and the page renders the element with
+the kit's `{% qs_island tag=... props=... %}` tag. The generator writes
+`src/quickscaleIslands.ts` from those declarations and one Vite shim per island under
+`src/islands/quickscale/`; `vite.config.ts` builds one entry per shim, and `quickscale apply`
+and `quickscale update` regenerate both. A page loads its island through django-vite:
+
+```django
+{% load django_vite qs_ui %}
+{% qs_island tag="qs-blog-reading-progress" %}
+{% block extra_js %}
+{{ block.super }}
+{% vite_react_refresh %}
+{% vite_asset "src/islands/quickscale/qs-blog-reading-progress.ts" %}
+{% endblock %}
+```
+
+Only that page requests the island bundle. `{% vite_react_refresh %}` emits the React plugin's
+development preamble and nothing in production; without it the Vite dev server's transformed
+island module throws before it mounts. Islands render in light DOM, so page CSS and tokens apply.
+A project adds its own islands as `.ts`/`.tsx` files directly under `src/islands/`; shared
+helpers there use an underscore prefix (`_defineIsland.tsx`) and are not build entries.
+
+The mount helper wires a failure to the kit's visible island error state. Island components use
+the kit React components under `src/components/kit/`, which write the same `qs-` classes as the
+Django partials instead of shadcn utility strings. The embedded blog module's `post_detail.html`
+is the documented example (`qs-blog-reading-progress`).

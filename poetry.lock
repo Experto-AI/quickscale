@@ -662,6 +662,24 @@ django = "*"
 typing-extensions = "*"
 
 [[package]]
+name = "django-vite"
+version = "3.2.0"
+description = "Integration of Vite in a Django project."
+optional = false
+python-versions = "*"
+groups = ["main", "dev"]
+files = [
+    {file = "django_vite-3.2.0-py3-none-any.whl", hash = "sha256:0e3a6a36674b2a27d94d5ace469d871cab1c1da0d69067daca4f4ab4aa44cc04"},
+    {file = "django_vite-3.2.0.tar.gz", hash = "sha256:fdb96b3f4307466d1edd1c19a79cf7dbfabb1a7827c5cb2991d9a6aae528c9db"},
+]
+
+[package.dependencies]
+Django = ">=3.2"
+
+[package.extras]
+dev = ["black"]
+
+[[package]]
 name = "djangorestframework"
 version = "3.18.3"
 description = "Web APIs for Django, made easy."
@@ -2141,6 +2159,7 @@ develop = true
 [package.dependencies]
 Django = ">=6.0.8,<6.1.0"
 django-markdownx = "^4.0.11"
+django-vite = "^3.2.0"
 djangorestframework = "^3.18.2"
 Pillow = ">=13.0.0,<14.0.0"
 quickscale-core = {path = "../../quickscale_core", develop = true}
@@ -2642,4 +2661,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.15"
-content-hash = "1dfea69d0cc129b6b14d482f14898faf72e8fe1419b08c859d1047c9dab7698f"
+content-hash = "02d3248c5ece4232c52dd78b0fad216122abf32388e48f6c760854126d43f119"
