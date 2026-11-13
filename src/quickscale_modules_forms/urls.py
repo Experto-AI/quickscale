@@ -22,7 +22,7 @@ from quickscale_modules_forms.views import (
 app_name = "quickscale_forms"
 
 urlpatterns = [
-    # Public HTML entry points (React mount points)
+    # Public server-rendered form pages
     path("", FormPageView.as_view(), name="form_list"),
     path("<slug:slug>/", FormPageView.as_view(), name="form_page"),
     # Public REST API

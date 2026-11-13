@@ -16,7 +16,12 @@ from typing import Any
 
 from django.conf import settings
 from django.db.models import Count, Prefetch
-from django.http import Http404, StreamingHttpResponse
+from django.http import (
+    Http404,
+    HttpResponse,
+    HttpResponseRedirect,
+    StreamingHttpResponse,
+)
 from django.views.generic import TemplateView
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -27,17 +32,24 @@ from rest_framework.generics import (
     RetrieveUpdateAPIView,
 )
 from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS
-from rest_framework.request import Request
+from rest_framework.request import Request, Request as DRFRequest
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from quickscale_core.runtime import (
     PlainListPagination,
+    QuickscaleScopedRateThrottle,
     QuickscaleSessionAuthentication,
 )
 from quickscale_modules_forms import services
-from quickscale_modules_forms.exceptions import FormsValidationError
-from quickscale_modules_forms.models import FormFieldValue
+from quickscale_modules_forms.exceptions import FormNotFoundError, FormsValidationError
+from quickscale_modules_forms.models import (
+    HONEYPOT_FIELD_NAME,
+    Form,
+    FormField,
+    FormFieldValue,
+    is_form_spam_protection_enabled,
+)
 from quickscale_modules_forms.serializers import (
     AdminFormListSerializer,
     FormSchemaSerializer,
@@ -83,7 +95,20 @@ class FormListPagination(PlainListPagination):
     page_size_setting = "QS_FORMS_PER_PAGE"
 
 
-class FormSchemaAPIView(RetrieveAPIView):
+class PublicFormsApiEnabledMixin:
+    """Gate the public schema/submit adapters behind ``QS_FORMS_API_ENABLED``.
+
+    The server-rendered form page calls the same service directly, so the
+    public JSON adapters are opt-in and off in a standard project.
+    """
+
+    def initial(self, request: Any, *args: Any, **kwargs: Any) -> None:
+        if not settings.QS_FORMS_API_ENABLED:
+            raise Http404
+        super().initial(request, *args, **kwargs)  # type: ignore[misc]
+
+
+class FormSchemaAPIView(PublicFormsApiEnabledMixin, RetrieveAPIView):
     """Return the public schema for an active form by slug.
 
     Public requests resolve the System org (D2) regardless of the session's
@@ -100,7 +125,7 @@ class FormSchemaAPIView(RetrieveAPIView):
             return Response(self.get_serializer(form).data)
 
 
-class FormSubmitAPIView(CreateAPIView):
+class FormSubmitAPIView(PublicFormsApiEnabledMixin, CreateAPIView):
     """Accept and persist a form submission; honeypot spam check; send notification
 
     Public requests resolve the System org (D2) regardless of the session's
@@ -316,22 +341,173 @@ class AdminSubmissionExportView(FormsAdminApiMixin, APIView):
 class FormPagePublicReadMixin(PublicReadPresentationMixin):
     """Explicit public-read declaration for the public form page (rule 19).
 
-    The page renders the React mount point from the URL slug and reads no
-    tenant-scoped row, so the mixin declares orgs' no-DB presentation marker
-    rather than priming tenant context.
+    The page resolves the active public form and reads its field definitions
+    inside the form's organization scope, so the mixin declares orgs'
+    no-DB presentation marker rather than priming tenant context.
     """
 
 
-class FormPageView(FormPagePublicReadMixin, TemplateView):
-    """Optional server-side entry point — renders a React mount point div.
+#: Browser input type per declared field type; the remaining fields use a
+#: dedicated widget (textarea, select, radio, checkbox, hidden).
+_INPUT_TYPES = {
+    FormField.FieldType.TEXT: "text",
+    FormField.FieldType.EMAIL: "email",
+    FormField.FieldType.URL: "url",
+    FormField.FieldType.TEL: "tel",
+    FormField.FieldType.NUMBER: "number",
+    FormField.FieldType.DATE: "date",
+}
 
-    The page is public by design: it only renders the React mount point for
-    the published form, so it declares the public-read mixin (rule 19).
+
+def _field_rows(
+    form: Form,
+    *,
+    submitted: Any = None,
+    errors: dict[str, list[str]] | None = None,
+) -> list[dict[str, Any]]:
+    """Build the template rows for the form's active field definitions.
+
+    Each row carries the definition, the submitted value (on a re-render),
+    the declared options with their checked/selected state, and the service's
+    field errors.  The service's validation is the only validator; this
+    function only presents its result.
+    """
+    submitted_values = submitted if submitted is not None else {}
+    field_errors = errors or {}
+    rows: list[dict[str, Any]] = []
+    for field in form.fields.filter(is_active=True).order_by("order"):
+        raw_value = submitted_values.get(field.name, "")
+        value = raw_value if isinstance(raw_value, str) else ""
+        options = []
+        for option in field.options if isinstance(field.options, list) else []:
+            if not isinstance(option, dict) or "value" not in option:
+                continue
+            option_value = str(option["value"])
+            options.append(
+                {
+                    "value": option_value,
+                    "label": str(option.get("label", option_value)),
+                    "selected": option_value == value,
+                }
+            )
+        rows.append(
+            {
+                "field": field,
+                "id": f"id_{field.name}",
+                "value": value,
+                "input_type": _INPUT_TYPES.get(field.field_type, "text"),
+                "options": options,
+                "errors": field_errors.get(field.name, []),
+                "invalid": bool(field_errors.get(field.name)),
+            }
+        )
+    return rows
+
+
+def _submitted_payload(request: Any, fields: list[FormField]) -> dict[str, str]:
+    """Map the browser form body onto the service's string-valued payload.
+
+    A checkbox without declared options is the shipped boolean control: its
+    checked state becomes the literal ``"true"`` and its unchecked state
+    ``"false"``.  An option-backed checkbox submits the first checked option
+    value.  Unknown keys are ignored here; the public API keeps its strict
+    unknown-field refusal.
+    """
+    payload: dict[str, str] = {}
+    for field in fields:
+        if field.field_type == FormField.FieldType.CHECKBOX:
+            values = request.POST.getlist(field.name)
+            if field.options:
+                payload[field.name] = values[0] if values else ""
+            else:
+                payload[field.name] = "true" if "true" in values else "false"
+        else:
+            payload[field.name] = request.POST.get(field.name, "")
+    if HONEYPOT_FIELD_NAME in request.POST:
+        payload[HONEYPOT_FIELD_NAME] = request.POST.get(HONEYPOT_FIELD_NAME, "")
+    return payload
+
+
+class _SubmissionThrottleView:
+    """The form page's submission scope, matching the JSON submit endpoint."""
+
+    throttle_scope = "quickscale_forms_submit"
+
+
+def _submission_throttled(request: Any) -> bool:
+    """Return whether the request exceeds the shared submission budget."""
+    throttle = QuickscaleScopedRateThrottle()
+    return not throttle.allow_request(DRFRequest(request), _SubmissionThrottleView)
+
+
+class FormPageView(FormPagePublicReadMixin, TemplateView):
+    """Public server-rendered form page.
+
+    GET renders the active form's fields on the kit; POST validates through
+    the same service the JSON adapter uses, re-renders with HTTP 422 on a
+    field error, and redirects or shows the success message on acceptance.
+    The page is public by design, so it declares the public-read mixin
+    (rule 19).
     """
 
     template_name = "quickscale_forms/form_page.html"
 
     def get_context_data(self, **kwargs: Any) -> dict:
+        submitted = kwargs.pop("submitted", None)
         context = super().get_context_data(**kwargs)
-        context["slug"] = self.kwargs.get("slug", "")
+        slug = self.kwargs.get("slug", "")
+        try:
+            with services.public_form_scope(slug=slug) as form:
+                if submitted is None and self.request.method == "POST":
+                    submitted = self.request.POST
+                context.update(
+                    {
+                        "slug": slug,
+                        "form_definition": form,
+                        "fields": _field_rows(
+                            form,
+                            submitted=submitted,
+                            errors=kwargs.get("form_errors"),
+                        ),
+                        "form_errors": kwargs.get("form_errors") or {},
+                        "success_message": kwargs.get("success_message", ""),
+                        "honeypot_name": (
+                            HONEYPOT_FIELD_NAME
+                            if is_form_spam_protection_enabled(form)
+                            else ""
+                        ),
+                    }
+                )
+        except FormNotFoundError as exc:
+            raise Http404 from exc
         return context
+
+    def post(self, request: Any, *args: Any, **kwargs: Any) -> Any:
+        if _submission_throttled(request):
+            return HttpResponse(
+                "Too many submissions. Try again later.",
+                status=429,
+                content_type="text/plain",
+            )
+        slug = self.kwargs.get("slug", "")
+        try:
+            with services.public_form_scope(slug=slug) as form:
+                fields = list(form.fields.filter(is_active=True).order_by("order"))
+                payload = _submitted_payload(request, fields)
+                result = services.submit_public_form(
+                    form=form,
+                    data=payload,
+                    request=request,
+                )
+        except FormNotFoundError as exc:
+            raise Http404 from exc
+        except FormsValidationError as exc:
+            return self.render_to_response(
+                self.get_context_data(form_errors=exc.errors, submitted=payload),
+                status=422,
+            )
+        if result.redirect_url:
+            return HttpResponseRedirect(result.redirect_url)
+        return self.render_to_response(
+            self.get_context_data(success_message=result.message)
+        )
