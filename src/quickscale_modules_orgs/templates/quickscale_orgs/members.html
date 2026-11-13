@@ -1,120 +1,118 @@
 {% extends "quickscale_orgs/base.html" %}
+{% load qs_ui %}
 
 {% block title %}{{ organization.name }} members{% endblock %}
 
 {% block orgs_content %}
-{% include "quickscale_orgs/_debug_banner.html" %}
-<h1>{{ organization.name }} members</h1>
-<p>The last owner cannot be removed or demoted.</p>
+<section class="space-y-3">
+    <h1 class="text-4xl font-bold tracking-tight">{{ organization.name }} members</h1>
+    <p class="text-muted-foreground">The last owner cannot be removed or demoted.</p>
+</section>
 
 {% if form_error %}
-<p>{{ form_error }}</p>
+{% qs_alert variant="destructive" role="alert" %}{{ form_error }}{% endqs_alert %}
 {% endif %}
 
-<h2>Invite a member</h2>
+{% qs_card %}
+    {% qs_card_header %}
+        {% qs_card_title %}<h2>Invite a member</h2>{% endqs_card_title %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <form method="post" action="{% url 'quickscale_orgs:members_invite' org_slug=organization.slug %}" class="space-y-4">
+            {% csrf_token %}
+            {{ invite_form }}
+            {% qs_button type="submit" %}Send invitation{% endqs_button %}
+        </form>
+    {% endqs_card_content %}
+{% endqs_card %}
 
-{% if invite_form.non_field_errors %}
-{% for error in invite_form.non_field_errors %}
-<p>{{ error }}</p>
-{% endfor %}
-{% endif %}
+{% qs_card %}
+    {% qs_card_header %}
+        {% qs_card_title %}<h2>Pending invitations</h2>{% endqs_card_title %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        {% if pending_invitations %}
+        {% qs_table caption="Pending invitations" %}
+            {% qs_table_header %}
+                {% qs_table_row %}
+                    {% qs_table_head %}Email{% endqs_table_head %}
+                    {% qs_table_head %}Role{% endqs_table_head %}
+                    {% qs_table_head %}Invited by{% endqs_table_head %}
+                    {% qs_table_head %}Expires{% endqs_table_head %}
+                    {% qs_table_head %}Revoke{% endqs_table_head %}
+                {% endqs_table_row %}
+            {% endqs_table_header %}
+            {% qs_table_body %}
+                {% for invitation in pending_invitations %}
+                {% qs_table_row %}
+                    {% qs_table_cell %}{{ invitation.email }}{% endqs_table_cell %}
+                    {% qs_table_cell %}{{ invitation.get_role_display }}{% endqs_table_cell %}
+                    {% qs_table_cell %}{{ invitation.invited_by.username|default:invitation.invited_by.email }}{% endqs_table_cell %}
+                    {% qs_table_cell %}{{ invitation.expires_at }}{% endqs_table_cell %}
+                    {% qs_table_cell %}
+                        <form method="post" action="{% url 'quickscale_orgs:members_invitation_revoke' org_slug=organization.slug invitation_id=invitation.pk %}">
+                            {% csrf_token %}
+                            {% qs_button type="submit" variant="outline" size="sm" %}Revoke invitation{% endqs_button %}
+                        </form>
+                    {% endqs_table_cell %}
+                {% endqs_table_row %}
+                {% endfor %}
+            {% endqs_table_body %}
+        {% endqs_table %}
+        {% else %}
+        <p class="text-sm text-muted-foreground">No pending invitations.</p>
+        {% endif %}
+    {% endqs_card_content %}
+{% endqs_card %}
 
-<form method="post" action="{% url 'quickscale_orgs:members_invite' org_slug=organization.slug %}">
-    {% csrf_token %}
-    <p>
-        <label for="{{ invite_form.email.id_for_label }}">Email</label>
-        {{ invite_form.email }}
-    </p>
-    {% for error in invite_form.email.errors %}
-    <p>{{ error }}</p>
-    {% endfor %}
-
-    <p>
-        <label for="{{ invite_form.role.id_for_label }}">Role</label>
-        {{ invite_form.role }}
-    </p>
-    {% for error in invite_form.role.errors %}
-    <p>{{ error }}</p>
-    {% endfor %}
-
-    <button type="submit">Send invitation</button>
-</form>
-
-<h2>Pending invitations</h2>
-
-{% if pending_invitations %}
-<table>
-    <thead>
-        <tr>
-            <th>Email</th>
-            <th>Role</th>
-            <th>Invited by</th>
-            <th>Expires</th>
-            <th>Revoke</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for invitation in pending_invitations %}
-        <tr>
-            <td>{{ invitation.email }}</td>
-            <td>{{ invitation.get_role_display }}</td>
-            <td>{{ invitation.invited_by.username|default:invitation.invited_by.email }}</td>
-            <td>{{ invitation.expires_at }}</td>
-            <td>
-                <form method="post" action="{% url 'quickscale_orgs:members_invitation_revoke' org_slug=organization.slug invitation_id=invitation.pk %}">
-                    {% csrf_token %}
-                    <button type="submit">Revoke invitation</button>
-                </form>
-            </td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
-{% else %}
-<p>No pending invitations.</p>
-{% endif %}
-
-<table>
-    <thead>
-        <tr>
-            <th>User</th>
-            <th>Role</th>
-            <th>Update role</th>
-            <th>Remove</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for membership in memberships %}
-        <tr>
-            <td>{{ membership.user.username|default:membership.user.email }}</td>
-            <td>{{ membership.get_role_display }}</td>
-            <td>
-                {% if actor_is_owner_like or membership.role != owner_role %}
-                <form method="post">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="change-role">
-                    <input type="hidden" name="membership_id" value="{{ membership.pk }}">
-                    <select name="role">
-                        {% for value, label in role_choices %}
-                        <option value="{{ value }}"{% if membership.role == value %} selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                    <button type="submit">Update role</button>
-                </form>
-                {% else %}
-                Owner transfer required
-                {% endif %}
-            </td>
-            <td>
-                <form method="post">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="remove">
-                    <input type="hidden" name="membership_id" value="{{ membership.pk }}">
-                    <button type="submit">Remove member</button>
-                </form>
-            </td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
+{% qs_card %}
+    {% qs_card_header %}
+        {% qs_card_title %}<h2>Members</h2>{% endqs_card_title %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        {% qs_table caption="Organization members" %}
+            {% qs_table_header %}
+                {% qs_table_row %}
+                    {% qs_table_head %}User{% endqs_table_head %}
+                    {% qs_table_head %}Role{% endqs_table_head %}
+                    {% qs_table_head %}Update role{% endqs_table_head %}
+                    {% qs_table_head %}Remove{% endqs_table_head %}
+                {% endqs_table_row %}
+            {% endqs_table_header %}
+            {% qs_table_body %}
+                {% for membership in memberships %}
+                {% qs_table_row %}
+                    {% qs_table_cell %}{{ membership.user.username|default:membership.user.email }}{% endqs_table_cell %}
+                    {% qs_table_cell %}{{ membership.get_role_display }}{% endqs_table_cell %}
+                    {% qs_table_cell %}
+                        {% if actor_is_owner_like or membership.role != owner_role %}
+                        <form method="post" class="flex flex-wrap items-center gap-2">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="change-role">
+                            <input type="hidden" name="membership_id" value="{{ membership.pk }}">
+                            {% qs_select name="role" %}
+                                {% for value, label in role_choices %}
+                                <option value="{{ value }}"{% if membership.role == value %} selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            {% endqs_select %}
+                            {% qs_button type="submit" variant="outline" size="sm" %}Update role{% endqs_button %}
+                        </form>
+                        {% else %}
+                        Owner transfer required
+                        {% endif %}
+                    {% endqs_table_cell %}
+                    {% qs_table_cell %}
+                        <form method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="remove">
+                            <input type="hidden" name="membership_id" value="{{ membership.pk }}">
+                            {% qs_button type="submit" variant="outline" size="sm" %}Remove member{% endqs_button %}
+                        </form>
+                    {% endqs_table_cell %}
+                {% endqs_table_row %}
+                {% endfor %}
+            {% endqs_table_body %}
+        {% endqs_table %}
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

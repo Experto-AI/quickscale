@@ -1,14 +1,23 @@
 {% extends "quickscale_orgs/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Create organization{% endblock %}
 
 {% block orgs_content %}
-{% include "quickscale_orgs/_debug_banner.html" %}
-<h1>Create your organization</h1>
-<p>Name your workspace. QuickScale will derive a unique slug on the server.</p>
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Create organization</button>
-</form>
+<section class="space-y-3">
+    <h1 class="text-4xl font-bold tracking-tight">Create your organization</h1>
+    <p class="text-muted-foreground">
+        Name your workspace. QuickScale will derive a unique slug on the server.
+    </p>
+</section>
+
+{% qs_card %}
+    {% qs_card_content %}
+        <form method="post" class="space-y-4">
+            {% csrf_token %}
+            {{ form }}
+            {% qs_button type="submit" %}Create organization{% endqs_button %}
+        </form>
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}
