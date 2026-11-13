@@ -202,9 +202,11 @@ Troubleshooting:
 ### What QuickScale owns
 
 The module package under `modules/blog/` — models, migrations, admin, views, API, feed,
-templates, and the content-only prose stylesheet — its manifest options, and the managed wiring and seam files
+templates, the content-only prose stylesheet, and the `islands/reading_progress.tsx` example
+island — its manifest options, and the managed wiring and seam files
 `quickscale apply` regenerates (`<package>/settings/modules.py`, `<package>/urls_modules.py`,
-`frontend/src/quickscaleSeam.hooks.ts`).
+`frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleIslands.ts`, and the island
+shims under `frontend/src/islands/quickscale/`).
 
 ### What the project owns
 
@@ -218,6 +220,13 @@ Change option values, override templates under `templates/quickscale_blog/`, and
 publish/media-upload services from project-owned code. Template overrides survive updates
 because QuickScale never rewrites them; they also stop receiving later module fixes to that
 template.
+
+The post-detail page is the documented island example: the manifest declares
+`qs-blog-reading-progress` with `islands/reading_progress.tsx`, the generator writes its Vite
+shim from that declaration, and only the post-detail template renders
+`{% qs_island %}` plus `{% vite_asset %}` for it. A project island follows the same shape: a
+`.tsx` entry under `frontend/src/islands/` that calls `defineIsland(tag, Component)` from
+`@/islands/_defineIsland` and renders the kit React components from `@/components/kit`.
 
 ### Structured extension points
 
