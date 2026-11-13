@@ -4,8 +4,8 @@ Status: direction adopted 2026-11-07. The binding rules live in `decisions.md` (
 Rendering Decisions, SA241, rewritten), [design_system.md](../technical/design_system.md), and
 [module_architecture.md](../technical/module_architecture.md#module-implementation-checklist);
 this doc is the rationale, the implementation plan, and the open work. Scheduled in the
-[roadmap](../technical/roadmap.md) (SA363–SA388; status in section 7, "Open"); steps 1–3 and 9
-have shipped and M2 is in progress. Written 2026-11-06 on `v90` at `d3a17a6b`,
+[roadmap](../technical/roadmap.md) (SA363–SA397; status in section 7, "Open"); steps 1–3, 9 and
+M2 have shipped; M4 is next. Written 2026-11-06 on `v90` at `d3a17a6b`,
 restructured 2026-11-07 around a **templates-first base** after a read of the bap-web and
 experto-ai-web sources; the earlier prerender-centric plan is in reserve (section 9).
 
@@ -985,8 +985,8 @@ htmx rulebook in round 12, P11–P15 and cache lifetimes in round 13 (decision l
   kit partials, not moved into the listings module (SA396).
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
-  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 are milestone M2 (SA375–SA385, SA388, 2026-11-10; steps 2–3 shipped as SA365 and SA367);
-  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 got IDs SA390–SA393 in round 15 (2026-11-11).
+  SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 shipped as milestone M2 (SA375–SA385, SA388; closed 2026-11-13; steps 2–3 shipped as SA365 and SA367);
+  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 are SA390–SA393 (round 15, 2026-11-11) and are M4.
 
 ## 8. Module contract changes
 

@@ -535,3 +535,94 @@ class TenantModel(models.Model):
     class Meta:
         abstract = True
         base_manager_name = "all_objects"
+
+
+def _normalized_update_fields(
+    update_fields: set[str] | list[str] | tuple[str, ...] | None,
+) -> set[str] | None:
+    """Return the caller's ``update_fields`` as a mutable set, or ``None``."""
+    return None if update_fields is None else set(update_fields)
+
+
+def _previous_publication_row(
+    instance: Any, update_fields: set[str] | None
+) -> dict[str, Any] | None:
+    """Return the stored slug and publication timestamp for an existing row."""
+    if instance.pk is None:
+        return None
+    if not (
+        update_fields is None or "slug" in update_fields or not instance.ever_published
+    ):
+        return None
+    return (
+        type(instance)
+        .all_objects.filter(pk=instance.pk)
+        .values("slug", "published_at")
+        .first()
+    )
+
+
+def _append_previous_slug(
+    instance: Any, previous_slug: str | None, update_fields: set[str] | None
+) -> None:
+    """Keep the stored slug in ``slug_history`` so an old URL can redirect."""
+    if not previous_slug or previous_slug == instance.slug:
+        return
+    history = list(instance.slug_history or [])
+    if previous_slug in history:
+        return
+    history.append(previous_slug)
+    instance.slug_history = history
+    if update_fields is not None:
+        update_fields.add("slug_history")
+
+
+def _apply_publication_markers(
+    instance: Any,
+    previous_published_at: datetime | None,
+    update_fields: set[str] | None,
+    published_value: str,
+) -> None:
+    """Set the first-publish timestamp and the durable publication marker."""
+    if instance.status == published_value:
+        if not instance.published_at:
+            instance.published_at = timezone.now()
+            if update_fields is not None:
+                update_fields.add("published_at")
+        if not instance.ever_published:
+            instance.ever_published = True
+            if update_fields is not None:
+                update_fields.add("ever_published")
+
+    # A pre-marker row carries its publication timestamp but not the marker.
+    if not instance.ever_published and (
+        instance.published_at is not None or previous_published_at is not None
+    ):
+        instance.ever_published = True
+        if update_fields is not None:
+            update_fields.add("ever_published")
+
+
+def prepare_publication_state(
+    instance: Any,
+    update_fields: set[str] | list[str] | tuple[str, ...] | None,
+    *,
+    published_value: str,
+) -> set[str] | None:
+    """Apply shared slug-history and publication bookkeeping before a save.
+
+    Tenant content models (blog posts, listings) keep every previous slug for
+    a permanent redirect and record the first publish once.  The instance must
+    expose ``pk``, ``slug``, ``slug_history``, ``status``, ``published_at``,
+    ``ever_published``, and an ``all_objects`` manager.  Returns the normalized
+    ``update_fields`` set, or ``None`` when the caller did not pass one.
+    """
+    normalized = _normalized_update_fields(update_fields)
+    previous = _previous_publication_row(instance, normalized)
+    previous_slug = previous["slug"] if previous else None
+    previous_published_at = previous["published_at"] if previous else None
+    _append_previous_slug(instance, previous_slug, normalized)
+    _apply_publication_markers(
+        instance, previous_published_at, normalized, published_value
+    )
+    return normalized

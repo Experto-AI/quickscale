@@ -86,9 +86,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA385 | M2: verify and document the milestone | 1 | — | Optional |
-| SA390 | M4: retire the SPA (step 11) | 1 | SA385 | Optional |
-| SA391 | M4: island convention (step 12) | 2 | SA385 | Optional |
+| SA390 | M4: retire the SPA (step 11) | 1 | — | Optional |
+| SA391 | M4: island convention (step 12) | 2 | — | Optional |
 | SA392 | M4: dark mode (step 13) | 1 | SA390 | Optional |
 | SA393 | M4: drift guard (step 14) | 1 | SA391, SA392 | Optional |
 | SA394 | M5: full quality check | 1 | SA393 | Optional |
@@ -105,12 +104,12 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 `v90`.
 
 ```text
-         M2 close                              M4 (after SA385)
-Track 1: ✓SA379 (c) ─► SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
+         M2 closed                             M4
+Track 1: ✓SA379 (c) ─► ✓SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
 Track 2: ✓SA391 (a) ─► ✓SA392 (a) ───────┴─► SA391 (b) ────────────┤
 Track 3: ✓SA393 (b) ─► ✓SA382 (c2) ───────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Next ready work: SA385 (Track 1).
+Next ready work: SA390 (Track 1), SA391 (b) (Track 2).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -123,39 +122,38 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA385 → SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA393 (c) ← SA391 | — | SA379 (c) and SA382 (c2) landed, so theme `e2e/public-pages*`, the generated widget runtime and generated settings are free |
-| 2 | ✓SA391 (a) → ✓SA392 (a) → SA391 (b) | SA391 (b) ← SA385 | SA392 (b), SA393 (c) | SA391 (a) and SA392 (a) landed, writing the manifest schema/loader, check command and `quickscale_ui` tag plus the kit dark-mode toggle; they shared `quickscale_ui` templatetags and tests, so ran serial; (b) generator Vite entries, disjoint from SA390 |
+| 1 | SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA393 (c) ← SA391 | — | SA379 (c) and SA382 (c2) landed, so theme `e2e/public-pages*`, the generated widget runtime and generated settings are free |
+| 2 | ✓SA391 (a) → ✓SA392 (a) → SA391 (b) | — | SA392 (b), SA393 (c) | SA391 (a) and SA392 (a) landed, writing the manifest schema/loader, check command and `quickscale_ui` tag plus the kit dark-mode toggle; they shared `quickscale_ui` templatetags and tests, so ran serial; (b) generator Vite entries, disjoint from SA390 |
 | 3 | ✓SA393 (b) → ✓SA382 (c2) | — | — | SA393 (b) and SA382 (c2) landed; the Track 3 queue is complete |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA385 | yes | yes | — | after review, serialized queue | — |
-| 2 | SA391 (b) | no | — | — | after review, serialized queue | SA385 |
+| 1 | SA390 | yes | yes | — | after review, serialized queue | — |
+| 2 | SA391 (b) | yes | — | — | after review, serialized queue | — |
 | 3 | — | no | — | — | — | queue complete; idle |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA385 | M2 close | 2-full | 1 | — | M2 |
-| SA390–SA393 | design system steps 11–14 | 2-full (split at SA385) | 1; SA391, SA392 (a) 2; SA393 (b) 3 | SA385, except SA392 (a) | M4 |
+| SA390–SA393 | design system steps 11–14 | 2-full | 1: SA390, SA392 (b), SA393 (c); 2: SA391 (b) | SA392 (b) ← SA390; SA393 (c) ← SA391, SA392 | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-M2 is a chain through SA385; SA379 (c), SA391 (a), SA392 (a), SA393 (b) and SA382 (c2) have
-landed. M4 splits at SA385, M5 is serial. Slice edges are satisfied: SA382 (c2) landed, so SA385
-may start. These are the complete task dependencies.
+M2 closed at SA385; SA379 (c), SA391 (a), SA392 (a), SA393 (b) and SA382 (c2) have landed. M4 is
+next and M5 is serial. Slice edges are satisfied: SA385 landed, so SA390 and SA391 (b) may start.
+These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
-- Track 1 owns: theme base templates, generated settings, theme `e2e/`, `ci.yml.j2`; SA385 and M4/M5 closeouts.
+- Track 1 owns: theme base templates, generated settings, theme `e2e/`, `ci.yml.j2`; M4/M5 closeouts.
 - Track 2 owns: the island convention (SA391): manifest `islands:` schema/loader, `quickscale_ui` island tag, generator Vite entries; the kit dark-mode toggle (SA392 (a)).
 - Track 3 owns: listings templates (SA382); `scripts/module_conventions/` (SA393 (b)).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
-  serialize at merge. SA385 owns shared guides, CHANGELOG, audit status, this roadmap and generated docs at milestone close.
+  serialize at merge. The M2 closeout owned shared guides, CHANGELOG, audit status, this roadmap and generated docs.
 - Parallel work requires disjoint write ownership and isolated databases, Compose projects and ports
   ([execution policy](validation_policy.md#candidate-review-and-integration)). Run shared checks after the join.
 
@@ -220,18 +218,22 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 
 - [x] **SA384 — Move the remaining module templates. Tier 2-full; Track 3.**
 
-- [ ] **SA385 — Verify and document milestone M2. Tier 2-full; Track 1.**
-  **Scope:** release gate, design-system plan status, CHANGELOG, roadmap. **Files:** CHANGELOG, this
-  roadmap, `shared-design-system.md`. **Acceptance:** `make ci-e2e`, then `make release-gate` green.
-  **Dependencies:** none; SA388 and SA389 landed. Also fills out the SA390–SA393 bodies from
-  what M2 taught. why → milestone closeout
+- [x] **SA385 — Verify and document milestone M2.**
 
 #### Milestone M4 — SPA retirement, islands, dark mode, drift guard (steps 11–14)
 
-SA385 splits SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices; none is dispatched before.
+SA385 split SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices.
 
 - [ ] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
-  Scope: step 11. Dependencies: SA385.
+  **Scope:** step 11. Rewrite the SPA screens (dashboard, orgs, profile, settings, `src/pages/` module
+  pages) as Django templates on the kit partials; replace the seam (`App.tsx`,
+  `renderQuickScaleRoot.tsx`, `quickscaleSeam.*`) with `base.html` blocks, overriding and the
+  project-owned nav; move analytics out of `src/lib/analytics.ts`; remove the React Router shell and
+  catch-all; keep SPA-used endpoints as thin adapters, off by default. **Files:**
+  `themes/showcase_react/src/App.tsx`, `src/renderQuickScaleRoot.tsx`, `src/quickscaleSeam.*`,
+  `src/pages/`, `src/lib/analytics.ts`, `templates/base.html.j2`, `templates/index.html.j2`, theme
+  `e2e/`. **Acceptance:** each deleted screen's parity-table row names its Django view or Playwright
+  replacement; `make ci-e2e` green. **Dependencies:** none.
 - [ ] **SA391 — Ship the island convention. Tier 2-full; Track 2.**
   **Scope:** step 12. (a) ✓ manifest and kit only: the manifest `islands:` field (tag name + entry
   file under `modules/<name>/`) in the schema and loader, its `quickscale check` validation, and
@@ -240,20 +242,26 @@ SA385 splits SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices; non
   or settings edit. (b) generator Vite entries and `@source` paths from the manifest,
   `django-vite` loading per page, the kit React components, one documented example island.
   **Files:** (a) `quickscale_core/src/quickscale_core/manifest/`, check command,
-  `quickscale_ui/src/quickscale_ui/templatetags/`, `quickscale_ui/tests/`.
+  `quickscale_ui/src/quickscale_ui/templatetags/`, `quickscale_ui/tests/`; (b) generator Vite and
+  `@source` emission, theme `vite.config.ts` and `package.json.j2`, kit React components,
+  `src/islands/`, one example island.
   **Acceptance:** (a) a valid declaration loads and a malformed one (bad tag name, missing entry
   file) is refused; the tag renders the element and the wrapper's failure state appears on a
-  seeded mount error. **Dependencies:** (a) none; (b) SA385 and (a). **Sizing:** (a) settled rule
-  text, one owner; (b) filled out at SA385.
+  seeded mount error. (b) a declared island loads its entry only on its page, a page without islands
+  requests no island bundle, and the example island is documented. **Dependencies:** (a) none; (b)
+  only (a), since SA385 landed. **Sizing:** (a) settled rule text, one owner; (b) one owner, disjoint
+  from SA390.
 - [ ] **SA392 — Add dark mode. (a) Tier 2-fast, Track 2; (b) Tier 2-full, Track 1.**
   **Scope:** step 13. (a) ✓ kit only: the Alpine toggle, a `localStorage` preference helper (default:
   OS setting), and the pre-paint bootstrap script with its CSP hash emitted by `qs_head`, tested
   under `quickscale_ui/tests/settings.py`; no `base.html`, generated settings or SPA edit. (b) wire
   the toggle and `qs_head` bootstrap into `base.html`, drop the SPA store read, add the hash to the
-  generated CSP; filled out at SA385. **Files:** (a) `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
-  `quickscale_ui/src/quickscale_ui/templatetags/`, `quickscale_ui/tests/`. **Acceptance:** (a) the
+  generated CSP (`quickscale_ui.theme.theme_bootstrap_csp_sources()`). **Files:** (a) `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/`,
+  `quickscale_ui/src/quickscale_ui/templatetags/`, `quickscale_ui/tests/`; (b) `base.html.j2`,
+  generated `settings/base.py.j2`, the theme `src/stores/themeStore.ts` removal. **Acceptance:** (a) the
   toggle flips and persists `.dark`; the bootstrap applies the stored or OS preference before
-  paint; the emitted hash matches the script and a changed script fails. **Dependencies:** (a)
+  paint; the emitted hash matches the script and a changed script fails. (b) the generated shell
+  does the same before paint and its CSP hash matches the emitted bootstrap. **Dependencies:** (a)
   after SA391 (a) (shared kit files); (b) SA390 and (a). **Sizing:** (a) settled plan text, one
   owner. why → design system step 13
 - [ ] **SA393 — Add the drift guard. Tier 2-full; (a) Track 2, (b) Track 3, (c) Track 1.**
@@ -262,13 +270,16 @@ SA385 splits SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices; non
   dropdown and tabs, in the `quickscale_ui` browser tests. (b) ✓ the conventions check in
   `scripts/module_conventions/` against module CSS, direct kit class names in module templates
   and a missing `ui_contract` declaration. (c) the pinned-Chromium PNG visual lane (kit partials and
-  generated pages, light and dark), filled out at SA385; partial-vs-island parity for components an
-  island reuses, and the generated-page snapshots after dark mode.
+  generated pages, light and dark) with its snapshot-update command and pinned image,
+  partial-vs-island parity for components an island reuses, and the generated-page snapshots after
+  dark mode.
   **Files:** (a) `quickscale_ui/tests/`; (b) `scripts/module_conventions/` new rule and registry,
-  its tests. **Acceptance:** each snapshot and check fails on a seeded drift (changed class,
-  module CSS file, kit class in a module template, missing `ui_contract`) and passes on the
-  current tree. **Dependencies:** (a) none; (b) none;
-  (c) SA391, SA392. **Sizing:** (a), (b) one owner each; (c) filled out at SA385.
+  its tests; (c) `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned Playwright
+  image references, theme `e2e/`. **Acceptance:** (a), (b) each snapshot and check fails on a seeded
+  drift (changed class, module CSS file, kit class in a module template, missing `ui_contract`) and
+  passes on the current tree; (c) each reference fails on a seeded drift and regenerates only
+  through the pinned image. **Dependencies:** (a) none; (b) none;
+  (c) SA391, SA392. **Sizing:** (a), (b) one owner each; (c) one owner, references reviewed in the PR.
 
 #### Milestone M5 — real-world check (step 15)
 
