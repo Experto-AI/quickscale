@@ -38,16 +38,16 @@ class TestCrmManifestAdapterSettings:
 
         assert spec.settings["QS_CRM_DEALS_PER_PAGE"] == 25
         assert spec.settings["QS_CRM_CONTACTS_PER_PAGE"] == 50
-        assert spec.settings["QS_CRM_API_ENABLED"] is True
+        assert spec.settings["QS_CRM_API_ENABLED"] is False
 
     def test_overrides_are_canonical(self) -> None:
         spec = _crm_manifest_adapter(
-            {"deals_per_page": 10, "contacts_per_page": 20, "api_enabled": False}
+            {"deals_per_page": 10, "contacts_per_page": 20, "api_enabled": True}
         )
 
         assert spec.settings["QS_CRM_DEALS_PER_PAGE"] == 10
         assert spec.settings["QS_CRM_CONTACTS_PER_PAGE"] == 20
-        assert spec.settings["QS_CRM_API_ENABLED"] is False
+        assert spec.settings["QS_CRM_API_ENABLED"] is True
 
     @pytest.mark.parametrize(
         ("option_name", "value"),

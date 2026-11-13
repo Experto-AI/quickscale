@@ -22,7 +22,7 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
 | `enabled` | boolean | `true` | `QS_CRM_ENABLED` | Mount the module's dashboard and API. Off keeps the app and its data installed but serves none of its URLs. |
-| `api_enabled` | boolean | `true` | `QS_CRM_API_ENABLED` | Enable REST API endpoints at `crm/api/`. |
+| `api_enabled` | boolean | `false` | `QS_CRM_API_ENABLED` | Enable REST API endpoints at `crm/api/`. |
 | `deals_per_page` | integer | `25` | `QS_CRM_DEALS_PER_PAGE` | Number of deals per page in list views. |
 | `contacts_per_page` | integer | `50` | `QS_CRM_CONTACTS_PER_PAGE` | Number of contacts per page in list views. |
 | `tags_per_page` | integer | `50` | `QS_CRM_TAGS_PER_PAGE` | Number of tags per page in the tag list API. |
