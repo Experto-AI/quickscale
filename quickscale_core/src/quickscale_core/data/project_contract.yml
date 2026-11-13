@@ -1347,9 +1347,36 @@ steps:
           contains: "django-vite"
         - path: "frontend/src/quickscaleIslands.ts"
           contains: "QS_ISLAND_ENTRIES"
+        - path: "frontend/tsconfig.json"
+          contains: "node_modules/@types/react-dom"
+        - path: "Dockerfile"
+          contains: "/app/static/frontend/.vite"
     minimum: "0.90.0"
     title: "Adopt the island convention and per-page Vite loading"
     adoption_steps:
       - "Compare and manually adopt the current pyproject.toml and <package>/settings/base.py: declare `django-vite = \"^3.2.0\"`, add `django_vite` to `INSTALLED_APPS`, and set `DJANGO_VITE` with the `static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix. `local.py` sets `dev_mode` and the validated `QS_FRONTEND_*` origin. Refresh `poetry.lock` with `poetry lock`."
+      - "Compare and manually adopt the current frontend/tsconfig.json `compilerOptions.paths`: add the `react`, `react/*`, `react-dom`, and `react-dom/*` mappings to the frontend `node_modules` type declarations. A module island entry lives under `../modules/<name>/`, outside the frontend workspace, so TypeScript's directory walk cannot find the frontend package's runtime declarations; without these mappings `pnpm build` (`tsc -b`) fails on the blog island with TS2307/TS2875."
+      - "Compare and manually adopt the current Dockerfile runtime stage: it copies the built `static/frontend/.vite` manifest directory beside the assets. django-vite reads that manifest at startup to resolve each page's island entry, so an image without it fails the island page in production even though development works; rebuild and redeploy the image after the copy is in place."
       - "Compare and manually adopt the current frontend/vite.config.ts, frontend/src/islands/_defineIsland.tsx and frontend/src/components/kit/: the config builds one entry per declared module island from the generated `frontend/src/quickscaleIslands.ts`, auto-discovers project islands under `src/islands/`, resolves bare imports from module island sources through the frontend package, and allows the dev server to serve `../modules/`. The `defineIsland` helper mounts a React component in light DOM and hands a mount failure to the kit's `QuickScale.islandFailed`; the kit React components use the `qs-` component classes instead of shadcn utility strings."
-      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) to write the managed `frontend/src/quickscaleIslands.ts` and one shim per declared island under `frontend/src/islands/quickscale/`, then rebuild with `pnpm build`. A module declares an island in its `module.yml` `islands:` list; its page loads the shim through `{% vite_asset \"src/islands/quickscale/<tag>.ts\" %}`, so a page without an island requests no island bundle. Update the embedded blog module to adopt the documented `qs-blog-reading-progress` example."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) to write the managed `frontend/src/quickscaleIslands.ts` and one shim per declared island under `frontend/src/islands/quickscale/`, then rebuild with `pnpm build`. A module declares an island in its `module.yml` `islands:` list; its page loads the shim through `{% vite_asset \"src/islands/quickscale/<tag>.ts\" %}`, preceded by `{% vite_react_refresh %}` while the Vite dev server transforms the entry, so a page without an island requests no island bundle. Update the embedded blog module to adopt the documented `qs-blog-reading-progress` example."
+
+  - id: sa391b-island-review
+    class: manual
+    content_check:
+      targets:
+        - path: "Dockerfile"
+          contains: "/app/static/frontend/.vite"
+        - path: "{package}/settings/local.py"
+          contains: "dev_server_host\": _quickscale_canonical_frontend_hostname("
+        - path: "frontend/vite.config.ts"
+          contains: "this.resolve(source, path.join(__dirname, 'src/main.tsx'),"
+        - path: "frontend/e2e/island.spec.ts"
+          contains: "the blog reading-progress island mounts through the dev server"
+        - path: "frontend/tsconfig.json"
+          contains: "node_modules/@types/react-dom"
+    minimum: "0.90.0"
+    title: "Adopt the corrected island development and production setup"
+    adoption_steps:
+      - "Compare and manually adopt the corrected Dockerfile runtime stage: it copies the built `static/frontend/.vite` manifest directory beside the assets, and the generated local settings pass the validated frontend origin through `_quickscale_canonical_frontend_hostname` so an IPv6 `QS_FRONTEND_ORIGIN` keeps the brackets django-vite needs in its development URL."
+      - "Compare and manually adopt the corrected frontend/vite.config.ts island dependency plugin: a bare import from an external module island resolves through `this.resolve(source, path.join(__dirname, 'src/main.tsx'), { skipSelf: true })` so Vite's dependency optimizer serves React as ESM, not as a raw CommonJS require path. Keep `frontend/tsconfig.json`'s `react` and `react-dom` path mappings so `tsc -b` compiles the external entry."
+      - "Compare and optionally copy `frontend/e2e/island.spec.ts`: the generated browser check loads a seeded blog post through Django and the Vite dev server and requires the `qs-blog-reading-progress` island to render; it skips only when the project has no `island-check` post. Rebuild with `pnpm build` and run the generated browser suite; rerun `quickscale apply` or `quickscale update` to record this step once the targets verify."

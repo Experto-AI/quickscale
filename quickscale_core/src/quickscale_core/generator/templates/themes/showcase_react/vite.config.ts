@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import type { IncomingMessage } from 'node:http'
-import { createRequire } from 'node:module'
 import { isIP, type Socket } from 'node:net'
 import path from 'path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
@@ -48,16 +47,16 @@ function quickscaleManualChunks(id: string): string | undefined {
 
 // Module island sources live under ../modules/<name>/, outside this Vite
 // root. A bare package import from such a file cannot resolve through this
-// project's node_modules by directory walk, so resolve it from the frontend
-// package explicitly. Relative imports and virtual ids keep their normal
-// resolution.
+// project's node_modules by directory walk, so ask Vite to resolve the bare
+// import as if the frontend's own entry imported it. Returning a raw
+// require.resolve path instead would bypass Vite's dependency optimizer and
+// serve React's CommonJS files to the browser. Relative imports and virtual
+// ids keep their normal resolution.
 function quickscaleIslandDependencies(): Plugin {
-  const frontendRequire = createRequire(path.join(__dirname, 'package.json'))
-
   return {
     name: 'quickscale-island-dependencies',
     enforce: 'pre',
-    resolveId(source, importer) {
+    async resolveId(source, importer) {
       if (
         !importer ||
         source.startsWith('.') ||
@@ -71,11 +70,9 @@ function quickscaleIslandDependencies(): Plugin {
         return null
       }
 
-      try {
-        return frontendRequire.resolve(source)
-      } catch {
-        return null
-      }
+      return this.resolve(source, path.join(__dirname, 'src/main.tsx'), {
+        skipSelf: true,
+      })
     },
   }
 }

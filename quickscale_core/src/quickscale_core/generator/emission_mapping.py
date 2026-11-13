@@ -6,7 +6,8 @@ production generation and the SA66 conformance gate consume it, so a new or
 renamed template joins the gate without a second edit.
 
 This module is generated-code-free: it reads the template tree and returns
-paths, so the vintage gate can execute it at any revision.
+paths. Its only QuickScale dependency is the managed registry path constant,
+so the vintage gate can execute it against any revision's archived tree.
 """
 
 from __future__ import annotations

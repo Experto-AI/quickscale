@@ -181,9 +181,12 @@ RUN echo "📁 Creating application directories..." && \
 {% if theme == 'showcase_react' %}
 # Copy frontend build output to static/frontend/ (where STATICFILES_DIRS finds them).
 # collectstatic will then copy them to staticfiles/ for WhiteNoise in production.
+# The Vite manifest stays in the source static tree beside the assets: django-vite
+# reads it at startup to resolve each page's island entry to its built filename.
 RUN echo "📦 Copying frontend assets..."
 COPY --from=frontend-builder --chown=django:django /app/static/frontend/assets /app/static/frontend/assets
 COPY --from=frontend-builder --chown=django:django /app/static/frontend/favicon.svg /app/static/frontend/favicon.svg
+COPY --from=frontend-builder --chown=django:django /app/static/frontend/.vite /app/static/frontend/.vite
 RUN echo "✅ Frontend assets copied"
 {% endif %}
 

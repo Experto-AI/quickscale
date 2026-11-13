@@ -52,5 +52,7 @@
 
 {% block extra_js %}
 {{ block.super }}
+{# The Vite React plugin requires its refresh preamble in development. #}
+{% vite_react_refresh %}
 {% vite_asset "src/islands/quickscale/qs-blog-reading-progress.ts" %}
 {% endblock %}

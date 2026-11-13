@@ -49,9 +49,9 @@ PACKAGE = SLUG.replace("-", "_")
 #
 # django_vite.W001: this probe runs `check --deploy` on a freshly generated
 # project before any frontend build, so Vite's production manifest does not
-# exist yet. A real deployment builds the frontend in the Dockerfile before the
-# process starts; the generated E2E asset check proves the built manifest
-# serves every entry.
+# exist yet. A real deployment builds the frontend in the Dockerfile and copies
+# the built manifest beside the assets, so the warning is a probe-only artifact;
+# no generated-tree check can replace that Dockerfile copy.
 ALLOWED_DEPLOY_WARNINGS: frozenset[str] = frozenset({"django_vite.W001"})
 
 # Cell name -> the USE_X_FORWARDED_FOR value the generated production settings

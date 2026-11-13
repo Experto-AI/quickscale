@@ -250,7 +250,9 @@ class TestReactThemeBuildCompatibility:
         """Verify Dockerfile copies frontend assets correctly.
 
         The Dockerfile must copy built assets with correct ownership
-        to avoid permission errors during collectstatic.
+        to avoid permission errors during collectstatic, and it must carry
+        Vite's build manifest: django-vite reads it at runtime to resolve each
+        page's island entry to its built filename.
         """
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "testproject_react"
@@ -263,6 +265,7 @@ class TestReactThemeBuildCompatibility:
         # Should have --chown for frontend assets
         assert "--chown=django:django" in dockerfile
         assert "/app/static/frontend/assets" in dockerfile
+        assert "/app/static/frontend/.vite" in dockerfile
 
         # Should NOT copy index.html to templates (we generate Django template)
         assert "index.html /app/templates/index.html" not in dockerfile

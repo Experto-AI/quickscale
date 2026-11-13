@@ -365,6 +365,11 @@ class TestReactThemeGeneration:
         # Should have path aliases
         assert '"paths"' in content or '"baseUrl"' in content
         assert '"baseUrl"' not in content
+        # Module island entries live outside the frontend workspace, so the
+        # React and React DOM declarations must resolve from the frontend's
+        # node_modules; without these paths, tsc -b fails on the blog island.
+        assert '"react": ["./node_modules/@types/react"]' in content
+        assert '"react-dom": ["./node_modules/@types/react-dom"]' in content
 
     def test_react_theme_shadcn_components_json_correct(self, tmp_path):
         """components.json should have correct shadcn/ui configuration"""
