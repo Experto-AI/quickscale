@@ -80,6 +80,11 @@ MIDDLEWARE = [
     "allauth.account.middleware.AccountMiddleware",
     "quickscale_modules_orgs.middleware.TenantMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # The suite renders blog, listings and CRM pages through the kit's htmx
+    # helpers, which read ``request.htmx``; the kit middleware attaches
+    # messages and turns login redirects and 403s into htmx answers.
+    "django_htmx.middleware.HtmxMiddleware",
+    "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
