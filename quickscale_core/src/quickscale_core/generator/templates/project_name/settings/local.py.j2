@@ -121,6 +121,21 @@ QS_FRONTEND_ORIGIN = (
     else f"http://localhost:{QS_FRONTEND_HOST_PORT}"
 )
 
+# django-vite reads the same browser-visible origin: an island entry loads
+# from the Vite dev server while DEBUG, exactly as the shell's stylesheet does.
+_quickscale_frontend_url = urlsplit(QS_FRONTEND_ORIGIN)
+DJANGO_VITE = {
+    "default": {
+        "dev_mode": True,
+        "dev_server_protocol": _quickscale_frontend_url.scheme,
+        "dev_server_host": _quickscale_frontend_url.hostname or "localhost",
+        "dev_server_port": _quickscale_frontend_url.port
+        or (443 if _quickscale_frontend_url.scheme == "https" else 80),
+        "manifest_path": BASE_DIR / "static" / "frontend" / ".vite" / "manifest.json",  # noqa: F405
+        "static_url_prefix": "frontend",
+    }
+}
+
 # Allow all hosts in development (including Docker containers running on 0.0.0.0)
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "*"]
 

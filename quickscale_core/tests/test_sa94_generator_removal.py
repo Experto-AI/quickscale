@@ -17,7 +17,8 @@ from unittest.mock import patch
 
 import pytest
 
-from quickscale_core.generator.generator import ProjectGenerator, _THEME_DEST_MAP
+from quickscale_core.generator.emission_mapping import _THEME_DEST_MAP
+from quickscale_core.generator.generator import ProjectGenerator
 
 _RUNTIME_URLCONF = (
     Path(__file__).resolve().parents[2]

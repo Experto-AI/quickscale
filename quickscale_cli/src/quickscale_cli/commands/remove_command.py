@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 import click
 
 from quickscale_cli.cli_help import QuickScaleCommand
+from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import managed_region_paths
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
@@ -231,6 +232,7 @@ def _managed_wiring_paths(project_path: Path, project_package: str) -> list[Path
         package_dir / "settings" / "modules.py",
         package_dir / "urls_modules.py",
         package_dir / "quickscale_managed",
+        project_path / ISLAND_SHIM_DIRECTORY,
         *(
             project_path / relative
             for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
@@ -309,6 +311,7 @@ def _record_mutation_snapshots(
             project_path / plan.project_package / "urls_modules.py",
         ),
         ("managed-package", project_path / plan.project_package / "quickscale_managed"),
+        ("managed-island-shims", project_path / ISLAND_SHIM_DIRECTORY),
         *(
             (f"managed-project-{index}", project_path / relative)
             for index, relative in enumerate(

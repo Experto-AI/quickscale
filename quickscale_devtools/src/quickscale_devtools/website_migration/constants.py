@@ -1,6 +1,7 @@
 """Constants, path inventories, and static grammars for website migration."""
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
+from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
 from quickscale_core.generator.kit_styles import KIT_STYLES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
 from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
@@ -144,7 +145,7 @@ FRESH_FIRST_UTILITY_DIRS = (
 )
 
 
-FRESH_FIRST_COMPONENT_DIR_SKIP = {"ui"}
+FRESH_FIRST_COMPONENT_DIR_SKIP = {"kit", "ui"}
 
 
 FRESH_FIRST_REPLACED_ROOT_FILES = ("frontend/src/App.tsx",)
@@ -199,6 +200,7 @@ FRESH_FIRST_PROTECTED_ROOT_FILES = (
     SEAM_HOOKS_RELATIVE_PATH,
     TAILWIND_SOURCES_RELATIVE_PATH,
     KIT_STYLES_RELATIVE_PATH,
+    ISLAND_ENTRIES_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
 )
@@ -358,6 +360,8 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     # them; enumerate each path so new test artifacts still require review.
     "frontend/src/test/setup.ts",
     "frontend/src/test/seamFixtures.ts",
+    "frontend/src/test/islands.test.tsx",
+    "frontend/src/test/kitComponents.test.tsx",
     "frontend/src/test/App.test.tsx",
     "frontend/src/test/AppRoutes.test.tsx",
     "frontend/src/test/analytics.test.ts",
@@ -387,6 +391,12 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     # The shell's Alpine entry is user-owned frontend source like the theme
     # entry files above; fresh-first keeps the recipient's copy.
     "frontend/src/alpine.ts",
+    # The island convention (SA391): the mount helper and the kit React
+    # components are user-owned after generation, like the other src files.
+    # The generated registry and the per-island shims under
+    # src/islands/quickscale/ are managed outputs rewritten by apply/update.
+    "frontend/src/islands/_defineIsland.tsx",
+    "frontend/src/components/kit/",
     # ---- shadcn/ui components (user-owned after generation) ----
     "frontend/src/components/ui/checkbox.tsx",
     "frontend/src/components/ui/radio-group.tsx",

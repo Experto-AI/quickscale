@@ -311,6 +311,37 @@ class TestReactThemeGeneration:
         assert "<style>" not in shell
         assert "{% qs_main %}" in shell
 
+    def test_react_theme_ships_the_managed_island_registry_and_shims(self, tmp_path):
+        """A declared module island gets a Vite entry and loads only on its page."""
+        generator = ProjectGenerator(theme="showcase_react", selected_modules=["blog"])
+        project_name = "react_island_test"
+        output_path = tmp_path / project_name
+
+        generator.generate(project_name, output_path)
+
+        frontend = output_path / "frontend"
+        registry = (frontend / "src" / "quickscaleIslands.ts").read_text()
+        shim_path = (
+            frontend / "src" / "islands" / "quickscale" / "qs-blog-reading-progress.ts"
+        )
+        vite_config = (frontend / "vite.config.ts").read_text()
+        sources = (frontend / "src" / "quickscaleSources.css").read_text()
+        base_shell = (output_path / "templates" / "base.html").read_text()
+
+        assert "qs-blog-reading-progress" in registry
+        assert "src/islands/quickscale/qs-blog-reading-progress.ts" in registry
+        assert shim_path.is_file()
+        assert (
+            "import '../../../../modules/blog/islands/reading_progress.tsx'"
+            in shim_path.read_text()
+        )
+        assert "QS_ISLAND_ENTRIES" in vite_config
+        assert "quickscale-island-dependencies" in vite_config
+        assert "src/islands" in vite_config
+        assert '@source "../../modules/blog/islands/reading_progress.tsx";' in sources
+        assert "vite_asset" not in base_shell
+        assert "quickscaleIslands" not in base_shell
+
     def test_react_theme_tsconfig_correct(self, tmp_path):
         """TypeScript config should have correct settings"""
         generator = ProjectGenerator(theme="showcase_react")

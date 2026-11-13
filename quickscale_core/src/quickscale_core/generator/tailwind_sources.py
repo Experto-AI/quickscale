@@ -27,17 +27,24 @@ _HEADER = """\
  */"""
 
 
-def render_tailwind_sources(module_names: Iterable[str] | None) -> str:
+def render_tailwind_sources(
+    module_names: Iterable[str] | None,
+    island_sources: Iterable[str] = (),
+) -> str:
     """Return the managed ``@source`` list for *module_names*.
 
     Paths are relative to this stylesheet (``frontend/src/``): ``../../`` is
     the generated project root, so project templates and embedded modules are
-    siblings of ``frontend/``.  The list is deterministic and ids are
-    de-duplicated, so generation and apply render byte-identical content for
-    the same module set.
+    siblings of ``frontend/``.  Each declared island entry (SA391) is listed
+    explicitly as well as through its module folder, so a manifest entry stays
+    scanned if a module later moves it; the list is deterministic and names
+    are de-duplicated, so generation and apply render byte-identical content
+    for the same module set.
     """
     lines = [_HEADER, '@source "../../templates";']
     for module_name in sorted(set(module_names or ())):
         lines.append(f'@source "../../modules/{module_name}";')
+    for island_source in sorted(set(island_sources)):
+        lines.append(f'@source "../../{island_source}";')
     lines.append('@source "./islands";')
     return "\n".join(lines) + "\n"

@@ -16,6 +16,10 @@ from typing import TYPE_CHECKING
 import yaml
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
+from quickscale_core.generator.island_entries import (
+    ISLAND_ENTRIES_RELATIVE_PATH,
+    ISLAND_SHIM_DIRECTORY,
+)
 from quickscale_core.generator.kit_styles import KIT_STYLES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
 from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
@@ -82,6 +86,7 @@ DEFAULT_MANAGED_PROJECT_PATHS: tuple[str, ...] = (
     OPERATIONS_PAGE_RELATIVE_PATH,
     TAILWIND_SOURCES_RELATIVE_PATH,
     KIT_STYLES_RELATIVE_PATH,
+    ISLAND_ENTRIES_RELATIVE_PATH,
 )
 
 
@@ -116,6 +121,13 @@ def resolve_managed_file_paths(package_name: str, project_path: Path) -> list[st
             for path in sorted(managed_root.rglob("*"))
             if path.is_file() and _is_managed_output_file(path, managed_root)
         )
+    shim_root = Path(project_path) / ISLAND_SHIM_DIRECTORY
+    if shim_root.is_dir():
+        paths.extend(
+            path.relative_to(project_path).as_posix()
+            for path in sorted(shim_root.glob("*.ts"))
+            if path.is_file()
+        )
     return list(dict.fromkeys(paths))
 
 
@@ -131,11 +143,15 @@ def prune_stale_managed_output_records(
     as drift forever; the capture sites run this only after regeneration, when
     every remaining output is on disk.
     """
-    prefix = f"{package_name}/{MANAGED_OUTPUT_DIRECTORY}/"
+    prefixes = (
+        f"{package_name}/{MANAGED_OUTPUT_DIRECTORY}/",
+        f"{ISLAND_SHIM_DIRECTORY}/",
+    )
     for path in [
         recorded
         for recorded in managed_files
-        if recorded.startswith(prefix) and not (Path(project_path) / recorded).is_file()
+        if recorded.startswith(prefixes)
+        and not (Path(project_path) / recorded).is_file()
     ]:
         del managed_files[path]
 

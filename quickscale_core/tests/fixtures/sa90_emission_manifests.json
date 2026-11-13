@@ -79,7 +79,8 @@
       "sa384d": "Regenerated 2026-11-11 \u2014 the public /social and /social/embeds pages render the social module's curated payload server-side on the qs_ui kit instead of mounting a React surface: templates/social/link_tree.html and templates/social/embeds.html now carry the payload loops and the inactive installed-and-enabled fallback, and no longer write window.__QUICKSCALE__.publicPage or load frontend/assets/index.js. 2 fixture hashes updated per variant: templates/social/link_tree.html and templates/social/embeds.html. All unrelated paths, hashes, and modes remain authoritative.",
       "sa380e": "Regenerated 2026-11-12 \u2014 the generated templates/base.html renders the page's `seo` context object through `{% qs_head %}` when a view supplies one and keeps the block-title fallback otherwise (SA380 slice e). 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative.",
       "sa377b": "Regenerated 2026-11-12 \u2014 SA377 (b) sends the design system's Content Security Policy report-only, removes the SPA shell's inline runtime-config script, and loads the kit CSRF script. templates/index.html now renders the seam through the new seam_config_json tag as a non-executable JSON data block, frontend/src/lib/quickScaleConfig.ts hydrates window.__QUICKSCALE__ from it before validation, templates/base.html loads quickscale_ui/js/qs-csrf.js, and <package>/settings/base.py registers Django's CSP middleware with SECURE_CSP_REPORT_ONLY. Re-hashed paths: frontend/src/main.tsx, templates/base.html, templates/index.html, testproject/settings/base.py. New paths: frontend/src/lib/quickScaleConfig.ts, frontend/src/test/quickScaleConfig.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa377c": "Regenerated 2026-11-12 \u2014 SA377 (c) enforces the generated project's Content Security Policy: <package>/settings/base.py defines SECURE_CSP with a bounded frame-src for the social gallery's YouTube and TikTok embeds, and <package>/settings/local.py keeps the same policy report-only under DEBUG for the Vite dev server's inline hot-reload preamble. 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/local.py. All unrelated paths, hashes, and modes remain authoritative."
+      "sa377c": "Regenerated 2026-11-12 \u2014 SA377 (c) enforces the generated project's Content Security Policy: <package>/settings/base.py defines SECURE_CSP with a bounded frame-src for the social gallery's YouTube and TikTok embeds, and <package>/settings/local.py keeps the same policy report-only under DEBUG for the Vite dev server's inline hot-reload preamble. 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/local.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa391b": "Regenerated 2026-11-13 \u2014 SA391 (b) ships the island convention: the managed frontend/src/quickscaleIslands.ts registry and one Vite shim per declared module island, the Vite config plugin and per-island build inputs, the django-vite settings and dependency, the island mount helper and the kit React components, and the blog reading-progress example. Changed per variant: pyproject.toml, testproject/settings/base.py, testproject/settings/local.py, frontend/vite.config.ts, and frontend/src/quickscaleSources.css; new paths: frontend/src/quickscaleIslands.ts, frontend/src/islands/defineIsland.tsx, frontend/src/components/kit/{alert,badge,button,card,index}, frontend/src/test/{islands,kitComponents}.test.tsx, and (react_selected) frontend/src/islands/quickscale/qs-blog-reading-progress.ts. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -264,6 +265,10 @@
       "mode": "644",
       "sha256": "cd7933d2eb32fc18b8d9441a32b5d65db74236bf4508d938fea5c905606298d0"
     },
+    "frontend/src/alpine.ts": {
+      "mode": "644",
+      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
+    },
     "frontend/src/components/forms/FormFieldRenderer.tsx": {
       "mode": "644",
       "sha256": "d0ecc4b71bf32f8b9e7afb2363e872b12e22d75929914b6a531c4fbb5d70dd8b"
@@ -275,6 +280,26 @@
     "frontend/src/components/forms/FormSuccess.tsx": {
       "mode": "644",
       "sha256": "ae4c9bbdd499b076917699963fdf4bc7c37e47d36b05b6fdc482461acd47785e"
+    },
+    "frontend/src/components/kit/alert.tsx": {
+      "mode": "644",
+      "sha256": "528817ed126e5e646752cc0597751b7068804745397db12481b36e25b3cf4470"
+    },
+    "frontend/src/components/kit/badge.tsx": {
+      "mode": "644",
+      "sha256": "a38c7d4174c0aa6d06a5134fe52fdf9d2dd2aa0de2c8aaf90ac422f20680c97d"
+    },
+    "frontend/src/components/kit/button.tsx": {
+      "mode": "644",
+      "sha256": "a54878a9c4884dea5b23ff6fe33c36327bad160d9049cc3c9e2550cf3c146ccf"
+    },
+    "frontend/src/components/kit/card.tsx": {
+      "mode": "644",
+      "sha256": "93a193ca8c9e761e673631dbea8b55c8e1a1fe3cefae880515d44941e6483df1"
+    },
+    "frontend/src/components/kit/index.ts": {
+      "mode": "644",
+      "sha256": "706571fc404f8e9beb6c99acba8ecfc3c56c5a5bb3f4c6f090cfc53f7a388234"
     },
     "frontend/src/components/layout/Header.tsx": {
       "mode": "644",
@@ -376,6 +401,10 @@
       "mode": "644",
       "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
     },
+    "frontend/src/islands/_defineIsland.tsx": {
+      "mode": "644",
+      "sha256": "39b7bb802c13448f87d7448925717d3dd7af49010ea92d6b09ca5c9cb46e56e7"
+    },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
       "sha256": "a099f4ba96c94e32e355442433e6fb15f191ed98fc71d1089bc97356aab59c49"
@@ -468,6 +497,10 @@
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
     },
+    "frontend/src/quickscaleIslands.ts": {
+      "mode": "644",
+      "sha256": "6e2934e6667a2e96035c77eb3cac559c2cdd0d09c4002975c917aaa9a6faee3e"
+    },
     "frontend/src/quickscaleSeam.d.ts": {
       "mode": "644",
       "sha256": "8a311d14fb46033078d6189d63994c3947622c659b1daef3f88515e640cfe4f1"
@@ -527,6 +560,14 @@
     "frontend/src/test/formFields.test.tsx": {
       "mode": "644",
       "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
+    },
+    "frontend/src/test/islands.test.tsx": {
+      "mode": "644",
+      "sha256": "37b2f115de0344e0c3d512ca46ca2e0c2417151fa70395a0c85016145c37447c"
+    },
+    "frontend/src/test/kitComponents.test.tsx": {
+      "mode": "644",
+      "sha256": "9eacf30029c536498914626a02c8e50ad3644eaf22ce57766f82de786fda466f"
     },
     "frontend/src/test/layoutComponents.test.tsx": {
       "mode": "644",
@@ -598,11 +639,11 @@
     },
     "frontend/tsconfig.json": {
       "mode": "644",
-      "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
+      "sha256": "bb2c0ccb40911defff820830b4bd2cd3d401feafb48a91c5735fc265385004e3"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "d67cb2f2dab7c76a6c818fa57fb26d82545b2f3ac971e89b478a673dc445b48b"
+      "sha256": "b71d226f2c1766e81b4fadad78376e1fb2ea54a29c8858b8864a9c5b65ee11e3"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -618,7 +659,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
+      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -686,11 +727,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "435b29720f9dc4884322dd43f3ce3a70eb9087b286b22429a416f10c954a9611"
+      "sha256": "a9f11f8f06f8550ddc0098e5da7e20b78ec24c0b8b778c7bc332a4a6760284fa"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
+      "sha256": "f95965d307ff848c45dacaf210d71499cfcdd1bbe7b6d1735b3dcf740b0a0ccb"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -731,10 +772,6 @@
     "tests/test_tenant_isolation.py": {
       "mode": "644",
       "sha256": "27b4f006692941ddc36da0827b65ee4e471ef1a2137fd84d3cfd100e21d86879"
-    },
-    "frontend/src/alpine.ts": {
-      "mode": "644",
-      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     }
   },
   "react_empty": {
@@ -866,6 +903,10 @@
       "mode": "644",
       "sha256": "cd7933d2eb32fc18b8d9441a32b5d65db74236bf4508d938fea5c905606298d0"
     },
+    "frontend/src/alpine.ts": {
+      "mode": "644",
+      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
+    },
     "frontend/src/components/forms/FormFieldRenderer.tsx": {
       "mode": "644",
       "sha256": "d0ecc4b71bf32f8b9e7afb2363e872b12e22d75929914b6a531c4fbb5d70dd8b"
@@ -877,6 +918,26 @@
     "frontend/src/components/forms/FormSuccess.tsx": {
       "mode": "644",
       "sha256": "ae4c9bbdd499b076917699963fdf4bc7c37e47d36b05b6fdc482461acd47785e"
+    },
+    "frontend/src/components/kit/alert.tsx": {
+      "mode": "644",
+      "sha256": "528817ed126e5e646752cc0597751b7068804745397db12481b36e25b3cf4470"
+    },
+    "frontend/src/components/kit/badge.tsx": {
+      "mode": "644",
+      "sha256": "a38c7d4174c0aa6d06a5134fe52fdf9d2dd2aa0de2c8aaf90ac422f20680c97d"
+    },
+    "frontend/src/components/kit/button.tsx": {
+      "mode": "644",
+      "sha256": "a54878a9c4884dea5b23ff6fe33c36327bad160d9049cc3c9e2550cf3c146ccf"
+    },
+    "frontend/src/components/kit/card.tsx": {
+      "mode": "644",
+      "sha256": "93a193ca8c9e761e673631dbea8b55c8e1a1fe3cefae880515d44941e6483df1"
+    },
+    "frontend/src/components/kit/index.ts": {
+      "mode": "644",
+      "sha256": "706571fc404f8e9beb6c99acba8ecfc3c56c5a5bb3f4c6f090cfc53f7a388234"
     },
     "frontend/src/components/layout/Header.tsx": {
       "mode": "644",
@@ -978,6 +1039,10 @@
       "mode": "644",
       "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
     },
+    "frontend/src/islands/_defineIsland.tsx": {
+      "mode": "644",
+      "sha256": "39b7bb802c13448f87d7448925717d3dd7af49010ea92d6b09ca5c9cb46e56e7"
+    },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
       "sha256": "a099f4ba96c94e32e355442433e6fb15f191ed98fc71d1089bc97356aab59c49"
@@ -1070,6 +1135,10 @@
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
     },
+    "frontend/src/quickscaleIslands.ts": {
+      "mode": "644",
+      "sha256": "6e2934e6667a2e96035c77eb3cac559c2cdd0d09c4002975c917aaa9a6faee3e"
+    },
     "frontend/src/quickscaleSeam.d.ts": {
       "mode": "644",
       "sha256": "8a311d14fb46033078d6189d63994c3947622c659b1daef3f88515e640cfe4f1"
@@ -1129,6 +1198,14 @@
     "frontend/src/test/formFields.test.tsx": {
       "mode": "644",
       "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
+    },
+    "frontend/src/test/islands.test.tsx": {
+      "mode": "644",
+      "sha256": "37b2f115de0344e0c3d512ca46ca2e0c2417151fa70395a0c85016145c37447c"
+    },
+    "frontend/src/test/kitComponents.test.tsx": {
+      "mode": "644",
+      "sha256": "9eacf30029c536498914626a02c8e50ad3644eaf22ce57766f82de786fda466f"
     },
     "frontend/src/test/layoutComponents.test.tsx": {
       "mode": "644",
@@ -1200,11 +1277,11 @@
     },
     "frontend/tsconfig.json": {
       "mode": "644",
-      "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
+      "sha256": "bb2c0ccb40911defff820830b4bd2cd3d401feafb48a91c5735fc265385004e3"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "d67cb2f2dab7c76a6c818fa57fb26d82545b2f3ac971e89b478a673dc445b48b"
+      "sha256": "b71d226f2c1766e81b4fadad78376e1fb2ea54a29c8858b8864a9c5b65ee11e3"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -1220,7 +1297,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
+      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1288,11 +1365,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "435b29720f9dc4884322dd43f3ce3a70eb9087b286b22429a416f10c954a9611"
+      "sha256": "a9f11f8f06f8550ddc0098e5da7e20b78ec24c0b8b778c7bc332a4a6760284fa"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
+      "sha256": "f95965d307ff848c45dacaf210d71499cfcdd1bbe7b6d1735b3dcf740b0a0ccb"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1333,10 +1410,6 @@
     "tests/test_tenant_isolation.py": {
       "mode": "644",
       "sha256": "27b4f006692941ddc36da0827b65ee4e471ef1a2137fd84d3cfd100e21d86879"
-    },
-    "frontend/src/alpine.ts": {
-      "mode": "644",
-      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     }
   },
   "react_selected": {
@@ -1468,6 +1541,10 @@
       "mode": "644",
       "sha256": "cd7933d2eb32fc18b8d9441a32b5d65db74236bf4508d938fea5c905606298d0"
     },
+    "frontend/src/alpine.ts": {
+      "mode": "644",
+      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
+    },
     "frontend/src/components/forms/FormFieldRenderer.tsx": {
       "mode": "644",
       "sha256": "d0ecc4b71bf32f8b9e7afb2363e872b12e22d75929914b6a531c4fbb5d70dd8b"
@@ -1479,6 +1556,26 @@
     "frontend/src/components/forms/FormSuccess.tsx": {
       "mode": "644",
       "sha256": "ae4c9bbdd499b076917699963fdf4bc7c37e47d36b05b6fdc482461acd47785e"
+    },
+    "frontend/src/components/kit/alert.tsx": {
+      "mode": "644",
+      "sha256": "528817ed126e5e646752cc0597751b7068804745397db12481b36e25b3cf4470"
+    },
+    "frontend/src/components/kit/badge.tsx": {
+      "mode": "644",
+      "sha256": "a38c7d4174c0aa6d06a5134fe52fdf9d2dd2aa0de2c8aaf90ac422f20680c97d"
+    },
+    "frontend/src/components/kit/button.tsx": {
+      "mode": "644",
+      "sha256": "a54878a9c4884dea5b23ff6fe33c36327bad160d9049cc3c9e2550cf3c146ccf"
+    },
+    "frontend/src/components/kit/card.tsx": {
+      "mode": "644",
+      "sha256": "93a193ca8c9e761e673631dbea8b55c8e1a1fe3cefae880515d44941e6483df1"
+    },
+    "frontend/src/components/kit/index.ts": {
+      "mode": "644",
+      "sha256": "706571fc404f8e9beb6c99acba8ecfc3c56c5a5bb3f4c6f090cfc53f7a388234"
     },
     "frontend/src/components/layout/Header.tsx": {
       "mode": "644",
@@ -1580,6 +1677,14 @@
       "mode": "644",
       "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
     },
+    "frontend/src/islands/_defineIsland.tsx": {
+      "mode": "644",
+      "sha256": "39b7bb802c13448f87d7448925717d3dd7af49010ea92d6b09ca5c9cb46e56e7"
+    },
+    "frontend/src/islands/quickscale/qs-blog-reading-progress.ts": {
+      "mode": "644",
+      "sha256": "b06e7b19398bf1106ff6e61826fb1c4b12c475f00d13774e156f9a7641a03f22"
+    },
     "frontend/src/lib/analytics.ts": {
       "mode": "644",
       "sha256": "a099f4ba96c94e32e355442433e6fb15f191ed98fc71d1089bc97356aab59c49"
@@ -1672,6 +1777,10 @@
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
     },
+    "frontend/src/quickscaleIslands.ts": {
+      "mode": "644",
+      "sha256": "dc770963a02681a97ead917f0440ea35296e97c92ec6b7c5d31be378cc82894b"
+    },
     "frontend/src/quickscaleSeam.d.ts": {
       "mode": "644",
       "sha256": "8a311d14fb46033078d6189d63994c3947622c659b1daef3f88515e640cfe4f1"
@@ -1686,7 +1795,7 @@
     },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
-      "sha256": "b0afb2af7b2612f503144706d52e9be50521653d7dd71cd58d61ad18dc94a91c"
+      "sha256": "f516e32dfd7c7bedc794484eda1ef32afed42a09776fe7a74831e4be2592d580"
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
@@ -1731,6 +1840,14 @@
     "frontend/src/test/formFields.test.tsx": {
       "mode": "644",
       "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
+    },
+    "frontend/src/test/islands.test.tsx": {
+      "mode": "644",
+      "sha256": "37b2f115de0344e0c3d512ca46ca2e0c2417151fa70395a0c85016145c37447c"
+    },
+    "frontend/src/test/kitComponents.test.tsx": {
+      "mode": "644",
+      "sha256": "9eacf30029c536498914626a02c8e50ad3644eaf22ce57766f82de786fda466f"
     },
     "frontend/src/test/layoutComponents.test.tsx": {
       "mode": "644",
@@ -1802,11 +1919,11 @@
     },
     "frontend/tsconfig.json": {
       "mode": "644",
-      "sha256": "9aaae682d5e2df06d1375bc66e738ab372a9cd42106353752f42cdda2d875d99"
+      "sha256": "bb2c0ccb40911defff820830b4bd2cd3d401feafb48a91c5735fc265385004e3"
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "d67cb2f2dab7c76a6c818fa57fb26d82545b2f3ac971e89b478a673dc445b48b"
+      "sha256": "b71d226f2c1766e81b4fadad78376e1fb2ea54a29c8858b8864a9c5b65ee11e3"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -1822,7 +1939,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "824ce2b9742ddb8ed7262853999f8fd5e44f1ee554a45c5fdd841f9552b70d7d"
+      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1890,11 +2007,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "435b29720f9dc4884322dd43f3ce3a70eb9087b286b22429a416f10c954a9611"
+      "sha256": "a9f11f8f06f8550ddc0098e5da7e20b78ec24c0b8b778c7bc332a4a6760284fa"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "1ba42551ba22bcd2d9fb1b6c3711119246acbbd4f4cb851bcf51e1adc30d1c15"
+      "sha256": "f95965d307ff848c45dacaf210d71499cfcdd1bbe7b6d1735b3dcf740b0a0ccb"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1935,10 +2052,6 @@
     "tests/test_tenant_isolation.py": {
       "mode": "644",
       "sha256": "27b4f006692941ddc36da0827b65ee4e471ef1a2137fd84d3cfd100e21d86879"
-    },
-    "frontend/src/alpine.ts": {
-      "mode": "644",
-      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     }
   }
 }

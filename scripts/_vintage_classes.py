@@ -58,6 +58,7 @@ MANAGED_DESTINATIONS = frozenset(
         "frontend/src/quickscaleSeam.hooks.ts",
         "frontend/src/quickscaleSources.css",
         "frontend/src/quickscaleUi.css",
+        "frontend/src/quickscaleIslands.ts",
         ".github/quickscale-ci-env",
         "quickscale-operations.md",
     }

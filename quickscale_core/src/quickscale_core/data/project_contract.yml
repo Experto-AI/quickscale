@@ -1330,3 +1330,26 @@ steps:
       - "Compare and manually adopt the current templates/base.html and <package>/settings/base.py: the shell loads the htmx build (`django_htmx/htmx-2.min.js`), the theme's Alpine entry (`frontend/assets/alpine.js`), and the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules, and `django_htmx` joins `INSTALLED_APPS` so its static build is served; the kit registers its Alpine components and the boot module starts Alpine, so `hx-push-url` filters and the kit dialog widgets work on generated pages. Rebuild the frontend (`pnpm build`) after adopting."
       - "Compare and manually adopt the current frontend/vite.config.ts, frontend/src/alpine.ts and frontend/src/vite-env.d.ts: the Vite build emits the stable `assets/alpine.js` entry that exposes the CSP Alpine build on `window.Alpine`, next to the React host entry, and `vite-env.d.ts` declares `@alpinejs/csp` because the package ships no declaration file — strict TypeScript compilation rejects the entry without it. Without the entry the shell's Alpine scripts do not load and the kit widgets never initialize."
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts, frontend/e2e/public-pages.spec.ts and frontend/package.json: the JavaScript-off public-page list carries the filtered /listings/?status=published state, and the browser suite observes the htmx filter response and URL push, checks that Back after the filtered URL returns the full page — a history-restore request answers with the full document, not the results fragment — and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern. Add the test-only `@axe-core/playwright` dev dependency and refresh frontend/pnpm-lock.yaml before running the suite."
+
+  - id: sa391b-island-convention
+    class: manual
+    content_check:
+      targets:
+        - path: "frontend/vite.config.ts"
+          contains: "quickscale-island-dependencies"
+        - path: "frontend/src/islands/_defineIsland.tsx"
+          contains: "export function defineIsland"
+        - path: "frontend/src/components/kit/button.tsx"
+          contains: "qs-btn-primary"
+        - path: "{package}/settings/base.py"
+          contains: "\"django_vite\""
+        - path: "pyproject.toml"
+          contains: "django-vite"
+        - path: "frontend/src/quickscaleIslands.ts"
+          contains: "QS_ISLAND_ENTRIES"
+    minimum: "0.90.0"
+    title: "Adopt the island convention and per-page Vite loading"
+    adoption_steps:
+      - "Compare and manually adopt the current pyproject.toml and <package>/settings/base.py: declare `django-vite = \"^3.2.0\"`, add `django_vite` to `INSTALLED_APPS`, and set `DJANGO_VITE` with the `static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix. `local.py` sets `dev_mode` and the validated `QS_FRONTEND_*` origin. Refresh `poetry.lock` with `poetry lock`."
+      - "Compare and manually adopt the current frontend/vite.config.ts, frontend/src/islands/_defineIsland.tsx and frontend/src/components/kit/: the config builds one entry per declared module island from the generated `frontend/src/quickscaleIslands.ts`, auto-discovers project islands under `src/islands/`, resolves bare imports from module island sources through the frontend package, and allows the dev server to serve `../modules/`. The `defineIsland` helper mounts a React component in light DOM and hands a mount failure to the kit's `QuickScale.islandFailed`; the kit React components use the `qs-` component classes instead of shadcn utility strings."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) to write the managed `frontend/src/quickscaleIslands.ts` and one shim per declared island under `frontend/src/islands/quickscale/`, then rebuild with `pnpm build`. A module declares an island in its `module.yml` `islands:` list; its page loads the shim through `{% vite_asset \"src/islands/quickscale/<tag>.ts\" %}`, so a page without an island requests no island bundle. Update the embedded blog module to adopt the documented `qs-blog-reading-progress` example."

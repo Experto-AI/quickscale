@@ -11,6 +11,7 @@ from pathlib import Path
 import quickscale_modules_blog
 
 MODULE_PATH = Path(quickscale_modules_blog.__file__).parent
+MODULE_ROOT = MODULE_PATH.parents[1]
 BASE_TEMPLATE = MODULE_PATH / "templates" / "quickscale_blog" / "base.html"
 CHILD_DIR = MODULE_PATH / "templates" / "quickscale_blog"
 STATIC_DIR = MODULE_PATH / "static" / "quickscale_blog"
@@ -85,7 +86,8 @@ class TestChildTemplates:
             "tag_list.html",
         ]:
             content = (CHILD_DIR / name).read_text()
-            assert "{% load qs_ui %}" in content, name
+            load_lines = [line for line in content.splitlines() if "{% load " in line]
+            assert any("qs_ui" in line for line in load_lines), name
 
     def test_list_pages_include_the_shared_post_card_and_pagination(self):
         for name in ["post_list.html", "category_list.html", "tag_list.html"]:
@@ -173,3 +175,37 @@ class TestSharedPartials:
         assert 'href="{{ tag_url }}"' in content
         assert 'hx-get="{{ tag_url }}"' in content
         assert 'hx-push-url="true"' in content
+
+
+class TestIslandConvention:
+    """The post detail ships one declared island that no other page loads."""
+
+    def test_manifest_declares_the_reading_progress_island(self):
+        manifest_path = MODULE_ROOT / "module.yml"
+        manifest = manifest_path.read_text()
+        assert "islands:" in manifest
+        assert "tag: qs-blog-reading-progress" in manifest
+        assert "entry: islands/reading_progress.tsx" in manifest
+        assert (MODULE_ROOT / "islands" / "reading_progress.tsx").is_file()
+
+    def test_post_detail_renders_and_loads_its_island(self):
+        content = (CHILD_DIR / "post_detail.html").read_text()
+        assert "{% load django_vite qs_ui %}" in content
+        assert '{% qs_island tag="qs-blog-reading-progress" %}' in content
+        assert (
+            '{% vite_asset "src/islands/quickscale/qs-blog-reading-progress.ts" %}'
+            in content
+        )
+
+    def test_other_pages_request_no_island_bundle(self):
+        for name in ["post_list.html", "category_list.html", "tag_list.html"]:
+            content = (CHILD_DIR / name).read_text()
+            assert "vite_asset" not in content, name
+            assert "qs_island" not in content, name
+
+    def test_island_mounts_through_the_kit_react_components(self):
+        content = (MODULE_ROOT / "islands" / "reading_progress.tsx").read_text()
+        assert "defineIsland('qs-blog-reading-progress'" in content
+        assert "from '@/islands/_defineIsland'" in content
+        assert "from '@/components/kit'" in content
+        assert "qs-" not in content.replace("qs-blog-reading-progress", "")

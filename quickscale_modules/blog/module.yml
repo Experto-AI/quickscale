@@ -89,6 +89,14 @@ dependencies:
   - sqlparse
   - quickscale-core
   - quickscale-ui
+  - django-vite
+
+# Declared custom-element islands. One tag owns one Vite entry; the
+# generator writes the managed shim and build entry from this declaration, and
+# the post-detail page loads only this island's bundle.
+islands:
+  - tag: qs-blog-reading-progress
+    entry: islands/reading_progress.tsx
 
 # Retired option keys are refused by name with the message declared here.
 retired_options:

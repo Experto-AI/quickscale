@@ -1,0 +1,318 @@
+"""Authoritative theme-to-emitted-path emission mapping.
+
+The mapping lists every file generation emits for a theme and module
+selection, and the theme helpers classify a template's ownership. Both
+production generation and the SA66 conformance gate consume it, so a new or
+renamed template joins the gate without a second edit.
+
+This module is generated-code-free: it reads the template tree and returns
+paths, so the vintage gate can execute it at any revision.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
+
+# ---------------------------------------------------------------------------
+# Theme-to-emitted-path routing (consumed by SA66 conformance gate)
+# ---------------------------------------------------------------------------
+
+#: Theme prefix -> emitted-project directory mapping.
+#: Keys are the directory name under ``themes/``; values are the destination
+#: directory in the generated project.
+_THEME_DEST_MAP: dict[str, str] = {
+    "showcase_react": "frontend",
+}
+
+#: Subdirectory re-mappings within a theme's tree.
+#: Keys are source subdirectory patterns; values are the complete emitted
+#: path relative to the project root (ignoring the theme's root destination,
+#: since these subdirectories map to well-known project directories rather
+#: than being nested under the theme's root prefix).
+_THEME_SUBDIR_MAP: dict[str, str] = {
+    "templates": "templates",
+    "static": "static",
+    "public": "frontend/public",
+    "src": "frontend/src",
+    "e2e": "frontend/e2e",
+}
+
+
+def _resolve_theme_emitted_path(template_rel: Path) -> str | None:
+    """Map a theme template path to its emitted project-relative path.
+
+    Returns ``None`` for theme files that are not directly emitted as
+    project files (e.g. non-Jinja2 artifacts only used at scaffold time,
+    or the theme README which the generator explicitly skips).
+    """
+    # template_rel looks like themes/showcase_react/vite.config.ts (no .j2)
+    parts = template_rel.parts
+    if len(parts) < 3:
+        return None
+    theme_name = parts[1]
+    rest = Path(*parts[2:])
+
+    dest_prefix = _THEME_DEST_MAP.get(theme_name)
+    if dest_prefix is None:
+        return None
+
+    # Check for a known subdirectory mapping.
+    # The subdirectory map gives the COMPLETE emitted paths relative to the
+    # project root, so the theme prefix is ignored for these entries --
+    # the subdir might map to a totally different location (e.g. theme
+    # templates/ goes to project templates/, not frontend/templates/).
+    first_segment = rest.parts[0] if rest.parts else ""
+    if first_segment in _THEME_SUBDIR_MAP:
+        sub_dest = _THEME_SUBDIR_MAP[first_segment]
+        suffix = Path(*rest.parts[1:])
+        return str(Path(sub_dest) / suffix)
+
+    # Files at the theme root (package.json.j2, tsconfig.json.j2, etc.)
+    dest_segments = [seg for seg in [dest_prefix] if seg]
+    return str(Path(*dest_segments) / rest)
+
+
+def _theme_non_jinja_emitted_paths(
+    template_root: Path, theme: str = "showcase_react"
+) -> dict[str, str]:
+    """Return ``{emitted_path: template_root_rel_path}`` for non-Jinja theme files
+    that the generator copies as-is.
+
+    Only the ``showcase_react`` theme emits non-Jinja files (TypeScript source
+    files, PNG icons, etc.).
+    """
+    result: dict[str, str] = {}
+    # Only the React theme has non-Jinja files that are emitted as project
+    # artifacts.  Other themes only carry repo-tracking placeholders.
+    if theme != "showcase_react":
+        return result
+    theme_dir = template_root / "themes" / theme
+    if not theme_dir.is_dir():
+        return result
+    dest_prefix = _THEME_DEST_MAP.get(theme, "")
+    for theme_path in sorted(theme_dir.rglob("*")):
+        if not theme_path.is_file():
+            continue
+        # Only include non-Jinja files
+        if theme_path.suffix == ".j2":
+            continue
+        # The generator explicitly skips the theme README
+        if theme_path.name == "README.md" and theme_path.parent == theme_dir:
+            continue
+        rel = theme_path.relative_to(theme_dir)
+        first_segment = rel.parts[0] if rel.parts else ""
+        if first_segment in _THEME_SUBDIR_MAP:
+            sub_dest = _THEME_SUBDIR_MAP[first_segment]
+            suffix = Path(*rel.parts[1:])
+            emitted = str(Path(sub_dest) / suffix)
+        else:
+            dest_segments = [seg for seg in [dest_prefix] if seg]
+            emitted = str(Path(*dest_segments) / rel)
+        # Store the template-root-relative path (includes theme name)
+        result[emitted] = f"themes/{theme}/{rel}"
+    return result
+
+
+def _claim_emitted_destination(
+    mapping: dict[str, str], emitted: str, stem: str, *, allow_idempotent: bool = False
+) -> bool:
+    """Record one emitted destination; False when an idempotent entry exists."""
+    existing = mapping.get(emitted)
+    if existing is None:
+        mapping[emitted] = stem
+        return True
+    if allow_idempotent and existing == stem:
+        return False
+    raise ValueError(
+        f"Duplicate emitted destination {emitted!r}: '{existing}' and '{stem}'"
+    )
+
+
+def _theme_jinja_mapping_entries(
+    template_root: Path, theme: str
+) -> Iterator[tuple[str, str]]:
+    """Yield (emitted path, template stem) for the requested theme's templates."""
+    for template_path in sorted(template_root.rglob("*.j2")):
+        rel = template_path.relative_to(template_root)
+        stem = str(rel)
+        name_without_suffix = stem[:-3] if stem.endswith(".j2") else stem
+        rel_no_j2 = Path(name_without_suffix)
+        parts = rel_no_j2.parts
+
+        if parts[0] != "themes":
+            continue
+        # Skip templates from non-matching themes
+        if len(parts) < 3 or parts[1] != theme:
+            continue
+        emitted = _resolve_theme_emitted_path(rel_no_j2)
+        if emitted is not None:
+            yield emitted, stem
+
+
+def _common_jinja_mapping_entries(template_root: Path) -> Iterator[tuple[str, str]]:
+    """Yield (emitted path, template stem) for ``common/`` templates."""
+    for template_path in sorted(template_root.rglob("*.j2")):
+        rel = template_path.relative_to(template_root)
+        stem = str(rel)
+        name_without_suffix = stem[:-3] if stem.endswith(".j2") else stem
+        parts = Path(name_without_suffix).parts
+        if parts[0] != "common":
+            continue
+        yield str(Path(*parts[1:])), stem
+
+
+def _root_jinja_emitted_path(
+    parts: tuple[str, ...], name_without_suffix: str, package_name: str
+) -> str:
+    """Return the emitted path of a project_name/, github/, or root template."""
+    if parts[0] == "project_name":
+        return str(Path(package_name) / Path(*parts[1:]))
+    if parts[0] == "github":
+        return str(Path(".github") / Path(*parts[1:]))
+    return name_without_suffix
+
+
+def _remaining_jinja_mapping_entries(
+    template_root: Path, package_name: str
+) -> Iterator[tuple[str, str, tuple[str, ...]]]:
+    """Yield (emitted path, template stem, parts) for the remaining templates."""
+    for template_path in sorted(template_root.rglob("*.j2")):
+        rel = template_path.relative_to(template_root)
+        stem = str(rel)
+        name_without_suffix = stem[:-3] if stem.endswith(".j2") else stem
+        parts = Path(name_without_suffix).parts
+        # Skip theme and common — handled in passes 1 and 2
+        if parts[0] in ("themes", "common"):
+            continue
+        yield (
+            _root_jinja_emitted_path(parts, name_without_suffix, package_name),
+            stem,
+            parts,
+        )
+
+
+def _claim_common_entry(
+    mapping: dict[str, str],
+    theme_claimed: set[str],
+    common_claimed: set[str],
+    emitted: str,
+    stem: str,
+) -> None:
+    """Claim one common template destination unless a theme already owns it."""
+    if emitted in theme_claimed:
+        return
+    if _claim_emitted_destination(mapping, emitted, stem, allow_idempotent=True):
+        common_claimed.add(emitted)
+
+
+def _claim_remaining_entry(
+    mapping: dict[str, str],
+    theme_claimed: set[str],
+    common_claimed: set[str],
+    emitted: str,
+    stem: str,
+    parts: tuple[str, ...],
+) -> None:
+    """Claim one remaining template destination under the priority rules."""
+    if emitted in theme_claimed:
+        return
+    # Root-level templates defer to common/ when they map to the same
+    # emitted project path (e.g. templates/admin/index.html.j2 exists
+    # both at root and under common/ — common wins).
+    if parts[0] not in ("project_name", "github") and emitted in common_claimed:
+        return
+    _claim_emitted_destination(mapping, emitted, stem, allow_idempotent=True)
+
+
+def get_generator_emission_mapping(
+    template_root: Path,
+    *,
+    theme: str = "showcase_react",
+    package_name: str = "{package}",
+    selected_modules: list[str] | None = None,
+) -> dict[str, str]:
+    """Return ``{emitted_path: template_rel_path}`` for every file the
+    generator emits for a given theme and module selection.
+
+    This is the authoritative emission mapping consumed by both production
+    generation and the SA66 conformance gate.  Template paths use
+    ``{package}`` or ``package_name`` as a placeholder for the generated
+    project's Python package name.
+
+    Priority order for conflicting emitted destinations:
+        1. Theme-specific templates (always win)
+        2. Common templates (only if not claimed by theme)
+        3. ``project_name``, ``github``, and root-level templates (only if
+           not claimed by theme or common)
+
+    Args:
+    ----
+        template_root: Path to the generator's templates directory.
+        theme: Theme name to use for resolution (default ``showcase_react``).
+        package_name: Python package name placeholder.  For conformance
+            mapping use the default ``{package}``; for production use the
+            actual package name.
+        selected_modules: Optional list of selected module names.  After
+            SA105, this no longer filters frontend source files — all
+            module files are always emitted as dormant entries.  It is
+            retained for non-frontend surfaces (e.g. Django settings
+            wiring).
+
+    Returns:
+    -------
+        dict mapping each emitted project-relative path to the source
+        template's relative path within the template tree.
+
+    Raises:
+    ------
+        ValueError: If two different source templates map to the same
+            emitted destination.
+
+    """
+    mapping: dict[str, str] = {}
+    theme_claimed: set[str] = set()
+    common_claimed: set[str] = set()
+
+    # ------------------------------------------------------------------
+    # Pass 1: Theme-specific .j2 templates (highest priority)
+    # ------------------------------------------------------------------
+    for emitted, stem in _theme_jinja_mapping_entries(template_root, theme):
+        if _claim_emitted_destination(mapping, emitted, stem):
+            theme_claimed.add(emitted)
+
+    # ------------------------------------------------------------------
+    # Pass 2: Common templates (lower priority than theme, higher than root)
+    # ------------------------------------------------------------------
+    for emitted, stem in _common_jinja_mapping_entries(template_root):
+        _claim_common_entry(mapping, theme_claimed, common_claimed, emitted, stem)
+
+    # ------------------------------------------------------------------
+    # Pass 3: All remaining .j2 templates (project_name, github, root-level)
+    # ------------------------------------------------------------------
+    for emitted, stem, parts in _remaining_jinja_mapping_entries(
+        template_root, package_name
+    ):
+        _claim_remaining_entry(
+            mapping, theme_claimed, common_claimed, emitted, stem, parts
+        )
+
+    # ------------------------------------------------------------------
+    # Pass 4: Non-Jinja theme files copied as-is
+    # ------------------------------------------------------------------
+    for emitted_path, template_rel in _theme_non_jinja_emitted_paths(
+        template_root, theme=theme
+    ).items():
+        _claim_emitted_destination(mapping, emitted_path, template_rel)
+
+    # ------------------------------------------------------------------
+    # Pass 5: Dynamically generated outputs
+    # ------------------------------------------------------------------
+    mapping["poetry.lock"] = "<dynamic: generated by _generate_poetry_lock()>"
+    mapping[ISLAND_ENTRIES_RELATIVE_PATH] = (
+        "<dynamic: generated from each selected module's islands>"
+    )
+
+    return mapping

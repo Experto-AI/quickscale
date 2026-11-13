@@ -16,6 +16,7 @@ import click
 from quickscale_cli.commands._module_shared import _UpdatePathSnapshot
 
 import quickscale_core.project_state_hashes as _project_state_hashes
+from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import (
     ProjectBlockRegionError,
     managed_region_paths,
@@ -215,6 +216,7 @@ def _regenerate_and_record_managed_wiring(
         package_root / "settings" / "modules.py",
         package_root / "urls_modules.py",
         package_root / "quickscale_managed",
+        project_path / ISLAND_SHIM_DIRECTORY,
         *(
             project_path / relative
             for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
@@ -399,6 +401,7 @@ def _commit_module_update_set(
                 package_root / "settings" / "modules.py",
                 package_root / "urls_modules.py",
                 package_root / "quickscale_managed",
+                Path(ISLAND_SHIM_DIRECTORY),
                 *(
                     Path(relative)
                     for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
@@ -466,6 +469,7 @@ def _build_restore_paths(
                 f"{project_package}/settings/modules.py",
                 f"{project_package}/urls_modules.py",
                 f"{project_package}/quickscale_managed",
+                ISLAND_SHIM_DIRECTORY,
                 *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
             ]
         )
@@ -516,7 +520,10 @@ def _restore_non_region_paths(
     # --ignore-unmatch`` leaves an untracked file in the worktree, so clear the
     # managed project paths first.  Paths the pre-update commit does track are
     # restored by the checkout below.
-    for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS:
+    for relative in (
+        *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
+        ISLAND_SHIM_DIRECTORY,
+    ):
         _remove_update_path(project_path / relative)
     # A lockfile the pre-update commit does not track must disappear too;
     # ``git rm --ignore-unmatch`` leaves an untracked file in place.

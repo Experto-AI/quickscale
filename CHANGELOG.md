@@ -39,6 +39,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `{tag, entry}` pairs, the `{% qs_island %}` kit tag renders the element with its JSON
     `data-qs-props` payload, and `quickscale check` refuses a malformed tag, a tag another
     installed module declares, or an entry file that does not resolve inside its module.
+  - **Islands build and load per page.** A fresh `showcase_react` project emits the managed
+    `frontend/src/quickscaleIslands.ts` registry and one Vite shim per declared island, and a
+    page loads its own island entry through django-vite so a page without an island requests no
+    island bundle. The kit React components under `frontend/src/components/kit/` render on the
+    same `qs-` classes as the Django partials, and the blog post page ships the documented
+    reading-progress example island.
   - **The generated shell renders on the kit.** A fresh `showcase_react` project's
     `templates/base.html` renders its header, main region, flash messages and footer through the
     `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
