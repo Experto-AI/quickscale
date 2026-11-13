@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from quickscale_core.runtime import Seo, build_seo
-from quickscale_modules_orgs.models import TenantModel
+from quickscale_modules_orgs.models import TenantModel, prepare_publication_state
 
 from . import _storage
 
@@ -168,53 +168,11 @@ class AbstractListing(TenantModel):
         if not self.slug:
             self.slug = slugify(self.title)
 
-        update_fields = kwargs.get("update_fields")
-        if update_fields is not None:
-            update_fields = set(update_fields)
-
-        previous_slug = None
-        previous_published_at = None
-        if self.pk is not None and (
-            update_fields is None or "slug" in update_fields or not self.ever_published
-        ):
-            previous = (
-                type(self)
-                .all_objects.filter(pk=self.pk)
-                .values("slug", "published_at")
-                .first()
-            )
-            if previous is not None:
-                previous_slug = previous["slug"]
-                previous_published_at = previous["published_at"]
-
-        # Keep every previous slug so an old public URL can redirect (301).
-        if previous_slug and previous_slug != self.slug:
-            history = list(self.slug_history or [])
-            if previous_slug not in history:
-                history.append(previous_slug)
-                self.slug_history = history
-                if update_fields is not None:
-                    update_fields.add("slug_history")
-
-        # Persist the publication markers even when only ``status`` is saved.
-        if self.status == self.Status.PUBLISHED:
-            if not self.published_at:
-                self.published_at = timezone.now()
-                if update_fields is not None:
-                    update_fields.add("published_at")
-            if not self.ever_published:
-                self.ever_published = True
-                if update_fields is not None:
-                    update_fields.add("ever_published")
-
-        # A pre-marker row carries its publication timestamp but not the marker.
-        if not self.ever_published and (
-            self.published_at is not None or previous_published_at is not None
-        ):
-            self.ever_published = True
-            if update_fields is not None:
-                update_fields.add("ever_published")
-
+        update_fields = prepare_publication_state(
+            self,
+            kwargs.get("update_fields"),
+            published_value=self.Status.PUBLISHED,
+        )
         if update_fields is not None:
             kwargs["update_fields"] = update_fields
 
