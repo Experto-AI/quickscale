@@ -192,6 +192,9 @@ class TestIslandConvention:
         content = (CHILD_DIR / "post_detail.html").read_text()
         assert "{% load django_vite qs_ui %}" in content
         assert '{% qs_island tag="qs-blog-reading-progress" %}' in content
+        # The Vite dev server transforms the TSX entry; the React plugin's
+        # refresh preamble must run first or the island module throws.
+        assert "{% vite_react_refresh %}" in content
         assert (
             '{% vite_asset "src/islands/quickscale/qs-blog-reading-progress.ts" %}'
             in content
