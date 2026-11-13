@@ -12,27 +12,14 @@ function quickscaleManualChunks(id: string): string | undefined {
     return undefined
   }
 
-  if (normalizedId.includes('/posthog-js/')) {
-    return 'analytics'
-  }
-
-  if (normalizedId.includes('/react-router')) {
-    return 'router'
-  }
-
   if (
     normalizedId.includes('/@radix-ui/') ||
     normalizedId.includes('/lucide-react/') ||
-    normalizedId.includes('/motion/') ||
     normalizedId.includes('/class-variance-authority/') ||
     normalizedId.includes('/clsx/') ||
     normalizedId.includes('/tailwind-merge/')
   ) {
     return 'ui'
-  }
-
-  if (normalizedId.includes('/@tanstack/') || normalizedId.includes('/zustand/')) {
-    return 'data'
   }
 
   if (normalizedId.includes('/react-dom/') || normalizedId.includes('/react/')) {
@@ -180,11 +167,12 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
       manifest: true,
       rollupOptions: {
-        // The shell loads the Alpine entry by its stable name; index.html
-        // remains the React host entry.
+        // Django templates load every entry by its stable name: the compiled
+        // stylesheet, the Alpine kit runtime and the dormant analytics module.
         input: {
-          index: path.resolve(__dirname, 'index.html'),
+          index: path.resolve(__dirname, 'src/index.css'),
           alpine: path.resolve(__dirname, 'src/alpine.ts'),
+          analytics: path.resolve(__dirname, 'src/analytics.ts'),
         },
         output: {
           manualChunks: quickscaleManualChunks,

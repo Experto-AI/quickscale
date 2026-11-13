@@ -849,13 +849,15 @@ class TestDevelopmentCommandsE2E:
             # assets remain available for production.
             app_url = f"http://127.0.0.1:{docker_env['PORT']}"
             root_html = self._wait_for_http_text(f"{app_url}/")
-            assert 'id="root"' in root_html
-            assert "frontend/assets/index.js" in root_html
+            assert "<!doctype html>" in root_html.lower()
+            assert "Welcome to" in root_html
+            assert (
+                "frontend/assets/index.css" in root_html
+                or "/static/frontend/src/index.css" in root_html
+            )
+            assert "frontend/assets/index.js" not in root_html
             assert self._wait_for_http_text(
                 f"{app_url}/static/frontend/assets/index.css"
-            )
-            assert self._wait_for_http_text(
-                f"{app_url}/static/frontend/assets/index.js"
             )
 
             live_token_url = (

@@ -3,7 +3,7 @@ Behavioral controls for the ``rules_routes`` split (SA267).
 
 The route detectors' mechanics live in private siblings (``_routes_urls``,
 ``_routes_templates``, ``_routes_http_api_rules``, ``_routes_http_apis``, ``_routes_view_index``,
-``_routes_authorization``, ``_routes_theme_seam``, ``_routes_throttles``)
+``_routes_authorization``, ``_routes_throttles``)
 behind the ``rules_routes`` facade.  SA267 has closed, so SA279 retired the
 pre-split surface pins; these controls keep the split's structural invariants
 and the exact ordered findings of representative corpora captured from the
@@ -25,7 +25,6 @@ from scripts.module_conventions import (
     _routes_http_api_rules,
     _routes_http_apis,
     _routes_templates,
-    _routes_theme_seam,
     _routes_throttles,
     _routes_urls,
     _routes_view_index,
@@ -35,7 +34,6 @@ from scripts.module_conventions.rules_identity import RULE_37_ALLOWED_LITERAL_FI
 from scripts.tests_module_conventions._support import (
     _corpus,
     _golden_module,
-    _seam_corpus,
     _with_files,
     _with_mount,
 )
@@ -45,7 +43,6 @@ SPLIT_SIBLINGS = {
     "_routes_http_api_rules": _routes_http_api_rules,
     "_routes_http_apis": _routes_http_apis,
     "_routes_templates": _routes_templates,
-    "_routes_theme_seam": _routes_theme_seam,
     "_routes_throttles": _routes_throttles,
     "_routes_urls": _routes_urls,
     "_routes_view_index": _routes_view_index,
@@ -176,18 +173,6 @@ def _rule19_public_read_corpus() -> Corpus:
     )
 
 
-_SEAM = (
-    "{% load static quickscale_seam %}\n"
-    "{% seam_module_flags %}\n"
-    "{% seam_module_paths %}\n"
-    "{% seam_module_api_paths %}\n"
-)
-
-
-def _rule31_corpus() -> Corpus:
-    return _seam_corpus(_SEAM + "'/demo/'\nINSTALLED_APPS\n")
-
-
 def _rule32_corpus() -> Corpus:
     module = _golden_module()
     return _corpus(
@@ -222,7 +207,6 @@ CASE_BUILDERS = {
     "rule9": _rule9_corpus,
     "rule19": _rule19_corpus,
     "rule19_public_read": _rule19_public_read_corpus,
-    "rule31": _rule31_corpus,
     "rule32": _rule32_corpus,
     "collision": _collision_corpus,
 }
@@ -234,7 +218,6 @@ EXACT_FINDINGS = (
     ("clean", "rule_8_templates", ()),
     ("clean", "rule_9_http_apis", ()),
     ("clean", "rule_19_authorization", ()),
-    ("clean", "rule_31_theme_seam", ()),
     ("clean", "rule_32_throttles", ()),
     ("clean", "_url_prefix_collision_violations", ()),
     (
@@ -299,16 +282,6 @@ EXACT_FINDINGS = (
         (
             "rule 19: demo: views.py: public-read mixin DemoPublicReadMixin neither "
             "inherits PublicSystemOrgReadMixin nor declares PublicReadPresentationMixin",
-        ),
-    ),
-    (
-        "rule31",
-        "rule_31_theme_seam",
-        (
-            "rule 31: generator/templates/themes/showcase_react/templates/index.html.j2 "
-            "writes demo's mount 'demo/' literally",
-            "rule 31: the theme's index.html.j2 names module 'demo' literally",
-            "rule 31: the theme's index.html.j2 carries an INSTALLED_APPS test",
         ),
     ),
     (

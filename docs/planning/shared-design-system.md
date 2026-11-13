@@ -929,6 +929,72 @@ Decisions not described elsewhere:
   needed: Alpine behavior, keyboard, axe, visual drift (step 14), and the JS-off and Back-button
   checks (step 5). Vitest stays only for islands. Moved scenarios find elements by role, label and
   text, never React test ids; today only `home.spec.ts.j2` already does.
+#### M4 parity tables (SA390)
+
+The tables record each deleted SPA screen test and the Django view test or Playwright check that
+covers the same behavior. They are the M4 exit evidence and are deleted when M4 closes.
+
+**Dashboard.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/App.test.tsx` (dashboard heading) | `quickscale_core/tests/test_react_theme_integration.py::TestStarterThemeGeneration::test_theme_emits_server_rendered_pages`; generated `tests/test_example.py::TestProjectSurface::test_home_page_renders` |
+
+**Profile.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/AppRoutes.test.tsx` (profile route) | `TestStarterThemeGeneration::test_react_theme_django_templates_configured`; generated `test_profile_page_renders` |
+| `src/test/ProfilePage` auth-link assertions | `TestStarterThemeAuthUrls` (all three cases) |
+
+**Settings.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/settingsPage.test.tsx` | `TestStarterThemeGeneration::test_theme_emits_server_rendered_pages`; generated `TestProjectSurface::test_settings_page_renders` |
+
+**Organizations (list, create, dashboard, members, settings).**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/orgListPage.test.tsx`, `orgComponents.test.tsx`, `AppRoutes.test.tsx` (org routes) | `quickscale_modules/orgs/tests/test_views.py` (list, create, dashboard, members, settings) and `test_middleware.py` (org access); the module pages render on the kit |
+
+**Blog.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/App.test.tsx` (blog launcher route) | `quickscale_modules/blog/tests/` view tests; generated Playwright `public-pages.spec.ts` JS-off `/blog/` check |
+
+**Listings.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/App.test.tsx` (listings launcher route) | `quickscale_modules/listings/tests/` view tests; generated Playwright `/listings/` and filtered-page checks |
+
+**CRM.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/App.test.tsx` (CRM launcher route) | `quickscale_modules/crm/tests/` dashboard/API tests; `/crm/dashboard/` is the module page |
+
+**Forms.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/FormRenderer.test.tsx`, `formFields.test.tsx` | `quickscale_modules/forms/tests/test_views.py` server-page cases (render, 422, accepted submission) and `test_services.py` validation |
+
+**Social public pages.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/PublicSocialPages.test.tsx`, `socialLinkTreeStates.test.tsx` | `quickscale_modules/social/tests/` page tests; `TestStarterThemeModuleSurfaces::test_react_theme_renders_public_social_pages_server_side` and the two render cases |
+
+**Root dispatch and seam.**
+
+| Deleted test | Replacement |
+|---|---|
+| `src/test/RootDispatch.test.tsx`, `validateQuickScaleSeam.test.ts`, `useModules.test.tsx`, `analytics.test.ts`, `themeStore.test.ts` | `quickscale_core/tests/test_runtime_seam.py` (server module list); `TestStarterThemeGeneration::test_react_theme_analytics_support_stays_dormant_and_frontend_only` |
+
 - **Islands manifest (round 13, P12).** `islands:` is a list of `{tag, entry}`, for example
   `{tag: qs-billing-plan-picker, entry: islands/plan_picker.tsx}`. `quickscale check` enforces: a
   valid custom-element name starting with `qs-<module>-`; `entry` resolves to a file inside the

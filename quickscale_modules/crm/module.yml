@@ -20,7 +20,7 @@ config:
 
     api_enabled:
       type: boolean
-      default: true
+      default: false
       django_setting: QS_CRM_API_ENABLED
       description: "Enable REST API endpoints at /crm/api/"
       validation: {}
@@ -182,11 +182,3 @@ derivation:
           - - crm/
             - quickscale_modules_crm.urls
       description: "CRM URL includes"
-
-    - wiring_field: spa_routes
-      derivation_type: static
-      expression:
-        value:
-          - - ^crm/?$
-            - shell
-      description: "CRM React shell route; rendered after the module's own includes (rule 41)"

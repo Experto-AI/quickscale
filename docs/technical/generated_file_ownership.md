@@ -85,15 +85,12 @@ and asserts every emitted file is classified.
    The website-migration preflight validation specs
    (``COMMON_REQUIRED_SPECS`` and ``MODE_REQUIRED_SPECS`` in the
    ``quickscale_devtools.website_migration`` package) define files and directories that must exist
-   before a migration step can proceed. Some of these specs (notably
-   ``frontend/src/App.tsx``) independently appear in an executor-owned
-   replacement or merge disposition, but merely being required does not make
-   a path structurally managed. The
-   conformance test includes all ``MODE_REQUIRED_SPECS`` entries as
-   classification sources so that a file like ``frontend/src/App.tsx`` is
-   properly categorized as part of the fresh-first required recipient
-   surface. The operation-derived disposition model, not this preflight list,
-   decides whether overlap with ``INTENTIONALLY_UNMANAGED`` is a conflict.
+   before a migration step can proceed. Some specs independently appear in an
+   executor-owned replacement or merge disposition, but merely being required
+   does not make a path structurally managed. The conformance test includes
+   all ``MODE_REQUIRED_SPECS`` entries as classification sources. The
+   operation-derived disposition model, not this preflight list, decides
+   whether overlap with ``INTENTIONALLY_UNMANAGED`` is a conflict.
 
 8. **Fresh-first identity reconciliation covers the complete generated
    identity seam.** The recipient is a throwaway, newly generated scaffold,
@@ -165,30 +162,6 @@ from the template tree and fails on any unclassified path.
 and not ``INTENTIONALLY_UNMANAGED``: ``production.py`` is donor-owned (rule 1), the others are
 recipient-owned fresh-first requirements. All import their runtime contracts from
 ``quickscale_core.runtime.settings``.
-
-### Managed theme seam files
-
-``frontend/src/quickscaleSeam.d.ts`` is the theme's managed seam declaration:
-it carries the seam's module-key types, rendered from the shipped module set
-by ``quickscale apply``/``quickscale update`` under the managed-file hash
-guard.  ``frontend/src/quickscaleSeam.keys.ts`` is its generated runtime
-companion: the same tables as key arrays, which the theme's seam validator
-requires every seam entry against and the theme's tests build their fixtures
-from, so the module set has one generated home and a module that joins the set
-changes no user-owned theme file.  ``frontend/src/quickscaleSeam.hooks.ts`` is
-the managed module-hook file: it renders each active manifest's
-``frontend_resources`` declaration — the module's API resource subpaths (a
-``{parameter}`` segment becomes a typed builder) and payload types (interfaces
-and union aliases) — so a user-owned page imports a resource path, builder, or
-response type instead of restating it, and a module release that changes either
-changes only this file (SA320).  All three are classified as
-recipient-managed protected root files
-(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the recipient's
-copies and never writes donor content over them, and a project does not
-hand-edit the files because the next apply that regenerates the managed files
-overwrites them (a plain no-delta apply regenerates them whenever a managed,
-region, informational, or verified manual contract step is pending, or a
-present managed region's body drifted, with no confirmation flag).
 
 ### Managed Tailwind source list
 
@@ -322,7 +295,8 @@ from the donor.
 
 ### Category U3 — Django HTML templates
 ``templates/404.html``, ``templates/500.html``, ``templates/base.html``,
-``templates/index.html``, ``templates/admin/index.html``,
+``templates/dashboard.html``, ``templates/profile.html``,
+``templates/settings.html``, ``templates/admin/index.html``,
 ``templates/admin/app_index.html``,
 ``templates/social/link_tree.html``, ``templates/social/embeds.html``.
 Rationale: User-editable Django templates.  Unlike infrastructure files
@@ -357,8 +331,7 @@ reconciles only its generated project-name docstrings.
 ``frontend/pnpm-workspace.yaml``, ``frontend/pnpm-lock.yaml``,
 ``frontend/.prettierignore``, ``frontend/.prettierrc``,
 ``frontend/vitest.config.ts``, ``frontend/playwright.config.ts``,
-``frontend/components.json``,
-``frontend/index.html``.
+``frontend/components.json``.
 Rationale: Generated once, user-editable, and not migration targets — the
 workflow keeps the recipient's copies exactly as generated. The generated
 ``frontend/pnpm-lock.yaml`` pins the image build's frontend dependencies; the
@@ -368,108 +341,23 @@ is not in this category: it is part of the fresh-first identity seam and is
 classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead.
 
 ### Category U7 — Frontend user-owned source files
- ``frontend/src/main.tsx``, ``frontend/src/renderQuickScaleRoot.tsx``,
  ``frontend/src/index.css``,
  ``frontend/src/vite-env.d.ts``, ``frontend/src/posthog-js.d.ts``,
- ``frontend/src/alpine.ts``,
- ``frontend/src/lib/utils.ts``, ``frontend/src/lib/analytics.ts``,
- ``frontend/src/lib/csrf.ts``, ``frontend/src/lib/validateQuickScaleSeam.ts``,
- ``frontend/src/lib/quickScaleConfig.ts``,
-  ``frontend/src/test/setup.ts``,
-  ``frontend/src/test/seamFixtures.ts``,
-  ``frontend/src/test/App.test.tsx``,
-  ``frontend/src/test/AppRoutes.test.tsx``,
-  ``frontend/src/test/analytics.test.ts``,
-  ``frontend/src/test/csrf.test.tsx``,
-  ``frontend/src/test/FormRenderer.test.tsx``,
-  ``frontend/src/test/formFields.test.tsx``,
-  ``frontend/src/test/layoutComponents.test.tsx``,
-  ``frontend/src/test/orgComponents.test.tsx``,
-  ``frontend/src/test/orgListPage.test.tsx``,
-  ``frontend/src/test/RootDispatch.test.tsx``,
-  ``frontend/src/test/PublicSocialPages.test.tsx``,
-  ``frontend/src/test/settingsPage.test.tsx``,
-  ``frontend/src/test/socialLinkTreeStates.test.tsx``,
-  ``frontend/src/test/themeStore.test.ts``,
-  ``frontend/src/test/uiPrimitives.test.tsx``,
-  ``frontend/src/test/useApiErrors.test.ts``,
-  ``frontend/src/test/useModules.test.tsx``,
-  ``frontend/src/test/useOrgNavigation.test.tsx``,
-  ``frontend/src/test/useOrgs.test.tsx``,
-  ``frontend/src/test/validateQuickScaleSeam.test.ts``,
-  ``frontend/src/test/quickScaleConfig.test.ts``,
-  ``frontend/src/test/viteAssetRouting.test.ts``,
+ ``frontend/src/alpine.ts``, ``frontend/src/analytics.ts``,
  ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
  ``frontend/e2e/public-pages.spec.ts``, ``frontend/e2e/auth-flows.spec.ts``.
- Rationale: User-editable application source, styles, type declarations,
- utility helpers, and test files. They are not structural migration targets;
+ Rationale: User-editable stylesheet entry, type declarations, build-time
+ runtime modules and browser checks. They are not structural migration targets;
  generated identity text in ``frontend/e2e/home.spec.ts`` is reconciled on the
- fresh scaffold. ``frontend/src/hooks/useModules.ts`` is identity-reconciled on
- the fresh scaffold, and
- ``frontend/src/App.tsx`` is classified by the fresh-first
- required recipient spec (``MODE_REQUIRED_SPECS``) — it is a required
- preflight check for the fresh-first path and is copied from donor to
- recipient during the copy-custom-router-and-pages step (see rule 7).
- Existing page files stay with the user; donor-only pages may be adopted through
- the explicit copy-if-missing path. ``frontend/src/stores/`` is not in this
- category because fresh-first replaces donor utility directories structurally.
-
-### Category U8 — shadcn/ui components
-All ``frontend/src/components/ui/*.tsx`` files.
-Rationale: shadcn/ui components are copy-pasted user-owned code after
-generation.  They are not migration targets.
-
-### Fresh-first component directories — structurally replaced
-Generated files below ``frontend/src/components/`` are not intentionally
-unmanaged unless their first directory is ``ui/``. Fresh-first replaces each
-donor component directory except ``ui/`` as one structural operation. This
-includes generated ``forms/``, ``layout/``, ``orgs/``, and ``social/`` files;
-the operation-derived conformance classifier covers the directory walk so these
-paths cannot silently re-enter ``INTENTIONALLY_UNMANAGED``.
-
-### Category U9 — Non-module pages
-``frontend/src/pages/Dashboard.tsx``, ``frontend/src/pages/NotFound.tsx``,
-``frontend/src/pages/ProfilePage.tsx``, ``frontend/src/pages/SettingsPage.tsx``.
-Rationale: User-editable application pages, always emitted for the
-React theme.  Fresh-first copies donor-only pages via the hardcoded
-copy-custom-router-and-pages step, but individual pages are not
-migration-managed taxonomy entries.
-
-### Category U10 — Module-owned pages (non-module-surface)
-``frontend/src/pages/BlogPage.tsx``, ``frontend/src/pages/CrmPage.tsx``,
-``frontend/src/pages/ListingsPage.tsx``, ``frontend/src/pages/FormsPage.tsx``,
-``frontend/src/pages/SocialLinkTreePublicPage.tsx``,
-``frontend/src/pages/SocialEmbedsPublicPage.tsx``.
-Rationale: All six pages are emitted unconditionally as dormant entries and
-gated at runtime by the installed-module flags (SA105); the gating module
-decides whether their routes render, never whether the file exists.  After
-generation they are user-editable and are not structurally managed; donor-only
-copies may still be adopted through the explicit copy-if-missing walk, which
-never overwrites an existing user file.
-
-### Category U11 — Org pages (React theme)
-``frontend/src/pages/orgs/OrgLayout.tsx``,
-``frontend/src/pages/orgs/OrgDashboardPage.tsx``,
-``frontend/src/pages/orgs/OrgMembersPage.tsx``,
-``frontend/src/pages/orgs/OrgSettingsPage.tsx``,
-``frontend/src/pages/orgs/OrgCreatePage.tsx``,
-``frontend/src/pages/orgs/OrgListPage.tsx``.
-Rationale: Generated org-management pages that are user-editable after
-generation.  Not migration targets.
-
-### Category U12 — Non-infrastructure hooks
-``frontend/src/hooks/useOrgNavigation.ts``,
-``frontend/src/hooks/useOrgs.ts``,
-``frontend/src/hooks/useApi.ts``,
-``frontend/src/hooks/useFormSchema.ts``.
-Rationale: User-editable React hooks.  ``useModules.ts`` is
-identity-reconciled on the fresh scaffold; the rest, including
-``usePublicSocialSurface.ts``, are user-owned after generation.
+ fresh scaffold. The retired SPA source, seam files, page tests, components,
+ pages and hooks are gone; a legacy donor's copies are carried by the
+ copy-custom-router-and-pages step until the site migration replaces them with
+ Django templates.
 
 ### Category U13 — Project-owned design layer (never overwritten)
 ``frontend/design/`` — the directory entry covers every file the layer ships or
 later holds: ``tokens.css`` (the Tailwind 4 entry, the ``@theme inline``
-mapping, and the ``oklch()`` design-token stylesheet the React host imports),
+mapping, and the ``oklch()`` design-token stylesheet the stylesheet entry imports),
 ``fonts/`` (project-owned webfonts), and ``brand/`` (project-owned brand assets
 imported by components or the stylesheet).
 Rationale: One folder the project owns outright. No QuickScale upgrade or

@@ -72,15 +72,17 @@ class TestProjectSurface:
         assert response.status_code == 200
         assert response.content == b"OK"
 
-    def test_home_shell_renders(self, client):
-        """The root route serves the React shell template."""
+    def test_home_page_renders(self, client):
+        """The root route serves the Django-rendered dashboard."""
         response = client.get("/")
         assert response.status_code == 200
+        assert "dashboard.html" in [template.name for template in response.templates]
 
-    def test_declared_shell_route_renders(self, client):
-        """A declared shell route keeps serving the React shell template."""
+    def test_settings_page_renders(self, client):
+        """The settings route serves its Django template."""
         response = client.get("/settings/")
         assert response.status_code == 200
+        assert "settings.html" in [template.name for template in response.templates]
 
     @override_settings(DEBUG=False)
     def test_unknown_url_returns_404(self, client):
@@ -110,8 +112,8 @@ class TestProjectSurface:
         assert b"qs-card" in server_error.content
         assert b"Server Error" in server_error.content
 
-    def test_orgs_shell_view_renders_for_signed_in_user(self, user):
-        """The org shell view renders for a signed-in user."""
-        request = RequestFactory().get("/orgs")
-        request.user = user
-        assert views.orgs_react_shell_view(request).status_code == 200
+    def test_profile_page_renders(self, client):
+        """The profile route serves its Django template."""
+        response = client.get("/profile/")
+        assert response.status_code == 200
+        assert "profile.html" in [template.name for template in response.templates]

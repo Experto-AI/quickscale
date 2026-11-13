@@ -208,12 +208,9 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
 - ✅ Module code MUST read configurable values from settings (not hardcoded)
 - ✅ A present module directory MUST have a valid `module.yml` and its required adapter. A directory without a manifest is INCOMPLETE and fails hard, with no fallback and no all-immutable interpretation; a present module whose adapter is missing or unimportable fails hard at adapter import. Only an absent directory is a legitimate subset: non-strict inspection returns no module and strict inspection raises. Historical manifest-content exceptions do not permit a missing manifest file; `compute_delta`'s missing-map default is not an admission exception
 - ✅ Options that would require rewriting generated theme-owned frontend routes, navigation, or page registries are not valid mutable plan/apply config; use fixed built-in routes or treat the frontend change as fresh-generation/manual-adoption work
-- ✅ A module whose theme page calls its API declares the resource subpaths and payload types in
-  `frontend_resources`; a `{parameter}` path segment renders a typed builder, and a payload type may
-  use optional, array, declared-reference, nullable, or union forms. The generated managed
-  `frontend/src/quickscaleSeam.hooks.ts` renders them, and a user-owned page imports them instead
-  of restating a subpath or response shape. The closed-world emission check rejects either shape in
-  a user-owned file (Module Conventions rule 31)
+- ✅ A module page is a server-rendered Django template that calls the module's services; the
+  retired SPA's `frontend_resources` hook file is no longer emitted. A template passes the
+  service's display data straight into the page instead of fetching a JSON endpoint.
 - ✅ A module that ships a custom-element island declares it in `islands` as a `{tag, entry}`
   pair: the tag is a `qs-<module>-` custom-element name and the entry is a module-relative
   file. The loader refuses a malformed tag, a non-module-relative entry or a repeated tag;

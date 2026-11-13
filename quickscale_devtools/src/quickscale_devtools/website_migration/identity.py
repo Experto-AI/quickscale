@@ -199,15 +199,7 @@ _IDENTITY_LINE_RULES: dict[
             ("slug",),
         ),
     ),
-    "templates/index.html": (
-        (
-            re.compile(
-                r"<title>|<meta\s+name=[\"']description|projectName\s*:"
-                r"|seam_config_json[^%]*project_name\s*="
-            ),
-            ("slug",),
-        ),
-    ),
+    "templates/dashboard.html": ((re.compile(r"Welcome to\s|<title>"), ("slug",)),),
     "templates/social/link_tree.html": (
         (re.compile(r"\{%\s*block title|projectName\s*:"), ("slug",)),
     ),

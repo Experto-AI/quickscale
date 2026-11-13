@@ -477,14 +477,6 @@ def _with_mount(module: Module, mount: str) -> Module:
     return replace(module, manifest=manifest)
 
 
-def _seam_corpus(template: str, module: Module | None = None) -> Corpus:
-    """Build a corpus whose theme seam template is the given ``index.html.j2``."""
-    return replace(
-        _corpus(module if module is not None else _golden_module()),
-        core_files={checker.THEME_SEAM_TEMPLATE: template},
-    )
-
-
 def _webhook_module(services: str) -> Module:
     module = _golden_module()
     return _with_files(

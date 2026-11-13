@@ -724,24 +724,21 @@ class TestRuntimePinDriftDetection:
         assert any(">=3.12,<3.15" in m for m in poetry_msgs)
 
 
-def test_react_shell_exposes_server_csrf_token(
+def test_generated_views_render_the_theme_pages(
     jinja_env: Environment, test_context: dict[str, str]
 ) -> None:
-    """The generated authenticated shell carries Django's masked CSRF token."""
+    """The generated views render the Django theme pages, not an SPA shell."""
     views = _render_template(
         jinja_env,
         "project_name/views.py.j2",
         test_context,
     )
-    index = _render_template(
-        jinja_env,
-        "themes/showcase_react/templates/index.html.j2",
-        test_context,
-    )
 
-    assert "from django.middleware.csrf import get_token" in views
-    assert '{"csrf_token": get_token(request)}' in views
-    assert 'name="csrf-token" content="{{ csrf_token }}"' in index
+    assert 'template_name="dashboard.html"' in views
+    assert 'template_name="profile.html"' in views
+    assert 'template_name="settings.html"' in views
+    assert "react_shell_view" not in views
+    assert "get_token" not in views
 
 
 def test_django_duplicate_csrf_cookie_uses_last_value() -> None:
@@ -4606,54 +4603,6 @@ class TestEditorconfigContent:
         output = template.render(test_context)
         assert "[*.{py,pyi}]" in output or "[*.py]" in output
         assert "indent_size = 4" in output
-
-
-class TestSelectedModulesTemplateSafety:
-    """After SA105, App.test.tsx and PublicSocialPages.test.tsx are
-    static files (no longer Jinja templates). Verify their static content.
-    main.tsx source-shape assertions moved to test_themes.py (SA105)."""
-
-    def _get_template_dir(self) -> Path:
-        import quickscale_core
-
-        return Path(quickscale_core.__file__).parent / "generator" / "templates"
-
-    def test_app_test_tsx_builds_the_full_seam_from_the_key_manifest(self) -> None:
-        """After SA276, App.test.tsx derives its seam fixtures from the generated key manifest."""
-        template_dir = self._get_template_dir()
-        app_test_path = (
-            template_dir / "themes" / "showcase_react" / "src" / "test" / "App.test.tsx"
-        )
-        assert app_test_path.exists(), "Static App.test.tsx not found"
-        content = app_test_path.read_text()
-        assert "from '@/test/seamFixtures'" in content
-        assert "moduleFlags(" in content
-        assert "modulePaths(" in content
-        assert "moduleApiPaths(" in content
-        assert "renders dashboard heading" in content
-        assert "renders the org list shell in saas mode" in content
-
-    def test_public_social_pages_test_always_present(self) -> None:
-        """After SA105, PublicSocialPages.test.tsx is always present and has social content."""
-        template_dir = self._get_template_dir()
-        test_path = (
-            template_dir
-            / "themes"
-            / "showcase_react"
-            / "src"
-            / "test"
-            / "PublicSocialPages.test.tsx"
-        )
-        assert test_path.exists(), "Static PublicSocialPages.test.tsx not found"
-        content = test_path.read_text()
-        assert "import { SocialEmbedsPublicPage }" in content
-        assert "import { SocialLinkTreePublicPage }" in content
-        assert "describe('public social pages'" in content
-        # SA276: the seam fixtures derive from the generated key manifest.
-        assert "from '@/test/seamFixtures'" in content
-        assert "moduleFlags({ social: true })" in content
-        assert "modulePaths(" in content
-        assert "moduleApiPaths(" in content
 
 
 class TestLauncherOneShotCommandContract:

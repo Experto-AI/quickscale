@@ -4,12 +4,6 @@ from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PAT
 from quickscale_core.generator.kit_styles import KIT_STYLES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
 from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
-from quickscale_core.runtime.seam import (
-    SEAM_DECLARATION_RELATIVE_PATH,
-    SEAM_HOOKS_RELATIVE_PATH,
-    SEAM_KEY_MANIFEST_RELATIVE_PATH,
-)
-
 from .model import WebsiteMigrationMode, RequiredPathSpec, VerificationCommandSpec
 import re
 
@@ -80,11 +74,13 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     "frontend/e2e/home.spec.ts",
     "frontend/e2e/public-pages.ts",
     "frontend/e2e/public-pages.spec.ts",
-    "frontend/src/hooks/useModules.ts",
+    "frontend/src/analytics.ts",
     "templates/404.html",
     "templates/500.html",
     "templates/base.html",
-    "templates/index.html",
+    "templates/dashboard.html",
+    "templates/profile.html",
+    "templates/settings.html",
     "templates/social/link_tree.html",
     "templates/social/embeds.html",
 )
@@ -194,9 +190,6 @@ FRESH_FIRST_PROTECTED_PACKAGE_FILES = (
 # belongs over them.
 FRESH_FIRST_PROTECTED_ROOT_FILES = (
     "railway.json",
-    SEAM_DECLARATION_RELATIVE_PATH,
-    SEAM_KEY_MANIFEST_RELATIVE_PATH,
-    SEAM_HOOKS_RELATIVE_PATH,
     TAILWIND_SOURCES_RELATIVE_PATH,
     KIT_STYLES_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
@@ -305,7 +298,9 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "templates/404.html",
     "templates/500.html",
     "templates/base.html",
-    "templates/index.html",
+    "templates/dashboard.html",
+    "templates/profile.html",
+    "templates/settings.html",
     "templates/admin/index.html",
     "templates/admin/app_index.html",
     "templates/social/link_tree.html",
@@ -330,7 +325,6 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/vitest.config.ts",
     "frontend/playwright.config.ts",
     "frontend/components.json",
-    "frontend/index.html",
     "frontend/public/favicon.svg",
     # ---- Project-owned design layer (never overwritten) ----
     # One folder holding the Tailwind 4 entry and token stylesheet, fonts,
@@ -339,96 +333,18 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     # into them once, and the project edits them freely afterwards.
     "frontend/design/",
     # ---- Frontend user-owned source files ----
-    # Files under frontend/src/ are user-editable application code.
-    # Specific files may be migration targets (App.tsx is replaced in
-    # fresh-first; useModules.ts follows the reconciled scaffold identity);
-    # those are in the managed tuples.  Everything else stays with the user.
-    "frontend/src/main.tsx",
-    "frontend/src/renderQuickScaleRoot.tsx",
+    # Files under frontend/src/ are user-editable application code.  The
+    # retired SPA sources are gone; the build-time stylesheet, Alpine entry
+    # and dormant analytics module remain user-owned.
     "frontend/src/index.css",
     "frontend/src/vite-env.d.ts",
     "frontend/src/posthog-js.d.ts",
-    "frontend/src/lib/utils.ts",
-    "frontend/src/lib/analytics.ts",
-    "frontend/src/lib/csrf.ts",
-    "frontend/src/lib/validateQuickScaleSeam.ts",
-    "frontend/src/lib/quickScaleConfig.ts",
-    # Generated frontend tests share category U7's user-owned disposition
-    # (generated_file_ownership.md). Fresh-first does not replace or merge
-    # them; enumerate each path so new test artifacts still require review.
-    "frontend/src/test/setup.ts",
-    "frontend/src/test/seamFixtures.ts",
-    "frontend/src/test/App.test.tsx",
-    "frontend/src/test/AppRoutes.test.tsx",
-    "frontend/src/test/analytics.test.ts",
-    "frontend/src/test/csrf.test.tsx",
-    "frontend/src/test/validateQuickScaleSeam.test.ts",
-    "frontend/src/test/quickScaleConfig.test.ts",
-    "frontend/src/test/viteAssetRouting.test.ts",
-    "frontend/src/test/RootDispatch.test.tsx",
-    "frontend/src/test/PublicSocialPages.test.tsx",
-    "frontend/src/test/useApiErrors.test.ts",
-    "frontend/src/test/FormRenderer.test.tsx",
-    "frontend/src/test/formFields.test.tsx",
-    "frontend/src/test/layoutComponents.test.tsx",
-    "frontend/src/test/orgComponents.test.tsx",
-    "frontend/src/test/orgListPage.test.tsx",
-    "frontend/src/test/settingsPage.test.tsx",
-    "frontend/src/test/socialLinkTreeStates.test.tsx",
-    "frontend/src/test/themeStore.test.ts",
-    "frontend/src/test/uiPrimitives.test.tsx",
-    "frontend/src/test/useModules.test.tsx",
-    "frontend/src/test/useOrgNavigation.test.tsx",
-    "frontend/src/test/useOrgs.test.tsx",
+    "frontend/src/alpine.ts",
+    "frontend/src/analytics.ts",
     "frontend/e2e/home.spec.ts",
     "frontend/e2e/public-pages.ts",
     "frontend/e2e/public-pages.spec.ts",
     "frontend/e2e/auth-flows.spec.ts",
-    # The shell's Alpine entry is user-owned frontend source like the theme
-    # entry files above; fresh-first keeps the recipient's copy.
-    "frontend/src/alpine.ts",
-    # ---- shadcn/ui components (user-owned after generation) ----
-    "frontend/src/components/ui/checkbox.tsx",
-    "frontend/src/components/ui/radio-group.tsx",
-    "frontend/src/components/ui/form.tsx",
-    "frontend/src/components/ui/card.tsx",
-    "frontend/src/components/ui/textarea.tsx",
-    "frontend/src/components/ui/input.tsx",
-    "frontend/src/components/ui/separator.tsx",
-    "frontend/src/components/ui/label.tsx",
-    "frontend/src/components/ui/button.tsx",
-    "frontend/src/components/ui/badge.tsx",
-    "frontend/src/components/ui/tooltip.tsx",
-    "frontend/src/components/ui/select.tsx",
-    # ---- Non-module pages ----
-    "frontend/src/pages/Dashboard.tsx",
-    "frontend/src/pages/NotFound.tsx",
-    "frontend/src/pages/ProfilePage.tsx",
-    "frontend/src/pages/SettingsPage.tsx",
-    # ---- Module-conditional pages (user-owned after generation) ----
-    # These pages are emitted only when the gating module is selected.
-    # After generation they are user-editable and are not structurally
-    # managed; donor-only copies may still be adopted through the explicit
-    # copy-if-missing walk, which never overwrites an existing user file.
-    "frontend/src/pages/BlogPage.tsx",
-    "frontend/src/pages/CrmPage.tsx",
-    "frontend/src/pages/ListingsPage.tsx",
-    "frontend/src/pages/FormsPage.tsx",
-    "frontend/src/pages/SocialLinkTreePublicPage.tsx",
-    "frontend/src/pages/SocialEmbedsPublicPage.tsx",
-    # ---- Org pages (always emitted for React theme) ----
-    "frontend/src/pages/orgs/OrgLayout.tsx",
-    "frontend/src/pages/orgs/OrgDashboardPage.tsx",
-    "frontend/src/pages/orgs/OrgMembersPage.tsx",
-    "frontend/src/pages/orgs/OrgSettingsPage.tsx",
-    "frontend/src/pages/orgs/OrgCreatePage.tsx",
-    "frontend/src/pages/orgs/OrgListPage.tsx",
-    # ---- Non-infrastructure hooks ----
-    "frontend/src/hooks/useOrgNavigation.ts",
-    "frontend/src/hooks/useOrgs.ts",
-    "frontend/src/hooks/useApi.ts",
-    "frontend/src/hooks/useFormSchema.ts",
-    "frontend/src/hooks/usePublicSocialSurface.ts",
 )
 
 
@@ -455,31 +371,13 @@ COMMON_REQUIRED_SPECS = {
 
 
 _FRESH_FIRST_MODE_REQUIRED_SPECS: dict[str, tuple[RequiredPathSpec, ...]] = {
-    "donor": (
-        RequiredPathSpec("frontend/src/App.tsx", "file", "custom router source"),
-        RequiredPathSpec("frontend/src/pages", "dir", "custom page directory"),
-        RequiredPathSpec(
-            "frontend/src/components", "dir", "custom component directory"
-        ),
-    ),
+    "donor": (),
     "recipient": (
         RequiredPathSpec("manage.py", "file", "Django manage.py entrypoint"),
         RequiredPathSpec("Dockerfile", "file", "fresh scaffold Dockerfile"),
         RequiredPathSpec("docker-compose.yml", "file", "fresh scaffold compose file"),
         RequiredPathSpec("start.sh", "file", "fresh scaffold runtime launcher"),
         RequiredPathSpec("railway.json", "file", "fresh scaffold Railway metadata"),
-        RequiredPathSpec(
-            "frontend/src/App.tsx", "file", "fresh scaffold router source"
-        ),
-        RequiredPathSpec("frontend/src/pages", "dir", "fresh scaffold page directory"),
-        RequiredPathSpec(
-            "frontend/src/components", "dir", "fresh scaffold component directory"
-        ),
-        RequiredPathSpec(
-            "frontend/src/hooks/useModules.ts",
-            "file",
-            "fresh scaffold managed modules hook",
-        ),
     ),
 }
 

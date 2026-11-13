@@ -27,11 +27,12 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 | `spam_protection_enabled` | boolean | `true` | `QS_FORMS_SPAM_PROTECTION_ENABLED` | Enable honeypot spam protection globally for forms that also keep their per-form flag enabled. |
 | `rate_limit` | string | `5/hour` | `QS_FORMS_RATE_LIMIT` | Throttle rate for form submissions, per IP. Format: `<count>/<period>`. |
 | `retention_days` | integer | `365` | `QS_FORMS_RETENTION_DAYS` | Default days assigned to newly created forms before anonymization (`0` = keep forever); existing forms keep their stored value. |
-| `api_enabled` | boolean | `true` | `QS_FORMS_API_ENABLED` | Enable REST API endpoints for organization submission management. |
+| `api_enabled` | boolean | `false` | `QS_FORMS_API_ENABLED` | Enable REST API endpoints for organization submission management. |
 
 A manual installation must set these settings explicitly; generated projects have them rendered
-by `quickscale apply`. The public schema and submit endpoints stay available regardless of
-`QS_FORMS_API_ENABLED`.
+by `quickscale apply`. The public schema and submit endpoints are opt-in with
+`QS_FORMS_API_ENABLED`; the server-rendered form page calls the same service directly and keeps
+working while the JSON adapters are off.
 
 ## Public surface
 
@@ -105,8 +106,9 @@ export) require the `viewer` role and writes (`PATCH`) require the `member` role
 | Organization member | None | Fail-closed: `TenantMiddleware` redirects to `/orgs/` before view execution (302). A non-superuser view-unit call without org context is refused by the permission (`403`). No data is leaked. |
 | Anonymous | N/A | Denied (`403 Forbidden`). |
 
-The `QS_FORMS_API_ENABLED` setting is checked on every admin request before any role-specific
-logic — a disabled API returns 404 for every caller.
+The `QS_FORMS_API_ENABLED` setting is checked on every admin and public JSON request before any
+role-specific logic — a disabled API returns 404 for every caller, while the server-rendered
+form page keeps working.
 
 ## URLs
 
@@ -115,10 +117,10 @@ module's paths are:
 
 | URL name | Path | View |
 |----------|------|------|
-| `quickscale_forms:form_list` | `forms/` | Public form index (React mount point) |
-| `quickscale_forms:form_page` | `forms/<slug>/` | Public form page (React mount point) |
-| `quickscale_forms:form_schema` | `forms/api/<slug>/` | Public form schema |
-| `quickscale_forms:form_submit` | `forms/api/<slug>/submit/` | Public submission endpoint |
+| `quickscale_forms:form_list` | `forms/` | No page: the slugless route returns 404 |
+| `quickscale_forms:form_page` | `forms/<slug>/` | Public server-rendered form page |
+| `quickscale_forms:form_schema` | `forms/api/<slug>/` | Public form schema (opt-in API) |
+| `quickscale_forms:form_submit` | `forms/api/<slug>/submit/` | Public submission endpoint (opt-in API) |
 | `quickscale_forms:admin_form_list` | `forms/api/admin/forms/` | Viewer-role form list |
 | `quickscale_forms:admin_submission_list` | `forms/api/admin/forms/<pk>/submissions/` | Viewer-role submission list |
 | `quickscale_forms:admin_submission_detail` | `forms/api/admin/forms/<pk>/submissions/<sub_pk>/` | Viewer-role GET / member-role PATCH submission detail |
@@ -183,21 +185,23 @@ managed wiring `quickscale apply` writes (`<package>/settings/modules.py`,
 ### What the project owns
 
 The actual forms, fields, preset choices, and submission data operators create; `quickscale.yml`
-values for the options above; project template overrides; the React entry point and components
-that consume the schema and submit APIs; and all project-owned apps.
+values for the options above; project template overrides; the project's own client code that
+consumes the optional schema/submit APIs; and all project-owned apps.
 
 ### Update-safe customizations
 
-Change option values, override templates, and mount project React components into the documented
-`#form-root` markers with the `data-*` attributes. QuickScale never rewrites user-owned frontend
-or template files.
+Change option values and override `templates/quickscale_forms/form_page.html` (or the module's
+other templates). The page is server-rendered from the module service, so a project changes the
+presentation with normal template overriding; QuickScale never rewrites user-owned template
+files.
 
 ### Structured extension points
 
-The public schema and submit APIs, the submission-management API contract, and the
-`quickscale_forms.submission` notification template are the documented surfaces. The form model
-is data-driven, so adding or changing a form is configuration in the admin, not code. Forms
-emits `quickscale_forms_submitted` through analytics' generic `capture_event` service.
+The server-rendered `FormPageView` (which calls the module service), the optional public
+schema/submit APIs (enabled with `api_enabled: true`), the submission-management API contract,
+and the `quickscale_forms.submission` notification template are the documented surfaces. The form
+model is data-driven, so adding or changing a form is configuration in the admin, not code.
+Forms emits `quickscale_forms_submitted` through analytics' generic `capture_event` service.
 
 ### Upgrade expectations
 
@@ -206,8 +210,8 @@ updates. Preset rows created by migrations keep their historical values; new row
 runtime settings. Never edit `modules/forms/`: `quickscale update` refuses a local edit unless
 `--allow-local-changes`, and managed wiring is regenerated.
 
-The module provides a React mount point template: the Django template renders
-`<div id="form-root" data-form-slug="contact"></div>`, and your React entry point mounts the
-`FormRenderer` component into it, reading the slug from the `data-*` attributes. The generated
-project ships `FormRenderer` and `FormFieldRenderer` in `src/components/forms/` and the
-`useFormSchema` hook in `src/hooks/`.
+The module provides a server-rendered form page: `FormPageView` resolves the published form,
+renders its fields on the QuickScale UI kit, validates a POST through the same service the JSON
+adapter uses, and shows the form's success message (or re-renders with HTTP 422). A project
+customises it by overriding `templates/quickscale_forms/form_page.html`; an external client uses
+the optional schema/submit APIs after enabling `api_enabled`.

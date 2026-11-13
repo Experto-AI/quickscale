@@ -14,7 +14,9 @@ the intent that started it, and organization selection follows the recorded one-
 policy — and moves every QuickScale-defined environment variable to the `QS_` namespace. The first
 design-system steps ship the UI kit's component classes, template partials and widgets, a Django
 form renderer with vendored icons, SEO head helpers and module sitemaps, and the htmx response
-rulebook.
+rulebook. The starter theme retires the React single-page application: every page is a Django
+template on the kit, the client seam and its page tests are gone, and analytics is a static
+build-time module.
 
 Existing projects adopt the current frontend dependency files together; the zod upgrade is a
 major-version change that touches the generated form schema. Managed files and marker-paired
@@ -39,6 +41,11 @@ environment variable from the per-environment list in the Railway guide.
   `templates/base.html` renders its header, main region, flash messages and footer through the
   `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
   sets `FORM_RENDERER` so `{{ form }}` and allauth forms render on the kit field templates.
+- **The starter theme retires the SPA.** A fresh `showcase_react` project renders its dashboard,
+  profile, settings and module pages as Django templates on the `qs_ui` kit; the React shell, the
+  client seam (`quickscaleSeam.*`) and the SPA page tests are gone, analytics loads as a static
+  build-time module from `base.html`, and existing projects adopt the change through the
+  `sa390-spa-retirement` contract step.
 - **Modules declare the kit contract and the stylesheet is checked.** Every module manifest
   declares `ui_contract: v1`, generation refuses a missing or unsupported contract, and
   `quickscale check` fails while the managed `frontend/src/quickscaleUi.css` stamp differs from

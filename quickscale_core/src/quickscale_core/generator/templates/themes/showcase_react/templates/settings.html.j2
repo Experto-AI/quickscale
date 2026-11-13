@@ -1,0 +1,89 @@
+{%raw%}{% extends "base.html" %}
+{% load qs_ui %}
+
+{% block title %}Settings{% endblock %}
+
+{% block content %}
+<div class="mx-auto w-full max-w-5xl space-y-6">
+    <section class="space-y-3">
+        <h1 class="text-4xl font-bold tracking-tight">Settings</h1>
+        <p class="text-muted-foreground">
+            Project configuration and system status.
+        </p>
+    </section>
+
+    <div class="grid gap-4 md:grid-cols-2">
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>System status</h2>{% endqs_card_title %}
+                {% qs_card_description %}Backend health and connectivity.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <div class="flex items-center gap-2">
+                    <span class="text-sm">Backend:</span>
+                    {% qs_badge variant="secondary" %}Online{% endqs_badge %}
+                </div>
+            {% endqs_card_content %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Installed modules</h2>{% endqs_card_title %}
+                {% qs_card_description %}Active QuickScale modules.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <div class="flex flex-wrap gap-2">
+                    {% for module in enabled_modules %}
+                        {% qs_badge variant="secondary" %}{{ module }}{% endqs_badge %}
+                    {% empty %}
+                        <span class="text-sm text-muted-foreground">No modules installed</span>
+                    {% endfor %}
+                </div>
+            {% endqs_card_content %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Django admin</h2>{% endqs_card_title %}
+                {% qs_card_description %}Full administrative interface.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href="/admin/" %}Open admin{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Storage &amp; CDN</h2>{% endqs_card_title %}
+                {% qs_card_description %}Configure media infrastructure outside Django admin.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <p class="text-sm text-muted-foreground">
+                    Use <code>quickscale.yml</code> for <code>modules.storage.backend</code> and
+                    <code>modules.storage.public_base_url</code>, then set the matching S3 or R2
+                    environment variables in the deployment environment.
+                </p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                    {% qs_badge variant="outline" %}quickscale.yml{% endqs_badge %}
+                    {% qs_badge variant="outline" %}AWS_* / R2 env vars{% endqs_badge %}
+                    {% qs_badge variant="outline" %}No admin config surface{% endqs_badge %}
+                </div>
+            {% endqs_card_content %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Theme</h2>{% endqs_card_title %}
+                {% qs_card_description %}QuickScale UI kit: Django templates, htmx, Alpine and islands.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <div class="flex flex-wrap gap-2">
+                    {% qs_badge variant="outline" %}Django templates{% endqs_badge %}
+                    {% qs_badge variant="outline" %}Tailwind CSS{% endqs_badge %}
+                    {% qs_badge variant="outline" %}QuickScale UI kit{% endqs_badge %}
+                </div>
+            {% endqs_card_content %}
+        {% endqs_card %}
+    </div>
+</div>
+{% endblock %}{%endraw%}

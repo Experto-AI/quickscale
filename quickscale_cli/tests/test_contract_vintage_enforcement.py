@@ -2549,8 +2549,8 @@ def test_apply_adopts_managed_steps_without_a_confirmation_flag(
     StateManager(project).save(state)
 
     # Make both mechanical classes observably stale before apply.
-    managed_file = project / "frontend" / "src" / "quickscaleSeam.keys.ts"
-    managed_file.write_text("// stale managed content\n")
+    managed_file = project / "frontend" / "src" / "quickscaleSources.css"
+    managed_file.write_text("/* stale managed content */\n")
     makefile = project / "Makefile"
     makefile.write_text(
         makefile.read_text().replace(
@@ -2588,7 +2588,7 @@ def test_apply_adopts_managed_steps_without_a_confirmation_flag(
 
     assert result.exit_code == 0, result.output
     assert execute.call_count == 0
-    assert managed_file.read_text() != "// stale managed content\n"
+    assert managed_file.read_text() != "/* stale managed content */\n"
     assert "STALE := 1" not in makefile.read_text()
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None

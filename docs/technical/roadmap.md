@@ -86,9 +86,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA390 | M4: retire the SPA (step 11) | 1 | — | Optional |
 | SA391 | M4: island convention (step 12) | 2 | — | Optional |
-| SA392 | M4: dark mode (step 13) | 1 | SA390 | Optional |
+| SA392 | M4: dark mode (step 13) | 1 | — | Optional |
 | SA393 | M4: drift guard (step 14) | 1 | SA391, SA392 | Optional |
 | SA394 | M5: full quality check | 1 | SA393 | Optional |
 | SA398 | M5: human-launched arch/tech/coherence audits | 1 | SA394 | Optional |
@@ -104,12 +103,12 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 `v90`.
 
 ```text
-         M2 closed                             M4
-Track 1: ✓SA379 (c) ─► ✓SA385 ─► SA390 ─► SA392 (b) ─► SA393 (c)
-Track 2: ✓SA391 (a) ─► ✓SA392 (a) ───────┴─► SA391 (b) ────────────┤
-Track 3: ✓SA393 (b) ─► ✓SA382 (c2) ───────┘
+         M2 closed                                        M4
+Track 1: ✓SA379 (c) ─► ✓SA385 ─► ✓SA390 ─► SA392 (b) ─► SA393 (c)
+Track 2: ✓SA391 (a) ─► ✓SA392 (a) ─────────────────────► SA391 (b) ─┤
+Track 3: ✓SA393 (b) ─► ✓SA382 (c2) ────────────────────────────────┘
 M5 (after SA393 (c)), Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Next ready work: SA390 (Track 1), SA391 (b) (Track 2).
+Next ready work: SA392 (b) (Track 1), SA391 (b) (Track 2).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -122,7 +121,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA390 → SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA393 (c) ← SA391 | — | SA379 (c) and SA382 (c2) landed, so theme `e2e/public-pages*`, the generated widget runtime and generated settings are free |
+| 1 | SA392 (b) → SA393 (c) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA393 (c) ← SA391 | — | SA379 (c), SA382 (c2) and SA390 landed, so theme `e2e/public-pages*`, the generated widget runtime and generated settings are free |
 | 2 | ✓SA391 (a) → ✓SA392 (a) → SA391 (b) | — | SA392 (b), SA393 (c) | SA391 (a) and SA392 (a) landed, writing the manifest schema/loader, check command and `quickscale_ui` tag plus the kit dark-mode toggle; they shared `quickscale_ui` templatetags and tests, so ran serial; (b) generator Vite entries, disjoint from SA390 |
 | 3 | ✓SA393 (b) → ✓SA382 (c2) | — | — | SA393 (b) and SA382 (c2) landed; the Track 3 queue is complete |
 
@@ -130,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA390 | yes | yes | — | after review, serialized queue | — |
+| 1 | SA392 (b) | yes | yes | — | after review, serialized queue | — |
 | 2 | SA391 (b) | yes | — | — | after review, serialized queue | — |
 | 3 | — | no | — | — | — | queue complete; idle |
 
@@ -138,12 +137,12 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA390–SA393 | design system steps 11–14 | 2-full | 1: SA390, SA392 (b), SA393 (c); 2: SA391 (b) | SA392 (b) ← SA390; SA393 (c) ← SA391, SA392 | M4 |
+| SA392–SA393 | design system steps 11–14 | 2-full | 1: SA392 (b), SA393 (c); 2: SA391 (b) | SA393 (c) ← SA391, SA392 | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-M2 closed at SA385; SA379 (c), SA391 (a), SA392 (a), SA393 (b) and SA382 (c2) have landed. M4 is
-next and M5 is serial. Slice edges are satisfied: SA385 landed, so SA390 and SA391 (b) may start.
-These are the complete task dependencies.
+M2 closed at SA385; SA379 (c), SA390, SA391 (a), SA392 (a), SA393 (b) and SA382 (c2) have
+landed. M4 continues and M5 is serial. Slice edges are satisfied: SA390 landed, so SA392 (b) may
+start; SA391 (b) is independent. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -224,16 +223,8 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 
 SA385 split SA390, SA392 (b), SA391 (b) and SA393 (c) into Tier 1/2 slices.
 
-- [ ] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
-  **Scope:** step 11. Rewrite the SPA screens (dashboard, orgs, profile, settings, `src/pages/` module
-  pages) as Django templates on the kit partials; replace the seam (`App.tsx`,
-  `renderQuickScaleRoot.tsx`, `quickscaleSeam.*`) with `base.html` blocks, overriding and the
-  project-owned nav; move analytics out of `src/lib/analytics.ts`; remove the React Router shell and
-  catch-all; keep SPA-used endpoints as thin adapters, off by default. **Files:**
-  `themes/showcase_react/src/App.tsx`, `src/renderQuickScaleRoot.tsx`, `src/quickscaleSeam.*`,
-  `src/pages/`, `src/lib/analytics.ts`, `templates/base.html.j2`, `templates/index.html.j2`, theme
-  `e2e/`. **Acceptance:** each deleted screen's parity-table row names its Django view or Playwright
-  replacement; `make ci-e2e` green. **Dependencies:** none.
+- [x] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
+
 - [ ] **SA391 — Ship the island convention. Tier 2-full; Track 2.**
   **Scope:** step 12. (a) ✓ manifest and kit only: the manifest `islands:` field (tag name + entry
   file under `modules/<name>/`) in the schema and loader, its `quickscale check` validation, and

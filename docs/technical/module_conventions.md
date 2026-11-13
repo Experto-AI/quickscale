@@ -38,8 +38,8 @@ dependencies, and defines its read-only admin surface. A conformance test enforc
   Booleans that describe behavior rather than switch a feature keep a descriptive name
   (`QS_ANALYTICS_EXCLUDE_DEBUG`).
 - ✅ Every module has `QS_<MODULE>_ENABLED`. Off keeps the module's apps, middleware,
-  settings, admin, and template tags installed; the adapter drops only its public `url_includes`
-  and `spa_routes`, and a webhook endpoint stays mounted and answers 404 (rule 26). The module's
+  settings, admin, and template tags installed; the adapter drops only its public `url_includes`,
+  and a webhook endpoint stays mounted and answers 404 (rule 26). The module's
   `.env.example` block is kept while off. A scheduled command refuses only a run marked
   `--trigger scheduled`, and no command defaults to the scheduled trigger. `apply` refuses to
   switch a module off while an installed module lists it in `required_modules`.
@@ -647,49 +647,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `INSTALLED_APPS` and `MIDDLEWARE` in sorted module-name order (`_sort_module_items`), because
   that order is fixed by the module set and no module selects it; the composition offers no
   `before`/`after` override.
-- ✅ Core generator templates carry no module's setting (the theme is rule 31's surface): a template that reads `QS_<MODULE>_*` or the retired `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
-**31. The theme seam.**
-- ✅ The seam's producer is the versioned runtime library: the theme's `index.html.j2` renders
-  `window.__QUICKSCALE__.modules`, `modulePaths`, `moduleDocumentPaths` (the module-owned
-  server-rendered documents the launcher pages link to), and `moduleApiPaths` (rule 41) through
-  `quickscale_core.runtime`'s `quickscale_seam` tag, resolved at request time from the discovered
-  module set (rule 37) and live settings, so `modules` carries a key for every shipped module, as
-  the generated key manifest requires (`frontend/src/quickscaleSeam.keys.ts`, SA276). A key is
-  `true` only when the module is installed and its manifest-declared enabled setting is on (rule 1).
-  A `modulePaths` entry resolves from the module's URL names when installed, never as a literal
-  (rule 7), and no per-module line or `INSTALLED_APPS` test lives in `index.html.j2`; the
-  server-rendered social pages keep their installed-and-enabled guard but produce no seam. The
-  seam is unchanged
-  (§[Frontend Theme Source De-Specialization](decisions.md#frontend-theme-despecialization-dormant-files)).
-- ✅ The theme's requests go through one client (`apiRequest`), which owns transport, CSRF, and
-  the one QuickScale error shape — nothing else is parsed: the retired pre-convention
-  `{"error": "<message>"}` and `{"errors": {...}}` bodies are treated as unshaped. ✅ The theme's
-  module paths come from the seam: the SPA's page routes and navigation read `modulePaths`, and
-  the launcher pages' links to a module's server-rendered documents read `moduleDocumentPaths`
-  (each entry resolved from the document's named route, the blog feed falling back to the
-  module's index while its rss setting is off) — never a module mount path written as a literal.
-- ✅ The theme's module-set type and validator key list are generated: the managed
-  `frontend/src/quickscaleSeam.d.ts` renders the `QuickScaleModules`/`QuickScaleModulePaths`/
-  `QuickScaleModuleApiPaths`/`QuickScaleModuleDocumentPaths` interfaces and the managed
-  `frontend/src/quickscaleSeam.keys.ts`
-  renders the validator's required key manifest, both from the shipped set (SA276), so a module
-  that joins the set changes no user-owned theme file. A module's API resource subpaths and
-  payload types are generated too: the module declares them in its manifest's
-  `frontend_resources` section (a resource name to a module-relative API subpath, a `{parameter}`
-  segment rendering a typed builder; a payload type name to its field/type pairs — optional `?`
-  fields, arrays, references and `| null` accepted — or to a union expression), with the managed
-  `frontend/src/quickscaleSeam.hooks.ts` rendering it (SA320). A user-owned page imports the
-  generated declaration, not restating it, so a module release changes no user-owned file; the
-  closed-world check rejects a named declared subpath, builder path, or payload type.
-  The theme's SPA pages and presentation tables still name the modules that have React surfaces,
-  as [frontend.md](frontend.md) § Module frontend surfaces records; a module with a React surface
-  adds itself there.
-- ✅ The generated `templates/index.html` is user-owned (U3), so the change reaches new projects and
-  the release notes carry the step for existing ones.
-- ❌ Hand-written per-module lines or `INSTALLED_APPS` tests in `index.html.j2`, mount paths
-  written as literals, a raw `fetch(` in the theme's hooks (`src/hooks`), or parsing a retired
-  error shape the one client no longer answers.
-
+- ✅ Core generator templates carry no module's setting: a template that reads `QS_<MODULE>_*` or the retired `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
 **32. Throttles.**
 - ✅ A DRF throttle scope is `quickscale_<module>_<purpose>` (rule 2); its rate is the module's
   `_RATE_LIMIT` option (rule 1), declared in the manifest's `throttle_scopes` projection
@@ -767,7 +725,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
 
 **37. Module lists.**
 - ✅ Code outside `quickscale_modules/` that needs the set of modules (the CLI,
-  scripts and CI gates, generator templates including the seam producer of rule 31) computes it
+  scripts and CI gates, generator templates) computes it
   from discovery
   (`quickscale_modules/*/module.yml`) plus what each module states about itself: a tenant model is
   a `TenantModel` subclass (rule 13), a description is `module.yml`'s. A list that must exclude a
@@ -796,12 +754,10 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
 - ✅ `module-extension.md`'s authoring checklist states each core edit a new module needs.
 - ❌ A per-module constant, default, equality, membership, or `.get()`/subscript branch on a
   module name in core or the CLI outside the listed exceptions.
-- ❌ A single-name module branch or module-prefixed constant in a generator template; the module declares it in `project_blocks`, its own template, or a managed region, except rule 31's theme surface and the generated isolation test gate.
+- ❌ A single-name module branch or module-prefixed constant in a generator template; the module declares it in `project_blocks`, its own template, or a managed region, except the generated isolation test gate.
 - ❌ A literal list of module names outside a module. Allowed: rule 5's layer table, rule 40's
-  test-owned mapping, the theme's module surfaces (rule 31), its server-side seam producers
-  (`runtime/seam._SEAM_MODULE_PATHS` and `runtime/seam._SEAM_MODULE_API_PATHS`, and the runtime
-  URLconf's host route and template-URL tables,
-  `runtime/urls.py`) included, core's declared release inventory above, and the
+  test-owned mapping, the runtime URLconf's template-URL table
+  (`runtime/urls.py`) included, core's declared release inventory above, and the
   `.env.example` managed-block catalog (`apply/steps/env_sync.ENV_EXAMPLE_MODULE_SPECS`), whose
   per-module prose and block order are presentation data pinned by the env-example conformance
   suite.
@@ -856,12 +812,10 @@ objects, `OrganizationMembership` queries outside orgs that filter by a string `
 each foundation's published extension bases, and every listed exception live in one test-owned mapping that mirrors this section.
 
 **41. Module UI paths.**
-- ✅ A path that serves a module's UI, React shell routes included, is declared by that module's
-  manifest (`spa_routes`) and rendered by `apply` from the discovered, installed, and enabled set,
-  after the module's own URL includes; a module that is installed but switched off contributes
-  none.
+- ✅ A module's UI path is an ordinary server-rendered route owned by that module's own URLconf;
+  the retired React shell routes and the manifest `spa_routes` field are no longer emitted.
 - ✅ URL inclusion happens only through managed URLconfs: the module-derived includes and the
-  theme's shell route table compose through
+  public social fallbacks compose through
   `quickscale_core.runtime.urls.compose_managed_urlpatterns` into the managed
   `<package>/urls_modules.py` that `apply` regenerates, and the user-owned `<package>/urls.py`
   holds one `include()` line and names no module. A generated-project contract step declares the
@@ -874,30 +828,21 @@ each foundation's published extension bases, and every listed exception live in 
   layer every editor-owning consumer depends on — and its global settings are written by that
   module only.
 - ✅ Project-namespace route names for module pages served by the module's own URLconf are
-  `quickscale_<module>:<name>` (rule 2). A host-rendered shell route carries the module stem in a
-  flat project route name (`quickscale_crm_shell`): one resolver per namespace, so a second
-  include cannot share it and a colon form cannot reverse. Every shell route, manifest
-  `spa_routes` included, is non-capturing: a request-only shell view receives only the request.
-- ✅ The theme seam carries each API-bearing module's API base (`moduleApiPaths`), resolved from
-  the module's URL names at rule 7's `<mount>api/` boundary and rendered by the `quickscale_seam`
-  library like `modulePaths` (rule 31), and the theme's API clients read it.
+  `quickscale_<module>:<name>` (rule 2).
 - ✅ `TenantMiddleware`'s orgs path guards read their prefixes from orgs' URL names rather than
   literals.
 - ❌ A module path written as a literal in generator or theme templates, or in another module's
   code. ❌ Two routes that resolve the same path. ❌ Two modules mounting one prefix. ❌ A
   `/<mount>/api` literal in the theme's source, its test files excepted.
-- **Exceptions.** orgs' `/orgs*` React shell reservations stay host-rendered because the
-  tenancy mode decides which side owns the path (solo mounts orgs before home, saas after);
-  forms' shallow reservations (`/forms`, `/forms/<slug>/`) stay host-rendered until its module
-  entrypoint hydrates, because that entrypoint renders only a mount-point div;
-  social's public pages are the theme's host templates, served by the module's page views through
+- **Exceptions.** orgs mounts `/orgs*` before the post-home modules in solo mode and after them
+  in saas mode, because the tenancy mode decides which side owns the path; its Django pages are
+  the whole UI. Forms serves its own server-rendered page at `/forms/` and `/forms/<slug>/`.
+  Social's public pages are the theme's host templates, served by the module's page views through
   its `pre_home_url_includes` mount while installed and enabled; the inactive fallback stays for
-  an absent or switched-off module, and the flat `social-link-tree`/`social-embeds` names stay the
-  seam's targets; the manifest also declares the `_quickscale/social/` transport. The three
-  reservations ship in the versioned runtime URLconf (`quickscale_core.runtime.urls`), composed
-  into the managed `<package>/urls_modules.py`; `TenantMiddleware`'s exempt prefixes
-  (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`) are not orgs paths; and the 404 hint's
-  path tests are diagnostics, not route declarations.
+  an absent or switched-off module, and the flat `social-link-tree`/`social-embeds` names remain
+  the fallback routes; the manifest also declares the `_quickscale/social/` transport.
+  `TenantMiddleware`'s exempt prefixes (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`) are
+  not orgs paths; and the 404 hint's path tests are diagnostics, not route declarations.
 **42. Settings snapshots.**
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private
   `_settings.py` as a frozen dataclass with a `from_settings()` classmethod, reading each setting

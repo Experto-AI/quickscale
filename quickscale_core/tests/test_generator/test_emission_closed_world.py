@@ -5,11 +5,8 @@ emission mapping: no Django-side user-owned emitted file may enumerate module
 names or name a module URL (a namespaced route name, a module-stemmed flat
 name, or a mount/route alternation), and no user-owned emitted TypeScript file
 may declare the shipped module set (a typed key block, a quoted name list, a
-union, or a complete flag object) or name a module route — the set lives in
-the generated managed seam declaration, key manifest, and module hooks
-(``frontend/src/quickscaleSeam.d.ts``, ``frontend/src/quickscaleSeam.keys.ts``,
-and ``frontend/src/quickscaleSeam.hooks.ts``), and the theme's hooks import
-its types from there (SA276).  A single module reference — a gate, a card
+union, or a complete flag object) or name a module route.  The server-rendered
+module list resolves from settings; a single module reference — a gate, a card
 entry, a navigation key — is rule 37's allowed theme surface and is not
 flagged.
 
@@ -45,10 +42,10 @@ declarations, so a module that changes its operations text is covered without
 editing this test.
 
 The scanned set is derived from ``get_generator_emission_mapping`` (the closed
-world), not a hand-maintained path list; the managed wiring files, the
-generated seam files, and the generated CI environment file are the
-documented exclusions.  Each detector has a control case below proving it
-rejects the wiring shapes it exists to catch.
+world), not a hand-maintained path list; the managed wiring files and the
+generated CI environment file are the documented exclusions.  Each detector
+has a control case below proving it rejects the wiring shapes it exists to
+catch.
 """
 
 from __future__ import annotations
@@ -68,12 +65,6 @@ from quickscale_core.generator.operations_page import (
     OPERATIONS_PAGE_RELATIVE_PATH,
     operations_sections,
 )
-from quickscale_core.runtime.seam import (
-    SEAM_DECLARATION_RELATIVE_PATH,
-    SEAM_HOOKS_RELATIVE_PATH,
-    SEAM_KEY_MANIFEST_RELATIVE_PATH,
-    seam_modules,
-)
 
 _PROJECT_NAME = "emission_closed_world"
 _TEMPLATE_ROOT = (
@@ -90,18 +81,9 @@ _MANAGED_PACKAGE_PATHS = frozenset({"settings/modules.py", "urls_modules.py"})
 
 _MODULE_NAMES = frozenset(entry.name for entry in MODULE_CATALOG)
 
-#: The shipped module flag set: every catalog module the seam reports as a
-#: boolean flag (``orgs`` carries none; rule 31).
-_MODULE_FLAG_KEYS = frozenset(module.name for module in seam_modules())
-
-#: The generated managed seam files: the module set, and each module's
-#: resource contract, live there by design.
-_MANAGED_SEAM_PATHS = frozenset(
-    {
-        SEAM_DECLARATION_RELATIVE_PATH,
-        SEAM_KEY_MANIFEST_RELATIVE_PATH,
-        SEAM_HOOKS_RELATIVE_PATH,
-    }
+#: The shipped module flag set: every catalog module except orgs.
+_MODULE_FLAG_KEYS = frozenset(
+    entry.name for entry in MODULE_CATALOG if entry.name != "orgs"
 )
 
 #: The generated managed CI environment file: the module-owned CI values
@@ -264,11 +246,7 @@ def _scan_kind(emitted_path: str, package_name: str) -> str | None:
     generated managed seam files, which carry the module set and each
     module's frontend resource contract by design (SA276, SA320).
     """
-    if (
-        emitted_path in _MANAGED_SEAM_PATHS
-        or emitted_path in _MANAGED_CI_PATH
-        or emitted_path in _MANAGED_OPERATIONS_PATH
-    ):
+    if emitted_path in _MANAGED_CI_PATH or emitted_path in _MANAGED_OPERATIONS_PATH:
         return None
     if emitted_path.startswith(".github/workflows/") and emitted_path.endswith(
         (".yml", ".yaml")
@@ -813,12 +791,6 @@ def test_scan_set_excludes_only_the_managed_files() -> None:
 
     assert kinds.get(f"{_PROJECT_NAME}/urls_modules.py") is None
     assert kinds.get(f"{_PROJECT_NAME}/settings/modules.py") is None
-    assert kinds.get(SEAM_DECLARATION_RELATIVE_PATH) is None
-    assert kinds.get(SEAM_KEY_MANIFEST_RELATIVE_PATH) is None
-    assert kinds.get(SEAM_HOOKS_RELATIVE_PATH) is None
-    assert SEAM_DECLARATION_RELATIVE_PATH in mapping
-    assert SEAM_KEY_MANIFEST_RELATIVE_PATH in mapping
-    assert SEAM_HOOKS_RELATIVE_PATH in mapping
     # The managed CI environment file is excluded; the user-owned workflow
     # that loads it is scanned (SA286).
     assert kinds.get(CI_ENVIRONMENT_RELATIVE_PATH) is None
@@ -832,15 +804,16 @@ def test_scan_set_excludes_only_the_managed_files() -> None:
 
     assert kinds.get(f"{_PROJECT_NAME}/urls.py") == "python"
     assert kinds.get(f"{_PROJECT_NAME}/context_processors.py") == "python"
-    assert kinds.get("templates/index.html") == "template"
+    assert kinds.get("templates/base.html") == "template"
+    assert kinds.get("templates/dashboard.html") == "template"
+    assert kinds.get("templates/index.html") is None
     # Root and test-scaffold Python are Django-side user-owned too.
     assert kinds.get("manage.py") == "python"
     assert kinds.get("tests/conftest.py") == "python"
     assert kinds.get("tests/test_example.py") == "python"
-    # The theme's TypeScript is user-owned and scanned, tests included.
-    assert kinds.get("frontend/src/hooks/useModules.ts") == "typescript"
-    assert kinds.get("frontend/src/lib/validateQuickScaleSeam.ts") == "typescript"
-    assert kinds.get("frontend/src/test/useModules.test.tsx") == "typescript"
+    # The theme's build-time TypeScript is user-owned and scanned.
+    assert kinds.get("frontend/src/analytics.ts") == "typescript"
+    assert kinds.get("frontend/src/alpine.ts") == "typescript"
 
 
 @pytest.mark.parametrize("module_name", sorted(_MODULE_NAMES))

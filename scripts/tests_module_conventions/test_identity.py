@@ -961,11 +961,11 @@ def test_module_list_controls() -> None:
                 "    Spec(module='gamma'),\n"
                 ")\n"
             ),
-            "runtime/seam.py": (
-                "_SEAM_MODULE_PATHS = (\n"
-                "    ('alpha', '{% url one %}'),\n"
-                "    ('beta', '{% url two %}'),\n"
-                "    ('gamma', '{% url three %}'),\n"
+            "runtime/urls.py": (
+                "_TEMPLATE_MODULE_URLS = (\n"
+                "    ('alpha', 'a', 'b'),\n"
+                "    ('beta', 'a', 'b'),\n"
+                "    ('gamma', 'a', 'b'),\n"
                 ")\n"
             ),
         },
@@ -1194,8 +1194,7 @@ def test_module_list_template_control() -> None:
         route_corpus,
         core_files={
             "runtime/urls.py": (
-                "PATTERNS = [re_path(r'^orgs/(?!api(?:/|$))[^/]+/"
-                "(blog|listings|members|settings)/?$', view)]\n"
+                "_TEMPLATE_MODULE_URLS = (('blog', 'a', 'b'), ('listings', 'a', 'b'))\n"
             )
         },
     )

@@ -59,7 +59,7 @@ config:
 
     api_enabled:
       type: boolean
-      default: true
+      default: false
       django_setting: QS_FORMS_API_ENABLED
       description: "Enable REST API endpoints for admin submission management."
       validation: {}

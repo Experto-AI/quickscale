@@ -12,7 +12,6 @@ from scripts.tests_module_conventions._support import (
     REPO_ROOT,
     _corpus,
     _golden_module,
-    _seam_corpus,
     _violations,
     _webhook_module,
     _with_files,
@@ -755,76 +754,6 @@ def test_authentication_classes_closed_world_controls() -> None:
         ),
     )
     assert _violations(checker.rule_9_http_apis, webhook_like) == []
-
-
-_SEAM = '{% load static quickscale_seam %}\n{% seam_config_json project_name="probe" %}\n'
-
-_LEGACY_SEAM = (
-    "{% load static quickscale_seam %}\n"
-    "{% seam_module_flags %}\n"
-    "{% seam_module_paths %}\n"
-    "{% seam_module_api_paths %}\n"
-)
-
-
-def test_theme_seam_control() -> None:
-    good = _SEAM
-    assert checker.rule_31_theme_seam(_seam_corpus(good)) == []
-    # A project that has not adopted the JSON transport still passes with the
-    # three pre-JSON seam tags.
-    assert checker.rule_31_theme_seam(_seam_corpus(_LEGACY_SEAM)) == []
-    missing = _seam_corpus("{% load static quickscale_seam %}\n")
-    assert any("does not render" in violation for violation in checker.rule_31_theme_seam(missing))
-    missing_api_paths = _seam_corpus(
-        "{% load static quickscale_seam %}\n{% seam_module_flags %}\n{% seam_module_paths %}\n"
-    )
-    assert any(
-        "does not render {% seam_module_api_paths %}" in violation
-        for violation in checker.rule_31_theme_seam(missing_api_paths)
-    )
-    unloaded = _seam_corpus("{% seam_module_flags %}\n{% seam_module_paths %}\n")
-    assert any(
-        "does not load the quickscale_seam tag library" in violation
-        for violation in checker.rule_31_theme_seam(unloaded)
-    )
-    unloaded_json = _seam_corpus('{% seam_config_json project_name="probe" %}')
-    assert any(
-        "does not load the quickscale_seam tag library" in violation
-        for violation in checker.rule_31_theme_seam(unloaded_json)
-    )
-    literal_line = _seam_corpus('{% seam_module_flags %}\n"demo": true,\n{% seam_module_paths %}\n')
-    assert any(
-        "names module 'demo' literally" in violation
-        for violation in checker.rule_31_theme_seam(literal_line)
-    )
-    bare_key = _seam_corpus("{% seam_module_flags %}\ndemo: true,\n{% seam_module_paths %}\n")
-    assert any("bare key" in violation for violation in checker.rule_31_theme_seam(bare_key))
-    absolute_mount = _seam_corpus("{% seam_module_flags %}\n{% seam_module_paths %}\n'/demo/'")
-    assert any(
-        "names module 'demo' literally" in violation
-        for violation in checker.rule_31_theme_seam(absolute_mount)
-    )
-    empty_core = _corpus(_golden_module())
-    assert checker.rule_31_theme_seam(empty_core) == []
-    missing_template = replace(empty_core, core_files={"other.py": "x\n"})
-    assert any(
-        "carries no theme index.html.j2" in violation
-        for violation in checker.rule_31_theme_seam(missing_template)
-    )
-    auth = _with_mount(_golden_module("auth"), "accounts/")
-    accounts_literal = _seam_corpus(
-        _SEAM + '<a href="/accounts/">Accounts</a>\n',
-        auth,
-    )
-    assert any(
-        "mount 'accounts/'" in violation
-        for violation in checker.rule_31_theme_seam(accounts_literal)
-    )
-    named_url = _seam_corpus(
-        _SEAM + "{% url 'quickscale_auth:login' %}\n",
-        auth,
-    )
-    assert checker.rule_31_theme_seam(named_url) == []
 
 
 def test_authorization_controls() -> None:
@@ -2048,12 +1977,6 @@ def test_url_detector_propagates_urls_syntax_errors() -> None:
         broken = _with_files(_golden_module(), **{key: "def broken(:\n"})
         with pytest.raises(SyntaxError):
             _violations(checker.rule_7_urls, broken)
-
-
-def test_theme_seam_detector_never_parses_module_source() -> None:
-    """Rule 31 reads template text, so a module syntax error stays invisible."""
-    broken = _with_files(_golden_module(), urls="urlpatterns = [\n")
-    assert _violations(checker.rule_31_theme_seam, broken) == []
 
 
 def test_rule_9_discovers_every_shipped_collection() -> None:

@@ -20,11 +20,7 @@ from quickscale_core.manifest.entry_point import (
     refresh_managed_adapters,
 )
 from quickscale_core.manifest.loader import load_manifest_from_path
-from quickscale_core.runtime.seam import (
-    render_seam_declaration,
-    seam_modules,
-    seam_path_names,
-)
+from quickscale_core.runtime.seam import seam_modules
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODULES_ROOT = REPO_ROOT / "quickscale_modules"
@@ -388,142 +384,60 @@ def test_all_catalog_modules_have_manifest_adapter() -> None:
 
 
 # ---------------------------------------------------------------------------
-# React showcase coverage contracts
-#
-# _REACT_UI_EXCLUDED_MODULES – modules that must NOT appear in
-#     window.__QUICKSCALE__.modules (index.html.j2) or the generated
-#     QuickScaleModules declaration (frontend/src/quickscaleSeam.d.ts).
+# Server-rendered module-list coverage contracts
 # ---------------------------------------------------------------------------
 
-_REACT_UI_EXCLUDED_MODULES: frozenset[str] = frozenset(
-    {
-        "orgs",  # transparent infrastructure (TenantMiddleware + multi-tenancy), no content page
-        "analytics",  # background PostHog tracking, no content page
-    }
-)
 
+def test_all_catalog_modules_are_reported_by_the_server_module_list() -> None:
+    """Every shipped module except orgs appears in the server module list.
 
-def test_all_catalog_modules_in_react_index_html_modules_block() -> None:
-    """Every shipped module must resolve into the rendered window.__QUICKSCALE__.modules.
-
-    ``index.html.j2`` renders the seam through the ``quickscale_seam`` runtime
-    tag (Module Conventions rule 31), which resolves one key per shipped module
-    from the inventory at request time.  The tag emits the whole seam as one
-    non-executable JSON data block.  Without a key the module's presence flag is
-    never set in the React runtime config, so every React component that gates
-    on modules.{name} silently never activates.
-
-    When adding a new module: it joins the catalog and the seam renders its
-    key; the generated declaration and key manifest derive its key for the
-    theme, so no user-owned file names it.
+    The dashboard and settings pages read ``enabled_modules``; a module missing
+    from the inventory would silently disappear from the project's own page.
     """
-    index_html = (REACT_TEMPLATES_DIR / "templates" / "index.html.j2").read_text()
-    assert "{% seam_config_json" in index_html, (
-        "index.html.j2 must render the runtime seam as one JSON data block."
-    )
-    assert "{% seam_module_flags %}" not in index_html
-
-    seam_names = {module.name for module in seam_modules()}
+    reported = {module.name for module in seam_modules()}
     missing = [
         entry.name
         for entry in get_discovered_module_entries()
-        # orgs carries no modules flag: the theme reports its deployment mode
-        # through owner.mode instead (rule 31).
-        if entry.name != "orgs" and entry.name not in seam_names
+        if entry.name != "orgs" and entry.name not in reported
     ]
     assert not missing, (
-        f"Modules missing from window.__QUICKSCALE__.modules: {missing!r}. "
-        "The seam renders one key per shipped module."
+        f"Modules missing from the server-rendered module list: {missing!r}."
     )
 
 
-def test_all_catalog_modules_in_the_seam_declaration() -> None:
-    """Every UI-visible catalog module must appear in the generated seam
-    declaration (frontend/src/quickscaleSeam.d.ts).
+def test_theme_templates_render_the_server_module_list() -> None:
+    """The theme pages render the server list, not a client-side seam."""
+    base_html = (REACT_TEMPLATES_DIR / "templates" / "base.html.j2").read_text()
+    dashboard = (REACT_TEMPLATES_DIR / "templates" / "dashboard.html.j2").read_text()
+    settings_page = (REACT_TEMPLATES_DIR / "templates" / "settings.html.j2").read_text()
 
-    The declaration renders from the shipped module set (SA276), and the
-    theme's hooks import its types, so the theme no longer types the set
-    itself. A missing field means TypeScript does not know the module flag
-    exists, so reading modules.{name} in any React component is a
-    compile-time type error.
-
-    When adding a new module: it joins the catalog and the declaration
-    renders its key; no user-owned file names it.
-    """
-    declaration = render_seam_declaration()
-    # Extract only the QuickScaleModules interface body
-    interface_block = declaration.split("export interface QuickScaleModules {")[
-        1
-    ].split("}")[0]
-
-    missing = [
-        entry.name
-        for entry in get_discovered_module_entries()
-        if entry.name not in _REACT_UI_EXCLUDED_MODULES
-        and f"{entry.name}: boolean" not in interface_block
-    ]
-    assert not missing, (
-        f"Modules missing from QuickScaleModules in the seam declaration: {missing!r}. "
-        "The declaration renders one flag per shipped module."
-    )
+    assert 'name="qs-modules"' in base_html
+    assert "enabled_modules" in dashboard
+    assert "enabled_modules" in settings_page
+    for content in (base_html, dashboard, settings_page):
+        assert "seam_config_json" not in content
+        assert "quickscale_seam" not in content
+        assert "__QUICKSCALE__" not in content
 
 
-def test_theme_hooks_import_the_seam_declaration() -> None:
-    """The theme's hooks consume the generated declaration's types (SA276)."""
-    use_modules = (REACT_TEMPLATES_DIR / "src" / "hooks" / "useModules.ts").read_text()
-
-    assert "from '@/quickscaleSeam'" in use_modules
-    for name in (
-        "QuickScaleModules",
-        "QuickScaleModulePaths",
-        "QuickScaleModuleApiPaths",
+def test_theme_frontend_has_no_spa_sources() -> None:
+    """The theme tree no longer carries the React shell, pages or seam."""
+    theme_dir = REACT_TEMPLATES_DIR
+    for retired in (
+        "src/App.tsx",
+        "src/main.tsx",
+        "src/renderQuickScaleRoot.tsx",
+        "src/quickscaleSeam.d.ts.j2",
+        "src/quickscaleSeam.keys.ts.j2",
+        "src/quickscaleSeam.hooks.ts.j2",
+        "src/pages/Dashboard.tsx",
+        "src/hooks/useModules.ts",
+        "templates/index.html.j2",
+        "index.html",
     ):
-        assert name in use_modules, (
-            f"useModules.ts must import {name} from the managed seam declaration."
-        )
-
-
-def test_react_index_html_and_seam_declaration_module_sets_are_symmetric() -> None:
-    """The seam's module keys and the generated declaration must be identical.
-
-    Asymmetry means the rendered React runtime config and the TypeScript type
-    declarations disagree: either a runtime key has no matching type or a typed
-    field is never set at runtime.
-    """
-    declaration = render_seam_declaration()
-
-    seam_module_names = {module.name for module in seam_modules()}
-
-    interface_block = declaration.split("export interface QuickScaleModules {")[
-        1
-    ].split("}")[0]
-    ts_modules = set(re.findall(r"^\s+(\w+):\s+boolean", interface_block, re.MULTILINE))
-
-    assert seam_module_names == ts_modules, (
-        "The rendered seam module set and the seam declaration diverge.\n"
-        f"  In the seam only: {sorted(seam_module_names - ts_modules)}\n"
-        f"  In the declaration only: {sorted(ts_modules - seam_module_names)}"
-    )
-
-
-def test_react_seam_module_paths_match_seam_declaration() -> None:
-    """The seam's modulePaths keys and the declaration's must be identical.
-
-    The producer names the theme's path-bearing module surfaces (rule 31);
-    asymmetry means the rendered seam and the TypeScript contract disagree.
-    """
-    seam_path_keys = set(seam_path_names())
-    declaration = render_seam_declaration()
-    interface_block = declaration.split("export interface QuickScaleModulePaths {")[
-        1
-    ].split("}")[0]
-    ts_paths = set(re.findall(r"^\s+(\w+):\s+string", interface_block, re.MULTILINE))
-
-    assert seam_path_keys == ts_paths, (
-        "The rendered seam modulePaths and the seam declaration diverge.\n"
-        f"  In the seam only: {sorted(seam_path_keys - ts_paths)}\n"
-        f"  In the declaration only: {sorted(ts_paths - seam_path_keys)}"
-    )
+        assert not (theme_dir / retired).exists(), retired
+    assert (theme_dir / "src" / "analytics.ts").exists()
+    assert (theme_dir / "src" / "alpine.ts").exists()
 
 
 # ---------------------------------------------------------------------------

@@ -2,11 +2,11 @@
 
 The user-owned ``<package>/urls.py`` holds one ``include()`` line; the
 module-derived includes live in the managed ``<package>/urls_modules.py``
-that ``apply`` regenerates; and the theme's shell route table plus the
-composition order live in ``quickscale_core.runtime.urls``.  These tests pin
-the runtime half: the composed order (rule 41), the orgs API exclusion, and
-the Django-template module URL resolution that the generated context
-processor delegates to.
+that ``apply`` regenerates; and the module composition order lives in
+``quickscale_core.runtime.urls``.  These tests pin the runtime half: the
+pre-home, public-social, post-home order (rule 41), the retired SPA
+parameters' compatibility, and the Django-template module URL resolution that
+the generated context processor delegates to.
 """
 
 from __future__ import annotations
@@ -36,29 +36,7 @@ from quickscale_core.runtime.urls import (
 
 _BILLING_ROOT = "qs_test_runtime_urls_billing_root"
 _EMPTY_ROOT = "qs_test_runtime_urls_empty_root"
-_SHELL_ROOT = "qs_test_runtime_urls_shell_root"
-
-#: Every path the composed shell table owns, including the org-scoped
-#: sub-routes and the public social pages.  Each one must reach the plain
-#: request-only view without a positional argument.
-_SHELL_PATHS = (
-    "/",
-    "/orgs/",
-    "/orgs/new/",
-    "/orgs/acme/",
-    "/orgs/acme/blog/",
-    "/orgs/acme/listings/",
-    "/orgs/acme/members/",
-    "/orgs/acme/settings/",
-    "/profile",
-    "/profile/",
-    "/settings",
-    "/settings/",
-    "/forms/",
-    "/forms/example/",
-    "/social/",
-    "/social/embeds/",
-)
+_ORGS_ROOT = "qs_test_runtime_urls_orgs_root"
 
 
 def _view(request: HttpRequest) -> HttpResponse:
@@ -83,7 +61,7 @@ def _configured_django() -> Iterator[None]:
     yield
     set_urlconf(None)
     clear_url_caches()
-    for module_name in (_BILLING_ROOT, _EMPTY_ROOT, _SHELL_ROOT):
+    for module_name in (_BILLING_ROOT, _EMPTY_ROOT, _ORGS_ROOT):
         sys.modules.pop(module_name, None)
 
 
@@ -113,36 +91,46 @@ def _compose() -> list[Any]:
             include(([path("", _view, name="blog_index")], "quickscale_modules_blog")),
         )
     ]
-    return compose_managed_urlpatterns(
-        pre_home=pre_home,
-        post_home=post_home,
-        spa=[re_path("^crm/?$", _view, name="quickscale_crm_shell")],
-        react_shell_view=_view,
-        orgs_shell_view=_view,
-    )
+    return compose_managed_urlpatterns(pre_home=pre_home, post_home=post_home)
 
 
-def test_compose_managed_urlpatterns_orders_shell_pre_social_post_spa() -> None:
-    """Rule 41: shell routes, pre-home, social, post-home, then SPA routes."""
+def test_compose_managed_urlpatterns_orders_pre_social_post() -> None:
+    """Rule 41: pre-home includes, the public social pages, then post-home."""
     markers = [_marker(pattern) for pattern in _compose()]
 
-    assert markers[0] == "home"
     assert "orgs/" in markers
     assert "social-link-tree" in markers
     assert "social-embeds" in markers
     assert "blog/" in markers
-    assert "quickscale_crm_shell" in markers
 
-    assert markers.index("home") < markers.index("orgs/")
     assert markers.index("orgs/") < markers.index("social-link-tree")
     assert markers.index("social-link-tree") < markers.index("social-embeds")
     assert markers.index("social-embeds") < markers.index("blog/")
-    assert markers.index("blog/") < markers.index("quickscale_crm_shell")
+
+
+def test_retired_spa_parameters_remain_accepted_for_old_projects() -> None:
+    """An older generated urls_modules.py still imports and composes."""
+
+    def _legacy_shell(request: HttpRequest) -> HttpResponse:
+        return HttpResponse("legacy")
+
+    patterns = compose_managed_urlpatterns(
+        pre_home=[],
+        post_home=[],
+        spa=[re_path(r"^crm/?$", _view, name="quickscale_crm_shell")],
+        react_shell_view=_legacy_shell,
+        orgs_shell_view=_legacy_shell,
+    )
+    markers = [_marker(pattern) for pattern in patterns]
+
+    assert "quickscale_crm_shell" in markers
+    assert "social-link-tree" in markers
+    assert markers.index("social-embeds") < markers.index("quickscale_crm_shell")
 
 
 def test_social_bare_paths_redirect_to_the_slash_variants() -> None:
     """The bare public paths redirect to the module's trailing-slash mount."""
-    root = _mount_shell_root()
+    root = _mount_root(_compose())
     set_urlconf(root)
     clear_url_caches()
     try:
@@ -161,40 +149,8 @@ def test_social_bare_paths_redirect_to_the_slash_variants() -> None:
         clear_url_caches()
 
 
-def test_shell_routes_exclude_the_orgs_api_prefix() -> None:
-    """The orgs shell regexes must let /orgs/api/... reach the module."""
-    patterns = compose_managed_urlpatterns(
-        pre_home=[],
-        post_home=[],
-        spa=[],
-        react_shell_view=_view,
-        orgs_shell_view=_view,
-    )
-    shell_regexes = [
-        pattern.pattern.regex
-        for pattern in patterns
-        if _marker(pattern).startswith("^orgs")
-    ]
-    assert len(shell_regexes) >= 4
-
-    api_paths = [
-        "orgs/api/",
-        "orgs/api/acme/",
-        "orgs/api/acme/settings/",
-        "orgs/api/blog/",
-        "orgs/api/listings/",
-        "orgs/api/members/",
-    ]
-    for api_path in api_paths:
-        assert not any(regex.match(api_path) for regex in shell_regexes), api_path
-
-    shell_paths = ["orgs/acme/", "orgs/acme/members/", "orgs/acme/settings/"]
-    for shell_path in shell_paths:
-        assert any(regex.match(shell_path) for regex in shell_regexes), shell_path
-
-
-def test_org_select_route_is_not_shadowed_by_the_shell() -> None:
-    """The document selection route reaches the orgs module, not the shell."""
+def test_org_select_route_resolves_through_the_module_include() -> None:
+    """The orgs document selection route is a normal module route."""
     patterns = compose_managed_urlpatterns(
         pre_home=[],
         post_home=[
@@ -214,20 +170,9 @@ def test_org_select_route_is_not_shadowed_by_the_shell() -> None:
                 ),
             )
         ],
-        spa=[],
-        react_shell_view=_view,
-        orgs_shell_view=_view,
     )
-    shell_regexes = [
-        pattern.pattern.regex
-        for pattern in patterns
-        if _marker(pattern).startswith("^orgs")
-    ]
-    assert not any(regex.match("orgs/acme/select/") for regex in shell_regexes)
 
-    root = types.ModuleType(_SHELL_ROOT)
-    root.urlpatterns = patterns  # type: ignore[attr-defined]
-    sys.modules[_SHELL_ROOT] = root
+    root = _mount_root(patterns)
     set_urlconf(root)
     clear_url_caches()
     try:
@@ -242,81 +187,12 @@ def test_org_select_route_is_not_shadowed_by_the_shell() -> None:
         clear_url_caches()
 
 
-def _shell_route_patterns() -> list[Any]:
-    """Compose the shell table with manifest-shaped SPA routes."""
-    return compose_managed_urlpatterns(
-        pre_home=[],
-        post_home=[],
-        spa=[
-            re_path(r"^blog/?$", _view, name="quickscale_blog_shell"),
-            re_path(r"^listings/?$", _view, name="quickscale_listings_shell"),
-            re_path(r"^crm/?$", _view, name="quickscale_crm_shell"),
-        ],
-        react_shell_view=_view,
-        orgs_shell_view=_view,
-    )
-
-
-def _mount_shell_root() -> types.ModuleType:
-    """Register a stub root URLconf carrying the composed shell table."""
-    root = types.ModuleType(_SHELL_ROOT)
-    root.urlpatterns = _shell_route_patterns()  # type: ignore[attr-defined]
-    sys.modules[_SHELL_ROOT] = root
+def _mount_root(patterns: list[Any]) -> types.ModuleType:
+    """Register a stub root URLconf carrying *patterns*."""
+    root = types.ModuleType(_ORGS_ROOT)
+    root.urlpatterns = patterns  # type: ignore[attr-defined]
+    sys.modules[_ORGS_ROOT] = root
     return root
-
-
-@pytest.mark.parametrize(
-    "shell_path", ["/profile", "/profile/", "/settings", "/settings/"]
-)
-def test_profile_and_settings_resolve_to_a_request_only_shell_view(
-    shell_path: str,
-) -> None:
-    """Acceptance: /profile and /settings call a one-argument shell view."""
-    root = _mount_shell_root()
-    set_urlconf(root)
-    clear_url_caches()
-    try:
-        resolved = resolve(shell_path)
-        request = RequestFactory().get(shell_path)
-
-        assert resolved.args == ()
-        response = resolved.func(request, *resolved.args, **resolved.kwargs)
-        assert response.status_code == 200
-    finally:
-        set_urlconf(None)
-        clear_url_caches()
-
-
-def test_every_shell_route_reaches_a_request_only_view_without_positional_args() -> (
-    None
-):
-    """No shell route, org-scoped and SPA routes included, passes an argument."""
-    root = _mount_shell_root()
-    set_urlconf(root)
-    clear_url_caches()
-    try:
-        for shell_path in _SHELL_PATHS:
-            resolved = resolve(shell_path)
-            request = RequestFactory().get(shell_path)
-            assert resolved.args == (), shell_path
-            response = resolved.func(request, *resolved.args, **resolved.kwargs)
-            assert response.status_code == 200, shell_path
-    finally:
-        set_urlconf(None)
-        clear_url_caches()
-
-
-def test_shell_route_patterns_are_non_capturing() -> None:
-    """Every regex in the shell table, manifest SPA routes included, is plain.
-
-    A capturing group would turn the matched segment into a positional
-    argument, so a project-owned request-only shell view would raise
-    ``TypeError`` instead of serving the page.
-    """
-    for pattern in _shell_route_patterns():
-        regex = getattr(getattr(pattern, "pattern", None), "regex", None)
-        if regex is not None:
-            assert regex.groups == 0, regex.pattern
 
 
 def _mount_billing_root() -> types.ModuleType:

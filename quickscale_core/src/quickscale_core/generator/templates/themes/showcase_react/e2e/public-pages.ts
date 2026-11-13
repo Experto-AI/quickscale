@@ -1,11 +1,14 @@
+import type { Page } from '@playwright/test'
+
 /**
  * Public pages that must carry their content in the first HTML response.
  *
  * Crawlers and link previews read only HTML, so the JS-off test in
  * `public-pages.spec.ts` fails when a page renders its content or links only
  * after JavaScript runs. A page is listed here once its templates render on
- * the server; the generated project's runtime seam flags decide at test time
- * whether an installed-and-enabled module exposes its page.
+ * the server; the Django shell publishes the installed-and-enabled module
+ * names in its `qs-modules` meta tag, and the suite uses that list to decide
+ * whether a module exposes its page.
  *
  * `content` names the text a supported state renders in the page's main
  * region. Keep every state the page can reach (for example, a published list,
@@ -14,7 +17,7 @@
  */
 export type PublicPage = {
   path: string
-  /** Seam module flag that must be true for this page to exist. */
+  /** Module that must be installed and enabled for this page to exist. */
   module?: string
   content: readonly string[]
 }
@@ -77,10 +80,56 @@ export const PUBLIC_PAGES: readonly PublicPage[] = [
 ]
 
 /**
- * Pages exercised with JavaScript enabled. The shell document is included
- * because it mounts the React app; the public pages carry their own content.
+ * Pages exercised with JavaScript enabled. The home page is the Django
+ * dashboard; every public page carries its own content.
  */
 export const BROWSER_PATHS = ['/', ...PUBLIC_PAGES.map((page) => page.path)]
+
+export type ModuleFlags = Record<string, boolean>
+
+/** Read the shell's enabled module list into a flag map. */
+export function parseModuleFlags(content: string | null): ModuleFlags {
+  if (content === null) {
+    throw new Error('The shell document is missing the qs-modules meta tag')
+  }
+  const flags: ModuleFlags = {}
+  for (const publicPage of PUBLIC_PAGES) {
+    if (publicPage.module !== undefined) {
+      flags[publicPage.module] = false
+    }
+  }
+  for (const name of content.split(',')) {
+    const trimmed = name.trim()
+    if (trimmed) {
+      flags[trimmed] = true
+    }
+  }
+  for (const publicPage of PUBLIC_PAGES) {
+    if (
+      publicPage.module !== undefined &&
+      typeof flags[publicPage.module] !== 'boolean'
+    ) {
+      throw new Error(
+        `The shell document is missing the ${publicPage.module} module flag`,
+      )
+    }
+  }
+  return flags
+}
+
+/**
+ * Read the enabled module list from the Django-rendered shell document.
+ *
+ * The shell renders the list on every page, so a project without a module
+ * never requests that module's page.
+ */
+export async function readModuleFlags(page: Page): Promise<ModuleFlags> {
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
+  const content = await page
+    .locator("meta[name='qs-modules']")
+    .getAttribute('content')
+  return parseModuleFlags(content)
+}
 
 /**
  * Resolve the browser-visible development asset origin from the project's

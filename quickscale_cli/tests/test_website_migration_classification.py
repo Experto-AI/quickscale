@@ -140,8 +140,8 @@ def test_pristine_generated_donor_classifies_every_file(tmp_path, generated_pair
     assert {
         "manage.py",
         "beta_site/settings/base.py",
-        "frontend/src/App.tsx",
-        "templates/index.html",
+        "frontend/src/analytics.ts",
+        "templates/dashboard.html",
     } <= set(classification.generated_untouched)
     check = _classification_check(report)
     assert check.status == "passed"
@@ -169,6 +169,7 @@ def test_donor_only_package_and_frontend_files_classify_project_owned(
 ):
     """Donor-only files under recognized roots are project-owned, never blocked."""
     donor, recipient = _copy_pair(tmp_path, generated_pair)
+    (donor / "frontend" / "src" / "lib").mkdir(parents=True)
     (donor / "frontend" / "src" / "lib" / "propertyApi.ts").write_text(
         "export const api = '/api/properties/';\n"
     )

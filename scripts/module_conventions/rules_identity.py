@@ -190,17 +190,8 @@ RULE_37_ALLOWED_LITERALS: dict[tuple[str, str, str], str] = {
     ("core", "apply/steps/env_sync.py", "ENV_EXAMPLE_MODULE_SPECS"): (
         "the .env.example managed-block presentation catalog"
     ),
-    ("core", "runtime/seam.py", "_SEAM_MODULE_PATHS"): (
-        "the theme seam's server-resolved path table (rule 31)"
-    ),
-    ("core", "runtime/seam.py", "_SEAM_MODULE_API_PATHS"): (
-        "the theme seam's server-resolved API-base table (rule 41)"
-    ),
-    ("core", "runtime/seam.py", "_SEAM_DOCUMENT_PATHS"): (
-        "the theme seam's server-resolved document-path table (rule 31)"
-    ),
     ("core", "runtime/seam.py", "_NON_SEAM_MODULES"): (
-        "the theme's documented orgs exclusion (rule 31)"
+        "the server-rendered module list's documented orgs exclusion"
     ),
     ("cli", "utils/auth_migration.py", "_CORE_AUTH_APPS"): (
         "Django contrib app labels, not QuickScale module names"
@@ -212,14 +203,8 @@ RULE_37_ALLOWED_LITERALS: dict[tuple[str, str, str], str] = {
         "the documented orgs lint exemption"
     ),
     ("core", "runtime/urls.py", "_TEMPLATE_MODULE_URLS"): (
-        "the theme's server-side template URL table (rule 41), the sibling of "
-        "runtime/seam._SEAM_MODULE_PATHS"
+        "the theme's server-side template URL table (rule 41)"
     ),
-    (
-        "core",
-        "runtime/urls.py",
-        "<string alternation:blog|listings|members|settings>",
-    ): "the theme's host URLconf route table (rule 41)",
 }  #: Two or more distinct module names in one literal is a module enumeration
 
 #: Rule 37's recorded exceptions, each with the reason the rule accepts it.
@@ -320,19 +305,14 @@ RULE_37_ALLOWED_TEMPLATE_CONSTANTS: dict[tuple[str, str, str], str] = {
     ),
     (
         "core",
-        "generator/templates/themes/showcase_react/templates/index.html.j2",
-        "orgs",
-    ): "the theme's declared module surface (rule 31)",
-    (
-        "core",
         "generator/templates/themes/showcase_react/templates/social/embeds.html.j2",
         "social",
-    ): "the theme's declared module surface (rule 31)",
+    ): "the theme's declared module surface",
     (
         "core",
         "generator/templates/themes/showcase_react/templates/social/link_tree.html.j2",
         "social",
-    ): "the theme's declared module surface (rule 31)",
+    ): "the theme's declared module surface",
 }
 
 

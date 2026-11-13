@@ -34,20 +34,113 @@ def clear_forms_test_cache():
 
 
 @pytest.mark.django_db
-def test_form_page_renders_inside_the_module_base(client):
-    """The public form page renders on the kit and keeps the renderer mount."""
+def test_form_page_renders_inside_the_module_base(client, form, form_field):
+    """The public form page renders the server-side form on the kit."""
     response = client.get(
         reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"})
     )
 
     assert response.status_code == 200
     content = response.content.decode()
-    assert 'id="form-root"' in content
-    assert 'data-form-slug="test-contact"' in content
+    assert 'name="full_name"' in content
+    assert "Test Contact" in content
+    assert "Get in touch." in content
     assert 'class="qs-card"' in content
-    assert 'class="qs-alert qs-alert-info"' in content
     assert 'class="forms-content"' not in content
     assert "<style" not in content.lower()
+    assert 'id="form-root"' not in content
+    assert "needs JavaScript" not in content
+
+
+@pytest.mark.django_db
+def test_form_page_rejects_a_blank_required_field(client, form, form_field):
+    """A blank required field re-renders with HTTP 422 and the field error."""
+    response = client.post(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
+        {"full_name": ""},
+    )
+
+    assert response.status_code == 422
+    content = response.content.decode()
+    assert "This field is required." in content
+    assert 'name="full_name"' in content
+
+
+@pytest.mark.django_db
+def test_form_page_submits_a_valid_payload(client, form, form_field):
+    """A valid submission persists and shows the form's success message."""
+    response = client.post(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
+        {"full_name": "Ada Lovelace"},
+    )
+
+    assert response.status_code == 200
+    assert "Thank you, we will be in touch." in response.content.decode()
+    from quickscale_modules_orgs.current_org import org_scope
+
+    with org_scope(form.organization):
+        submission = FormSubmission.all_objects.get(form=form)
+        assert submission.values.get(field_name="full_name").value == "Ada Lovelace"
+
+
+@pytest.mark.django_db
+def test_form_page_missing_inactive_or_slugless_returns_404(client, inactive_form):
+    """A missing, inactive or slugless public form page is a Django 404."""
+    missing = client.get(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "does-not-exist"})
+    )
+    assert missing.status_code == 404
+
+    inactive = client.get(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "inactive"})
+    )
+    assert inactive.status_code == 404
+
+    slugless = client.get(reverse("quickscale_forms:form_list"))
+    assert slugless.status_code == 404
+
+
+@pytest.mark.django_db
+def test_form_page_html_submission_is_throttled(client, form, form_field):
+    """The HTML submission shares the API's per-IP submission budget."""
+    from rest_framework.throttling import ScopedRateThrottle
+
+    cache.clear()
+    url = reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"})
+    scope_rates = {"quickscale_forms_submit": "2/minute"}
+
+    with (
+        override_settings(REST_FRAMEWORK={"DEFAULT_THROTTLE_RATES": scope_rates}),
+        patch.object(ScopedRateThrottle, "THROTTLE_RATES", scope_rates),
+    ):
+        first = client.post(url, {"full_name": "Alice"})
+        second = client.post(url, {"full_name": "Bob"})
+        third = client.post(url, {"full_name": "Carol"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert third.status_code == 429
+    cache.clear()
+
+
+@pytest.mark.django_db
+@override_settings(QS_FORMS_API_ENABLED=False)
+def test_public_json_adapters_are_off_by_default(api_client, client, form, form_field):
+    """The public schema/submit adapters are opt-in; the HTML page is not."""
+    schema = api_client.get(
+        reverse("quickscale_forms:form_schema", kwargs={"slug": "test-contact"})
+    )
+    assert schema.status_code == 404
+    submit = api_client.post(
+        reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"}),
+        data={"full_name": "Alice"},
+        format="json",
+    )
+    assert submit.status_code == 404
+    page = client.get(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"})
+    )
+    assert page.status_code == 200
 
 
 @pytest.mark.django_db

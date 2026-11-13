@@ -2098,7 +2098,7 @@ LOGGING = {{
                 assert response.status == 200, f"CSS file failed to load: {href}"
 
     def _test_react_routes_render(self, port: int = 8000):
-        """Declared SPA routes render the shell; an undeclared URL returns 404."""
+        """The theme routes render Django templates; an undeclared URL returns 404."""
         import urllib.error
         import urllib.request
 
@@ -2108,11 +2108,15 @@ LOGGING = {{
             assert response.status == 200, f"Route failed: {url}"
 
             html = response.read().decode("utf-8")
-            assert '<div id="root"></div>' in html, (
-                f"React root missing for route: {url}"
+            assert "<!doctype html>" in html.lower(), f"Full document missing: {url}"
+            assert '<div id="root"></div>' not in html, (
+                f"Retired SPA root rendered for route: {url}"
             )
-            assert "frontend/assets/index" in html, (
-                f"React JS bundle not referenced for route: {url}"
+            assert "frontend/assets/index.css" in html, (
+                f"Compiled stylesheet not referenced for route: {url}"
+            )
+            assert "frontend/assets/index.js" not in html, (
+                f"Retired SPA bundle referenced for route: {url}"
             )
 
         with pytest.raises(urllib.error.HTTPError) as excinfo:

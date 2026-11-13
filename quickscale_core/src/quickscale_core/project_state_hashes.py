@@ -27,11 +27,6 @@ from quickscale_core.generator.project_blocks import (
     region_body_from_text,
 )
 from quickscale_core.project_state_records import ManagedFileHash
-from quickscale_core.runtime.seam import (
-    SEAM_DECLARATION_RELATIVE_PATH,
-    SEAM_HOOKS_RELATIVE_PATH,
-    SEAM_KEY_MANIFEST_RELATIVE_PATH,
-)
 from quickscale_core.schema.state_schema import (
     ManagedFileRecord,
     ManagedRegionRecord,
@@ -57,6 +52,16 @@ DEFAULT_MANAGED_WIRING_PATHS: tuple[str, ...] = (
     "urls_modules.py",
 )
 
+#: Managed project files retired by the SPA retirement (SA390).  A project
+#: generated before the change still carries their hash records; the first
+#: capture after adoption drops them so ``quickscale status`` stops reporting
+#: drift for files that regeneration can never recreate.
+RETIRED_MANAGED_PROJECT_PATHS: tuple[str, ...] = (
+    "frontend/src/quickscaleSeam.d.ts",
+    "frontend/src/quickscaleSeam.keys.ts",
+    "frontend/src/quickscaleSeam.hooks.ts",
+)
+
 #: Package-relative directory holding module-declared managed outputs.
 #: ``write_managed_wiring`` regenerates the whole directory, so every file in
 #: it is QuickScale-managed: a local edit is drift, never an unmanaged extra.
@@ -67,17 +72,12 @@ _PYCACHE_DIRECTORY = "__pycache__"
 
 # Default managed project files that ``quickscale apply`` regenerates outside
 # the Python package, so they resolve against the project root rather than the
-# package directory.  The theme's seam declaration, key manifest, and module
-# hooks render from the shipped module set and manifests (SA276, SA320); the
-# CI environment file renders from each installed module's declared CI
-# placeholders and the operations page from each installed module's declared
-# operations text (SA286).  The Tailwind source list renders from the embedded
-# module set (SA365), and the UI kit stylesheet from the installed QuickScale
-# version (SA367).
+# package directory.  The CI environment file renders from each installed
+# module's declared CI placeholders and the operations page from each installed
+# module's declared operations text (SA286).  The Tailwind source list renders
+# from the embedded module set (SA365), and the UI kit stylesheet from the
+# installed QuickScale version (SA367).
 DEFAULT_MANAGED_PROJECT_PATHS: tuple[str, ...] = (
-    SEAM_DECLARATION_RELATIVE_PATH,
-    SEAM_KEY_MANIFEST_RELATIVE_PATH,
-    SEAM_HOOKS_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
     TAILWIND_SOURCES_RELATIVE_PATH,
@@ -117,6 +117,14 @@ def resolve_managed_file_paths(package_name: str, project_path: Path) -> list[st
             if path.is_file() and _is_managed_output_file(path, managed_root)
         )
     return list(dict.fromkeys(paths))
+
+
+def prune_retired_managed_records(
+    managed_files: MutableMapping[str, ManagedFileRecord],
+) -> None:
+    """Drop hash records for the files the SPA retirement removed."""
+    for retired in RETIRED_MANAGED_PROJECT_PATHS:
+        managed_files.pop(retired, None)
 
 
 def prune_stale_managed_output_records(
@@ -328,6 +336,7 @@ def record_managed_file_hashes(
         project_path, resolve_managed_file_paths(package_name, project_path)
     )
     prune_stale_managed_output_records(managed_files, project_path, package_name)
+    prune_retired_managed_records(managed_files)
     for path, digest in hashes.items():
         managed_files[path] = ManagedFileRecord(path=path, hash=digest)
     if managed_regions is not None:

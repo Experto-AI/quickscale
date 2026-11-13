@@ -619,7 +619,7 @@ class TestCrmManifestEntryPoint:
         spec = build_manifest_wiring_spec("crm", None)
         assert isinstance(spec, ModuleWiringSpec)
         assert spec.settings.get("QS_CRM_DEALS_PER_PAGE") == 25
-        assert spec.settings.get("QS_CRM_API_ENABLED") is True
+        assert spec.settings.get("QS_CRM_API_ENABLED") is False
 
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)

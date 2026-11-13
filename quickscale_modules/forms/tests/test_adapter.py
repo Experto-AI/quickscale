@@ -49,7 +49,7 @@ def test_manifest_projects_settings_and_throttle_scope() -> None:
     assert result.settings["QS_FORMS_SPAM_PROTECTION_ENABLED"] is True
     assert result.settings["QS_FORMS_RATE_LIMIT"] == "10/minute"
     assert result.settings["QS_FORMS_RETENTION_DAYS"] == 365
-    assert result.settings["QS_FORMS_API_ENABLED"] is True
+    assert result.settings["QS_FORMS_API_ENABLED"] is False
     assert dict(result.throttle_scopes) == {
         "quickscale_forms_submit": "10/minute",
     }

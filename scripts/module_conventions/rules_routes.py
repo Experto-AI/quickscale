@@ -1,11 +1,11 @@
 """
-Route, template, API, authorization, theme-seam, and throttle rules.
+Route, template, API, authorization, and throttle rules.
 
 The mechanics live in private sibling modules grouped by rule theme
 (``_routes_urls``, ``_routes_templates``, ``_routes_http_apis``,
-``_routes_view_index``, ``_routes_authorization``, ``_routes_theme_seam``,
-``_routes_throttles``); this module keeps rule 37's module-name exception
-tables (rule 37's allowlist exempts only ``rules_routes.py``), orchestrates
+``_routes_view_index``, ``_routes_authorization``, ``_routes_throttles``);
+this module keeps rule 37's module-name exception tables (rule 37's allowlist
+exempts only ``rules_routes.py``), orchestrates
 rule 7's and rule 19's ordered finding groups, and re-exports every moved name
 so existing import paths and test patch targets keep working.
 """
@@ -62,12 +62,6 @@ from scripts.module_conventions._routes_http_apis import (
 from scripts.module_conventions._routes_templates import (
     _is_admin_model_override,
     rule_8_templates,
-)
-from scripts.module_conventions._routes_theme_seam import (
-    SEAM_LIBRARY_LOAD,
-    THEME_SEAM_TEMPLATE,
-    THEME_SEAM_TEMPLATES,
-    rule_31_theme_seam,
 )
 from scripts.module_conventions._routes_throttles import (
     RATE_LITERAL,
@@ -126,9 +120,6 @@ __all__ = (
     "RATE_LITERAL",
     "ROLE_ENFORCING_BASE_NAMES",
     "RULE_7_ALLOWED_TEMPLATE_MOUNTS",
-    "SEAM_LIBRARY_LOAD",
-    "THEME_SEAM_TEMPLATE",
-    "THEME_SEAM_TEMPLATES",
     "THEME_TS_ROOT",
     "THEME_TS_TEST_MARKER",
     "TRAFFIC_FILTER_TOKENS",
@@ -183,7 +174,6 @@ __all__ = (
     "_view_token",
     "_webhook_view_names",
     "rule_19_authorization",
-    "rule_31_theme_seam",
     "rule_32_throttles",
     "rule_7_urls",
     "rule_8_templates",
@@ -220,6 +210,9 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
     ),
     ("generator/templates/templates/404.html.j2", "billing"): (
         "the 404 hint tests the requested path against the module's mount; it declares no route"
+    ),
+    ("generator/templates/themes/showcase_react/templates/profile.html.j2", "auth"): (
+        "the theme's project-owned profile hub links the auth module's public account paths"
     ),
 }
 

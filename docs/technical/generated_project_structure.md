@@ -16,7 +16,7 @@ Key rules:
 - Fresh generations with `orgs` include a `tenant-isolation` CI lane that migrates once, creates a `NOSUPERUSER NOBYPASSRLS` test role, and runs the two-organization `tests/test_tenant_isolation.py` suite; production settings refuse `QS_ALLOW_BYPASSRLS=1` while serving.
 - Fresh generations also ship `scripts/lint.sh` as the shared helper surface behind `make lint` and `make check`.
 - Fresh `showcase_react` generations auto-scaffold Django-owned public `/social` and `/social/embeds` pages.
-- Generated starter output surfaces billing as a module flag only (`modules.billing`); the generated SPA does not currently include billing dashboard cards, sidebar navigation entries, org-dashboard billing cards/links, module paths for billing, or full-document links into billing Django pages (restoring those entry points is separate implementation work, not a blocked item). Teams placeholder routes, navigation, cards, and flags remain excluded.
+- Generated starter output surfaces billing through its module-owned Django pages; the retired starter SPA no longer carries billing dashboard cards, sidebar entries, org-dashboard cards/links or full-document links into billing pages. Teams placeholder routes, navigation, cards, and flags remain excluded.
 - Modules embed into the generated project and can later be updated through the documented git-subtree workflow.
 - QuickScale does not generate a maintainer-style `quickscale_modules/` workspace inside client projects.
 
@@ -147,12 +147,10 @@ myapp/
 │   └── asgi.py
 ├── frontend/
 │   ├── src/
-│   │   ├── components/
-│   │   ├── lib/
-│   │   ├── pages/
-│   │   ├── App.tsx
-│   │   ├── index.css
-│   │   ├── main.tsx
+│   │   ├── islands/                # Project islands (empty until SA391 (b))
+│   │   ├── alpine.ts               # Alpine CSP runtime entry
+│   │   ├── analytics.ts            # Dormant PostHog page-view module
+│   │   ├── index.css               # Stylesheet entry
 │   │   ├── quickscaleSources.css   # Managed Tailwind 4 @source list
 │   │   └── quickscaleUi.css        # Managed UI kit component classes
 │   ├── public/
@@ -165,7 +163,10 @@ myapp/
 │   ├── package.json
 │   └── vite.config.ts
 ├── templates/
-│   ├── index.html
+│   ├── base.html
+│   ├── dashboard.html
+│   ├── profile.html
+│   ├── settings.html
 │   └── social/
 │       ├── embeds.html
 │       └── link_tree.html
@@ -180,16 +181,15 @@ myapp/
 
 Notes:
 - Fresh generated projects declare bounded `quickscale-core` and `quickscale-ui` lockstep pins in `pyproject.toml` and install `quickscale_ui` in `INSTALLED_APPS`; a module whose templates load the `qs_ui` tag library declares the kit dependency, so the kit resolves from the project's declared dependencies rather than an implicit maintainer install.
-- Fresh `showcase_react` generations include `frontend/src/lib/analytics.ts` as dormant PostHog starter wiring. It initializes only when `VITE_POSTHOG_KEY` contains a real key.
-- Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleSeam.d.ts` and `frontend/src/quickscaleSeam.keys.ts`, which carry the seam's module-key types and the validator's required key manifest derived from the shipped module set, and which the theme's hooks and validator import instead of declaring the set themselves; `quickscale apply` and `quickscale update` regenerate the files, and a local edit is reported as managed-file drift.
-- Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleSeam.hooks.ts`, which carries each module's manifest-declared API resource subpaths (a `{parameter}` segment becomes a typed builder) and payload types (interfaces and union aliases); a user-owned page imports them instead of restating a module resource path or response type, and `quickscale apply`/`quickscale update` regenerate the file under the same managed-file hash guard (SA320).
-- Fresh `showcase_react` generations ship the project-owned design layer at `frontend/design/`: `tokens.css` holds the Tailwind 4 entry, the `@theme inline` mapping, and the `oklch()` design tokens the React host imports; `fonts/` and `brand/` hold project-owned webfonts and brand assets. The Django-rendered shell resolves the same tokens through the entry stylesheet, and no upgrade or `quickscale apply` run overwrites the layer.
+- Fresh `showcase_react` generations include `frontend/src/analytics.ts` as a static, dormant PostHog page-view module. It initializes only when `VITE_POSTHOG_KEY` contains a real key, and `templates/base.html` loads its built `frontend/assets/analytics.js` file (no inline script).
+- Fresh `showcase_react` generations render the dashboard, profile and settings pages, and every module page, as Django templates on the `qs_ui` kit. The React shell, the client seam (`quickscaleSeam.*`), the SPA pages and their tests are retired; the server-rendered enabled-module list replaces the client flag object.
+- Fresh `showcase_react` generations ship the project-owned design layer at `frontend/design/`: `tokens.css` holds the Tailwind 4 entry, the `@theme inline` mapping, and the `oklch()` design tokens the stylesheet entry imports; `fonts/` and `brand/` hold project-owned webfonts and brand assets. The Django-rendered shell resolves the same tokens through the entry stylesheet, and no upgrade or `quickscale apply` run overwrites the layer.
 - Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleSources.css`, the Tailwind 4 `@source` list for project `templates/`, every embedded `modules/<name>/` folder, and `src/islands/`; `quickscale apply` and `quickscale update` regenerate it from the embedded module set, and a local edit is reported as managed-file drift (SA365).
 - Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleUi.css`, the QuickScale UI kit's `@layer components` classes on the design tokens, stamped with the QuickScale version that rendered it; the user-owned `frontend/src/index.css` imports it after the source list and `quickscale apply`/`quickscale update` regenerate it under the managed-file hash guard. The generated `templates/base.html` renders its header, main region, flash messages and footer through the kit's `qs_ui` partials with a project-owned navigation and no module slot, and generated `settings/base.py` sets `FORM_RENDERER` to the kit's renderer so `{{ form }}` and allauth forms render on the kit field templates (SA376); migrated module templates use the same partials.
 - Fresh `showcase_react` generations load the kit's `qs-errors.js` failure-detection module on every page, mount `quickscale_ui.urls` so JavaScript and CSP reports reach `/csp-report/`, and mark `<html data-qs-ready>` once the handlers are installed; the generated Playwright suite waits for that marker and fails on a CSP violation outside the development asset server's origins. The shell also loads the Django-shipped htmx build and the theme's `assets/alpine.js` entry with the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules, and `django_htmx` joins `INSTALLED_APPS` to serve its static build, so htmx filters push history and the kit's Alpine widgets initialize on server-rendered pages.
-- Fresh `showcase_react` generations emit the dormant `frontend/src/pages/SocialLinkTreePublicPage.tsx` and `frontend/src/pages/SocialEmbedsPublicPage.tsx` shipped-state files, while the Django `templates/social/*.html` pages keep `/social` and `/social/embeds` under Django ownership and render the social module's curated links and embeds server-side on the `qs_ui` kit; the module mounts the page views through its manifest, and an absent or switched-off module keeps the theme's inactive fallback.
-- Fresh `showcase_react` generations surface billing as a module flag only (`modules.billing`). The generated SPA does not currently include billing dashboard cards, sidebar navigation entries, org-dashboard billing cards, module paths for billing, or full-document links into billing Django pages (restoring those entry points is separate implementation work, not a blocked item). QuickScale does not generate a starter-owned `BillingPage.tsx`.
-- That public-page scaffolding is fresh-generation-only; existing projects must manually adopt any equivalent public pages they want.
+- Fresh `showcase_react` generations keep the Django `templates/social/*.html` pages under Django ownership; they render the social module's curated links and embeds server-side on the `qs_ui` kit, the module mounts the page views through its manifest, and an absent or switched-off module keeps the theme's inactive fallback.
+- Fresh `showcase_react` generations surface billing through its module-owned Django pages. There is no starter-owned `BillingPage.tsx` and no client-side billing route.
+- The theme pages are fresh-generation-only; existing projects adopt them through the `sa390-spa-retirement` contract step.
 
 ### HTML Starter Output (Removed)
 

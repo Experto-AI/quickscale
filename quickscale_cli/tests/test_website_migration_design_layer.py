@@ -420,6 +420,7 @@ def test_plan_blocks_when_a_flat_component_file_reference_is_uncarried(
     donor_design = donor / "frontend" / "design"
     stylesheet = LEGACY_STYLESHEET
     shutil.rmtree(donor_design)
+    (donor / "frontend" / "src" / "components").mkdir(parents=True, exist_ok=True)
     (donor / "frontend" / "src" / "components" / "custom.css").write_text(
         ".custom { color: red; }\n"
     )

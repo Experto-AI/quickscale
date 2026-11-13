@@ -62,7 +62,6 @@ from scripts.module_conventions.rules_routes import (
     rule_8_templates,
     rule_9_http_apis,
     rule_19_authorization,
-    rule_31_theme_seam,
     rule_32_throttles,
 )
 from scripts.module_conventions.rules_settings import (
@@ -121,7 +120,6 @@ RULES: tuple[Rule, ...] = (
         "settings written by module wiring",
         rule_30_settings_composition,
     ),
-    Rule(31, "the theme seam", rule_31_theme_seam),
     Rule(32, "throttles", rule_32_throttles),
     Rule(
         33,

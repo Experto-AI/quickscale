@@ -241,12 +241,7 @@ def _rule37_seam_corpus() -> Corpus:
     corpus = _corpus(_golden_module("blog"), _golden_module("listings"))
     return replace(
         corpus,
-        core_files={
-            "runtime/urls.py": (
-                "PATTERNS = [re_path(r'^orgs/(?!api(?:/|$))[^/]+/"
-                "(blog|listings|members|settings)/?$', view)]\n"
-            )
-        },
+        core_files={"runtime/urls.py": ("_TEMPLATE_MODULE_URLS = (('billing', 'a', 'b'),)\n")},
     )
 
 

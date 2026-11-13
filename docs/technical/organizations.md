@@ -25,7 +25,7 @@ QuickScale supports two first-class deployment modes, switchable at runtime with
 | Org management UI | Hidden | Full (create, invite, settings, billing) |
 | Org switcher | Not shown | Not shown (VIEW-AS only for superusers) |
 | Invitations | Disabled | Enabled |
-| URL structure | Flat module routes such as `/blog/`, `/crm/dashboard/`, `/forms/`, `/listings/` (no tenant slug in content routes) | Org-management pages under `/orgs/...`; shipped server content routes stay flat, while fresh `showcase_react` SaaS pages keep org-slug blog/listings pages plus flat redirect shims |
+| URL structure | Flat module routes such as `/blog/`, `/crm/dashboard/`, `/listings/` and public `/forms/<slug>/` (no tenant slug in content routes) | Org-management pages under `/orgs/...`; content routes stay flat and resolve the session's active organization, and public form pages resolve the System organization |
 | Billing scope | Per-org (the personal org is the billing owner) | Per-org (team billing contact) |
 | Isolation today | `request.org` + ContextVar + FORCE-RLS on the enrolled tenant-table surface | `request.org` + ContextVar + FORCE-RLS on the enrolled tenant-table surface |
 | PostgreSQL RLS | Active on all 22 enrolled tenant models; reviewed exclusions stay outside the tenant-table contract | Active on all 22 enrolled tenant models; reviewed exclusions stay outside the tenant-table contract |
@@ -328,7 +328,7 @@ The shipped repo-enrolled surface currently covers CRM, blog, forms, listings, b
 
 ---
 
-**Historical design note**: some headings below preserve rollout-era phase labels, but the current shipped contract already includes the org-billing bridge, enrolled-table PostgreSQL RLS, VIEW-AS, and generated React org pages. Only sections explicitly labeled future-ready or deferred should be read as not-yet-shipped work.
+**Historical design note**: some headings below preserve rollout-era phase labels, but the current shipped contract already includes the org-billing bridge, enrolled-table PostgreSQL RLS, VIEW-AS, and Django org-management pages on the kit. Only sections explicitly labeled future-ready or deferred should be read as not-yet-shipped work.
 
 ---
 
@@ -512,7 +512,7 @@ stored fields and rendered escaped.
 ### Focused Validation Notes
 
 - Coverage stays focused on invite send/revoke, the slugless accept continuation path, auth redirect/resume behavior, normalized-email redemption guards, and Solo-mode 404 handling.
-- This slice now sits on top of the shipped enrolled-table RLS surface and coexists with the generated React org pages; neither changes the invitation contract itself.
+- This slice now sits on top of the shipped enrolled-table RLS surface and coexists with the Django org-management pages; neither changes the invitation contract itself.
 
 ---
 
@@ -534,15 +534,14 @@ Path routing (not subdomain). The org slug is part of the org-management surface
 /blog/                                     # Blog index
 /blog/post/<slug>/                         # Blog detail
 /crm/dashboard/                            # CRM dashboard
-/forms/                                    # Forms index
-/forms/<slug>/                             # Form detail
+/forms/<slug>/                             # Public form page (System organization)
 /listings/                                 # Listings index
 /billing/dashboard/                        # Authenticated billing dashboard
 /billing/pricing/                          # Public pricing
 
 **Note**: The billing module uses flat routes exclusively in both modes (`/billing/dashboard/`, `/billing/pricing/`, `/billing/api/...`). No org-scoped billing URL tree exists — the org is resolved from `request.org` (set by middleware from session or personal-org fallback), not from a URL slug.
 
-**Note**: CRM, blog, forms, listings, and billing all use flat server routes in the shipped contract. The active organization is resolved from `request.org` / the current-org ContextVar, not from a URL slug.
+**Note**: CRM, blog, listings and billing use flat server routes in the shipped contract and resolve the active organization from `request.org` / the current-org ContextVar, not from a URL slug. Public form pages are the exception: they resolve the System organization, and the slugless `/forms/` route returns 404.
 ```
 
 ### Solo Mode
@@ -551,7 +550,7 @@ Path routing (not subdomain). The org slug is part of the org-management surface
 /                      # Project home (the site root belongs to the project)
 /blog/                 # Blog
 /crm/                  # CRM
-/forms/                # Forms
+/forms/<slug>/         # Public form page (System organization)
 /listings/             # Listings
 /billing/pricing/      # Public pricing
 /billing/dashboard/    # Authenticated billing dashboard
@@ -561,39 +560,47 @@ Path routing (not subdomain). The org slug is part of the org-management surface
 No org management pages are exposed in solo mode; the module's routes live under `/orgs/` and
 answer 404 there, apart from the superuser VIEW-AS debug routes.
 
-### React Frontend Routes
+### Organization Pages
+
+The organization module owns every organization page as a Django template on the QuickScale UI
+kit. There is no client-side organization route tree.
 
 #### SaaS mode
 
 ```
-/orgs                   → OrgListPage
-/orgs/new               → OrgCreatePage
-/orgs/:slug/select      → Server document route: records the active org session, then redirects to /orgs/:slug
-/orgs/:slug             → OrgDashboardPage  (rendered inside OrgLayout)
-/orgs/:slug/blog        → BlogPage (SaaS org-context page; `/blog` redirects here)
-/orgs/:slug/listings    → ListingsPage (SaaS org-context page; `/listings` redirects here)
-/orgs/:slug/members     → OrgMembersPage (member list, role changes, invite send/revoke)
-/orgs/:slug/settings    → OrgSettingsPage
-/crm                    → CrmPage (flat route)
-/forms                  → FormsPage (flat route)
-/forms/:slug            → FormsPage (flat route)
+/orgs                   → organization list
+/orgs/new               → create organization
+/orgs/:slug/select      → records the active org session, then redirects to /orgs/:slug/
+/orgs/:slug             → organization dashboard
+/orgs/:slug/members     → member list, role changes, invite send/revoke
+/orgs/:slug/settings    → organization settings
+/crm/dashboard/         → flat CRM page (session resolves the active org)
+/forms/:slug/           → public form page (System organization)
 ```
 
-**Note:** The generated `showcase_react` SaaS surface keeps org-management pages under `/orgs/:orgSlug/...`, serves CRM and forms at flat routes, and uses legacy redirect shims (`/blog`, `/listings`, `/settings`) to land the user on the active-org route when needed. Billing remains Django-page navigation (`/billing/dashboard/`, `/billing/pricing/`) rather than a generated React billing page.
-
-`OrgLayout` is a React wrapper that injects `orgSlug` from `useParams()` into the generated org pages. No org switcher is rendered in the user-facing UI — regular users belong to exactly one org, the sidebar shows the active organization without a selector, and the organizations page offers no second-organization create action. Opening a workspace is a full document navigation to `/orgs/<slug>/select/`, which records the active organization in the server session before the SPA loads; an existing multi-membership account uses the same retained document path for each membership. VIEW-AS (superuser-only) provides the separate operator debug path; see [decisions.md §Module & Theme Architecture](./decisions.md#module-theme-architecture).
+Content pages are flat: blog, listings, CRM and billing resolve the active organization from
+`request.org` / the current-org ContextVar, never from a URL slug. Public form pages are the
+exception: they resolve the System organization independently of the session's active org, so a
+form URL names one published form. The slugless `/forms/` entrypoint returns 404. An organization page
+requires a signed-in member; a non-member gets a 403 and an anonymous visitor is redirected to
+login. The organization list offers no second-organization create action for a regular
+single-membership user beyond `/orgs/new/`; opening a workspace is a full document navigation to
+`/orgs/<slug>/select/`, which records the active organization in the server session. VIEW-AS
+(superuser-only) provides the separate operator debug path; see
+[decisions.md §Module & Theme Architecture](./decisions.md#module-theme-architecture).
 
 #### Solo mode
 
 ```
-/                       → DashboardPage
-/blog                   → BlogPage
-/crm                    → CrmPage
-/forms                  → FormsPage
-/listings               → ListingsPage
+/                       → dashboard
+/blog/                  → blog index
+/crm/dashboard/         → CRM dashboard
+/forms/:slug/           → public form page (System organization)
+/listings/              → listings index
 ```
 
-No `OrgLayout` or org switcher is rendered. Billing remains Django-page navigation rather than a generated React billing page.
+No organization management pages are exposed in solo mode; the module's routes live under
+`/orgs/` and answer 404 there, apart from the superuser VIEW-AS debug routes.
 
 ### Subdomain Routing (Future-Ready)
 
@@ -692,7 +699,7 @@ All open questions from the original design were resolved before implementation 
 | Solo vs SaaS resolution? | **Runtime** — `QS_ORGS_MODE` setting | Start solo, scale to SaaS without code regeneration; one schema, one codebase |
 | Billing migration path? | **Current installs require organization ownership** | The retired recovery command `migrate_billing_to_orgs` is deleted; no supported install holds the nullable shape it repaired |
 | Admin panel isolation? | **Operator access is explicit and separate from tenant runtime** | The enrolled tenant-table surface now runs under the per-org runtime-role admin contract (explicit per-org selection → session → operator default + notice → fail-closed for non-operators); no operator bypass or `BYPASSRLS` deployed |
-| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; shipped server content routes are flat for CRM, blog, forms, listings, and billing; fresh `showcase_react` SaaS pages keep org-slug blog/listings routes with flat redirect shims. Solo mode resolves the personal org transparently. |
+| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; blog, listings, CRM and billing are flat and resolve the session's active organization, while public form pages resolve the System organization. Solo mode resolves the personal org transparently. |
 | Post-signup flow? | **SaaS: force `/orgs/new/`. Solo: auto-create personal org** | SaaS users must name their workspace; solo users should not see org concepts |
 | Module access per plan? | **Feature gates + credits** | Credits for consumption metering; feature gates for upsell leverage; no per-org custom flags |
 | Seat pricing? | **Optional, designed in** | Operator-configurable; enforced at UI/API layer; hard DB enforcement deferred |
@@ -722,7 +729,7 @@ This section records the current repository slice, not the eventual end-state de
 | Org-authoritative billing bridge (organization ownership fields, canonical org billing routes, and flat compatibility shims) | ✅ implemented |
 | `quickscale_orgs_promote_to_saas` management command | ✅ implemented |
 | Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge records approved intent in the append-only purge-authority journal before deleting rows, and the core exposes that contract |
-| React org-management UI surfaces | ✅ implemented for fresh `showcase_react` generations (`OrgListPage`, `OrgCreatePage`, `OrgLayout`, `OrgDashboardPage`, `OrgMembersPage`, `OrgSettingsPage`) |
+| Django org-management pages on the kit | ✅ implemented (`org_list.html`, `org_create.html`, `org_dashboard.html`, `members.html`, `settings.html`); the former React pages are retired |
 | Subdomain routing | ❌ future-ready (middleware decoupled; DNS/NGINX config deferred) |
 | Hard seat-count enforcement at DB layer | ❌ deferred |
 | Per-tenant analytics | ❌ deferred |

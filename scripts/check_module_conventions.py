@@ -122,13 +122,10 @@ from scripts.module_conventions.rules_redaction import (
     rule_48_replacement_values,
 )
 from scripts.module_conventions.rules_routes import (
-    THEME_SEAM_TEMPLATE,
-    THEME_SEAM_TEMPLATES,
     rule_7_urls,
     rule_8_templates,
     rule_9_http_apis,
     rule_19_authorization,
-    rule_31_theme_seam,
     rule_32_throttles,
 )
 from scripts.module_conventions.rules_settings import (
@@ -158,8 +155,6 @@ __all__ = [
     "OPEN_RULES",
     "QS_ENV_VAR_DEFAULT_EXCEPTIONS",
     "RULES",
-    "THEME_SEAM_TEMPLATE",
-    "THEME_SEAM_TEMPLATES",
     "check_conventions",
     "core_capabilities",
     "conventions_layer_table",
@@ -189,7 +184,6 @@ __all__ = [
     "rule_28_file_names",
     "rule_29_test_names",
     "rule_2_identity_names",
-    "rule_31_theme_seam",
     "rule_32_throttles",
     "rule_33_shared_stems",
     "rule_34_name_references",

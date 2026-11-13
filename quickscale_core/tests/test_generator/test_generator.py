@@ -177,11 +177,15 @@ class TestProjectGeneratorGeneration:
         assert (output_path / project_name / "settings" / "local.py").exists()
         assert (output_path / project_name / "settings" / "production.py").exists()
 
-        # Check templates exist (React theme emits templates/ not static/)
-        assert (output_path / "templates" / "index.html").exists()
+        # Check templates exist (the theme emits the Django-rendered pages)
+        assert (output_path / "templates" / "dashboard.html").exists()
+        assert (output_path / "templates" / "profile.html").exists()
+        assert (output_path / "templates" / "settings.html").exists()
         assert (output_path / "templates" / "base.html").exists()
-        # React theme does not emit root static/css/
+        assert not (output_path / "templates" / "index.html").exists()
+        # The frontend layer is build-time only now
         assert (output_path / "frontend" / "package.json").exists()
+        assert (output_path / "frontend" / "src" / "analytics.ts").exists()
 
     def test_manage_py_is_executable(self, tmp_path: Path) -> None:
         """Should make manage.py executable"""
@@ -815,24 +819,23 @@ class TestSa90MappingDrivenGeneration:
     # selected_modules parameter is retained for non-frontend surfaces.
     # ------------------------------------------------------------------
 
-    def test_selected_modules_does_not_filter_frontend_source(self) -> None:
-        """After SA105, selected_modules no longer removes frontend/src files."""
+    def test_selected_modules_does_not_filter_the_frontend_layer(self) -> None:
+        """selected_modules never filters the build-time frontend files."""
         mapping = get_generator_emission_mapping(
             self._get_template_dir(),
             theme="showcase_react",
             selected_modules=[],
         )
-        # All optional files are always present (dormant)
-        assert "frontend/src/pages/BlogPage.tsx" in mapping
-        assert "frontend/src/pages/CrmPage.tsx" in mapping
-        assert "frontend/src/pages/FormsPage.tsx" in mapping
-        assert "frontend/src/pages/ListingsPage.tsx" in mapping
-        assert "frontend/src/pages/SocialLinkTreePublicPage.tsx" in mapping
-        assert "frontend/src/pages/SocialEmbedsPublicPage.tsx" in mapping
-        assert "frontend/src/components/forms/FormRenderer.tsx" in mapping
-        assert "frontend/src/components/forms/FormFieldRenderer.tsx" in mapping
-        assert "frontend/src/components/forms/FormSuccess.tsx" in mapping
-        assert "frontend/src/hooks/useFormSchema.ts" in mapping
+        assert "frontend/src/index.css" in mapping
+        assert "frontend/src/alpine.ts" in mapping
+        assert "frontend/src/analytics.ts" in mapping
+        assert "frontend/src/quickscaleSources.css" in mapping
+        assert "frontend/src/quickscaleUi.css" in mapping
+        # The retired SPA pages and seam files are gone.
+        assert "frontend/src/App.tsx" not in mapping
+        assert "frontend/src/main.tsx" not in mapping
+        assert "frontend/src/pages/BlogPage.tsx" not in mapping
+        assert "frontend/src/quickscaleSeam.d.ts" not in mapping
 
     # ------------------------------------------------------------------
     # Generated-tree completeness: every mapped file exists on disk
@@ -942,7 +945,7 @@ class TestSa90MappingDrivenGeneration:
         """Non-Jinja theme files must be byte-identical (shutil.copy2)."""
         template_dir = self._get_template_dir()
         # Pick a representative non-Jinja source
-        non_jinja_rel = "themes/showcase_react/src/lib/utils.ts"
+        non_jinja_rel = "themes/showcase_react/src/analytics.ts"
         source_path = template_dir / non_jinja_rel
         assert source_path.exists(), f"Non-Jinja source not found: {source_path}"
         original = source_path.read_bytes()
@@ -951,57 +954,10 @@ class TestSa90MappingDrivenGeneration:
         output = tmp_path / "test_bytes"
         gen.generate("validname", output)
 
-        emitted_path = output / "frontend" / "src" / "lib" / "utils.ts"
+        emitted_path = output / "frontend" / "src" / "analytics.ts"
         assert emitted_path.exists(), "Emitted non-Jinja file not found"
         assert emitted_path.read_bytes() == original, (
             "Non-Jinja file must be byte-identical after generation"
-        )
-
-    def test_non_jinja_theme_root_index_html_routed_correctly(
-        self, tmp_path: Path
-    ) -> None:
-        """frontend/index.html must be on the verbatim-copy path (SA104-CR-001 regression).
-
-        The theme-root ``index.html`` only contains literal ``{{ project_name }}``
-        text — no actual Jinja template logic. After removing the ``.j2`` suffix
-        (and its ``{% raw %}`` wrapper), the file must be sourced from a non-.j2
-        path so the generator routes it through the verbatim ``shutil.copy2`` path
-        rather than Jinja rendering.
-
-        This test provides the narrow durable regression guard that was missing
-        when the file was accidentally left as a Jinja template.
-        """
-        template_dir = self._get_template_dir()
-        mapping = get_generator_emission_mapping(template_dir, theme="showcase_react")
-
-        # The mapping entry's source must not be a .j2 template
-        src = mapping.get("frontend/index.html")
-        assert src is not None, "frontend/index.html must be in the emission mapping"
-        assert not src.endswith(".j2"), (
-            f"frontend/index.html source {src!r} must not be a Jinja template"
-        )
-
-        # Verify the source file is read from the theme root
-        source_path = template_dir / src
-        assert source_path.exists(), (
-            f"frontend/index.html source not found: {source_path}"
-        )
-        assert source_path.suffix == ".html", (
-            f"Source file must be .html, got {source_path.suffix}"
-        )
-
-        # Confirm byte-identical output through a full generation
-        gen = ProjectGenerator(template_dir=template_dir, theme="showcase_react")
-        output = tmp_path / "test_cr001"
-        gen.generate("validname", output)
-
-        emitted = output / "frontend" / "index.html"
-        assert emitted.exists(), "Emitted frontend/index.html not found"
-
-        original = source_path.read_bytes()
-        assert emitted.read_bytes() == original, (
-            "frontend/index.html must be byte-identical after generation "
-            "(verbatim copy, not Jinja render)"
         )
 
     # ------------------------------------------------------------------
@@ -1014,9 +970,13 @@ class TestSa90MappingDrivenGeneration:
             self._get_template_dir(), theme="showcase_react"
         )
 
-        # React-specific files
-        assert "frontend/src/App.tsx" in react_map
-        assert "frontend/src/main.tsx" in react_map
+        # Build-time frontend layer (the SPA is retired)
+        assert "frontend/src/index.css" in react_map
+        assert "frontend/src/alpine.ts" in react_map
+        assert "frontend/src/analytics.ts" in react_map
+        assert "frontend/src/App.tsx" not in react_map
+        assert "frontend/src/main.tsx" not in react_map
+        assert "frontend/src/quickscaleSeam.d.ts" not in react_map
         assert "frontend/package.json" in react_map
 
         # Project-owned design layer (SA214 slice d, Tailwind 4 in SA365)
@@ -1025,25 +985,18 @@ class TestSa90MappingDrivenGeneration:
         assert "frontend/design/fonts/README.md" in react_map
         assert "frontend/design/brand/README.md" in react_map
 
-        # Managed theme seam declaration, key manifest, and module hooks
-        # (SA276, SA320)
-        assert "frontend/src/quickscaleSeam.d.ts" in react_map
-        assert "frontend/src/quickscaleSeam.keys.ts" in react_map
-        assert "frontend/src/quickscaleSeam.hooks.ts" in react_map
-
         # Managed UI kit component classes (SA367)
         assert "frontend/src/quickscaleUi.css" in react_map
 
         # Shared files should be present
         assert "Makefile" in react_map
 
-    def test_managed_seam_files_are_emitted_verbatim(self, tmp_path: Path) -> None:
-        """Generation emits the managed seam files byte-for-byte (SA276).
+    def test_managed_project_files_are_emitted_verbatim(self, tmp_path: Path) -> None:
+        """Generation emits the managed project files byte-for-byte.
 
-        The emitted files carry the runtime seam's rendered declaration and
-        key manifest, and their paths are the managed project paths the hash
-        guard records, so generation and ``apply``/``update`` agree on one
-        content and one location per file.
+        Their paths are the managed project paths the hash guard records, so
+        generation and ``apply``/``update`` agree on one content and one
+        location per file.
         """
         from quickscale_core.generator.ci_environment import (
             CI_ENVIRONMENT_RELATIVE_PATH,
@@ -1060,29 +1013,15 @@ class TestSa90MappingDrivenGeneration:
             render_tailwind_sources,
         )
         from quickscale_core.project_state_hashes import DEFAULT_MANAGED_PROJECT_PATHS
-        from quickscale_core.runtime.seam import (
-            SEAM_DECLARATION_RELATIVE_PATH,
-            SEAM_HOOKS_RELATIVE_PATH,
-            SEAM_KEY_MANIFEST_RELATIVE_PATH,
-            render_seam_declaration,
-            render_seam_hooks,
-            render_seam_key_manifest,
-        )
 
         mapping = get_generator_emission_mapping(
             self._get_template_dir(), theme="showcase_react"
         )
-        assert SEAM_DECLARATION_RELATIVE_PATH in mapping
-        assert SEAM_KEY_MANIFEST_RELATIVE_PATH in mapping
-        assert SEAM_HOOKS_RELATIVE_PATH in mapping
         assert CI_ENVIRONMENT_RELATIVE_PATH in mapping
         assert OPERATIONS_PAGE_RELATIVE_PATH in mapping
         assert TAILWIND_SOURCES_RELATIVE_PATH in mapping
         assert KIT_STYLES_RELATIVE_PATH in mapping
         assert DEFAULT_MANAGED_PROJECT_PATHS == (
-            SEAM_DECLARATION_RELATIVE_PATH,
-            SEAM_KEY_MANIFEST_RELATIVE_PATH,
-            SEAM_HOOKS_RELATIVE_PATH,
             CI_ENVIRONMENT_RELATIVE_PATH,
             OPERATIONS_PAGE_RELATIVE_PATH,
             TAILWIND_SOURCES_RELATIVE_PATH,
@@ -1090,15 +1029,9 @@ class TestSa90MappingDrivenGeneration:
         )
 
         gen = ProjectGenerator(theme="showcase_react")
-        output = tmp_path / "seam_declaration"
+        output = tmp_path / "managed_project_files"
         gen.generate("validname", output)
 
-        emitted_declaration = output / SEAM_DECLARATION_RELATIVE_PATH
-        assert emitted_declaration.read_text() == render_seam_declaration()
-        emitted_manifest = output / SEAM_KEY_MANIFEST_RELATIVE_PATH
-        assert emitted_manifest.read_text() == render_seam_key_manifest()
-        emitted_hooks = output / SEAM_HOOKS_RELATIVE_PATH
-        assert emitted_hooks.read_text() == render_seam_hooks()
         emitted_sources = output / TAILWIND_SOURCES_RELATIVE_PATH
         assert emitted_sources.read_text() == render_tailwind_sources(None)
         emitted_kit_styles = output / KIT_STYLES_RELATIVE_PATH

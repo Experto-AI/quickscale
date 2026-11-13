@@ -1866,7 +1866,7 @@ class TestCRMModuleConfig:
     def test_get_default_crm_config(self):
         """Test default CRM configuration"""
         config = MODULE_CONFIGURATOR_REGISTRY["crm"].get_defaults()
-        assert config["api_enabled"] is True
+        assert config["api_enabled"] is False
         assert config["deals_per_page"] == 25
         assert config["contacts_per_page"] == 50
         assert "default_pipeline_stages" not in config
@@ -1874,7 +1874,7 @@ class TestCRMModuleConfig:
     def test_configure_crm_non_interactive(self):
         """Test non-interactive CRM configuration"""
         config = MODULE_CONFIGURATOR_REGISTRY["crm"].configure(non_interactive=True)
-        assert config["api_enabled"] is True
+        assert config["api_enabled"] is False
         assert config["deals_per_page"] == 25
         assert config["contacts_per_page"] == 50
 

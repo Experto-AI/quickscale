@@ -133,7 +133,8 @@
     "sa383c": "Regenerated 2026-11-12 \u2014 SA383 (c) adds the generated account-flow Playwright checks: frontend/e2e/auth-flows.spec.ts drives signup, login, logout, password reset and email confirmation with JavaScript disabled and enabled, gates the suite on the runtime auth flag, and renders the invalid-token warning states. All three variants updated for the new file; all unrelated paths, hashes, and modes remain authoritative.",
     "sa378b": "Regenerated 2026-11-12 \u2014 SA378 (b) wires the htmx rulebook into generated projects: pyproject.toml declares django-htmx, and testproject/settings/base.py installs django_htmx.middleware.HtmxMiddleware followed by quickscale_ui.middleware.QuickScaleHtmxMiddleware after the session, authentication and messages middleware. 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa379c": "Regenerated 2026-11-12 \u2014 SA379 (c) adds the CSP-violation and data-qs-ready Playwright checks and wires the generated shell: templates/base.html and templates/index.html load the kit's qs-errors.js module, testproject/urls.py mounts quickscale_ui.urls's /csp-report/ view, testproject/settings/base.py allows the kit qs_head bootstrap hash alongside the shell fallback, frontend/e2e/public-pages.ts resolves the configured development origin, frontend/e2e/public-pages.spec.ts waits for <html data-qs-ready> and fails on a securitypolicyviolation outside that origin, and frontend/playwright.config.ts loads the project root .env. Changed paths re-hashed in all three variants; all unrelated paths, hashes, and modes remain authoritative.",
-    "sa382c": "Regenerated 2026-11-12 \u2014 SA382 (c2) adds the filtered listings public URL state, the generated widget runtime and the listings Back/gallery Playwright checks: templates/base.html loads the Django-shipped htmx build, the theme's assets/alpine.js entry and the kit's qs-htmx.js, qs-ui.js and qs-boot.js modules; testproject/settings/base.py installs django_htmx so its static build is served; frontend/vite.config.ts emits the new src/alpine.ts entry that exposes the CSP Alpine build; frontend/e2e/public-pages.ts lists /listings/?status=published with the listings empty state; frontend/e2e/public-pages.spec.ts observes the htmx filter response and URL push, checks Back returns the full page (the history-restore request answers with the full document) and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern; frontend/package.json adds the test-only @axe-core/playwright dev dependency with frontend/pnpm-lock.yaml refreshed. 5 fixture hashes and 1 new path updated per variant. All unrelated paths, hashes, and modes remain authoritative."
+    "sa382c": "Regenerated 2026-11-12 \u2014 SA382 (c2) adds the filtered listings public URL state, the generated widget runtime and the listings Back/gallery Playwright checks: templates/base.html loads the Django-shipped htmx build, the theme's assets/alpine.js entry and the kit's qs-htmx.js, qs-ui.js and qs-boot.js modules; testproject/settings/base.py installs django_htmx so its static build is served; frontend/vite.config.ts emits the new src/alpine.ts entry that exposes the CSP Alpine build; frontend/e2e/public-pages.ts lists /listings/?status=published with the listings empty state; frontend/e2e/public-pages.spec.ts observes the htmx filter response and URL push, checks Back returns the full page (the history-restore request answers with the full document) and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern; frontend/package.json adds the test-only @axe-core/playwright dev dependency with frontend/pnpm-lock.yaml refreshed. 5 fixture hashes and 1 new path updated per variant. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa390": "Regenerated 2026-11-13 \u2014 SA390 retires the React SPA: the theme emits the Django-rendered dashboard/profile/settings templates and base shell, keeps only the stylesheet, Alpine and analytics entries under frontend/src, and removes the React shell, pages, components, hooks, stores, tests, seam files and index.html. The managed seam files are no longer emitted. All three variants were regenerated; paths and hashes outside the theme are unchanged."
   },
   "react_default": {
     ".dockerignore": {
@@ -146,7 +147,7 @@
     },
     ".env": {
       "mode": "644",
-      "sha256": "04da07b92d64dc5c800229b93b2dfc9904e0a529d9e403fafe4a00a25fe79d9b"
+      "sha256": "30734bbde73f9a809da2c848f44c4a94e0d4f4149fea7c6d14d651b24bf4b7d1"
     },
     ".env.example": {
       "mode": "644",
@@ -218,31 +219,27 @@
     },
     "frontend/e2e/auth-flows.spec.ts": {
       "mode": "644",
-      "sha256": "cf338c01fb2d33bf5d78ee36f0561623c65d02fe1158edbb0050c00d92ccd796"
+      "sha256": "85b6a84feb2af21441ff496a28cffd6b6a4bd4f3b6030f3c27b8db1ce267c21f"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
-      "sha256": "259408b87188dd29c60f41870ebe3f89ae1f401bbd4d6169f9668fc93cc1be14"
+      "sha256": "412308891e11883c5296876ba58ef28f1d18acf8055d25dd2cbb56a2c9394e05"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "4a2a8b824501159104d1890e43d58599040865e2ca62d7ec5b97654527235b4b"
+      "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
-      "sha256": "97493f3af342119626b79dcfbf28a40af8ea37f74d3abb8c52c6b11ba95bed5f"
+      "sha256": "131f9c4cba5d9b04d4fb70e5f779ac6f85b0e9fcb71a0ce4172ee7622c864e6f"
     },
     "frontend/eslint.config.js": {
       "mode": "644",
-      "sha256": "d30a9588f199153e0f2dc37bfea6ee7fb052f69fef55bc9da39a1e7e6bfe90c1"
-    },
-    "frontend/index.html": {
-      "mode": "644",
-      "sha256": "f6fce24a0744ae285ed079a3f45f900b1c4e3a30623afff7bc61df7c6e980968"
+      "sha256": "88cd881a83ca1a321dfcd15b85a8443d0e1dfc194360a70c47b9506f547682e6"
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "bf3edf15565610a67e8dfdb8e2fb4e8079a433a2f22016603c093b4fc97d17fd"
+      "sha256": "2aaea3846819ee8c42398de86cded72f75335cc3cde4787297f9742eecc07f29"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -250,7 +247,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "b0a9231a0bb744796110312afd6a5b976c37f7e77780de494624b6280928f55c"
+      "sha256": "8a9afdb0cb5a87677a5ae8b398ccd498f6f3d6bfd0b4b573b9a369a87da2005c"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -260,225 +257,21 @@
       "mode": "644",
       "sha256": "9bcfc5e60e59fe99bc16a87041aa32fe9e6c57514fde83939dcb0dfe452a9a05"
     },
-    "frontend/src/App.tsx": {
+    "frontend/src/alpine.ts": {
       "mode": "644",
-      "sha256": "cd7933d2eb32fc18b8d9441a32b5d65db74236bf4508d938fea5c905606298d0"
+      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     },
-    "frontend/src/components/forms/FormFieldRenderer.tsx": {
+    "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "d0ecc4b71bf32f8b9e7afb2363e872b12e22d75929914b6a531c4fbb5d70dd8b"
-    },
-    "frontend/src/components/forms/FormRenderer.tsx": {
-      "mode": "644",
-      "sha256": "ef045a64e397624b70b8a0296f22bc019fabf3d197a1dc465286f4aaef83f85a"
-    },
-    "frontend/src/components/forms/FormSuccess.tsx": {
-      "mode": "644",
-      "sha256": "ae4c9bbdd499b076917699963fdf4bc7c37e47d36b05b6fdc482461acd47785e"
-    },
-    "frontend/src/components/layout/Header.tsx": {
-      "mode": "644",
-      "sha256": "098524b43e4240d66bff8a09bef71f16d69d3a880ae1fbf924da857dca888d56"
-    },
-    "frontend/src/components/layout/Layout.tsx": {
-      "mode": "644",
-      "sha256": "d00e9e87e333ee125716067f7dc0fc0653d7bd748977e32325f56a6072a572f9"
-    },
-    "frontend/src/components/layout/Sidebar.tsx": {
-      "mode": "644",
-      "sha256": "2b9ebfeba1c53c6fb2ad22872a7dff2b956de41c8950b5b1b953ddee8aef50de"
-    },
-    "frontend/src/components/orgs/OrgStatePanel.tsx": {
-      "mode": "644",
-      "sha256": "7efeda90548c4fac8a4d33a8573052c845155a97eab121a9e4b2a57c49eaf2ff"
-    },
-    "frontend/src/components/orgs/OrgSwitcher.tsx": {
-      "mode": "644",
-      "sha256": "96b5142ef09c45bbc3ea9058e8891cc6c9549131d86c9ebcae62c8bfd4f3b3bf"
-    },
-    "frontend/src/components/social/PublicSocialShell.tsx": {
-      "mode": "644",
-      "sha256": "0282dd6ba09ac1909f3bbd60a080a8a6cfc571d74b5557b8a35239e75713f7b1"
-    },
-    "frontend/src/components/ui/badge.tsx": {
-      "mode": "644",
-      "sha256": "d978a2e83373f04c54d69a0fc46e775ffc93fc6bd476f174437419e88990b8c0"
-    },
-    "frontend/src/components/ui/button.tsx": {
-      "mode": "644",
-      "sha256": "95dfb3feb5d8113d37425ba9363efac7957f0284d38f92955fd84765d1d7b197"
-    },
-    "frontend/src/components/ui/card.tsx": {
-      "mode": "644",
-      "sha256": "815e6c6b4c5d4dbe1bae67d5ab527dbf9b5caff0d273e8e2391f20c68bd0c636"
-    },
-    "frontend/src/components/ui/checkbox.tsx": {
-      "mode": "644",
-      "sha256": "99a57d2da3f84712e9b87c70cc46aae3bf5eebd44f0614b731f2140c00fa714a"
-    },
-    "frontend/src/components/ui/form.tsx": {
-      "mode": "644",
-      "sha256": "cd6ca9a393f5f6821ad603c53d176fe93925ee2e66f799eb4e9a74363f41c682"
-    },
-    "frontend/src/components/ui/input.tsx": {
-      "mode": "644",
-      "sha256": "35c1c07f1a41b3ceff3c43e0b405cdbaa43465e651155461fa4db70dc8244cc8"
-    },
-    "frontend/src/components/ui/label.tsx": {
-      "mode": "644",
-      "sha256": "49beaaf5d88706f1cffdbb81bbd4921df164cb2d5b9606b0c7a78c4bec255ad4"
-    },
-    "frontend/src/components/ui/radio-group.tsx": {
-      "mode": "644",
-      "sha256": "e5f9236cb8242b83ee5ddcb3512c5a8b288e420b84e72faa3addb3c40a4c98c9"
-    },
-    "frontend/src/components/ui/select.tsx": {
-      "mode": "644",
-      "sha256": "d9e99621414b4c2a09cc0f9d7c65be148794238c503cabc86fd2ee0844a8bb6a"
-    },
-    "frontend/src/components/ui/separator.tsx": {
-      "mode": "644",
-      "sha256": "d0e77112b6113ade73da3c882149ddd678a73cd00f580fc1c808fc7af2850154"
-    },
-    "frontend/src/components/ui/textarea.tsx": {
-      "mode": "644",
-      "sha256": "4f0078925782ecf3a322652fdfca49904fe7cb1250c59dcf2c6cdc820f382d0f"
-    },
-    "frontend/src/components/ui/tooltip.tsx": {
-      "mode": "644",
-      "sha256": "d7aea9092ffc4c61e31b5360c85015da090e987b3a03d744bc2b0401342ce8a4"
-    },
-    "frontend/src/hooks/useApi.ts": {
-      "mode": "644",
-      "sha256": "d54b1acb3b0d6a289c5f4cc832d19eb5907c1fd2f0f1ee77f684773190656db4"
-    },
-    "frontend/src/hooks/useFormSchema.ts": {
-      "mode": "644",
-      "sha256": "d70adb9db81280651e7bcedac5cb70a3567aba54c28903ec5c3654067ed8bf7a"
-    },
-    "frontend/src/hooks/useModules.ts": {
-      "mode": "644",
-      "sha256": "70d246bbd6bfb0bc362832c0e5513fb36db6344206bed32a7b36ef32590574ce"
-    },
-    "frontend/src/hooks/useOrgNavigation.ts": {
-      "mode": "644",
-      "sha256": "166ed8b76f84fa06c7fe7c03630d7073d67e69bcb67b1b871037c107bde0603b"
-    },
-    "frontend/src/hooks/useOrgs.ts": {
-      "mode": "644",
-      "sha256": "bea7853c3633b9aee91a61b72ed11e74046862c53b04b6813b4119c5953cd9bd"
-    },
-    "frontend/src/hooks/usePublicSocialSurface.ts": {
-      "mode": "644",
-      "sha256": "1b3c2a45376ed006c39c53731a7ddeb418b2eec665d40252041a327bd47f79f5"
+      "sha256": "b57c581fb26eb6d97977086d595be0526c3757e4781a876f1da0384dfbc0a089"
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
-    },
-    "frontend/src/lib/analytics.ts": {
-      "mode": "644",
-      "sha256": "a099f4ba96c94e32e355442433e6fb15f191ed98fc71d1089bc97356aab59c49"
-    },
-    "frontend/src/lib/csrf.ts": {
-      "mode": "644",
-      "sha256": "0b38e88346e5f1f19ccbbe354549cbb72d267f3262d8697adbd6f5b0d8b8581b"
-    },
-    "frontend/src/lib/quickScaleConfig.ts": {
-      "mode": "644",
-      "sha256": "9e60971e41ea207fe50a9b0d7e301d90062b999570566fd853a7e6d993562650"
-    },
-    "frontend/src/lib/utils.ts": {
-      "mode": "644",
-      "sha256": "e46429536f43f5910f5b2b0c50bb2769b510a4558bb4b5d20a3b0a9091dbf7c3"
-    },
-    "frontend/src/lib/validateQuickScaleSeam.ts": {
-      "mode": "644",
-      "sha256": "9e35a8f0e1dc2d2d68d25d23877d68aaf4dd7cf33f37f77a1a37e608aeadb184"
-    },
-    "frontend/src/main.tsx": {
-      "mode": "644",
-      "sha256": "47f7bae525d66dd87c449b076dcb950603ac2babb7549156e7755c9dbf80f885"
-    },
-    "frontend/src/pages/BlogPage.tsx": {
-      "mode": "644",
-      "sha256": "86c71459a137a8b866880f5e26b121dd13a6ee4f80bc2d76d7ac6eab6d8403b3"
-    },
-    "frontend/src/pages/CrmPage.tsx": {
-      "mode": "644",
-      "sha256": "0d2e3f26829f63770eead63710ebee77c02da5fad6bf38ec2d2fe6b33abfcf9d"
-    },
-    "frontend/src/pages/Dashboard.tsx": {
-      "mode": "644",
-      "sha256": "197655df8966649590463d8a8e2cd9e5705093eb8d626c67d92bf075d7e60ee1"
-    },
-    "frontend/src/pages/FormsPage.tsx": {
-      "mode": "644",
-      "sha256": "f24d7dddf1a84d947f177189488d3da5dac9ae2f3c71d7778a0688bba8e56aff"
-    },
-    "frontend/src/pages/ListingsPage.tsx": {
-      "mode": "644",
-      "sha256": "7dc3035b2af5c60b50c4db460b5d712e75b3d653275dca2d3f060c6dad243184"
-    },
-    "frontend/src/pages/NotFound.tsx": {
-      "mode": "644",
-      "sha256": "bf86c661d38973735e183783533900a9a277aab7c9699de69ba152e124d1ec9d"
-    },
-    "frontend/src/pages/ProfilePage.tsx": {
-      "mode": "644",
-      "sha256": "304eae103701a08a19259394a71385a0a2ebd5a7cde8b5a2f497f28098445f03"
-    },
-    "frontend/src/pages/SettingsPage.tsx": {
-      "mode": "644",
-      "sha256": "53cab5e737b65bd2102a99ca52eebce891cb22890bfae4bcb33ea9aebbbe275c"
-    },
-    "frontend/src/pages/SocialEmbedsPublicPage.tsx": {
-      "mode": "644",
-      "sha256": "e40201bb0a1a7660c631e17bed6ef5bb4501599c2fd55e9682678f7054ea6cf9"
-    },
-    "frontend/src/pages/SocialLinkTreePublicPage.tsx": {
-      "mode": "644",
-      "sha256": "6d8dc77ee6b34d3fde1a58678aa3e384db0f72566be61871b502a3b618c9cb0b"
-    },
-    "frontend/src/pages/orgs/OrgCreatePage.tsx": {
-      "mode": "644",
-      "sha256": "9eecba38368fcf63a2f2f2c16e56d98a42d92d5a252b6899e3438eaa2060fd29"
-    },
-    "frontend/src/pages/orgs/OrgDashboardPage.tsx": {
-      "mode": "644",
-      "sha256": "299964c0cab41aec93026b11678d9d1b3ef3b98de716a4b1f48d4c1fa4c75845"
-    },
-    "frontend/src/pages/orgs/OrgLayout.tsx": {
-      "mode": "644",
-      "sha256": "167b1471ae6873022a6db16d10b4a1f2f4a4e4f54774d040e5a9d6caf9aea79f"
-    },
-    "frontend/src/pages/orgs/OrgListPage.tsx": {
-      "mode": "644",
-      "sha256": "0f5da736a7cb929eb30dfbfc74652837b3fa9f2dc67e34974a89ee3fa7de68d4"
-    },
-    "frontend/src/pages/orgs/OrgMembersPage.tsx": {
-      "mode": "644",
-      "sha256": "5dd2c55323e4a564258bc8b04319e4387fd7149541f785afcdad4826a5eb2926"
-    },
-    "frontend/src/pages/orgs/OrgSettingsPage.tsx": {
-      "mode": "644",
-      "sha256": "2292572502b8db293b14dd38f6cebc43e9e1e445e2ada395112c623e59e7ef4b"
+      "sha256": "d3321ab66c4f3ebb3cbf78a3b5ca65b0c4d4a697cd7222ec2cab6afd9b155c9d"
     },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
-    },
-    "frontend/src/quickscaleSeam.d.ts": {
-      "mode": "644",
-      "sha256": "8a311d14fb46033078d6189d63994c3947622c659b1daef3f88515e640cfe4f1"
-    },
-    "frontend/src/quickscaleSeam.hooks.ts": {
-      "mode": "644",
-      "sha256": "b6f1e672e74cf7113c0aaa1a81acdb9a9e8b02bceca2544e2bbef59b77b0dc80"
-    },
-    "frontend/src/quickscaleSeam.keys.ts": {
-      "mode": "644",
-      "sha256": "ebb0e14b0e3eb04b2a55eb1c2ab964831dcb83907ddcc19da7fcbae82a4dec7a"
     },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
@@ -487,110 +280,6 @@
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
       "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
-    },
-    "frontend/src/renderQuickScaleRoot.tsx": {
-      "mode": "644",
-      "sha256": "874f03abb14b02762ec5172df5bcbba4319952a0e0171135548beffe8f2f35a5"
-    },
-    "frontend/src/stores/themeStore.ts": {
-      "mode": "644",
-      "sha256": "cc3fab3de66286036ff9054a99267b0882fb843723e07d9de9b25533e551ebd9"
-    },
-    "frontend/src/test/App.test.tsx": {
-      "mode": "644",
-      "sha256": "b9e6864370962cf1f68adb41e29146d345732fe827167205a3b9c9f9b6ea844a"
-    },
-    "frontend/src/test/AppRoutes.test.tsx": {
-      "mode": "644",
-      "sha256": "990bf16aeb9c75c3a475ab1a00dcfc05f93249868a39c21e2f1c68fa597a59ed"
-    },
-    "frontend/src/test/FormRenderer.test.tsx": {
-      "mode": "644",
-      "sha256": "303392768253955b16a6be5c0f3113cfb3545966a972a53d74d499be535089ed"
-    },
-    "frontend/src/test/PublicSocialPages.test.tsx": {
-      "mode": "644",
-      "sha256": "93ba31284661d897e583a77b8bad681dcda0d4075d1fd5f53f651664dbdccbff"
-    },
-    "frontend/src/test/RootDispatch.test.tsx": {
-      "mode": "644",
-      "sha256": "2441ed0abe2232d42341b8976020b368a51b5044e7e98aba60c9c73fc4408dfe"
-    },
-    "frontend/src/test/analytics.test.ts": {
-      "mode": "644",
-      "sha256": "7672a960742a801362d5feeb763399a5194568ff7528c77b2316bfbfbfc12d3c"
-    },
-    "frontend/src/test/csrf.test.tsx": {
-      "mode": "644",
-      "sha256": "3960c8fbc9e8b1bcaf32ac40e7f421f029dd29ef624c6ef8522fbd6c5291f459"
-    },
-    "frontend/src/test/formFields.test.tsx": {
-      "mode": "644",
-      "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
-    },
-    "frontend/src/test/layoutComponents.test.tsx": {
-      "mode": "644",
-      "sha256": "9435153cb71a878171be9dd9b2d7b104bbc7f7cdc6d708c1a7c6e57a53bb8f09"
-    },
-    "frontend/src/test/orgComponents.test.tsx": {
-      "mode": "644",
-      "sha256": "486cd9cd853c8d6b61d147c58886155c3e5bca46b39fcc10d56950036e45d85f"
-    },
-    "frontend/src/test/orgListPage.test.tsx": {
-      "mode": "644",
-      "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
-    },
-    "frontend/src/test/quickScaleConfig.test.ts": {
-      "mode": "644",
-      "sha256": "39e215fd0dee34d1a0f1685bc971b7724047c9e9c8d12893af1e94973f3dd122"
-    },
-    "frontend/src/test/seamFixtures.ts": {
-      "mode": "644",
-      "sha256": "c28a96cc5a020deb502be555e51baac35babf175d34975244d0341a36f3c22a8"
-    },
-    "frontend/src/test/settingsPage.test.tsx": {
-      "mode": "644",
-      "sha256": "d6833e88c6a7cf2b91944f1e464f3248a33481e98d31d1114a384171bc2445c1"
-    },
-    "frontend/src/test/setup.ts": {
-      "mode": "644",
-      "sha256": "27b9e0f69d156c680ff63560e58a12c01a4abec1bdb4756534c93e13c1f278ea"
-    },
-    "frontend/src/test/socialLinkTreeStates.test.tsx": {
-      "mode": "644",
-      "sha256": "c4ce5331b798f16cbf7fc6c17c8e47bd8c628e2c2daed8e24d67ffc677bbc532"
-    },
-    "frontend/src/test/themeStore.test.ts": {
-      "mode": "644",
-      "sha256": "6b6349a0db2755c1a84d241277c2ea3dca2f7a14a43f321a53d0df3c0eb525a0"
-    },
-    "frontend/src/test/uiPrimitives.test.tsx": {
-      "mode": "644",
-      "sha256": "1bb3d1621a52a9ad00724b6f2f3ce33a77cac5a302de48b5e5035cd970026c22"
-    },
-    "frontend/src/test/useApiErrors.test.ts": {
-      "mode": "644",
-      "sha256": "1f48bc823c5e8ee279029ba1b7066afac044bc2eb36629ae59eb131f4af86b86"
-    },
-    "frontend/src/test/useModules.test.tsx": {
-      "mode": "644",
-      "sha256": "42a2c2231fe8131193cb91f3ee3332ed21682283d5722c82e58c2ccac67763d7"
-    },
-    "frontend/src/test/useOrgNavigation.test.tsx": {
-      "mode": "644",
-      "sha256": "b488ce4ccfd3db99b63f819eca0a07a9796cad7a5c0857c2098eb1c4fad9bd96"
-    },
-    "frontend/src/test/useOrgs.test.tsx": {
-      "mode": "644",
-      "sha256": "cbc1047419fd5901fa39477804bf185e1c42b4ef8ac05d383a29a3cd3870bffb"
-    },
-    "frontend/src/test/validateQuickScaleSeam.test.ts": {
-      "mode": "644",
-      "sha256": "746a183fb2350755b5e7843a0f2d645b68fa74200632e750cca7faa2eb3c0dde"
-    },
-    "frontend/src/test/viteAssetRouting.test.ts": {
-      "mode": "644",
-      "sha256": "214d9f5477e6f080783a878ece76fac05f918a42c0d0e6e418ef03ed05175903"
     },
     "frontend/src/vite-env.d.ts": {
       "mode": "644",
@@ -602,11 +291,11 @@
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "d67cb2f2dab7c76a6c818fa57fb26d82545b2f3ac971e89b478a673dc445b48b"
+      "sha256": "a162fa8b0c9c1f7d47cfb367b5b6f05ae94898389e76c8816d5cb9941b267095"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
-      "sha256": "a10886e6750c6a7beb80f63cd84f47b5342a48975685685e94131d83e26e10c5"
+      "sha256": "d54c3eb5f18803128976e14005d7993ba6ee16b7db873c90ba9195f4e6c53f49"
     },
     "manage.py": {
       "mode": "755",
@@ -654,11 +343,19 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "40ab84331b2d13b200335ab2f20d7cdb418678343cd76d121f8182b41e4da1e1"
+      "sha256": "4a47564c569a312249ac0dc997307ac7fe5680b47db9dfae91a4237692eff92e"
     },
-    "templates/index.html": {
+    "templates/dashboard.html": {
       "mode": "644",
-      "sha256": "fbe0882dfa0ffc7a92b77e809f0348fc94c45675742eb98c48c2f434ee044ef7"
+      "sha256": "d22ccce523a5dbd6e674845172866f0bbb1ba8cae73037fa82b92b999c544ba6"
+    },
+    "templates/profile.html": {
+      "mode": "644",
+      "sha256": "3c4236d17b50cca2f218d69894a72487a9f4de1a029f2d01b6870cca889cc9be"
+    },
+    "templates/settings.html": {
+      "mode": "644",
+      "sha256": "2449da00a51c21b65a53003651b2114a896f5e96500c14e4af29e10977962e45"
     },
     "templates/social/embeds.html": {
       "mode": "644",
@@ -678,7 +375,7 @@
     },
     "testproject/context_processors.py": {
       "mode": "644",
-      "sha256": "fd5f2b70dd0a638516d658b57f80b0a9987baf4e52e57ac6dc1e63db95e8c116"
+      "sha256": "f6a3809085f9d3864b146f7c9229ab7a78bd88976f0f9543040b8dc4fe4b6c57"
     },
     "testproject/settings/__init__.py": {
       "mode": "644",
@@ -686,7 +383,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "435b29720f9dc4884322dd43f3ce3a70eb9087b286b22429a416f10c954a9611"
+      "sha256": "91ce4293dc5ab4662d24bcee2f9481f94258782f3d41000a11ca62dab51a5d00"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -702,15 +399,15 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "daef02eeed13947dcdb7f0b342465180c5004fcb54ee3807746789341bb87908"
+      "sha256": "612bbad07a0283c93a20c1fdf2f9053178812c4befab335793eb576c9a63bfff"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
-      "sha256": "9ce8fe16438d15fd428e498f6177685b1a71d4a87bed88fce7bb3c1a1d3b3365"
+      "sha256": "bf8ad5847e2d503c8f365804d32b32d65133184a5ee14fb143137ab32facb24e"
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "6b3159f7d75e61ca314c24c1df50796c27509db40e604e30f23ec1afc899ba90"
+      "sha256": "53d28806035cfc98189ceb37325b4eef76266a95022e574fcb06f9c8c08dcd18"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -726,15 +423,11 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "f02f367ef6bcc03b088408b43159704ade1d1e527f34610c7ffb357f7b4e0f4f"
+      "sha256": "dd537419b6e3d79db92c2035fab32231a230e65a6b0139533d19538278cb5322"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
       "sha256": "27b4f006692941ddc36da0827b65ee4e471ef1a2137fd84d3cfd100e21d86879"
-    },
-    "frontend/src/alpine.ts": {
-      "mode": "644",
-      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     }
   },
   "react_empty": {
@@ -748,7 +441,7 @@
     },
     ".env": {
       "mode": "644",
-      "sha256": "04da07b92d64dc5c800229b93b2dfc9904e0a529d9e403fafe4a00a25fe79d9b"
+      "sha256": "30734bbde73f9a809da2c848f44c4a94e0d4f4149fea7c6d14d651b24bf4b7d1"
     },
     ".env.example": {
       "mode": "644",
@@ -820,31 +513,27 @@
     },
     "frontend/e2e/auth-flows.spec.ts": {
       "mode": "644",
-      "sha256": "cf338c01fb2d33bf5d78ee36f0561623c65d02fe1158edbb0050c00d92ccd796"
+      "sha256": "85b6a84feb2af21441ff496a28cffd6b6a4bd4f3b6030f3c27b8db1ce267c21f"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
-      "sha256": "259408b87188dd29c60f41870ebe3f89ae1f401bbd4d6169f9668fc93cc1be14"
+      "sha256": "412308891e11883c5296876ba58ef28f1d18acf8055d25dd2cbb56a2c9394e05"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "4a2a8b824501159104d1890e43d58599040865e2ca62d7ec5b97654527235b4b"
+      "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
-      "sha256": "97493f3af342119626b79dcfbf28a40af8ea37f74d3abb8c52c6b11ba95bed5f"
+      "sha256": "131f9c4cba5d9b04d4fb70e5f779ac6f85b0e9fcb71a0ce4172ee7622c864e6f"
     },
     "frontend/eslint.config.js": {
       "mode": "644",
-      "sha256": "d30a9588f199153e0f2dc37bfea6ee7fb052f69fef55bc9da39a1e7e6bfe90c1"
-    },
-    "frontend/index.html": {
-      "mode": "644",
-      "sha256": "f6fce24a0744ae285ed079a3f45f900b1c4e3a30623afff7bc61df7c6e980968"
+      "sha256": "88cd881a83ca1a321dfcd15b85a8443d0e1dfc194360a70c47b9506f547682e6"
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "bf3edf15565610a67e8dfdb8e2fb4e8079a433a2f22016603c093b4fc97d17fd"
+      "sha256": "2aaea3846819ee8c42398de86cded72f75335cc3cde4787297f9742eecc07f29"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -852,7 +541,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "b0a9231a0bb744796110312afd6a5b976c37f7e77780de494624b6280928f55c"
+      "sha256": "8a9afdb0cb5a87677a5ae8b398ccd498f6f3d6bfd0b4b573b9a369a87da2005c"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -862,225 +551,21 @@
       "mode": "644",
       "sha256": "9bcfc5e60e59fe99bc16a87041aa32fe9e6c57514fde83939dcb0dfe452a9a05"
     },
-    "frontend/src/App.tsx": {
+    "frontend/src/alpine.ts": {
       "mode": "644",
-      "sha256": "cd7933d2eb32fc18b8d9441a32b5d65db74236bf4508d938fea5c905606298d0"
+      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     },
-    "frontend/src/components/forms/FormFieldRenderer.tsx": {
+    "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "d0ecc4b71bf32f8b9e7afb2363e872b12e22d75929914b6a531c4fbb5d70dd8b"
-    },
-    "frontend/src/components/forms/FormRenderer.tsx": {
-      "mode": "644",
-      "sha256": "ef045a64e397624b70b8a0296f22bc019fabf3d197a1dc465286f4aaef83f85a"
-    },
-    "frontend/src/components/forms/FormSuccess.tsx": {
-      "mode": "644",
-      "sha256": "ae4c9bbdd499b076917699963fdf4bc7c37e47d36b05b6fdc482461acd47785e"
-    },
-    "frontend/src/components/layout/Header.tsx": {
-      "mode": "644",
-      "sha256": "098524b43e4240d66bff8a09bef71f16d69d3a880ae1fbf924da857dca888d56"
-    },
-    "frontend/src/components/layout/Layout.tsx": {
-      "mode": "644",
-      "sha256": "d00e9e87e333ee125716067f7dc0fc0653d7bd748977e32325f56a6072a572f9"
-    },
-    "frontend/src/components/layout/Sidebar.tsx": {
-      "mode": "644",
-      "sha256": "2b9ebfeba1c53c6fb2ad22872a7dff2b956de41c8950b5b1b953ddee8aef50de"
-    },
-    "frontend/src/components/orgs/OrgStatePanel.tsx": {
-      "mode": "644",
-      "sha256": "7efeda90548c4fac8a4d33a8573052c845155a97eab121a9e4b2a57c49eaf2ff"
-    },
-    "frontend/src/components/orgs/OrgSwitcher.tsx": {
-      "mode": "644",
-      "sha256": "96b5142ef09c45bbc3ea9058e8891cc6c9549131d86c9ebcae62c8bfd4f3b3bf"
-    },
-    "frontend/src/components/social/PublicSocialShell.tsx": {
-      "mode": "644",
-      "sha256": "0282dd6ba09ac1909f3bbd60a080a8a6cfc571d74b5557b8a35239e75713f7b1"
-    },
-    "frontend/src/components/ui/badge.tsx": {
-      "mode": "644",
-      "sha256": "d978a2e83373f04c54d69a0fc46e775ffc93fc6bd476f174437419e88990b8c0"
-    },
-    "frontend/src/components/ui/button.tsx": {
-      "mode": "644",
-      "sha256": "95dfb3feb5d8113d37425ba9363efac7957f0284d38f92955fd84765d1d7b197"
-    },
-    "frontend/src/components/ui/card.tsx": {
-      "mode": "644",
-      "sha256": "815e6c6b4c5d4dbe1bae67d5ab527dbf9b5caff0d273e8e2391f20c68bd0c636"
-    },
-    "frontend/src/components/ui/checkbox.tsx": {
-      "mode": "644",
-      "sha256": "99a57d2da3f84712e9b87c70cc46aae3bf5eebd44f0614b731f2140c00fa714a"
-    },
-    "frontend/src/components/ui/form.tsx": {
-      "mode": "644",
-      "sha256": "cd6ca9a393f5f6821ad603c53d176fe93925ee2e66f799eb4e9a74363f41c682"
-    },
-    "frontend/src/components/ui/input.tsx": {
-      "mode": "644",
-      "sha256": "35c1c07f1a41b3ceff3c43e0b405cdbaa43465e651155461fa4db70dc8244cc8"
-    },
-    "frontend/src/components/ui/label.tsx": {
-      "mode": "644",
-      "sha256": "49beaaf5d88706f1cffdbb81bbd4921df164cb2d5b9606b0c7a78c4bec255ad4"
-    },
-    "frontend/src/components/ui/radio-group.tsx": {
-      "mode": "644",
-      "sha256": "e5f9236cb8242b83ee5ddcb3512c5a8b288e420b84e72faa3addb3c40a4c98c9"
-    },
-    "frontend/src/components/ui/select.tsx": {
-      "mode": "644",
-      "sha256": "d9e99621414b4c2a09cc0f9d7c65be148794238c503cabc86fd2ee0844a8bb6a"
-    },
-    "frontend/src/components/ui/separator.tsx": {
-      "mode": "644",
-      "sha256": "d0e77112b6113ade73da3c882149ddd678a73cd00f580fc1c808fc7af2850154"
-    },
-    "frontend/src/components/ui/textarea.tsx": {
-      "mode": "644",
-      "sha256": "4f0078925782ecf3a322652fdfca49904fe7cb1250c59dcf2c6cdc820f382d0f"
-    },
-    "frontend/src/components/ui/tooltip.tsx": {
-      "mode": "644",
-      "sha256": "d7aea9092ffc4c61e31b5360c85015da090e987b3a03d744bc2b0401342ce8a4"
-    },
-    "frontend/src/hooks/useApi.ts": {
-      "mode": "644",
-      "sha256": "d54b1acb3b0d6a289c5f4cc832d19eb5907c1fd2f0f1ee77f684773190656db4"
-    },
-    "frontend/src/hooks/useFormSchema.ts": {
-      "mode": "644",
-      "sha256": "d70adb9db81280651e7bcedac5cb70a3567aba54c28903ec5c3654067ed8bf7a"
-    },
-    "frontend/src/hooks/useModules.ts": {
-      "mode": "644",
-      "sha256": "70d246bbd6bfb0bc362832c0e5513fb36db6344206bed32a7b36ef32590574ce"
-    },
-    "frontend/src/hooks/useOrgNavigation.ts": {
-      "mode": "644",
-      "sha256": "166ed8b76f84fa06c7fe7c03630d7073d67e69bcb67b1b871037c107bde0603b"
-    },
-    "frontend/src/hooks/useOrgs.ts": {
-      "mode": "644",
-      "sha256": "bea7853c3633b9aee91a61b72ed11e74046862c53b04b6813b4119c5953cd9bd"
-    },
-    "frontend/src/hooks/usePublicSocialSurface.ts": {
-      "mode": "644",
-      "sha256": "1b3c2a45376ed006c39c53731a7ddeb418b2eec665d40252041a327bd47f79f5"
+      "sha256": "b57c581fb26eb6d97977086d595be0526c3757e4781a876f1da0384dfbc0a089"
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
-    },
-    "frontend/src/lib/analytics.ts": {
-      "mode": "644",
-      "sha256": "a099f4ba96c94e32e355442433e6fb15f191ed98fc71d1089bc97356aab59c49"
-    },
-    "frontend/src/lib/csrf.ts": {
-      "mode": "644",
-      "sha256": "0b38e88346e5f1f19ccbbe354549cbb72d267f3262d8697adbd6f5b0d8b8581b"
-    },
-    "frontend/src/lib/quickScaleConfig.ts": {
-      "mode": "644",
-      "sha256": "9e60971e41ea207fe50a9b0d7e301d90062b999570566fd853a7e6d993562650"
-    },
-    "frontend/src/lib/utils.ts": {
-      "mode": "644",
-      "sha256": "e46429536f43f5910f5b2b0c50bb2769b510a4558bb4b5d20a3b0a9091dbf7c3"
-    },
-    "frontend/src/lib/validateQuickScaleSeam.ts": {
-      "mode": "644",
-      "sha256": "9e35a8f0e1dc2d2d68d25d23877d68aaf4dd7cf33f37f77a1a37e608aeadb184"
-    },
-    "frontend/src/main.tsx": {
-      "mode": "644",
-      "sha256": "47f7bae525d66dd87c449b076dcb950603ac2babb7549156e7755c9dbf80f885"
-    },
-    "frontend/src/pages/BlogPage.tsx": {
-      "mode": "644",
-      "sha256": "86c71459a137a8b866880f5e26b121dd13a6ee4f80bc2d76d7ac6eab6d8403b3"
-    },
-    "frontend/src/pages/CrmPage.tsx": {
-      "mode": "644",
-      "sha256": "0d2e3f26829f63770eead63710ebee77c02da5fad6bf38ec2d2fe6b33abfcf9d"
-    },
-    "frontend/src/pages/Dashboard.tsx": {
-      "mode": "644",
-      "sha256": "197655df8966649590463d8a8e2cd9e5705093eb8d626c67d92bf075d7e60ee1"
-    },
-    "frontend/src/pages/FormsPage.tsx": {
-      "mode": "644",
-      "sha256": "f24d7dddf1a84d947f177189488d3da5dac9ae2f3c71d7778a0688bba8e56aff"
-    },
-    "frontend/src/pages/ListingsPage.tsx": {
-      "mode": "644",
-      "sha256": "7dc3035b2af5c60b50c4db460b5d712e75b3d653275dca2d3f060c6dad243184"
-    },
-    "frontend/src/pages/NotFound.tsx": {
-      "mode": "644",
-      "sha256": "bf86c661d38973735e183783533900a9a277aab7c9699de69ba152e124d1ec9d"
-    },
-    "frontend/src/pages/ProfilePage.tsx": {
-      "mode": "644",
-      "sha256": "304eae103701a08a19259394a71385a0a2ebd5a7cde8b5a2f497f28098445f03"
-    },
-    "frontend/src/pages/SettingsPage.tsx": {
-      "mode": "644",
-      "sha256": "53cab5e737b65bd2102a99ca52eebce891cb22890bfae4bcb33ea9aebbbe275c"
-    },
-    "frontend/src/pages/SocialEmbedsPublicPage.tsx": {
-      "mode": "644",
-      "sha256": "e40201bb0a1a7660c631e17bed6ef5bb4501599c2fd55e9682678f7054ea6cf9"
-    },
-    "frontend/src/pages/SocialLinkTreePublicPage.tsx": {
-      "mode": "644",
-      "sha256": "6d8dc77ee6b34d3fde1a58678aa3e384db0f72566be61871b502a3b618c9cb0b"
-    },
-    "frontend/src/pages/orgs/OrgCreatePage.tsx": {
-      "mode": "644",
-      "sha256": "9eecba38368fcf63a2f2f2c16e56d98a42d92d5a252b6899e3438eaa2060fd29"
-    },
-    "frontend/src/pages/orgs/OrgDashboardPage.tsx": {
-      "mode": "644",
-      "sha256": "299964c0cab41aec93026b11678d9d1b3ef3b98de716a4b1f48d4c1fa4c75845"
-    },
-    "frontend/src/pages/orgs/OrgLayout.tsx": {
-      "mode": "644",
-      "sha256": "167b1471ae6873022a6db16d10b4a1f2f4a4e4f54774d040e5a9d6caf9aea79f"
-    },
-    "frontend/src/pages/orgs/OrgListPage.tsx": {
-      "mode": "644",
-      "sha256": "0f5da736a7cb929eb30dfbfc74652837b3fa9f2dc67e34974a89ee3fa7de68d4"
-    },
-    "frontend/src/pages/orgs/OrgMembersPage.tsx": {
-      "mode": "644",
-      "sha256": "5dd2c55323e4a564258bc8b04319e4387fd7149541f785afcdad4826a5eb2926"
-    },
-    "frontend/src/pages/orgs/OrgSettingsPage.tsx": {
-      "mode": "644",
-      "sha256": "2292572502b8db293b14dd38f6cebc43e9e1e445e2ada395112c623e59e7ef4b"
+      "sha256": "d3321ab66c4f3ebb3cbf78a3b5ca65b0c4d4a697cd7222ec2cab6afd9b155c9d"
     },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
-    },
-    "frontend/src/quickscaleSeam.d.ts": {
-      "mode": "644",
-      "sha256": "8a311d14fb46033078d6189d63994c3947622c659b1daef3f88515e640cfe4f1"
-    },
-    "frontend/src/quickscaleSeam.hooks.ts": {
-      "mode": "644",
-      "sha256": "b6f1e672e74cf7113c0aaa1a81acdb9a9e8b02bceca2544e2bbef59b77b0dc80"
-    },
-    "frontend/src/quickscaleSeam.keys.ts": {
-      "mode": "644",
-      "sha256": "ebb0e14b0e3eb04b2a55eb1c2ab964831dcb83907ddcc19da7fcbae82a4dec7a"
     },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
@@ -1089,110 +574,6 @@
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
       "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
-    },
-    "frontend/src/renderQuickScaleRoot.tsx": {
-      "mode": "644",
-      "sha256": "874f03abb14b02762ec5172df5bcbba4319952a0e0171135548beffe8f2f35a5"
-    },
-    "frontend/src/stores/themeStore.ts": {
-      "mode": "644",
-      "sha256": "cc3fab3de66286036ff9054a99267b0882fb843723e07d9de9b25533e551ebd9"
-    },
-    "frontend/src/test/App.test.tsx": {
-      "mode": "644",
-      "sha256": "b9e6864370962cf1f68adb41e29146d345732fe827167205a3b9c9f9b6ea844a"
-    },
-    "frontend/src/test/AppRoutes.test.tsx": {
-      "mode": "644",
-      "sha256": "990bf16aeb9c75c3a475ab1a00dcfc05f93249868a39c21e2f1c68fa597a59ed"
-    },
-    "frontend/src/test/FormRenderer.test.tsx": {
-      "mode": "644",
-      "sha256": "303392768253955b16a6be5c0f3113cfb3545966a972a53d74d499be535089ed"
-    },
-    "frontend/src/test/PublicSocialPages.test.tsx": {
-      "mode": "644",
-      "sha256": "93ba31284661d897e583a77b8bad681dcda0d4075d1fd5f53f651664dbdccbff"
-    },
-    "frontend/src/test/RootDispatch.test.tsx": {
-      "mode": "644",
-      "sha256": "2441ed0abe2232d42341b8976020b368a51b5044e7e98aba60c9c73fc4408dfe"
-    },
-    "frontend/src/test/analytics.test.ts": {
-      "mode": "644",
-      "sha256": "7672a960742a801362d5feeb763399a5194568ff7528c77b2316bfbfbfc12d3c"
-    },
-    "frontend/src/test/csrf.test.tsx": {
-      "mode": "644",
-      "sha256": "3960c8fbc9e8b1bcaf32ac40e7f421f029dd29ef624c6ef8522fbd6c5291f459"
-    },
-    "frontend/src/test/formFields.test.tsx": {
-      "mode": "644",
-      "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
-    },
-    "frontend/src/test/layoutComponents.test.tsx": {
-      "mode": "644",
-      "sha256": "9435153cb71a878171be9dd9b2d7b104bbc7f7cdc6d708c1a7c6e57a53bb8f09"
-    },
-    "frontend/src/test/orgComponents.test.tsx": {
-      "mode": "644",
-      "sha256": "486cd9cd853c8d6b61d147c58886155c3e5bca46b39fcc10d56950036e45d85f"
-    },
-    "frontend/src/test/orgListPage.test.tsx": {
-      "mode": "644",
-      "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
-    },
-    "frontend/src/test/quickScaleConfig.test.ts": {
-      "mode": "644",
-      "sha256": "39e215fd0dee34d1a0f1685bc971b7724047c9e9c8d12893af1e94973f3dd122"
-    },
-    "frontend/src/test/seamFixtures.ts": {
-      "mode": "644",
-      "sha256": "c28a96cc5a020deb502be555e51baac35babf175d34975244d0341a36f3c22a8"
-    },
-    "frontend/src/test/settingsPage.test.tsx": {
-      "mode": "644",
-      "sha256": "d6833e88c6a7cf2b91944f1e464f3248a33481e98d31d1114a384171bc2445c1"
-    },
-    "frontend/src/test/setup.ts": {
-      "mode": "644",
-      "sha256": "27b9e0f69d156c680ff63560e58a12c01a4abec1bdb4756534c93e13c1f278ea"
-    },
-    "frontend/src/test/socialLinkTreeStates.test.tsx": {
-      "mode": "644",
-      "sha256": "c4ce5331b798f16cbf7fc6c17c8e47bd8c628e2c2daed8e24d67ffc677bbc532"
-    },
-    "frontend/src/test/themeStore.test.ts": {
-      "mode": "644",
-      "sha256": "6b6349a0db2755c1a84d241277c2ea3dca2f7a14a43f321a53d0df3c0eb525a0"
-    },
-    "frontend/src/test/uiPrimitives.test.tsx": {
-      "mode": "644",
-      "sha256": "1bb3d1621a52a9ad00724b6f2f3ce33a77cac5a302de48b5e5035cd970026c22"
-    },
-    "frontend/src/test/useApiErrors.test.ts": {
-      "mode": "644",
-      "sha256": "1f48bc823c5e8ee279029ba1b7066afac044bc2eb36629ae59eb131f4af86b86"
-    },
-    "frontend/src/test/useModules.test.tsx": {
-      "mode": "644",
-      "sha256": "42a2c2231fe8131193cb91f3ee3332ed21682283d5722c82e58c2ccac67763d7"
-    },
-    "frontend/src/test/useOrgNavigation.test.tsx": {
-      "mode": "644",
-      "sha256": "b488ce4ccfd3db99b63f819eca0a07a9796cad7a5c0857c2098eb1c4fad9bd96"
-    },
-    "frontend/src/test/useOrgs.test.tsx": {
-      "mode": "644",
-      "sha256": "cbc1047419fd5901fa39477804bf185e1c42b4ef8ac05d383a29a3cd3870bffb"
-    },
-    "frontend/src/test/validateQuickScaleSeam.test.ts": {
-      "mode": "644",
-      "sha256": "746a183fb2350755b5e7843a0f2d645b68fa74200632e750cca7faa2eb3c0dde"
-    },
-    "frontend/src/test/viteAssetRouting.test.ts": {
-      "mode": "644",
-      "sha256": "214d9f5477e6f080783a878ece76fac05f918a42c0d0e6e418ef03ed05175903"
     },
     "frontend/src/vite-env.d.ts": {
       "mode": "644",
@@ -1204,11 +585,11 @@
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "d67cb2f2dab7c76a6c818fa57fb26d82545b2f3ac971e89b478a673dc445b48b"
+      "sha256": "a162fa8b0c9c1f7d47cfb367b5b6f05ae94898389e76c8816d5cb9941b267095"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
-      "sha256": "a10886e6750c6a7beb80f63cd84f47b5342a48975685685e94131d83e26e10c5"
+      "sha256": "d54c3eb5f18803128976e14005d7993ba6ee16b7db873c90ba9195f4e6c53f49"
     },
     "manage.py": {
       "mode": "755",
@@ -1256,11 +637,19 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "40ab84331b2d13b200335ab2f20d7cdb418678343cd76d121f8182b41e4da1e1"
+      "sha256": "4a47564c569a312249ac0dc997307ac7fe5680b47db9dfae91a4237692eff92e"
     },
-    "templates/index.html": {
+    "templates/dashboard.html": {
       "mode": "644",
-      "sha256": "fbe0882dfa0ffc7a92b77e809f0348fc94c45675742eb98c48c2f434ee044ef7"
+      "sha256": "d22ccce523a5dbd6e674845172866f0bbb1ba8cae73037fa82b92b999c544ba6"
+    },
+    "templates/profile.html": {
+      "mode": "644",
+      "sha256": "3c4236d17b50cca2f218d69894a72487a9f4de1a029f2d01b6870cca889cc9be"
+    },
+    "templates/settings.html": {
+      "mode": "644",
+      "sha256": "2449da00a51c21b65a53003651b2114a896f5e96500c14e4af29e10977962e45"
     },
     "templates/social/embeds.html": {
       "mode": "644",
@@ -1280,7 +669,7 @@
     },
     "testproject/context_processors.py": {
       "mode": "644",
-      "sha256": "fd5f2b70dd0a638516d658b57f80b0a9987baf4e52e57ac6dc1e63db95e8c116"
+      "sha256": "f6a3809085f9d3864b146f7c9229ab7a78bd88976f0f9543040b8dc4fe4b6c57"
     },
     "testproject/settings/__init__.py": {
       "mode": "644",
@@ -1288,7 +677,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "435b29720f9dc4884322dd43f3ce3a70eb9087b286b22429a416f10c954a9611"
+      "sha256": "91ce4293dc5ab4662d24bcee2f9481f94258782f3d41000a11ca62dab51a5d00"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1304,15 +693,15 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "daef02eeed13947dcdb7f0b342465180c5004fcb54ee3807746789341bb87908"
+      "sha256": "612bbad07a0283c93a20c1fdf2f9053178812c4befab335793eb576c9a63bfff"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
-      "sha256": "9ce8fe16438d15fd428e498f6177685b1a71d4a87bed88fce7bb3c1a1d3b3365"
+      "sha256": "bf8ad5847e2d503c8f365804d32b32d65133184a5ee14fb143137ab32facb24e"
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "6b3159f7d75e61ca314c24c1df50796c27509db40e604e30f23ec1afc899ba90"
+      "sha256": "53d28806035cfc98189ceb37325b4eef76266a95022e574fcb06f9c8c08dcd18"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -1328,15 +717,11 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "f02f367ef6bcc03b088408b43159704ade1d1e527f34610c7ffb357f7b4e0f4f"
+      "sha256": "dd537419b6e3d79db92c2035fab32231a230e65a6b0139533d19538278cb5322"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
       "sha256": "27b4f006692941ddc36da0827b65ee4e471ef1a2137fd84d3cfd100e21d86879"
-    },
-    "frontend/src/alpine.ts": {
-      "mode": "644",
-      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     }
   },
   "react_selected": {
@@ -1350,7 +735,7 @@
     },
     ".env": {
       "mode": "644",
-      "sha256": "04da07b92d64dc5c800229b93b2dfc9904e0a529d9e403fafe4a00a25fe79d9b"
+      "sha256": "30734bbde73f9a809da2c848f44c4a94e0d4f4149fea7c6d14d651b24bf4b7d1"
     },
     ".env.example": {
       "mode": "644",
@@ -1422,31 +807,27 @@
     },
     "frontend/e2e/auth-flows.spec.ts": {
       "mode": "644",
-      "sha256": "cf338c01fb2d33bf5d78ee36f0561623c65d02fe1158edbb0050c00d92ccd796"
+      "sha256": "85b6a84feb2af21441ff496a28cffd6b6a4bd4f3b6030f3c27b8db1ce267c21f"
     },
     "frontend/e2e/home.spec.ts": {
       "mode": "644",
-      "sha256": "259408b87188dd29c60f41870ebe3f89ae1f401bbd4d6169f9668fc93cc1be14"
+      "sha256": "412308891e11883c5296876ba58ef28f1d18acf8055d25dd2cbb56a2c9394e05"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "4a2a8b824501159104d1890e43d58599040865e2ca62d7ec5b97654527235b4b"
+      "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
-      "sha256": "97493f3af342119626b79dcfbf28a40af8ea37f74d3abb8c52c6b11ba95bed5f"
+      "sha256": "131f9c4cba5d9b04d4fb70e5f779ac6f85b0e9fcb71a0ce4172ee7622c864e6f"
     },
     "frontend/eslint.config.js": {
       "mode": "644",
-      "sha256": "d30a9588f199153e0f2dc37bfea6ee7fb052f69fef55bc9da39a1e7e6bfe90c1"
-    },
-    "frontend/index.html": {
-      "mode": "644",
-      "sha256": "f6fce24a0744ae285ed079a3f45f900b1c4e3a30623afff7bc61df7c6e980968"
+      "sha256": "88cd881a83ca1a321dfcd15b85a8443d0e1dfc194360a70c47b9506f547682e6"
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "bf3edf15565610a67e8dfdb8e2fb4e8079a433a2f22016603c093b4fc97d17fd"
+      "sha256": "2aaea3846819ee8c42398de86cded72f75335cc3cde4787297f9742eecc07f29"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -1454,7 +835,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "b0a9231a0bb744796110312afd6a5b976c37f7e77780de494624b6280928f55c"
+      "sha256": "8a9afdb0cb5a87677a5ae8b398ccd498f6f3d6bfd0b4b573b9a369a87da2005c"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -1464,225 +845,21 @@
       "mode": "644",
       "sha256": "9bcfc5e60e59fe99bc16a87041aa32fe9e6c57514fde83939dcb0dfe452a9a05"
     },
-    "frontend/src/App.tsx": {
+    "frontend/src/alpine.ts": {
       "mode": "644",
-      "sha256": "cd7933d2eb32fc18b8d9441a32b5d65db74236bf4508d938fea5c905606298d0"
+      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     },
-    "frontend/src/components/forms/FormFieldRenderer.tsx": {
+    "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "d0ecc4b71bf32f8b9e7afb2363e872b12e22d75929914b6a531c4fbb5d70dd8b"
-    },
-    "frontend/src/components/forms/FormRenderer.tsx": {
-      "mode": "644",
-      "sha256": "ef045a64e397624b70b8a0296f22bc019fabf3d197a1dc465286f4aaef83f85a"
-    },
-    "frontend/src/components/forms/FormSuccess.tsx": {
-      "mode": "644",
-      "sha256": "ae4c9bbdd499b076917699963fdf4bc7c37e47d36b05b6fdc482461acd47785e"
-    },
-    "frontend/src/components/layout/Header.tsx": {
-      "mode": "644",
-      "sha256": "098524b43e4240d66bff8a09bef71f16d69d3a880ae1fbf924da857dca888d56"
-    },
-    "frontend/src/components/layout/Layout.tsx": {
-      "mode": "644",
-      "sha256": "d00e9e87e333ee125716067f7dc0fc0653d7bd748977e32325f56a6072a572f9"
-    },
-    "frontend/src/components/layout/Sidebar.tsx": {
-      "mode": "644",
-      "sha256": "2b9ebfeba1c53c6fb2ad22872a7dff2b956de41c8950b5b1b953ddee8aef50de"
-    },
-    "frontend/src/components/orgs/OrgStatePanel.tsx": {
-      "mode": "644",
-      "sha256": "7efeda90548c4fac8a4d33a8573052c845155a97eab121a9e4b2a57c49eaf2ff"
-    },
-    "frontend/src/components/orgs/OrgSwitcher.tsx": {
-      "mode": "644",
-      "sha256": "96b5142ef09c45bbc3ea9058e8891cc6c9549131d86c9ebcae62c8bfd4f3b3bf"
-    },
-    "frontend/src/components/social/PublicSocialShell.tsx": {
-      "mode": "644",
-      "sha256": "0282dd6ba09ac1909f3bbd60a080a8a6cfc571d74b5557b8a35239e75713f7b1"
-    },
-    "frontend/src/components/ui/badge.tsx": {
-      "mode": "644",
-      "sha256": "d978a2e83373f04c54d69a0fc46e775ffc93fc6bd476f174437419e88990b8c0"
-    },
-    "frontend/src/components/ui/button.tsx": {
-      "mode": "644",
-      "sha256": "95dfb3feb5d8113d37425ba9363efac7957f0284d38f92955fd84765d1d7b197"
-    },
-    "frontend/src/components/ui/card.tsx": {
-      "mode": "644",
-      "sha256": "815e6c6b4c5d4dbe1bae67d5ab527dbf9b5caff0d273e8e2391f20c68bd0c636"
-    },
-    "frontend/src/components/ui/checkbox.tsx": {
-      "mode": "644",
-      "sha256": "99a57d2da3f84712e9b87c70cc46aae3bf5eebd44f0614b731f2140c00fa714a"
-    },
-    "frontend/src/components/ui/form.tsx": {
-      "mode": "644",
-      "sha256": "cd6ca9a393f5f6821ad603c53d176fe93925ee2e66f799eb4e9a74363f41c682"
-    },
-    "frontend/src/components/ui/input.tsx": {
-      "mode": "644",
-      "sha256": "35c1c07f1a41b3ceff3c43e0b405cdbaa43465e651155461fa4db70dc8244cc8"
-    },
-    "frontend/src/components/ui/label.tsx": {
-      "mode": "644",
-      "sha256": "49beaaf5d88706f1cffdbb81bbd4921df164cb2d5b9606b0c7a78c4bec255ad4"
-    },
-    "frontend/src/components/ui/radio-group.tsx": {
-      "mode": "644",
-      "sha256": "e5f9236cb8242b83ee5ddcb3512c5a8b288e420b84e72faa3addb3c40a4c98c9"
-    },
-    "frontend/src/components/ui/select.tsx": {
-      "mode": "644",
-      "sha256": "d9e99621414b4c2a09cc0f9d7c65be148794238c503cabc86fd2ee0844a8bb6a"
-    },
-    "frontend/src/components/ui/separator.tsx": {
-      "mode": "644",
-      "sha256": "d0e77112b6113ade73da3c882149ddd678a73cd00f580fc1c808fc7af2850154"
-    },
-    "frontend/src/components/ui/textarea.tsx": {
-      "mode": "644",
-      "sha256": "4f0078925782ecf3a322652fdfca49904fe7cb1250c59dcf2c6cdc820f382d0f"
-    },
-    "frontend/src/components/ui/tooltip.tsx": {
-      "mode": "644",
-      "sha256": "d7aea9092ffc4c61e31b5360c85015da090e987b3a03d744bc2b0401342ce8a4"
-    },
-    "frontend/src/hooks/useApi.ts": {
-      "mode": "644",
-      "sha256": "d54b1acb3b0d6a289c5f4cc832d19eb5907c1fd2f0f1ee77f684773190656db4"
-    },
-    "frontend/src/hooks/useFormSchema.ts": {
-      "mode": "644",
-      "sha256": "d70adb9db81280651e7bcedac5cb70a3567aba54c28903ec5c3654067ed8bf7a"
-    },
-    "frontend/src/hooks/useModules.ts": {
-      "mode": "644",
-      "sha256": "70d246bbd6bfb0bc362832c0e5513fb36db6344206bed32a7b36ef32590574ce"
-    },
-    "frontend/src/hooks/useOrgNavigation.ts": {
-      "mode": "644",
-      "sha256": "166ed8b76f84fa06c7fe7c03630d7073d67e69bcb67b1b871037c107bde0603b"
-    },
-    "frontend/src/hooks/useOrgs.ts": {
-      "mode": "644",
-      "sha256": "bea7853c3633b9aee91a61b72ed11e74046862c53b04b6813b4119c5953cd9bd"
-    },
-    "frontend/src/hooks/usePublicSocialSurface.ts": {
-      "mode": "644",
-      "sha256": "1b3c2a45376ed006c39c53731a7ddeb418b2eec665d40252041a327bd47f79f5"
+      "sha256": "b57c581fb26eb6d97977086d595be0526c3757e4781a876f1da0384dfbc0a089"
     },
     "frontend/src/index.css": {
       "mode": "644",
-      "sha256": "d09d8d79a2bf69bc9ed68de78ab795c3fdce62c9927775d77a91fac2acc23a8b"
-    },
-    "frontend/src/lib/analytics.ts": {
-      "mode": "644",
-      "sha256": "a099f4ba96c94e32e355442433e6fb15f191ed98fc71d1089bc97356aab59c49"
-    },
-    "frontend/src/lib/csrf.ts": {
-      "mode": "644",
-      "sha256": "0b38e88346e5f1f19ccbbe354549cbb72d267f3262d8697adbd6f5b0d8b8581b"
-    },
-    "frontend/src/lib/quickScaleConfig.ts": {
-      "mode": "644",
-      "sha256": "9e60971e41ea207fe50a9b0d7e301d90062b999570566fd853a7e6d993562650"
-    },
-    "frontend/src/lib/utils.ts": {
-      "mode": "644",
-      "sha256": "e46429536f43f5910f5b2b0c50bb2769b510a4558bb4b5d20a3b0a9091dbf7c3"
-    },
-    "frontend/src/lib/validateQuickScaleSeam.ts": {
-      "mode": "644",
-      "sha256": "9e35a8f0e1dc2d2d68d25d23877d68aaf4dd7cf33f37f77a1a37e608aeadb184"
-    },
-    "frontend/src/main.tsx": {
-      "mode": "644",
-      "sha256": "47f7bae525d66dd87c449b076dcb950603ac2babb7549156e7755c9dbf80f885"
-    },
-    "frontend/src/pages/BlogPage.tsx": {
-      "mode": "644",
-      "sha256": "86c71459a137a8b866880f5e26b121dd13a6ee4f80bc2d76d7ac6eab6d8403b3"
-    },
-    "frontend/src/pages/CrmPage.tsx": {
-      "mode": "644",
-      "sha256": "0d2e3f26829f63770eead63710ebee77c02da5fad6bf38ec2d2fe6b33abfcf9d"
-    },
-    "frontend/src/pages/Dashboard.tsx": {
-      "mode": "644",
-      "sha256": "197655df8966649590463d8a8e2cd9e5705093eb8d626c67d92bf075d7e60ee1"
-    },
-    "frontend/src/pages/FormsPage.tsx": {
-      "mode": "644",
-      "sha256": "f24d7dddf1a84d947f177189488d3da5dac9ae2f3c71d7778a0688bba8e56aff"
-    },
-    "frontend/src/pages/ListingsPage.tsx": {
-      "mode": "644",
-      "sha256": "7dc3035b2af5c60b50c4db460b5d712e75b3d653275dca2d3f060c6dad243184"
-    },
-    "frontend/src/pages/NotFound.tsx": {
-      "mode": "644",
-      "sha256": "bf86c661d38973735e183783533900a9a277aab7c9699de69ba152e124d1ec9d"
-    },
-    "frontend/src/pages/ProfilePage.tsx": {
-      "mode": "644",
-      "sha256": "304eae103701a08a19259394a71385a0a2ebd5a7cde8b5a2f497f28098445f03"
-    },
-    "frontend/src/pages/SettingsPage.tsx": {
-      "mode": "644",
-      "sha256": "53cab5e737b65bd2102a99ca52eebce891cb22890bfae4bcb33ea9aebbbe275c"
-    },
-    "frontend/src/pages/SocialEmbedsPublicPage.tsx": {
-      "mode": "644",
-      "sha256": "e40201bb0a1a7660c631e17bed6ef5bb4501599c2fd55e9682678f7054ea6cf9"
-    },
-    "frontend/src/pages/SocialLinkTreePublicPage.tsx": {
-      "mode": "644",
-      "sha256": "6d8dc77ee6b34d3fde1a58678aa3e384db0f72566be61871b502a3b618c9cb0b"
-    },
-    "frontend/src/pages/orgs/OrgCreatePage.tsx": {
-      "mode": "644",
-      "sha256": "9eecba38368fcf63a2f2f2c16e56d98a42d92d5a252b6899e3438eaa2060fd29"
-    },
-    "frontend/src/pages/orgs/OrgDashboardPage.tsx": {
-      "mode": "644",
-      "sha256": "299964c0cab41aec93026b11678d9d1b3ef3b98de716a4b1f48d4c1fa4c75845"
-    },
-    "frontend/src/pages/orgs/OrgLayout.tsx": {
-      "mode": "644",
-      "sha256": "167b1471ae6873022a6db16d10b4a1f2f4a4e4f54774d040e5a9d6caf9aea79f"
-    },
-    "frontend/src/pages/orgs/OrgListPage.tsx": {
-      "mode": "644",
-      "sha256": "0f5da736a7cb929eb30dfbfc74652837b3fa9f2dc67e34974a89ee3fa7de68d4"
-    },
-    "frontend/src/pages/orgs/OrgMembersPage.tsx": {
-      "mode": "644",
-      "sha256": "5dd2c55323e4a564258bc8b04319e4387fd7149541f785afcdad4826a5eb2926"
-    },
-    "frontend/src/pages/orgs/OrgSettingsPage.tsx": {
-      "mode": "644",
-      "sha256": "2292572502b8db293b14dd38f6cebc43e9e1e445e2ada395112c623e59e7ef4b"
+      "sha256": "d3321ab66c4f3ebb3cbf78a3b5ca65b0c4d4a697cd7222ec2cab6afd9b155c9d"
     },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
-    },
-    "frontend/src/quickscaleSeam.d.ts": {
-      "mode": "644",
-      "sha256": "8a311d14fb46033078d6189d63994c3947622c659b1daef3f88515e640cfe4f1"
-    },
-    "frontend/src/quickscaleSeam.hooks.ts": {
-      "mode": "644",
-      "sha256": "b6f1e672e74cf7113c0aaa1a81acdb9a9e8b02bceca2544e2bbef59b77b0dc80"
-    },
-    "frontend/src/quickscaleSeam.keys.ts": {
-      "mode": "644",
-      "sha256": "ebb0e14b0e3eb04b2a55eb1c2ab964831dcb83907ddcc19da7fcbae82a4dec7a"
     },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
@@ -1691,110 +868,6 @@
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
       "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
-    },
-    "frontend/src/renderQuickScaleRoot.tsx": {
-      "mode": "644",
-      "sha256": "874f03abb14b02762ec5172df5bcbba4319952a0e0171135548beffe8f2f35a5"
-    },
-    "frontend/src/stores/themeStore.ts": {
-      "mode": "644",
-      "sha256": "cc3fab3de66286036ff9054a99267b0882fb843723e07d9de9b25533e551ebd9"
-    },
-    "frontend/src/test/App.test.tsx": {
-      "mode": "644",
-      "sha256": "b9e6864370962cf1f68adb41e29146d345732fe827167205a3b9c9f9b6ea844a"
-    },
-    "frontend/src/test/AppRoutes.test.tsx": {
-      "mode": "644",
-      "sha256": "990bf16aeb9c75c3a475ab1a00dcfc05f93249868a39c21e2f1c68fa597a59ed"
-    },
-    "frontend/src/test/FormRenderer.test.tsx": {
-      "mode": "644",
-      "sha256": "303392768253955b16a6be5c0f3113cfb3545966a972a53d74d499be535089ed"
-    },
-    "frontend/src/test/PublicSocialPages.test.tsx": {
-      "mode": "644",
-      "sha256": "93ba31284661d897e583a77b8bad681dcda0d4075d1fd5f53f651664dbdccbff"
-    },
-    "frontend/src/test/RootDispatch.test.tsx": {
-      "mode": "644",
-      "sha256": "2441ed0abe2232d42341b8976020b368a51b5044e7e98aba60c9c73fc4408dfe"
-    },
-    "frontend/src/test/analytics.test.ts": {
-      "mode": "644",
-      "sha256": "7672a960742a801362d5feeb763399a5194568ff7528c77b2316bfbfbfc12d3c"
-    },
-    "frontend/src/test/csrf.test.tsx": {
-      "mode": "644",
-      "sha256": "3960c8fbc9e8b1bcaf32ac40e7f421f029dd29ef624c6ef8522fbd6c5291f459"
-    },
-    "frontend/src/test/formFields.test.tsx": {
-      "mode": "644",
-      "sha256": "645c5f2bd8b3894137717aa7e684fa2c420594de52433a3c15df8d915df244ea"
-    },
-    "frontend/src/test/layoutComponents.test.tsx": {
-      "mode": "644",
-      "sha256": "9435153cb71a878171be9dd9b2d7b104bbc7f7cdc6d708c1a7c6e57a53bb8f09"
-    },
-    "frontend/src/test/orgComponents.test.tsx": {
-      "mode": "644",
-      "sha256": "486cd9cd853c8d6b61d147c58886155c3e5bca46b39fcc10d56950036e45d85f"
-    },
-    "frontend/src/test/orgListPage.test.tsx": {
-      "mode": "644",
-      "sha256": "b408c321d5ca78dbf9483f88a23301eecec47a9f746252c86686974f0122d9a5"
-    },
-    "frontend/src/test/quickScaleConfig.test.ts": {
-      "mode": "644",
-      "sha256": "39e215fd0dee34d1a0f1685bc971b7724047c9e9c8d12893af1e94973f3dd122"
-    },
-    "frontend/src/test/seamFixtures.ts": {
-      "mode": "644",
-      "sha256": "c28a96cc5a020deb502be555e51baac35babf175d34975244d0341a36f3c22a8"
-    },
-    "frontend/src/test/settingsPage.test.tsx": {
-      "mode": "644",
-      "sha256": "d6833e88c6a7cf2b91944f1e464f3248a33481e98d31d1114a384171bc2445c1"
-    },
-    "frontend/src/test/setup.ts": {
-      "mode": "644",
-      "sha256": "27b9e0f69d156c680ff63560e58a12c01a4abec1bdb4756534c93e13c1f278ea"
-    },
-    "frontend/src/test/socialLinkTreeStates.test.tsx": {
-      "mode": "644",
-      "sha256": "c4ce5331b798f16cbf7fc6c17c8e47bd8c628e2c2daed8e24d67ffc677bbc532"
-    },
-    "frontend/src/test/themeStore.test.ts": {
-      "mode": "644",
-      "sha256": "6b6349a0db2755c1a84d241277c2ea3dca2f7a14a43f321a53d0df3c0eb525a0"
-    },
-    "frontend/src/test/uiPrimitives.test.tsx": {
-      "mode": "644",
-      "sha256": "1bb3d1621a52a9ad00724b6f2f3ce33a77cac5a302de48b5e5035cd970026c22"
-    },
-    "frontend/src/test/useApiErrors.test.ts": {
-      "mode": "644",
-      "sha256": "1f48bc823c5e8ee279029ba1b7066afac044bc2eb36629ae59eb131f4af86b86"
-    },
-    "frontend/src/test/useModules.test.tsx": {
-      "mode": "644",
-      "sha256": "42a2c2231fe8131193cb91f3ee3332ed21682283d5722c82e58c2ccac67763d7"
-    },
-    "frontend/src/test/useOrgNavigation.test.tsx": {
-      "mode": "644",
-      "sha256": "b488ce4ccfd3db99b63f819eca0a07a9796cad7a5c0857c2098eb1c4fad9bd96"
-    },
-    "frontend/src/test/useOrgs.test.tsx": {
-      "mode": "644",
-      "sha256": "cbc1047419fd5901fa39477804bf185e1c42b4ef8ac05d383a29a3cd3870bffb"
-    },
-    "frontend/src/test/validateQuickScaleSeam.test.ts": {
-      "mode": "644",
-      "sha256": "746a183fb2350755b5e7843a0f2d645b68fa74200632e750cca7faa2eb3c0dde"
-    },
-    "frontend/src/test/viteAssetRouting.test.ts": {
-      "mode": "644",
-      "sha256": "214d9f5477e6f080783a878ece76fac05f918a42c0d0e6e418ef03ed05175903"
     },
     "frontend/src/vite-env.d.ts": {
       "mode": "644",
@@ -1806,11 +879,11 @@
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "d67cb2f2dab7c76a6c818fa57fb26d82545b2f3ac971e89b478a673dc445b48b"
+      "sha256": "a162fa8b0c9c1f7d47cfb367b5b6f05ae94898389e76c8816d5cb9941b267095"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
-      "sha256": "a10886e6750c6a7beb80f63cd84f47b5342a48975685685e94131d83e26e10c5"
+      "sha256": "d54c3eb5f18803128976e14005d7993ba6ee16b7db873c90ba9195f4e6c53f49"
     },
     "manage.py": {
       "mode": "755",
@@ -1858,11 +931,19 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "40ab84331b2d13b200335ab2f20d7cdb418678343cd76d121f8182b41e4da1e1"
+      "sha256": "4a47564c569a312249ac0dc997307ac7fe5680b47db9dfae91a4237692eff92e"
     },
-    "templates/index.html": {
+    "templates/dashboard.html": {
       "mode": "644",
-      "sha256": "fbe0882dfa0ffc7a92b77e809f0348fc94c45675742eb98c48c2f434ee044ef7"
+      "sha256": "d22ccce523a5dbd6e674845172866f0bbb1ba8cae73037fa82b92b999c544ba6"
+    },
+    "templates/profile.html": {
+      "mode": "644",
+      "sha256": "3c4236d17b50cca2f218d69894a72487a9f4de1a029f2d01b6870cca889cc9be"
+    },
+    "templates/settings.html": {
+      "mode": "644",
+      "sha256": "2449da00a51c21b65a53003651b2114a896f5e96500c14e4af29e10977962e45"
     },
     "templates/social/embeds.html": {
       "mode": "644",
@@ -1882,7 +963,7 @@
     },
     "testproject/context_processors.py": {
       "mode": "644",
-      "sha256": "fd5f2b70dd0a638516d658b57f80b0a9987baf4e52e57ac6dc1e63db95e8c116"
+      "sha256": "f6a3809085f9d3864b146f7c9229ab7a78bd88976f0f9543040b8dc4fe4b6c57"
     },
     "testproject/settings/__init__.py": {
       "mode": "644",
@@ -1890,7 +971,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "435b29720f9dc4884322dd43f3ce3a70eb9087b286b22429a416f10c954a9611"
+      "sha256": "91ce4293dc5ab4662d24bcee2f9481f94258782f3d41000a11ca62dab51a5d00"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1906,15 +987,15 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "daef02eeed13947dcdb7f0b342465180c5004fcb54ee3807746789341bb87908"
+      "sha256": "612bbad07a0283c93a20c1fdf2f9053178812c4befab335793eb576c9a63bfff"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
-      "sha256": "9ce8fe16438d15fd428e498f6177685b1a71d4a87bed88fce7bb3c1a1d3b3365"
+      "sha256": "bf8ad5847e2d503c8f365804d32b32d65133184a5ee14fb143137ab32facb24e"
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "6b3159f7d75e61ca314c24c1df50796c27509db40e604e30f23ec1afc899ba90"
+      "sha256": "53d28806035cfc98189ceb37325b4eef76266a95022e574fcb06f9c8c08dcd18"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -1930,15 +1011,11 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "f02f367ef6bcc03b088408b43159704ade1d1e527f34610c7ffb357f7b4e0f4f"
+      "sha256": "dd537419b6e3d79db92c2035fab32231a230e65a6b0139533d19538278cb5322"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
       "sha256": "27b4f006692941ddc36da0827b65ee4e471ef1a2137fd84d3cfd100e21d86879"
-    },
-    "frontend/src/alpine.ts": {
-      "mode": "644",
-      "sha256": "167d82cdc9a138e1b23ea76a46323ebea67292f562f661c39c316e2a8cfca0d1"
     }
   }
 }

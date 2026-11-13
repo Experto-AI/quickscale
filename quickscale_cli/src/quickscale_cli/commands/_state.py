@@ -158,6 +158,7 @@ def _capture_managed_file_hashes_after_apply(
         _project_state_hashes.prune_stale_managed_output_records(
             state.managed_files, project_path, qs_config.project.package
         )
+        _project_state_hashes.prune_retired_managed_records(state.managed_files)
         _project_state_hashes.record_managed_region_hashes(
             state.managed_regions, project_path
         )

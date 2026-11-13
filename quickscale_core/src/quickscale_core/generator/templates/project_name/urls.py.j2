@@ -28,6 +28,8 @@ from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpRequest, HttpResponse
 from django.urls import include, path
 
+from . import views
+
 
 def healthcheck(request: HttpRequest) -> HttpResponse:
     """Liveness endpoint for Railway and other monitoring services.
@@ -62,16 +64,20 @@ def readiness(request: HttpRequest) -> HttpResponse:
 urlpatterns = [
     path("healthcheck/", healthcheck, name="healthcheck"),
     path("ready/", readiness, name="readiness"),
-    # The kit's failure-report view. The shell loads
-    # `quickscale_ui/js/qs-errors.js`, which posts JavaScript errors, unhandled
-    # rejections, CSP violations and htmx failures to the kit's default
-    # `/csp-report/` path.
+    # The kit's failure-report view.  Pages load `quickscale_ui/js/qs-errors.js`,
+    # which posts JavaScript errors, unhandled rejections, CSP violations and
+    # htmx failures to the kit's default `/csp-report/` path.
     path("", include("quickscale_ui.urls")),
     path("admin/", admin.site.urls),
-    # The managed URLconf holds every module-facing route and include: the
-    # theme's shell routes and each installed and enabled module's URLs and
-    # manifest-declared React shell routes.  apply regenerates it from the
-    # embedded module manifests; this file names no module.
+    # The theme's own pages are Django templates on the kit.  A project
+    # customises them by editing or overriding the templates, not by mounting a
+    # client-side router.
+    path("", views.home_view, name="home"),
+    path("profile/", views.profile_view, name="profile"),
+    path("settings/", views.settings_view, name="settings"),
+    # The managed URLconf holds every module-facing route and include.  apply
+    # regenerates it from the embedded module manifests; this file names no
+    # module.
     path("", include("{{ package_name }}.urls_modules")),
 ]
 
@@ -95,6 +101,5 @@ if settings.DEBUG:  # pragma: no cover - dev-only media/debug-toolbar branch
     except ImportError:
         pass
 
-# Unmatched URLs return Django's real 404: the React shell is served only at
-# the declared shell routes in the managed URLconf above. Add project-owned
-# routes to urlpatterns; do not add a catch-all.
+# Unmatched URLs return Django's real 404.  Add project-owned routes to
+# urlpatterns; do not add a catch-all.

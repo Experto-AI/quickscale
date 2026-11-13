@@ -35,7 +35,7 @@ from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterator, cast
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote_plus, urlsplit
 
 import pytest
 
@@ -972,6 +972,9 @@ def _pin_project_core_dependency(project_path: Path) -> None:
     sync_project_core_dependency(project_path, core_wheel.parent)
     ui_wheel = _local_lockstep_wheel("quickscale_ui")
     sync_project_ui_dependency(project_path, ui_wheel.parent)
+    # A generation-time lock against the unpublished PyPI pins would make the
+    # image install the published package instead of these local wheels.
+    (project_path / "poetry.lock").unlink(missing_ok=True)
 
 
 def _install_project_dependencies(
@@ -3643,7 +3646,6 @@ class TestGeneratedProjectRuntimeSmoke:
             session_fingerprint = proxy_diagnostics["certificate_fingerprint_sha256"]
             assert proxy_diagnostics["certificate_generation_count"] == 1
             assert len(session_fingerprint) == 64
-            api_url = f"{base_url}/orgs/api/"
 
             def run_browser_assertions() -> None:
                 netlog_path = tmp_path / "chromium-netlog.json"
@@ -3789,11 +3791,17 @@ class TestGeneratedProjectRuntimeSmoke:
                             "HttpOnly csrftoken leaked into document.cookie: "
                             f"browser={browser_version}, document.cookie={document_cookie!r}"
                         )
+                        positive_page.goto(f"{base_url}/orgs/new/")
+                        positive_page.get_by_role(
+                            "heading",
+                            name="Create your organization",
+                            exact=True,
+                        ).wait_for(state="visible")
                         csrf_token = positive_page.locator(
-                            'meta[name="csrf-token"]'
-                        ).get_attribute("content")
+                            'input[name="csrfmiddlewaretoken"]'
+                        ).first.get_attribute("value")
                         assert csrf_token, (
-                            "Authenticated shell did not render a non-empty CSRF meta token: "
+                            "The generated org form did not render a CSRF token: "
                             f"browser={browser_version}"
                         )
 
@@ -3820,26 +3828,24 @@ class TestGeneratedProjectRuntimeSmoke:
                             f"{omitted_header_result!r}"
                         )
 
-                        positive_page.get_by_role(
-                            "heading", name="Create organization", exact=True
-                        ).wait_for(state="visible")
                         organization_name = "SA160 browser-created organization"
                         with positive_page.expect_request(
                             lambda request: (
-                                request.url == api_url and request.method == "POST"
+                                request.url == f"{base_url}/orgs/new/"
+                                and request.method == "POST"
                             ),
                             timeout=30_000,
                         ) as request_info:
                             with positive_page.expect_response(
                                 lambda response: (
-                                    response.url == api_url
+                                    response.url == f"{base_url}/orgs/new/"
                                     and response.request.method == "POST"
                                 ),
                                 timeout=30_000,
                             ) as response_info:
-                                positive_page.get_by_label(
-                                    "Organization name", exact=True
-                                ).fill(organization_name)
+                                positive_page.get_by_label("Name", exact=True).fill(
+                                    organization_name
+                                )
                                 positive_page.get_by_role(
                                     "button",
                                     name="Create organization",
@@ -3848,38 +3854,20 @@ class TestGeneratedProjectRuntimeSmoke:
 
                         create_request = request_info.value
                         create_response = response_info.value
-                        assert create_request.url == api_url
-                        observed_csrf_header = next(
-                            (
-                                value
-                                for name, value in create_request.headers.items()
-                                if name.lower() == "x-csrftoken"
-                            ),
-                            None,
+                        assert create_response.status in {200, 302}, (
+                            "The generated org form POST did not succeed: "
+                            f"status={create_response.status}"
                         )
-                        assert observed_csrf_header == csrf_token, (
-                            "Generated apiRequest did not send the rendered CSRF token: "
-                            f"observed={observed_csrf_header!r}, rendered={csrf_token!r}"
-                        )
-                        assert create_response.status == 201, (
-                            "Generated apiRequest organization mutation did not return 201: "
-                            f"status={create_response.status}, body={create_response.text()!r}"
-                        )
-                        create_payload = create_response.json()
-                        assert (
-                            create_payload["organization"]["name"] == organization_name
-                        )
-                        next_url = create_payload["next_url"]
-                        assert isinstance(next_url, str) and next_url.startswith("/")
-                        expected_redirect_url = urljoin(base_url, next_url)
+                        post_data = create_request.post_data or ""
+                        assert "csrfmiddlewaretoken" in post_data
                         positive_page.wait_for_url(
-                            expected_redirect_url,
+                            lambda url: "/orgs/new/" not in url,
                             wait_until="domcontentloaded",
                             timeout=30_000,
                         )
-                        assert positive_page.url == expected_redirect_url, (
-                            "OrgCreatePage did not perform the returned full-document redirect: "
-                            f"expected={expected_redirect_url!r}, actual={positive_page.url!r}"
+                        assert "/orgs/" in positive_page.url, (
+                            "The org create view did not redirect to an org page: "
+                            f"{positive_page.url!r}"
                         )
 
                         persisted_result = positive_page.evaluate(
@@ -3921,8 +3909,9 @@ class TestGeneratedProjectRuntimeSmoke:
                             request
                             for request in observed_proxy_requests
                             if request["method"] == "POST"
-                            and request["target"] == "/orgs/api/"
-                            and organization_name.encode() in request["body"]
+                            and request["target"] == "/orgs/new/"
+                            and quote_plus(organization_name).encode()
+                            in request["body"]
                         ]
                         assert len(create_requests) == 1, (
                             "Expected exactly one proxied organization create POST: "

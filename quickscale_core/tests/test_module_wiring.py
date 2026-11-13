@@ -10,7 +10,6 @@ from quickscale_core.module_wiring import (
     ModuleWiringSpec,
     _merge_unique,
     _sort_module_items,
-    collect_spa_routes,
     collect_throttle_scopes,
     collect_wiring,
     collect_url_wiring,
@@ -685,7 +684,7 @@ class TestRenderUrlsModulesPy:
         content = render_urls_modules_py({})
         assert "PRE_HOME_MODULE_URLPATTERNS: list[ManagedURLPattern] = []" in content
         assert "POST_HOME_MODULE_URLPATTERNS: list[ManagedURLPattern] = []" in content
-        assert "SPA_MODULE_URLPATTERNS: list[ManagedURLPattern] = []" in content
+        assert "SPA_MODULE_URLPATTERNS" not in content
         assert "from django.urls import URLPattern, URLResolver" in content
         assert (
             "urlpatterns: list[ManagedURLPattern] = compose_managed_urlpatterns("
@@ -707,39 +706,10 @@ class TestRenderUrlsModulesPy:
         assert 'path("accounts/", include("allauth.urls"))' in content
         assert "POST_HOME_MODULE_URLPATTERNS: list[ManagedURLPattern] = [" in content
         assert "MODULE_URLPATTERNS: list[ManagedURLPattern] = (" in content
-        assert "SPA_MODULE_URLPATTERNS: list[ManagedURLPattern] = []" in content
+        assert "SPA_MODULE_URLPATTERNS" not in content
         assert (
             "from django.urls import URLPattern, URLResolver, include, path" in content
         )
-
-    def test_render_urls_modules_py_renders_spa_routes(self) -> None:
-        """Manifest-declared React shell routes render under the module stem."""
-        specs = {
-            "crm": ModuleWiringSpec(
-                url_includes=(("crm/", "quickscale_modules_crm.urls"),),
-                spa_routes=(("^crm/?$", "shell"),),
-            )
-        }
-        content = render_urls_modules_py(specs)
-        assert "SPA_MODULE_URLPATTERNS: list[ManagedURLPattern] = [" in content
-        assert (
-            "re_path('^crm/?$', react_shell_view, name='quickscale_crm_shell')"
-            in content
-        )
-        assert "from .views import orgs_react_shell_view, react_shell_view" in content
-        assert "re_path" in content
-        compile(content, "<string>", "exec")  # should not raise
-
-    def test_collect_spa_routes_reports_module_route_and_name(self) -> None:
-        """collect_spa_routes emits (module, route, name) in module-name order."""
-        specs = {
-            "crm": ModuleWiringSpec(spa_routes=(("^crm/?$", "shell"),)),
-            "blog": ModuleWiringSpec(spa_routes=(("^blog/?$", "shell"),)),
-        }
-        assert collect_spa_routes(specs) == [
-            ("blog", "^blog/?$", "shell"),
-            ("crm", "^crm/?$", "shell"),
-        ]
 
     def test_render_urls_modules_py_multiple_patterns(self) -> None:
         """Multiple URL patterns all appear in the output."""
@@ -984,13 +954,12 @@ def test_generated_urls_template_includes_the_managed_urlconf() -> None:
     assert "orgs_react_shell_view" not in content
 
 
-def test_crm_module_shell_route_declared_in_manifest() -> None:
-    """CR-T120-003 + SA235: the CRM React shell route is manifest-declared.
+def test_crm_module_serves_its_django_dashboard() -> None:
+    """SA390: CRM has no React shell route; its Django dashboard is the page.
 
-    The React SPA owns /crm and /crm/ through the CRM manifest's ``spa_routes``
-    entry, rendered after the module's own include; the Django staff dashboard
-    lives at /crm/dashboard/ to avoid shadowing.  The generated template holds
-    no CRM path literal (rule 41).
+    The CRM module owns ``/crm/`` through its manifest ``url_includes`` and
+    registers the dashboard at ``dashboard/``; the generated template holds no
+    CRM path literal (rule 41).
     """
     template_path = (
         Path(__file__).resolve().parents[1]
@@ -1013,8 +982,8 @@ def test_crm_module_shell_route_declared_in_manifest() -> None:
         / "crm"
         / "module.yml"
     ).read_text()
-    assert "wiring_field: spa_routes" in crm_manifest
-    assert "- ^crm/?$" in crm_manifest
+    assert "wiring_field: spa_routes" not in crm_manifest
+    assert "wiring_field: url_includes" in crm_manifest
 
     # The actual CRM module urls.py is module-relative: the manifest's
     # url_includes entry mounts it at crm/, so the dashboard registers at

@@ -865,7 +865,8 @@ docker:
             assert result.exit_code == 0
             assert os.path.exists("myapp/frontend")
             assert os.path.exists("myapp/frontend/package.json")
-            assert os.path.exists("myapp/frontend/src/main.tsx")
+            assert os.path.exists("myapp/frontend/src/analytics.ts")
+            assert os.path.exists("myapp/templates/dashboard.html")
 
 
 class TestApplyDefaultConfig:
@@ -1519,13 +1520,13 @@ class TestApplyDriftDetection:
         (project / "myapp" / "settings" / "modules.py").write_text("A = 1\n")
         (project / "myapp" / "urls_modules.py").write_text("URLS = []\n")
         (project / "frontend" / "src").mkdir(parents=True)
-        (project / "frontend" / "src" / "quickscaleSeam.d.ts").write_text("// seam\n")
-        (project / "frontend" / "src" / "quickscaleSeam.keys.ts").write_text(
-            "// keys\n"
+        (project / ".github").mkdir(parents=True)
+        (project / ".github" / "quickscale-ci-env").write_text("CI_ENV=1\n")
+        (project / "quickscale-operations.md").write_text("# Operations\n")
+        (project / "frontend" / "src" / "quickscaleSources.css").write_text(
+            "/* sources */\n"
         )
-        (project / "frontend" / "src" / "quickscaleSeam.hooks.ts").write_text(
-            "// hooks\n"
-        )
+        (project / "frontend" / "src" / "quickscaleUi.css").write_text("/* kit */\n")
         managed_root = project / "myapp" / "quickscale_managed"
         managed_root.mkdir(parents=True)
         (managed_root / "__init__.py").write_text("")
@@ -1543,9 +1544,10 @@ class TestApplyDriftDetection:
         assert state.managed_files, "Expected managed_files to be populated"
         assert "myapp/settings/modules.py" in state.managed_files
         assert "myapp/urls_modules.py" in state.managed_files
-        assert "frontend/src/quickscaleSeam.d.ts" in state.managed_files
-        assert "frontend/src/quickscaleSeam.keys.ts" in state.managed_files
-        assert "frontend/src/quickscaleSeam.hooks.ts" in state.managed_files
+        assert ".github/quickscale-ci-env" in state.managed_files
+        assert "quickscale-operations.md" in state.managed_files
+        assert "frontend/src/quickscaleSources.css" in state.managed_files
+        assert "frontend/src/quickscaleUi.css" in state.managed_files
         assert "myapp/quickscale_managed/__init__.py" in state.managed_files
         assert "myapp/quickscale_managed/social_urls.py" in state.managed_files
 
@@ -1593,9 +1595,10 @@ class TestApplyDriftDetection:
         paths = _resolve_managed_wiring_paths(config, tmp_path)
         assert "myapp/settings/modules.py" in paths
         assert "myapp/urls_modules.py" in paths
-        assert "frontend/src/quickscaleSeam.d.ts" in paths
-        assert "frontend/src/quickscaleSeam.keys.ts" in paths
-        assert "frontend/src/quickscaleSeam.hooks.ts" in paths
+        assert ".github/quickscale-ci-env" in paths
+        assert "quickscale-operations.md" in paths
+        assert "frontend/src/quickscaleSources.css" in paths
+        assert "frontend/src/quickscaleUi.css" in paths
         assert all("\\" not in p for p in paths)
 
 
@@ -1704,3 +1707,32 @@ class TestApplyAF5ResumeCheckpointPreserved:
         assert "resume_checkpoint" not in rewritten, (
             "resume_checkpoint was incorrectly introduced during save"
         )
+
+
+def test_capture_prunes_retired_seam_records(tmp_path):
+    """A pre-SA390 ledger loses its seam records on the next capture."""
+    from quickscale_cli.commands._state import _capture_managed_file_hashes_after_apply
+    from quickscale_core.project_state_hashes import RETIRED_MANAGED_PROJECT_PATHS
+    from quickscale_core.schema.state_schema import (
+        ManagedFileRecord,
+        ProjectState,
+        QuickScaleState,
+    )
+
+    project = tmp_path / "myapp"
+    project.mkdir()
+    (project / "myapp" / "settings").mkdir(parents=True)
+    (project / "myapp" / "settings" / "modules.py").write_text("A = 1\n")
+    (project / "myapp" / "urls_modules.py").write_text("URLS = []\n")
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(slug="myapp", package="myapp", theme="showcase_react"),
+    )
+    for retired in RETIRED_MANAGED_PROJECT_PATHS:
+        state.managed_files[retired] = ManagedFileRecord(path=retired, hash="old")
+
+    config = SimpleNamespace(project=SimpleNamespace(package="myapp"))
+    _capture_managed_file_hashes_after_apply(project, config, state)
+
+    assert not set(RETIRED_MANAGED_PROJECT_PATHS) & set(state.managed_files)
+    assert "myapp/settings/modules.py" in state.managed_files

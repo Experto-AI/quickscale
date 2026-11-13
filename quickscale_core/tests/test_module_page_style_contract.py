@@ -352,7 +352,6 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
     generated_project_path: Path,
 ) -> None:
     shell = (generated_project_path / "templates" / "base.html").read_text()
-    react_host = (generated_project_path / "templates" / "index.html").read_text()
     vite_config = (generated_project_path / "frontend" / "vite.config.ts").read_text()
     local_settings = (
         generated_project_path / "testproject" / "settings" / "local.py"
@@ -382,8 +381,6 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
         "/static/frontend/src/index.css"
     )
     assert live_token_href in shell
-    assert live_token_href in react_host
-    assert "{% if settings.DEBUG %}" in react_host
     assert "def _quickscale_validate_frontend_host_port" in local_settings
     assert (
         "QS_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port("
@@ -394,7 +391,6 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
     assert "must be a canonical HTTP(S) origin" in local_settings
     assert 'f"http://localhost:{QS_FRONTEND_HOST_PORT}"' in local_settings
     assert "{% static 'frontend/assets/index.css' %}" in shell
-    assert "{% static 'frontend/assets/index.css' %}" in react_host
     assert "base: '/static/frontend/'" in vite_config
     assert "port: 5173" in vite_config
     assert "strictPort: true" in vite_config
@@ -430,19 +426,13 @@ def test_generated_debug_workflows_keep_vite_available(
     assert "In a second terminal, from the project root" in readme
 
 
-def test_generated_django_and_vite_origin_validators_share_a_corpus(
+def test_generated_local_settings_origin_validators(
     generated_project_path: Path,
 ) -> None:
     local_settings = (
         generated_project_path / "testproject" / "settings" / "local.py"
     ).read_text()
-    vite_test = (
-        generated_project_path
-        / "frontend"
-        / "src"
-        / "test"
-        / "viteAssetRouting.test.ts"
-    ).read_text()
+    vite_config = (generated_project_path / "frontend" / "vite.config.ts").read_text()
     parsed_settings = ast.parse(local_settings)
     validator_nodes = [
         node
@@ -481,16 +471,15 @@ def test_generated_django_and_vite_origin_validators_share_a_corpus(
     ):
         with pytest.raises(ValueError, match="must be between 1 and 65535"):
             host_port_validator(configured_port)
-        assert repr(configured_port) in vite_test
+    assert "QS_FRONTEND_HOST_PORT must be between 1 and 65535" in vite_config
 
     for configured_origin, canonical_origin in ACCEPTED_FRONTEND_ORIGINS:
         assert validator(configured_origin) == canonical_origin
-        assert repr(configured_origin) in vite_test
 
     for configured_origin in REJECTED_FRONTEND_ORIGINS:
         with pytest.raises(ValueError, match="must be a canonical HTTP\\(S\\) origin"):
             validator(configured_origin)
-        assert repr(configured_origin) in vite_test
+    assert "QS_FRONTEND_ORIGIN must be an HTTP(S) origin" in vite_config
 
 
 def test_generated_react_hosts_do_not_override_the_shell_token_stylesheet(
@@ -503,7 +492,7 @@ def test_generated_react_hosts_do_not_override_the_shell_token_stylesheet(
     )
 
     assert live_token_href in (templates / "base.html").read_text()
-    assert live_token_href in (templates / "index.html").read_text()
+    assert not (templates / "index.html").exists()
     for relative_path in ("social/link_tree.html", "social/embeds.html"):
         social_host = (templates / relative_path).read_text()
         assert "frontend/assets/index.css" not in social_host

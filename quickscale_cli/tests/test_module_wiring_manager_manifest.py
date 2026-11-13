@@ -1601,25 +1601,14 @@ class TestRegenerateManagedWiringEmptySelection:
                 in urls_content
             )
 
-            # The managed theme seam declaration, key manifest, and module
-            # hooks are regenerated too (SA276, SA320).
-            from quickscale_core.runtime.seam import (
-                render_seam_declaration,
-                render_seam_hooks,
-                render_seam_key_manifest,
-            )
-
-            seam_file = project / "frontend" / "src" / "quickscaleSeam.d.ts"
-            assert seam_file.exists()
-            assert seam_file.read_text() == render_seam_declaration()
-
-            seam_keys_file = project / "frontend" / "src" / "quickscaleSeam.keys.ts"
-            assert seam_keys_file.exists()
-            assert seam_keys_file.read_text() == render_seam_key_manifest()
-
-            seam_hooks_file = project / "frontend" / "src" / "quickscaleSeam.hooks.ts"
-            assert seam_hooks_file.exists()
-            assert seam_hooks_file.read_text() == render_seam_hooks()
+            # The retired theme seam files are never recreated (SA390).
+            assert not (project / "frontend" / "src" / "quickscaleSeam.d.ts").exists()
+            assert not (
+                project / "frontend" / "src" / "quickscaleSeam.keys.ts"
+            ).exists()
+            assert not (
+                project / "frontend" / "src" / "quickscaleSeam.hooks.ts"
+            ).exists()
 
             # The managed CI environment file is regenerated too (SA286);
             # an empty selection declares no module CI value.

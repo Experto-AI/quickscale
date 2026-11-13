@@ -243,35 +243,50 @@ def _execute_identity_reconciliation(report: WebsiteMigrationReport) -> None:
 
 
 def _execute_copy_custom_router_and_pages(report: WebsiteMigrationReport) -> None:
-    """Copy App.tsx and donor-only pages into the recipient."""
+    """Copy donor-only SPA pages into the recipient when the donor carries them.
+
+    The templates-first starter has no SPA router or page directory, so a
+    donor generated from the current theme has nothing to copy.  A legacy
+    donor that still carries the retired shell keeps its custom pages until
+    the site migration moves them onto Django templates.
+    """
     if report.donor is None or report.recipient is None:
         raise ValueError("Donor and recipient snapshots are required before execution.")
 
-    app_relative_path = FRESH_FIRST_REPLACED_ROOT_FILES[0]
-    donor_app = report.donor.path / app_relative_path
-    recipient_app = report.recipient.path / app_relative_path
-    shutil.copy2(donor_app, recipient_app)
-    _record_changed_file(report, recipient_app)
+    copied_app = False
+    if FRESH_FIRST_REPLACED_ROOT_FILES:
+        app_relative_path = FRESH_FIRST_REPLACED_ROOT_FILES[0]
+        donor_app = report.donor.path / app_relative_path
+        if donor_app.is_file():
+            recipient_app = report.recipient.path / app_relative_path
+            shutil.copy2(donor_app, recipient_app)
+            _record_changed_file(report, recipient_app)
+            copied_app = True
 
-    pages_relative_path = FRESH_FIRST_COPY_MISSING_DIRS[0]
-    donor_pages_dir = report.donor.path / pages_relative_path
-    recipient_pages_dir = report.recipient.path / pages_relative_path
-    recipient_names = {path.name for path in recipient_pages_dir.iterdir()}
     copied_pages: list[str] = []
-    for source_path in sorted(donor_pages_dir.iterdir(), key=lambda item: item.name):
-        if source_path.name in recipient_names:
-            continue
-        destination_path = recipient_pages_dir / source_path.name
-        _copy_path(source_path, destination_path)
-        _record_changed_file(report, destination_path)
-        copied_pages.append(source_path.name)
+    if FRESH_FIRST_COPY_MISSING_DIRS:
+        pages_relative_path = FRESH_FIRST_COPY_MISSING_DIRS[0]
+        donor_pages_dir = report.donor.path / pages_relative_path
+        if donor_pages_dir.is_dir():
+            recipient_pages_dir = report.recipient.path / pages_relative_path
+            recipient_pages_dir.mkdir(parents=True, exist_ok=True)
+            recipient_names = {path.name for path in recipient_pages_dir.iterdir()}
+            for source_path in sorted(
+                donor_pages_dir.iterdir(), key=lambda item: item.name
+            ):
+                if source_path.name in recipient_names:
+                    continue
+                destination_path = recipient_pages_dir / source_path.name
+                _copy_path(source_path, destination_path)
+                _record_changed_file(report, destination_path)
+                copied_pages.append(source_path.name)
 
     _append_completed_step(
         report,
         step="copy-custom-router-and-pages",
         detail=(
-            "Copied donor App.tsx and donor-only pages: "
-            f"{', '.join(copied_pages) or '(none)'}"
+            f"Copied donor App.tsx: {'yes' if copied_app else 'no'}; "
+            f"donor-only pages: {', '.join(copied_pages) or '(none)'}."
         ),
     )
 
@@ -287,9 +302,12 @@ def _execute_copy_custom_components_and_utilities(
     recipient_components_dir = report.recipient.path / "frontend" / "src" / "components"
 
     copied_component_dirs: list[str] = []
-    for source_dir in sorted(
-        donor_components_dir.iterdir(), key=lambda item: item.name
-    ):
+    component_sources = (
+        sorted(donor_components_dir.iterdir(), key=lambda item: item.name)
+        if donor_components_dir.is_dir()
+        else ()
+    )
+    for source_dir in component_sources:
         if not source_dir.is_dir() or source_dir.name in FRESH_FIRST_COMPONENT_DIR_SKIP:
             continue
         destination_dir = recipient_components_dir / source_dir.name

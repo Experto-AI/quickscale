@@ -120,18 +120,24 @@ class TestReactNoModulesGeneration:
 
     # --- Frontend output exists ---
     def test_frontend_structure_exists(self) -> None:
-        """React frontend directory and key files should be present."""
+        """The build-time frontend assets and the Django theme pages exist."""
         assert (self.output_path / "frontend" / "package.json").exists()
         assert (self.output_path / "frontend" / "vite.config.ts").exists()
-        assert (self.output_path / "frontend" / "src" / "main.tsx").exists()
-        assert (self.output_path / "frontend" / "src" / "App.tsx").exists()
+        assert (self.output_path / "frontend" / "src" / "index.css").exists()
+        assert (self.output_path / "frontend" / "src" / "alpine.ts").exists()
+        assert (self.output_path / "frontend" / "src" / "analytics.ts").exists()
+        assert not (self.output_path / "frontend" / "src" / "main.tsx").exists()
+        assert not (self.output_path / "frontend" / "src" / "App.tsx").exists()
 
     def test_django_templates_exist(self) -> None:
         """Core Django templates should be present."""
-        assert (self.output_path / "templates" / "index.html").exists()
+        assert (self.output_path / "templates" / "dashboard.html").exists()
+        assert (self.output_path / "templates" / "profile.html").exists()
+        assert (self.output_path / "templates" / "settings.html").exists()
         assert (self.output_path / "templates" / "base.html").exists()
         assert (self.output_path / "templates" / "404.html").exists()
         assert (self.output_path / "templates" / "500.html").exists()
+        assert not (self.output_path / "templates" / "index.html").exists()
 
     # --- HTML-root assets/components do NOT exist ---
     def test_no_components_directory_in_templates(self) -> None:
@@ -168,14 +174,12 @@ class TestReactNoModulesGeneration:
         assert "social_link_tree_view" not in urls_py
         assert "social_embeds_view" not in urls_py
 
-    def test_urls_has_react_shell_without_spa_catch_all(self) -> None:
-        """Generated urls.py includes the managed URLconf and no SPA catch-all."""
+    def test_urls_has_server_page_routes_without_spa_catch_all(self) -> None:
+        """Generated urls.py declares the theme pages and no SPA catch-all."""
         urls_py = (self.output_path / self.PROJECT_NAME / "urls.py").read_text()
         views_py = (self.output_path / self.PROJECT_NAME / "views.py").read_text()
-        assert (
-            'react_shell_view = TemplateView.as_view(template_name="index.html")'
-            in views_py
-        )
+        assert 'template_name="dashboard.html"' in views_py
+        assert "react_shell_view" not in views_py
         assert f'path("", include("{self.PROJECT_NAME}.urls_modules")),' in urls_py
         assert "react_shell_urlpatterns" not in urls_py
         # The declared shell routes live in urls_modules; an undeclared URL
@@ -234,11 +238,13 @@ class TestReactSocialGeneration:
         assert (self.output_path / "templates" / "social" / "link_tree.html").exists()
         assert (self.output_path / "templates" / "social" / "embeds.html").exists()
 
-    def test_social_frontend_pages_present(self) -> None:
-        """Social React pages should be present when social module is selected."""
+    def test_social_react_pages_are_retired(self) -> None:
+        """The social surfaces are server-rendered; no React pages ship."""
         frontend = self.output_path / "frontend"
-        assert (frontend / "src" / "pages" / "SocialLinkTreePublicPage.tsx").exists()
-        assert (frontend / "src" / "pages" / "SocialEmbedsPublicPage.tsx").exists()
+        assert not (
+            frontend / "src" / "pages" / "SocialLinkTreePublicPage.tsx"
+        ).exists()
+        assert not (frontend / "src" / "pages" / "SocialEmbedsPublicPage.tsx").exists()
 
     def test_views_no_html_social_functions(self) -> None:
         """Generated views.py must not contain HTML-only social view functions."""

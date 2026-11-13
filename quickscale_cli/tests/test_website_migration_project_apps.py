@@ -253,12 +253,12 @@ def test_fresh_first_carries_app_and_merges_frontend_dependencies(
     _mount_app_in_package_urls(donor, "beta_site", "properties")
     _add_frontend_dependencies(
         donor,
-        dependencies={"axios": "^1.7.0", "zod": "^9.9.9"},
+        dependencies={"axios": "^1.7.0", "tailwind-merge": "^9.9.9"},
         dev_dependencies={"left-pad": "^1.3.0"},
     )
-    recipient_zod = json.loads((recipient / "frontend" / "package.json").read_text())[
-        "dependencies"
-    ]["zod"]
+    recipient_tailwind_merge = json.loads(
+        (recipient / "frontend" / "package.json").read_text()
+    )["dependencies"]["tailwind-merge"]
     recipient_wiring = (recipient / "beta_site" / "settings" / "modules.py").read_text()
     donor_manifest = (donor / "frontend" / "package.json").read_text()
 
@@ -305,11 +305,11 @@ def test_fresh_first_carries_app_and_merges_frontend_dependencies(
     merged = json.loads((recipient / "frontend" / "package.json").read_text())
     assert merged["dependencies"]["axios"] == "^1.7.0"
     assert merged["devDependencies"]["left-pad"] == "^1.3.0"
-    assert merged["dependencies"]["zod"] == recipient_zod
+    assert merged["dependencies"]["tailwind-merge"] == recipient_tailwind_merge
     assert report.frontend_dependency_merge is not None
     assert report.frontend_dependency_merge.donor_only == ["axios", "left-pad"]
     assert len(report.frontend_dependency_merge.conflicts) == 1
-    assert "zod" in report.frontend_dependency_merge.conflicts[0]
+    assert "tailwind-merge" in report.frontend_dependency_merge.conflicts[0]
 
     # Classification accepts the app files as project-owned, not unclassified.
     classification = report.donor_file_classification

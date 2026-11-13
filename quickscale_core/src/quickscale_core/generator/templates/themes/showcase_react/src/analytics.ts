@@ -10,13 +10,6 @@ interface AnalyticsImportMetaEnv {
   VITE_POSTHOG_HOST?: string
 }
 
-interface SocialLinkClickEvent {
-  provider: string
-  linkId: number | string
-  surface: 'link_tree' | 'embeds'
-  targetUrl: string
-}
-
 const env: AnalyticsImportMetaEnv = import.meta.env ?? {}
 
 function resolvePosthogApiKey(): string | null {
@@ -44,22 +37,10 @@ export function initializeAnalytics(): void {
 
   posthog.init(apiKey, {
     api_host: resolvePosthogHost(),
-    capture_pageview: 'history_change',
+    capture_pageview: true,
     person_profiles: 'identified_only',
   })
   analyticsInitialized = true
 }
 
-export function trackSocialLinkClick(event: SocialLinkClickEvent): void {
-  if (!analyticsInitialized) {
-    return
-  }
-
-  posthog.capture('social_link_click', {
-    module: 'social',
-    provider: event.provider.trim().toLowerCase(),
-    link_id: String(event.linkId),
-    surface: event.surface,
-    target_url: event.targetUrl,
-  })
-}
+initializeAnalytics()

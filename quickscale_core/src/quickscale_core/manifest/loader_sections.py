@@ -722,6 +722,7 @@ def _parse_contract_content_check(
                     "path": raw_check.get("path"),
                     "contains": raw_check.get("contains"),
                     "sha256": raw_check.get("sha256"),
+                    "optional": raw_check.get("optional", False),
                 },
                 f"{label}.content_check",
             ),

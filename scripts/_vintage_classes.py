@@ -53,9 +53,6 @@ MANAGED_DESTINATIONS = frozenset(
     {
         "{package}/settings/modules.py",
         "{package}/urls_modules.py",
-        "frontend/src/quickscaleSeam.d.ts",
-        "frontend/src/quickscaleSeam.keys.ts",
-        "frontend/src/quickscaleSeam.hooks.ts",
         "frontend/src/quickscaleSources.css",
         "frontend/src/quickscaleUi.css",
         ".github/quickscale-ci-env",

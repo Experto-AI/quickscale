@@ -232,6 +232,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useApi.ts"
+      optional: true
       contains: "export function getApiFieldErrors"
     minimum: "0.89.0"
     title: "Adopt the one-shape API error parsing in the React theme client"
@@ -242,6 +243,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/usePublicSocialSurface.ts"
+      optional: true
       contains: "transportError"
     minimum: "0.89.0"
     title: "Adopt one-shape error parsing in the theme's public social pages"
@@ -252,6 +254,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/components/forms/FormRenderer.tsx"
+      optional: true
       contains: "getApiFieldErrors"
     minimum: "0.89.0"
     title: "Adopt one-shape error handling in the theme's form client"
@@ -262,6 +265,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useOrgs.ts"
+      optional: true
       contains: "ORGS_RESOURCE_PATHS"
     minimum: "0.89.0"
     title: "Adopt the orgs module's /orgs/ mount and /orgs/api/ JSON API"
@@ -273,6 +277,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useOrgs.ts"
+      optional: true
       contains: "BILLING_RESOURCE_PATHS"
     minimum: "0.89.0"
     title: "Adopt the billing module's /billing/ mount and /billing/api/ JSON API"
@@ -283,6 +288,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useFormSchema.ts"
+      optional: true
       contains: "moduleApiPaths.forms"
     minimum: "0.89.0"
     title: "Adopt the crm and forms module mounts and their moved JSON APIs"
@@ -294,6 +300,7 @@ steps:
     class: manual
     content_check:
       path: "templates/index.html"
+      optional: true
       contains: "settings.QS_ORGS_MODE"
     minimum: "0.89.0"
     title: "Adopt the QS_ORGS_MODE setting in project templates"
@@ -305,6 +312,7 @@ steps:
     class: manual
     content_check:
       path: "templates/index.html"
+      optional: true
       contains: "seam_module_flags"
     minimum: "0.89.0"
     title: "Adopt per-module enabled awareness in the React module flags"
@@ -316,6 +324,7 @@ steps:
     content_check:
       targets:
         - path: "templates/index.html"
+          optional: true
           contains: "window.__QUICKSCALE__"
         - path: "templates/social/link_tree.html"
           contains: "settings.QS_SOCIAL_ENABLED"
@@ -339,6 +348,7 @@ steps:
     class: manual
     content_check:
       path: "templates/index.html"
+      optional: true
       contains: "seam_module_paths"
     minimum: "0.89.0"
     title: "Adopt the discovery-rendered React seam and its {% url %}-based module paths"
@@ -349,7 +359,7 @@ steps:
     class: manual
     content_check:
       path: "{package}/views.py"
-      contains: 'react_shell_view = TemplateView.as_view(template_name="index.html")'
+      contains: "from django.views.generic import TemplateView"
     minimum: "0.89.0"
     title: "Adopt manifest-declared module React shell routes"
     adoption_steps:
@@ -381,6 +391,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/pages/CrmPage.tsx"
+      optional: true
       contains: "available to organization viewers"
     minimum: "0.89.0"
     title: "Adopt the organization-role CRM workspace wording"
@@ -427,6 +438,7 @@ steps:
     class: manual
     content_check:
       path: "templates/index.html"
+      optional: true
       contains: "{% load static quickscale_seam %}"
     minimum: "0.89.0"
     title: "Adopt the runtime React seam template tag"
@@ -494,6 +506,7 @@ steps:
     class: manual
     content_check:
       path: "templates/index.html"
+      optional: true
       contains: "moduleApiPaths"
     minimum: "0.89.0"
     title: "Adopt the seam's module API bases and the one shared editor mount"
@@ -525,6 +538,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useModules.ts"
+      optional: true
       contains: "QuickScaleModuleApiPaths"
     minimum: "0.89.0"
     title: "Adopt the theme's declaration-consuming hooks and validator"
@@ -542,6 +556,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/pages/CrmPage.tsx"
+      optional: true
       contains: "CRM_RESOURCE_PATHS.stats"
     minimum: "0.89.0"
     title: "Adopt the CRM stats endpoint in the theme's CRM workspace"
@@ -559,6 +574,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useApi.ts"
+      optional: true
       contains: "  if (isRecord(error)) {\n    return isRecord(error.fields) ? normalizeFieldErrors(error.fields) : null\n  }\n\n  return null\n}"
     minimum: "0.89.0"
     title: "Adopt the theme's one-shape API error parser"
@@ -569,6 +585,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useModules.ts"
+      optional: true
       contains: "moduleDocumentPaths"
     minimum: "0.89.0"
     title: "Adopt the theme's one request client and its seam-backed module page paths"
@@ -612,6 +629,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/main.tsx"
+      optional: true
       contains: "createRoot"
     minimum: "0.89.0"
     title: "Adopt the social-only publicPage seam after the prerender reversion"
@@ -722,6 +740,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/pages/CrmPage.tsx"
+      optional: true
       contains: "from '@/quickscaleSeam.hooks'"
     minimum: "0.89.0"
     title: "Adopt the managed module resource hooks"
@@ -733,6 +752,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/hooks/useOrgs.ts"
+      optional: true
       contains: "from '@/quickscaleSeam.hooks'"
     minimum: "0.89.0"
     title: "Adopt the theme's generated module contracts"
@@ -792,11 +812,11 @@ steps:
     class: manual
     content_check:
       path: "frontend/package.json"
-      contains: "\"zod\": \"^4.6.7\""
+      contains: "\"vite\": \"^8.1.5\""
     minimum: "0.89.0"
     title: "Adopt the refreshed React theme dependency lock"
     adoption_steps:
-      - "Compare and manually adopt the current frontend/package.json, frontend/pnpm-workspace.yaml, frontend/pnpm-lock.yaml, and frontend/src/components/forms/FormRenderer.tsx: `zod` moves to `^4.6.7` with the form schema ported to the zod 4 API, while the lock resolves `undici` 8.12.x, `postcss-selector-parser` 6.1.5, and `minimatch` 11.0.x through the workspace override. Refresh with `pnpm install --frozen-lockfile`, confirm `pnpm audit` and `pnpm audit --prod` report no known vulnerabilities, and rebuild the frontend (`pnpm build`)."
+      - "Compare and manually adopt the current frontend/package.json, frontend/pnpm-workspace.yaml, and frontend/pnpm-lock.yaml: the Vite/Tailwind/Playwright pins match this release, while the lock resolves `undici` 8.12.x, `postcss-selector-parser` 6.1.5, and `minimatch` 11.0.x through the workspace override. The SPA-only `zod` pin and its form renderer retire with `sa390-spa-retirement`. Refresh with `pnpm install --frozen-lockfile`, confirm `pnpm audit` and `pnpm audit --prod` report no known vulnerabilities, and rebuild the frontend (`pnpm build`)."
 
   - id: sa334a-request-only-shell-routes
     class: package
@@ -852,6 +872,7 @@ steps:
     class: manual
     content_check:
       path: "frontend/src/components/forms/FormRenderer.tsx"
+      optional: true
       contains: "typedSchema.safeParse(value)"
     minimum: "0.89.0"
     title: "Adopt empty-string submission for untouched optional form fields"
@@ -864,10 +885,13 @@ steps:
     content_check:
       targets:
         - path: "frontend/src/components/orgs/OrgSwitcher.tsx"
+          optional: true
           contains: "Workspace shown in this view."
         - path: "frontend/src/pages/orgs/OrgListPage.tsx"
+          optional: true
           contains: "buildOrgSelectPath(organization.slug)"
         - path: "frontend/src/hooks/useModules.ts"
+          optional: true
           contains: "export function buildOrgSelectPath"
     minimum: "0.89.0"
     title: "Adopt session-backed organization selection"
@@ -881,12 +905,16 @@ steps:
       requires_modules: [orgs]
       targets:
         - path: "frontend/src/hooks/useApi.ts"
+          optional: true
           contains: "export async function apiRequestAllPages"
         - path: "frontend/src/hooks/useOrgs.ts"
+          optional: true
           contains: "useApiList<OrgSummary>("
         - path: "frontend/src/pages/orgs/OrgListPage.tsx"
+          optional: true
           contains: "orgsQuery.data ?? []"
         - path: "frontend/src/components/orgs/OrgSwitcher.tsx"
+          optional: true
           contains: "orgsQuery.data ?? []"
     minimum: "0.89.0"
     title: "Adopt paged organization listing"
@@ -976,6 +1004,7 @@ steps:
         - path: "templates/base.html"
           contains: "settings.QS_FRONTEND_ORIGIN"
         - path: "templates/index.html"
+          optional: true
           contains: "settings.QS_FRONTEND_ORIGIN"
         - path: "frontend/vite.config.ts"
           contains: "QS_FRONTEND_HOST_PORT"
@@ -1005,6 +1034,7 @@ steps:
     content_check:
       targets:
         - path: "templates/index.html"
+          optional: true
           contains: "settings.QS_ORGS_MODE"
         - path: "templates/social/link_tree.html"
           contains: "settings.QS_SOCIAL_ENABLED"
@@ -1025,6 +1055,7 @@ steps:
     class: manual
     content_check:
       path: "templates/index.html"
+      optional: true
       contains: "settings.QS_ORGS_MODE"
     minimum: "0.90.0"
     title: "Adopt the QS_ORGS_MODE read in the React shell"
@@ -1036,8 +1067,10 @@ steps:
     content_check:
       targets:
         - path: "templates/index.html"
+          optional: true
           contains: "settings.QS_ORGS_MODE"
         - path: "templates/index.html"
+          optional: true
           contains: "settings.QS_FRONTEND_ORIGIN"
     minimum: "0.90.0"
     title: "Adopt the merged theme setting reads"
@@ -1188,17 +1221,11 @@ steps:
           contains: "SECURE_CSP"
         - path: "templates/base.html"
           contains: "quickscale_ui/js/qs-csrf.js"
-        - path: "templates/index.html"
-          contains: "seam_config_json"
-        - path: "frontend/src/lib/quickScaleConfig.ts"
-          contains: "SEAM_CONFIG_ELEMENT_ID"
-        - path: "frontend/src/main.tsx"
-          contains: "hydrateQuickScaleConfig()"
     minimum: "0.90.0"
     title: "Adopt the report-only Content Security Policy"
     adoption_steps:
       - "Compare and manually adopt the current <package>/settings/base.py: import `CSP` from `django.utils.csp`, register `django.middleware.csp.ContentSecurityPolicyMiddleware` in `MIDDLEWARE`, and add the current `SECURE_CSP_REPORT_ONLY` policy. Its `script-src` allows only same-origin scripts plus the SHA-256 hash of the shell's dark-mode bootstrap — keep that hash in step with the script in `templates/base.html` — and `style-src` keeps `'unsafe-inline'` for Radix and the error pages; add analytics, CDN or payment origins to the policy a project uses. The header stays report-only until the emitted pages, the SPA shell and the admin report no violations; the `sa377c-strict-csp-enforcing` step switches it to enforcing."
-      - "Compare and manually adopt the current templates/index.html: replace the inline `window.__QUICKSCALE__` assignment with the non-executable `{% seam_config_json project_name=\"<project>\" %}` data block, and add `frontend/src/lib/quickScaleConfig.ts` plus its `hydrateQuickScaleConfig()` call in `frontend/src/main.tsx`, which parse that block into `window.__QUICKSCALE__` before validation. Keep `{% load static quickscale_seam %}`; the tag ships in `quickscale-core`, so update the lockstep pin."
+      - "A project still on the retired SPA shell adopts the JSON seam as this step describes; the templates-first migration's `sa390-spa-retirement` step deletes that shell, so fresh projects carry neither the data block nor its reader. The shell and settings targets above are the lasting part of this step."
       - "Compare and manually adopt the current templates/base.html: load `{% static 'quickscale_ui/js/qs-csrf.js' %}` after any htmx bundle so unsafe htmx requests carry the CSRF header. Rebuild the frontend (`pnpm build`) after the edits."
 
   - id: sa377c-strict-csp-enforcing
@@ -1246,6 +1273,7 @@ steps:
         - path: "templates/base.html"
           contains: "quickscale_ui/js/qs-errors.js"
         - path: "templates/index.html"
+          optional: true
           contains: "quickscale_ui/js/qs-errors.js"
         - path: "{package}/urls.py"
           contains: 'include("quickscale_ui.urls")'
@@ -1330,3 +1358,22 @@ steps:
       - "Compare and manually adopt the current templates/base.html and <package>/settings/base.py: the shell loads the htmx build (`django_htmx/htmx-2.min.js`), the theme's Alpine entry (`frontend/assets/alpine.js`), and the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules, and `django_htmx` joins `INSTALLED_APPS` so its static build is served; the kit registers its Alpine components and the boot module starts Alpine, so `hx-push-url` filters and the kit dialog widgets work on generated pages. Rebuild the frontend (`pnpm build`) after adopting."
       - "Compare and manually adopt the current frontend/vite.config.ts, frontend/src/alpine.ts and frontend/src/vite-env.d.ts: the Vite build emits the stable `assets/alpine.js` entry that exposes the CSP Alpine build on `window.Alpine`, next to the React host entry, and `vite-env.d.ts` declares `@alpinejs/csp` because the package ships no declaration file — strict TypeScript compilation rejects the entry without it. Without the entry the shell's Alpine scripts do not load and the kit widgets never initialize."
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts, frontend/e2e/public-pages.spec.ts and frontend/package.json: the JavaScript-off public-page list carries the filtered /listings/?status=published state, and the browser suite observes the htmx filter response and URL push, checks that Back after the filtered URL returns the full page — a history-restore request answers with the full document, not the results fragment — and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern. Add the test-only `@axe-core/playwright` dev dependency and refresh frontend/pnpm-lock.yaml before running the suite."
+
+  - id: sa390-spa-retirement
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/views.py"
+          contains: 'template_name="dashboard.html"'
+        - path: "templates/dashboard.html"
+          contains: '{% extends "base.html" %}'
+        - path: "templates/base.html"
+          contains: "frontend/assets/analytics.js"
+    minimum: "0.90.0"
+    title: "Adopt the templates-first starter and retire the React SPA"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/views.py and <package>/urls.py: the home, profile and settings routes are Django template views (`dashboard.html`, `profile.html`, `settings.html`), the `react_shell_view` and `orgs_react_shell_view` functions are gone, and no route serves `index.html`. A project that keeps the shell views and the SPA document keeps rendering an empty client root."
+      - "Remove the `\"quickscale_seam\": \"quickscale_core.runtime.seam_tags\"` entry from `<package>/settings/base.py`'s `TEMPLATES[0][\"OPTIONS\"][\"libraries\"]` mapping: the template-tag library is deleted in this release, and a retained registration makes the Django template engine fail to initialize for every page. Keep the `quickscale_admin` entry."
+      - "Compare and manually adopt the current templates/base.html, templates/dashboard.html, templates/profile.html, templates/settings.html and the theme template source: the shell's project-owned navigation, the dashboard, profile and settings pages, and every module page render as Django templates on the `qs_ui` kit, with the enabled-module list server-rendered and analytics loaded as the static `frontend/assets/analytics.js` module; `templates/index.html` and the `quickscale_seam` template library are retired."
+      - "Delete the retired SPA sources the project still carries: `frontend/src/App.tsx`, `main.tsx`, `renderQuickScaleRoot.tsx`, `quickscaleSeam.*.ts`, `src/pages/`, `src/components/`, `src/hooks/`, `src/lib/`, `src/stores/`, `src/test/`, `frontend/index.html`, and the SPA-only dependencies (`react-router-dom`, `@tanstack/react-query`, `zustand`, `react-hook-form`, `@hookform/resolvers`, `zod`, `motion`). Keep `src/index.css`, `src/alpine.ts`, `src/analytics.ts` and the design layer; the orgs, forms and module pages are module-owned server-rendered templates."
+      - "Adopt the module-side screens too: the orgs pages render on the `qs_ui` kit, the forms module renders its public form server-side through the same service the JSON API uses, and the blog, listings, CRM, analytics and social pages stay server-rendered. The API endpoints the SPA used remain as thin adapters over services. Rebuild the frontend (`pnpm build`) after adopting."

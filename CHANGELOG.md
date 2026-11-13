@@ -39,6 +39,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `{tag, entry}` pairs, the `{% qs_island %}` kit tag renders the element with its JSON
     `data-qs-props` payload, and `quickscale check` refuses a malformed tag, a tag another
     installed module declares, or an entry file that does not resolve inside its module.
+  - **The starter theme retires the SPA.** A fresh `showcase_react` project renders its
+    dashboard, profile, settings and module pages as Django templates on the QuickScale UI kit;
+    the React shell, its client seam and page tests are gone, and analytics loads as a static
+    build-time module from `base.html`.
   - **The generated shell renders on the kit.** A fresh `showcase_react` project's
     `templates/base.html` renders its header, main region, flash messages and footer through the
     `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`

@@ -7,7 +7,7 @@ MODULE_INSTALLED_APPS: list[str] = ['rest_framework', 'django_filters', 'quicksc
 
 MODULE_MIDDLEWARE: list[str] = []
 
-MODULE_SETTINGS: dict[str, object] = {'QS_CRM_API_ENABLED': True,
+MODULE_SETTINGS: dict[str, object] = {'QS_CRM_API_ENABLED': False,
  'QS_CRM_COMPANIES_PER_PAGE': 50,
  'QS_CRM_CONTACTS_PER_PAGE': 50,
  'QS_CRM_CONTACT_NOTES_PER_PAGE': 50,

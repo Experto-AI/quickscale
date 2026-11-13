@@ -24,7 +24,7 @@ from quickscale_core.schema.config_schema import ConfigValidationError, validate
 
 _EXPECTED_DEFAULTS: dict[str, object] = {
     "enabled": True,
-    "api_enabled": True,
+    "api_enabled": False,
     "deals_per_page": 25,
     "contacts_per_page": 50,
     "tags_per_page": 50,
@@ -250,7 +250,7 @@ class TestCrmConfigurator:
         )
         assert config["deals_per_page"] == 10
         assert config["contacts_per_page"] == 100
-        assert config["api_enabled"] is True
+        assert config["api_enabled"] is False
 
     def test_undeclared_existing_keys_are_dropped(self) -> None:
         entry = MODULE_CONFIGURATOR_REGISTRY["crm"]

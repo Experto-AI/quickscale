@@ -117,8 +117,10 @@ Branch and generated-project layouts:
 
 #### Themes — generator templates
 
-- ✅ `showcase_react` (React + TypeScript + shadcn/ui) is the **sole** supported
-  and configured theme; the plan/apply CLI offers no other theme selection
+- ✅ `showcase_react` (Django templates on the QuickScale UI kit, Tailwind 4,
+  Alpine, htmx and React islands; TypeScript/pnpm build-time only) is the
+  **sole** supported and configured theme; the plan/apply CLI offers no other
+  theme selection
 - ✅ Themes are copied once at generation time (Jinja2 rendering); the user owns
   the generated code completely
 - ✅ Any desired/state/recovery reference to `showcase_html` — or any other
@@ -131,7 +133,8 @@ Branch and generated-project layouts:
 - ❌ Vertical themes (CRM and similar) are not part of the shipped generator
   surface until a release note and this file explicitly add them
 - Transition: the templates-first migration release (§[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241))
-  replaces `showcase_react` with `standard` ("QuickScale UI": templates + islands) and `headless`.
+  is in progress: the SPA is retired (SA390), and the island convention, dark mode and drift
+  guard follow; the naming release then renames `showcase_react` to `standard` ("QuickScale UI").
 
 Theme-owned fresh-generation scaffolding is enumerated in
 [generated_project_structure.md §React Starter Output](./generated_project_structure.md#react-starter-output);
@@ -140,20 +143,18 @@ existing projects adopt equivalents manually; social transport stays theme-agnos
 The approved frontend stack (2026-11-07, §[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241)):
 Django templates on `quickscale_ui`, Tailwind 4, htmx, Alpine.js (CSP build), django-vite, Vite, pnpm,
 TypeScript, React 19+ and shadcn/ui inside islands only, Vitest, Playwright, ESLint + Prettier.
-React Router, TanStack Query, Zustand, and React Hook Form + Zod leave with the SPA in the
-migration release. Shipped pins are in
+React Router, TanStack Query, Zustand, and React Hook Form + Zod left with the SPA. Shipped pins are in
 [implementation_contract.md §Runtime Pins](./implementation_contract.md#runtime-pins-and-constraints).
 Adding or swapping a frontend dependency requires a decision entry here.
 
 #### Starter surface: billing and teams
 
-- ✅ Generated starter output surfaces billing as a module flag only
-  (`modules.billing`). Billing ships module-owned Django routes; QuickScale does
-  not generate a starter-owned billing React page and does not rewrite existing
-  project React files to adopt billing
+- ✅ Generated starter output surfaces billing through its module-owned Django
+  pages. QuickScale does not generate a starter-owned billing SPA page and does
+  not rewrite existing project files to adopt billing
 - ✅ Billing SPA entry points (dashboard cards, sidebar navigation,
-  `modulePaths.billing`, org-dashboard links) are not restored: the SPA is retired in the
-  templates-first migration release, and billing keeps its Django pages
+  `modulePaths.billing`, org-dashboard links) are not restored: the SPA is retired,
+  and billing keeps its Django pages
 - ❌ Teams routes, flags, dashboard cards, and navigation stay excluded until
   teams ships as a valid public `quickscale plan` / `quickscale.yml` /
   `quickscale apply` selection
@@ -210,7 +211,7 @@ its private siblings one way and re-exports public names only.
 Rewritten 2026-11-07: replaces the SA241 React-first split. Rationale and the options weighed:
 [shared-design-system.md](../planning/shared-design-system.md). Component and island rules:
 [design_system.md](design_system.md) (round 10: accessibility, scanning, island data, nav).
-Existing React SPA pages are known gaps that the templates-first migration release removes.
+The retired React SPA pages were known gaps; SA390 removed them.
 
 **Decision 1 — Templates first.** Every page, public and logged-in, is a Django template built
 on the `quickscale_ui` kit. Interactivity climbs a ladder and stops at the first step that fits:
@@ -941,33 +942,25 @@ surface.
 
 ### Frontend Theme Source De-Specialization {#frontend-theme-despecialization-dormant-files}
 
-Applies to the shipped SPA until the templates-first migration release, which removes the
-`window.__QUICKSCALE__` seam. Its replacement (decided 2026-11-07): `base.html` named blocks
-(`head_extra`, `header`, `nav`, `content`, `footer`, `scripts`), normal template overriding, a
-project-owned nav template, header-action include slots for modules, and island `data-qs-props`
+Applies to the build-time asset layer after SA390 retired the SPA. The extension model is
+`base.html` named blocks (`head_extra`, `header`, `nav`, `content`, `footer`, `scripts`), normal
+template overriding, a project-owned nav template, and island `data-qs-props`
 ([design_system.md](design_system.md#templates)).
 
 **Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on
-the same theme version. Project- and module-specific facts flow only through the existing
-`window.__QUICKSCALE__` runtime seam — never baked into frontend source at generation time.
-No second injection mechanism. The shell emits the seam as one non-executable
-`<script type="application/json">` data block and one static reader assigns
-`window.__QUICKSCALE__` from it; that transport is not a second channel.
+the same theme version. Project- and module-specific facts reach a page through Django's
+server-rendered context and templates — never baked into frontend source at generation time.
+There is no client-side configuration object.
 
-**Module availability:** the generator emits **every** module's frontend files unconditionally;
-absence of a module is expressed only as a runtime flag (`false`), gating routes/rendering.
-Dormant module files in generated trees are accepted (tree-shaken from the built bundle). Do
-not narrow the emitted file set or the `QuickScaleModules` TS interface per project.
+**Module availability:** the generator emits the build-time stylesheet, Alpine runtime and
+dormant analytics module unconditionally; the server-rendered `enabled_modules` list carries the
+installed-and-enabled module names. A module page is a Django template.
 
-**Project identity** (name, etc.) is read from runtime config, not JSX/source literals. Jinja
-specialization is confined to Django-side templates and at most `package.json`.
+**Project identity** (name, etc.) is rendered by Django templates, not frontend source literals.
+Jinja specialization is confined to Django-side templates and at most `package.json`.
 
 Rejected: per-project source specialization plus an ownership-manifest overlay — it preserves
 the per-file migration merge and a second hand-synced list.
-
-Module Conventions rule 31 fixes what the seam's `modules` flags mean (installed and enabled) and
-has the `quickscale_seam` runtime template tag render them from the discovered module set at
-request time.
 
 ---
 

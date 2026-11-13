@@ -195,8 +195,10 @@ class TestReactThemeUserWorkflow:
             assert os.path.exists("frontend/package.json")
             assert os.path.exists("frontend/vite.config.ts")
             assert os.path.exists("frontend/tsconfig.json")
-            assert os.path.exists("frontend/src/App.tsx")
-            assert os.path.exists("frontend/src/main.tsx")
+            assert os.path.exists("frontend/src/index.css")
+            assert os.path.exists("frontend/src/alpine.ts")
+            assert os.path.exists("frontend/src/analytics.ts")
+            assert os.path.exists("templates/dashboard.html")
 
     def test_generated_react_project_structure_complete(self, tmp_path):
         """
@@ -253,33 +255,29 @@ class TestReactThemeUserWorkflow:
         # shadcn/ui configuration
         assert (frontend / "components.json").exists()
 
-        # Source files
+        # Build-time source files (the SPA is retired)
         src = frontend / "src"
         assert src.is_dir()
-        assert (src / "main.tsx").exists()
-        assert (src / "App.tsx").exists()
         assert (src / "index.css").exists()
+        assert (src / "alpine.ts").exists()
+        assert (src / "analytics.ts").exists()
+        assert not (src / "App.tsx").exists()
+        assert not (src / "main.tsx").exists()
 
-        # Component utilities (shadcn/ui)
-        assert (src / "lib" / "utils.ts").exists()
+        # The Django-rendered theme pages
+        for template_name in (
+            "base.html",
+            "dashboard.html",
+            "profile.html",
+            "settings.html",
+        ):
+            assert (project_path / "templates" / template_name).exists(), template_name
 
-        # Components directory
-        assert (src / "components").is_dir()
+    def test_generated_theme_branding_uses_project_name(self, tmp_path):
+        """Generated Django pages carry the requested project name.
 
-    def test_generated_react_branding_uses_project_name(self, tmp_path):
-        """Generated React UI branding should use the requested project name.
-
-        Post-SA113: project branding is supplied by the generated Django
-        template (templates/index.html) which injects
-        window.__QUICKSCALE__ with the projectName at runtime.
-        useModules.ts consumes validated runtime config rather than
-        embedding the project name directly.
-
-        SA114-REV-004: Strengthened assertions:
-          - Exact projectName binding in the Django template
-          - Recursive scan of ALL frontend/src/ files for forbidden
-            project-name literal leakage
-          - Additional QuickScale forbidden-branding scan
+        The theme's pages render the name server-side; the build-time
+        frontend source stays project-agnostic and never embeds it.
         """
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "my_real_project_name"
@@ -287,89 +285,27 @@ class TestReactThemeUserWorkflow:
 
         generator.generate(project_name, project_path)
 
-        # ── Runtime config consumption proof ────────────────────────
-        # useModules.ts must consume validated runtime config via
-        # validateQuickScaleConfig() and reference the QuickScaleConfig
-        # interface — not embed the project name as a literal.
-        use_modules_content = (
-            project_path / "frontend" / "src" / "hooks" / "useModules.ts"
-        ).read_text()
-        assert "validateQuickScaleConfig" in use_modules_content
-        assert "projectName" in use_modules_content
-        assert "QuickScaleConfig" in use_modules_content
-
-        # Dashboard.tsx and Sidebar.tsx read projectName from
-        # useProjectConfig() runtime config rather than embedding the name
-        dashboard_content = (
-            project_path / "frontend" / "src" / "pages" / "Dashboard.tsx"
-        ).read_text()
-        sidebar_content = (
-            project_path / "frontend" / "src" / "components" / "layout" / "Sidebar.tsx"
-        ).read_text()
-        assert "useProjectConfig" in dashboard_content
-        assert "projectName" in dashboard_content
-        assert "useProjectConfig" in sidebar_content
-        assert "projectName" in sidebar_content
-
-        # ── Exact projectName binding proof in the Django template ──
-        # The template (templates/index.html.j2 → templates/index.html)
-        # passes the project name to {% seam_config_json %}, which emits the
-        # runtime seam as a non-executable JSON data block.  The theme's static
-        # reader then hydrates window.__QUICKSCALE__ before validation.
-        index_template = (project_path / "templates" / "index.html").read_text()
-        assert project_name in index_template
-        exact_binding = f'project_name="{project_name}"'
-        assert exact_binding in index_template, (
-            f"Expected exact projectName binding {exact_binding!r} not found "
-            "in generated templates/index.html"
-        )
-        assert "{% seam_config_json" in index_template
-        assert "window.__QUICKSCALE__ = {" not in index_template
-
-        quick_scale_config = (
-            project_path / "frontend" / "src" / "lib" / "quickScaleConfig.ts"
-        ).read_text()
-        assert "SEAM_CONFIG_ELEMENT_ID" in quick_scale_config
-        assert "window.__QUICKSCALE__" in quick_scale_config
-        main_tsx = (project_path / "frontend" / "src" / "main.tsx").read_text()
-        assert "hydrateQuickScaleConfig()" in main_tsx
+        dashboard = (project_path / "templates" / "dashboard.html").read_text()
+        assert f"Welcome to {project_name}" in dashboard
+        base = (project_path / "templates" / "base.html").read_text()
+        assert project_name in base
 
         # ── Recursive scan: project_name literal forbidden in frontend source ──
-        # Every generated frontend/src/ file must NOT contain the project
-        # name as a literal string — it must flow through the runtime
-        # window.__QUICKSCALE__ seam only.
         frontend_src = project_path / "frontend" / "src"
         leaked_files: list[str] = []
         for src_path in sorted(frontend_src.rglob("*")):
             if not src_path.is_file():
                 continue
-            # Skip vite-env.d.ts (type declaration, no branding concern)
             if src_path.name == "vite-env.d.ts":
                 continue
             content = src_path.read_text()
             if project_name in content:
                 leaked_files.append(str(src_path.relative_to(project_path)))
-        assert not leaked_files, (
-            f"Project name {project_name!r} leaked into the following frontend "
-            f"source files as a hardcoded literal ({len(leaked_files)} files): "
-            f"{', '.join(leaked_files)}"
-        )
 
-        # ── Forbidden QuickScale branding scan ──────────────────────
-        # Verify that stale QuickScale-internal placeholder text does not
-        # leak into generated frontend source files.
-        stale_placeholders = ["qs_fmt_test", "QsFmtTest"]
-        for src_path in sorted(frontend_src.rglob("*")):
-            if not src_path.is_file():
-                continue
-            if src_path.name == "vite-env.d.ts":
-                continue
-            content = src_path.read_text()
-            for placeholder in stale_placeholders:
-                assert placeholder not in content, (
-                    f"Stale placeholder {placeholder!r} found in "
-                    f"{src_path.relative_to(project_path)}"
-                )
+        assert not leaked_files, (
+            "Project name literal leaked into frontend source: "
+            + ", ".join(leaked_files)
+        )
 
     def test_package_json_valid_and_complete(self, tmp_path):
         """
@@ -407,7 +343,9 @@ class TestReactThemeUserWorkflow:
         deps = package["dependencies"]
         assert "react" in deps
         assert "react-dom" in deps
-        assert "react-router-dom" in deps
+        assert "react-router-dom" not in deps
+        assert "@alpinejs/csp" in deps
+        assert "posthog-js" in deps
 
         # Essential devDependencies
         dev_deps = package["devDependencies"]

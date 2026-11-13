@@ -6100,9 +6100,7 @@ class TestManagedSocialApplyRegression:
         generator = ProjectGenerator(theme="showcase_react")
         generator.generate(project_name, output_path)
 
-        frontend_page = (
-            output_path / "frontend" / "src" / "pages" / "SocialEmbedsPublicPage.tsx"
-        )
+        frontend_page = output_path / "frontend" / "src" / "analytics.ts"
         public_template = output_path / "templates" / "social" / "embeds.html"
 
         frontend_page.write_text(
@@ -6166,9 +6164,9 @@ class TestManagedAnalyticsApplyRegression:
         generator.generate(project_name, output_path)
 
         package_json = output_path / "frontend" / "package.json"
-        main_file = output_path / "frontend" / "src" / "main.tsx"
-        app_file = output_path / "frontend" / "src" / "App.tsx"
-        index_template = output_path / "templates" / "index.html"
+        main_file = output_path / "frontend" / "src" / "analytics.ts"
+        app_file = output_path / "frontend" / "src" / "index.css"
+        index_template = output_path / "templates" / "dashboard.html"
 
         package_json.write_text(
             package_json.read_text().replace(

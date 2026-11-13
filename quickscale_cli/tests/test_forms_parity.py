@@ -30,7 +30,7 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
     "spam_protection_enabled": True,
     "rate_limit": "5/hour",
     "retention_days": 365,
-    "api_enabled": True,
+    "api_enabled": False,
 }
 
 _RETIRED_OPTION_MESSAGES: dict[str, str] = {
@@ -229,7 +229,7 @@ class TestFormsProjection:
             "QS_FORMS_SPAM_PROTECTION_ENABLED": True,
             "QS_FORMS_RATE_LIMIT": "5/hour",
             "QS_FORMS_RETENTION_DAYS": 365,
-            "QS_FORMS_API_ENABLED": True,
+            "QS_FORMS_API_ENABLED": False,
         }
 
     def test_overrides_project_to_settings(self) -> None:

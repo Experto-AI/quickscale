@@ -253,6 +253,8 @@ def _write_project(
     (frontend_src / "App.tsx").write_text(
         f"export default function App() {{ return '{marker}-app'; }}\n"
     )
+    (root / "templates").mkdir(parents=True, exist_ok=True)
+    (root / "templates" / "dashboard.html").write_text(f"<h1>Welcome to {slug}</h1>\n")
     (frontend_src / "pages" / "Dashboard.tsx").write_text(
         f"export default '{marker}-dashboard';\n"
     )
@@ -2447,7 +2449,7 @@ def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     start_script = (recipient / "start.sh").read_text()
     dockerfile = (recipient / "Dockerfile").read_text()
     compose = (recipient / "docker-compose.yml").read_text()
-    hook = (recipient / "frontend" / "src" / "hooks" / "useModules.ts").read_text()
+    dashboard = (recipient / "templates" / "dashboard.html").read_text()
     assert "beta_site_v2.wsgi" in start_script
     assert "beta_site_v2.settings.production" in dockerfile
     assert "beta-site_backend" in compose
@@ -2455,7 +2457,7 @@ def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     assert "com.quickscale.scope: beta-site" in compose
     assert "5432/beta_site_v2" in compose
     assert "beta_site_v2_app:beta_site_v2_app_password" in compose
-    assert "projectName: 'beta-site'" in hook
+    assert "Welcome to beta-site" in dashboard
     pyproject = (recipient / "pyproject.toml").read_text()
     assert 'name = "beta-site"' in pyproject
     assert 'packages = [{include = "beta_site_v2"}]' in pyproject
@@ -2968,9 +2970,8 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
     )
     assert "donor-compose-marker" not in compose_text
 
-    hook_text = (recipient / "frontend" / "src" / "hooks" / "useModules.ts").read_text()
-    assert "projectName: 'experto-ai-web'" in hook_text
-    assert "recipient-hook-marker" in hook_text
+    dashboard_text = (recipient / "templates" / "dashboard.html").read_text()
+    assert "Welcome to experto-ai-web" in dashboard_text
 
     start_sh_text = (recipient / "start.sh").read_text()
     assert "experto_ai_web.wsgi" in start_sh_text

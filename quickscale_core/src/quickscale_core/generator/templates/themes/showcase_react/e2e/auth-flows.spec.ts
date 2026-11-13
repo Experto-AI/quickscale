@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
 
+import { readModuleFlags as readModuleFlagsFromShell } from './public-pages'
+
 /**
  * The account pages allauth ships, driven the way a browser without
  * JavaScript does: a GET renders the kit form and a plain form POST follows
@@ -8,7 +10,7 @@ import type { Browser, Page } from '@playwright/test'
  * enabled, so a change that hides a field, needs a script, or breaks a
  * redirect fails in both modes.
  *
- * The suite skips as a whole unless the runtime seam reports the auth module
+ * The suite skips as a whole unless the Django shell reports the auth module
  * installed and enabled, so a project without auth never requests the
  * unmounted account URLs.
  *
@@ -26,27 +28,16 @@ type ModuleFlags = Record<string, boolean>
 let moduleFlags: ModuleFlags = {}
 
 /**
- * Read the runtime seam flags from the shell document.
+ * Read the enabled module list from the Django shell document.
  *
- * The flags are true only while a module is installed and its manifest-declared
- * enabled setting is on, so the suite never requests an account URL a project
- * does not mount.
+ * The list is server-rendered, so it is readable with JavaScript disabled as
+ * well as enabled.
  */
 async function readModuleFlags(browser: Browser): Promise<ModuleFlags> {
-  // Read the flags with JavaScript on even from the JavaScript-disabled
-  // describe: the shell injects them from an inline script.
   const context = await browser.newContext({ javaScriptEnabled: true })
   const page = await context.newPage()
   try {
-    await page.goto('/', { waitUntil: 'domcontentloaded' })
-    return await page.evaluate(() => {
-      const config = (
-        window as unknown as {
-          __QUICKSCALE__?: { modules?: ModuleFlags }
-        }
-      ).__QUICKSCALE__
-      return config?.modules ?? {}
-    })
+    return await readModuleFlagsFromShell(page)
   } finally {
     await context.close()
   }

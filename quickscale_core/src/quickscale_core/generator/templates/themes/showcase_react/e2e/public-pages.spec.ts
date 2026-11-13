@@ -7,6 +7,7 @@ import {
   PUBLIC_PAGES,
   applyRootEnvironment,
   developmentAssetOrigin,
+  readModuleFlags as readModuleFlagsFromShell,
 } from './public-pages'
 import type { PublicPage } from './public-pages'
 
@@ -17,36 +18,16 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 let moduleFlags: ModuleFlags = {}
 
 /**
- * Read the runtime seam flags from the shell document.
+ * Read the enabled module list from the shell document.
  *
- * The flags are true only while a module is installed and its manifest-declared
- * enabled setting is on, so the suite never tests a page an installed-but-off
- * module does not mount.
+ * The Django shell lists the installed-and-enabled modules, so the suite never
+ * tests a page an installed-but-off module does not mount.
  */
 async function readModuleFlags(browser: Browser): Promise<ModuleFlags> {
   const context = await browser.newContext()
   const page = await context.newPage()
   try {
-    await page.goto('/', { waitUntil: 'domcontentloaded' })
-    const flags = await page.evaluate(() => {
-      const config = (
-        window as unknown as {
-          __QUICKSCALE__?: { modules?: ModuleFlags }
-        }
-      ).__QUICKSCALE__
-      return config?.modules ?? {}
-    })
-    for (const publicPage of PUBLIC_PAGES) {
-      if (
-        publicPage.module !== undefined &&
-        typeof flags[publicPage.module] !== 'boolean'
-      ) {
-        throw new Error(
-          `The shell document is missing the ${publicPage.module} seam flag`,
-        )
-      }
-    }
-    return flags
+    return await readModuleFlagsFromShell(page)
   } finally {
     await context.close()
   }

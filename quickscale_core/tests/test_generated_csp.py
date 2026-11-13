@@ -5,9 +5,8 @@ system's policy as the enforcing ``Content-Security-Policy`` header; local
 development keeps the same policy report-only for the Vite dev server's inline
 preamble.  The only inline executable scripts on generated pages are the shell's
 fallback dark-mode bootstrap and the kit's ``qs_head`` bootstrap emitted on SEO
-pages; their SHA-256 digests are the hashes ``script-src`` allows.  The SPA
-runtime seam travels in a non-executable JSON data block instead of an inline
-assignment.
+pages; their SHA-256 digests are the hashes ``script-src`` allows.  The retired
+SPA's runtime seam is gone; every page is a Django template.
 """
 
 from __future__ import annotations
@@ -15,11 +14,8 @@ from __future__ import annotations
 import ast
 import base64
 import hashlib
-import json
 import re
 import shutil
-import sys
-import types
 from pathlib import Path
 
 import pytest
@@ -29,10 +25,6 @@ from quickscale_core.generator import ProjectGenerator
 
 SCRIPT_ELEMENT = re.compile(
     r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.DOTALL
-)
-CONFIG_BLOCK = re.compile(
-    r'<script id="quickscale-config" type="application/json">(?P<body>.*?)</script>',
-    re.DOTALL,
 )
 
 
@@ -187,40 +179,22 @@ def test_base_shell_allows_its_only_inline_script_by_hash(
 
 def test_generated_shell_loads_the_failure_detector(generated_project: Path) -> None:
     """Every generated page loads the kit script and mounts its report view."""
-    for template_name in ("base.html", "index.html"):
-        source = (generated_project / "templates" / template_name).read_text()
-        assert "quickscale_ui/js/qs-errors.js" in source, template_name
+    source = (generated_project / "templates" / "base.html").read_text()
+    assert "quickscale_ui/js/qs-errors.js" in source
 
     urls_source = (generated_project / "csp_project" / "urls.py").read_text()
     assert 'include("quickscale_ui.urls")' in urls_source
 
 
-def test_spa_shell_has_no_inline_script(generated_project: Path) -> None:
-    """The shell renders its runtime seam as data, not as an inline script."""
-    index_html = (generated_project / "templates" / "index.html").read_text()
+def test_server_shell_has_no_spa_seam(generated_project: Path) -> None:
+    """The generated theme no longer ships the SPA document or its seam."""
+    templates = generated_project / "templates"
+    assert not (templates / "index.html").exists()
 
-    assert "window.__QUICKSCALE__ = {" not in index_html
-    assert '{% seam_config_json project_name="csp_project" %}' in index_html
-    assert "{% load static quickscale_seam %}" in index_html
-
-    # The emitted template's own script elements are external; the seam tag
-    # renders a non-executable <script type="application/json"> block at
-    # request time.
-    for match in SCRIPT_ELEMENT.finditer(index_html):
-        assert "src=" in match.group("attrs")
-
-    assert "{% seam_module_flags %}" not in index_html
-    assert "{% seam_module_paths %}" not in index_html
-    # Older contract checks still verify the seam's vocabulary; the comment
-    # names the parts the tag resolves.
-    for marker in (
-        "window.__QUICKSCALE__",
-        "settings.QS_ORGS_MODE",
-        "seam_module_flags",
-        "seam_module_paths",
-        "moduleApiPaths",
-    ):
-        assert marker in index_html
+    html = "\n".join(path.read_text() for path in sorted(templates.rglob("*.html")))
+    assert "quickscale_seam" not in html
+    assert "seam_config_json" not in html
+    assert "window.__QUICKSCALE__" not in html
 
 
 def test_only_the_hashed_bootstrap_uses_an_inline_script(
@@ -253,83 +227,6 @@ def test_only_the_hashed_bootstrap_uses_an_inline_script(
     )
 
 
-def test_emitted_spa_shell_compiles_and_renders_with_django(
-    generated_project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The emitted shell is a valid Django template and renders JSON, not script."""
-    from django.conf import settings as django_settings
-    from django.template import Context, Engine, Library
-
-    if not django_settings.configured:
-        django_settings.configure(
-            DEBUG=False,
-            SECRET_KEY="quickscale-test-key",
-            USE_I18N=False,
-            USE_TZ=False,
-        )
-
-    static_tags = Library()
-
-    @static_tags.simple_tag
-    def static(path: str) -> str:
-        return f"/static/{path}"
-
-    static_module = types.ModuleType("_quickscale_csp_static_tags")
-    static_module.register = static_tags
-    monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
-
-    from quickscale_core.runtime import seam_tags
-
-    monkeypatch.setattr(
-        seam_tags, "django_settings", types.SimpleNamespace(QS_ORGS_MODE="solo")
-    )
-    monkeypatch.setattr(
-        seam_tags.seam, "seam_module_flags", lambda settings: {"blog": True}
-    )
-    monkeypatch.setattr(
-        seam_tags.seam,
-        "seam_module_paths",
-        lambda settings, reverse: {"blog": "/blog/"},
-    )
-    monkeypatch.setattr(
-        seam_tags.seam,
-        "seam_module_api_paths",
-        lambda settings, reverse: {"orgs": "/orgs/api/"},
-    )
-    monkeypatch.setattr(
-        seam_tags.seam,
-        "seam_module_document_paths",
-        lambda settings, reverse: {"blogIndex": "/blog/"},
-    )
-
-    engine = Engine(
-        dirs=[str(generated_project / "templates")],
-        libraries={
-            "static": static_module.__name__,
-            "quickscale_seam": "quickscale_core.runtime.seam_tags",
-        },
-    )
-    rendered = engine.get_template("index.html").render(
-        Context({"settings": types.SimpleNamespace(DEBUG=False), "request": None})
-    )
-
-    for leaked in ("{% raw %}", "{% endraw %}", "{#", "The runtime seam below"):
-        assert leaked not in rendered
-    assert 'src="/static/frontend/assets/index.js"' in rendered
-
-    config_match = CONFIG_BLOCK.search(rendered)
-    assert config_match is not None
-    assert json.loads(config_match.group("body"))["projectName"] == "csp_project"
-
-    executable_inline = [
-        match
-        for match in SCRIPT_ELEMENT.finditer(rendered)
-        if "src=" not in match.group("attrs")
-        and 'type="application/json"' not in match.group("attrs")
-    ]
-    assert executable_inline == []
-
-
 def _sa377b_step():
     from quickscale_core.manifest import load_project_contract_vintage
 
@@ -360,10 +257,10 @@ def _sa377c1_step():
     )
 
 
-def test_contract_step_witnesses_the_spa_transport(
+def test_contract_step_witnesses_the_csp_shell(
     generated_project: Path, tmp_path: Path
 ) -> None:
-    """The adoption proof covers the settings, shell, JSON producer and reader."""
+    """The adoption proof covers the enforcing policy and the shell script."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
     step = _sa377b_step()
@@ -372,45 +269,30 @@ def test_contract_step_witnesses_the_spa_transport(
 
     assert failed_content_checks((step,), project, package="csp_project") == ()
 
-    (project / "frontend" / "src" / "lib" / "quickScaleConfig.ts").unlink()
+    base_path = project / "csp_project" / "settings" / "base.py"
+    base_path.write_text(base_path.read_text().replace("SECURE_CSP", "CSP_DISABLED"))
     failures = failed_content_checks((step,), project, package="csp_project")
 
-    assert [failure.path for failure in failures] == [
-        "frontend/src/lib/quickScaleConfig.ts"
-    ]
+    assert [failure.path for failure in failures] == ["csp_project/settings/base.py"]
 
 
 def test_contract_step_rejects_the_pre_change_shell(tmp_path: Path) -> None:
-    """A project that keeps the inline assignment cannot record the step."""
+    """A project that omits the kit CSRF script cannot record the step."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
     project = tmp_path / "partial_project"
     package_settings = project / "csp_project" / "settings"
     (project / "templates").mkdir(parents=True)
-    (project / "frontend" / "src" / "lib").mkdir(parents=True)
     package_settings.mkdir(parents=True)
 
-    (package_settings / "base.py").write_text(
-        "SECURE_CSP_REPORT_ONLY = {}\n", encoding="utf-8"
-    )
+    (package_settings / "base.py").write_text("SECURE_CSP = {}\n", encoding="utf-8")
     (project / "templates" / "base.html").write_text(
-        '<script src="/static/quickscale_ui/js/qs-csrf.js"></script>\n',
-        encoding="utf-8",
-    )
-    (project / "templates" / "index.html").write_text(
-        "<script>window.__QUICKSCALE__ = {}</script>\n", encoding="utf-8"
-    )
-    (project / "frontend" / "src" / "lib" / "quickScaleConfig.ts").write_text(
-        "export const SEAM_CONFIG_ELEMENT_ID = 'quickscale-config'\n",
-        encoding="utf-8",
-    )
-    (project / "frontend" / "src" / "main.tsx").write_text(
-        "hydrateQuickScaleConfig()\n", encoding="utf-8"
+        "<html><body>pre-change shell</body></html>\n", encoding="utf-8"
     )
 
     failures = failed_content_checks((_sa377b_step(),), project, package="csp_project")
 
-    assert [failure.path for failure in failures] == ["templates/index.html"]
+    assert [failure.path for failure in failures] == ["templates/base.html"]
 
 
 def test_enforcing_step_requires_the_enforcing_policy_and_dev_downgrade(

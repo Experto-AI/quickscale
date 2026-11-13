@@ -1,11 +1,10 @@
-"""Browser proof that untouched optional form fields submit as empty strings.
+"""Proof that untouched optional form fields submit as empty strings.
 
-The generated React form renderer seeds every field with ``''``.  A
-non-required field left untouched must still submit: the forms API accepts a
-blank optional value and stores it as ``''``.  This fixture drives the real
-generated React shell in Chromium against a generated Django project, submits
-a form with only its required field filled, and inspects the POST body the
-browser actually sent.
+The generated server-rendered form maps an untouched optional field to the
+blank string.  A non-required email/URL/min-length/regex field left untouched
+must still submit, and the forms service accepts and stores the blank value.
+This fixture drives the real generated Django project over HTTP, submits a
+form with only its required field filled, and checks the success response.
 
 Runs under ``@pytest.mark.e2e`` because it generates, installs, migrates and
 serves a project, and therefore runs from ``make test-e2e`` rather than the
@@ -14,13 +13,15 @@ unit lane.
 
 from __future__ import annotations
 
-import json
 import os
+import re
 import shutil
 import subprocess
 import textwrap
+from http.cookiejar import CookieJar
 from pathlib import Path
-from typing import Any
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 import pytest
 import yaml
@@ -121,36 +122,30 @@ def _seed_form(project_path: Path, project_name: str) -> None:
     )
 
 
-def _submitted_payload(
-    page: Any,
-    base_url: str,
-) -> dict[str, Any]:
-    """Fill only the required field and capture the API request the browser sends."""
-    page.goto(f"{base_url}/forms/{FORM_SLUG}/", wait_until="domcontentloaded")
-    page.get_by_label("Full name").wait_for(timeout=30_000)
-    page.get_by_label("Full name").fill("Alice")
-    with page.expect_response(
-        lambda response: (
-            f"/forms/api/{FORM_SLUG}/submit/" in response.url
-            and response.request.method == "POST"
-        ),
-        timeout=30_000,
-    ) as response_info:
-        page.get_by_role("button", name="Submit").click()
-    response = response_info.value
-    assert response.status in (200, 201), (
-        f"Form submit failed with HTTP {response.status}: {response.text()}"
-    )
-    return json.loads(response.request.post_data or "{}")
+def _submit_only_required(base_url: str) -> str:
+    """Fill only the required field, submit the form, and return the response."""
+    opener = build_opener(HTTPCookieProcessor(CookieJar()))
+    url = f"{base_url}/forms/{FORM_SLUG}/"
+    page = opener.open(url).read().decode()
+    token_match = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page)
+    assert token_match is not None, "the form page carries no CSRF token"
+    form_data = urlencode(
+        {
+            "csrfmiddlewaretoken": token_match.group(1),
+            "full_name": "Alice",
+        }
+    ).encode()
+    response = opener.open(Request(url, data=form_data, headers={"Referer": url}))
+    assert response.status == 200
+    return response.read().decode()
 
 
 def test_untouched_optional_fields_submit_from_the_browser(
     tmp_path: Path,
     postgres_url: str,
-    playwright: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Empty optional email/URL/min-length/regex fields reach the API in Chromium."""
+    """Empty optional email/URL/min-length/regex fields reach the service."""
     from quickscale_cli.commands.module_config import (
         default_module_config_from_manifest,
     )
@@ -159,11 +154,6 @@ def test_untouched_optional_fields_submit_from_the_browser(
     )
     from quickscale_cli.utils.module_wiring_manager import regenerate_managed_wiring
     from quickscale_core.generator import ProjectGenerator
-
-    try:
-        browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"Playwright browser is unavailable: {exc}")
 
     project_name = "runtime_forms_blank_optional"
     project_path = tmp_path / project_name
@@ -225,7 +215,6 @@ def test_untouched_optional_fields_submit_from_the_browser(
     previous_environment = {key: os.environ.get(key) for key in vendor_environment}
     os.environ.update(vendor_environment)
     server_process: subprocess.Popen[str] | None = None
-    page = None
     try:
         _run_migrations(project_path, project_name)
         _seed_form(project_path, project_name)
@@ -239,22 +228,13 @@ def test_untouched_optional_fields_submit_from_the_browser(
             server_process=server_process,
         )
 
-        page = browser.new_page()
         base_url = f"http://localhost:{server_port}"
-        payload = _submitted_payload(page, base_url)
+        body = _submit_only_required(base_url)
 
-        assert payload == {
-            "full_name": "Alice",
-            "email": "",
-            "website": "",
-            "code": "",
-            "_hp_name": "",
-        }, f"the browser submitted {payload!r} instead of blank optional values"
-        page.get_by_text(SUCCESS_MESSAGE).wait_for(timeout=15_000)
+        assert SUCCESS_MESSAGE in body, body
+        assert "This field is required." not in body
+        assert "Enter a valid email address." not in body
     finally:
-        if page is not None:
-            page.close()
-        browser.close()
         if server_process is not None:
             _stop_server(server_process)
         for key, previous in previous_environment.items():

@@ -164,13 +164,11 @@ config:
 Optional sections: `managed_files`, `ci_env`, `operations`, `throttle_scopes`,
 `frontend_resources`, `islands`, `project_blocks`, `derivation`, and `contract_vintage`.
 `frontend_resources`
-declares the module's theme resource contract — `paths` maps a resource name to
-a module-relative API subpath (a `{parameter}` segment renders a typed builder),
-and `payload_types` maps a response type name either to its TypeScript
-field/type pairs (optional `?` fields, arrays, declared-type references and
-`| null` are accepted) or to a union expression — which the managed
-`frontend/src/quickscaleSeam.hooks.ts` renders for user-owned pages (Module
-Conventions rule 31). `islands` declares each custom-element island as a
+is the retired SPA's theme resource contract: `paths` mapped a resource name to
+a module-relative API subpath and `payload_types` declared a response type; the
+SPA retirement no longer renders the managed hooks file, and template pages call
+the module's services directly. The field remains in the schema for
+compatibility until the naming release removes it. `islands` declares each custom-element island as a
 `{tag, entry}` pair: the tag is a `qs-<module>-` custom-element name and
 `entry` is the module-relative file that registers it; the declaration is the
 manifest's source for one Vite entry, and `quickscale check` validates the tag

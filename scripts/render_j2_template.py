@@ -73,19 +73,11 @@ def get_lint_context() -> dict:
     else:
         modules = _all_modules
 
-    # The managed seam declaration, key manifest, and module hooks are
-    # rendered content, never dummies: the emitted files must lint and
-    # type-check exactly as a generated project receives them.  Imported here
-    # so ``--list-modules`` stays dependency-free.
     # The managed Tailwind source list and UI kit stylesheet are rendered
-    # content too: both are .j2 templates the lint pipeline must render.
+    # content, never dummies: both are .j2 templates the lint pipeline must
+    # render.  Imported here so ``--list-modules`` stays dependency-free.
     from quickscale_core.generator.kit_styles import render_kit_styles
     from quickscale_core.generator.tailwind_sources import render_tailwind_sources
-    from quickscale_core.runtime.seam import (
-        render_seam_declaration,
-        render_seam_hooks,
-        render_seam_key_manifest,
-    )
 
     return {
         "project_name": "MyApp",
@@ -94,9 +86,6 @@ def get_lint_context() -> dict:
         # Full module list so 'foo in selected_modules' is always True
         # and 'selected_modules is none' is False for maximal coverage.
         "selected_modules": modules,
-        "seam_declaration": render_seam_declaration(),
-        "seam_key_manifest": render_seam_key_manifest(),
-        "seam_hooks": render_seam_hooks(),
         "tailwind_sources": render_tailwind_sources(modules),
         "kit_styles": render_kit_styles(),
     }

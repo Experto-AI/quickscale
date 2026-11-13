@@ -146,6 +146,9 @@ def pin_generated_project_core(local_core_wheelhouse: Path):
             "the generated project should declare the bounded quickscale-ui "
             "lockstep pin that the local wheel replaces"
         )
+        # The generator may have written a lock against the unpublished PyPI
+        # pin; drop it so the image resolves the local wheels instead.
+        (project_path / "poetry.lock").unlink(missing_ok=True)
 
     return _pin
 

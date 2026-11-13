@@ -79,14 +79,10 @@ TRUSTED_PROXY_COUNT = config("TRUSTED_PROXY_COUNT", default=0, cast=int)
 # inline bootstraps: the shell's fallback in ``templates/base.html`` (used by
 # pages without an SEO head) and the kit's ``qs_head`` bootstrap (used by SEO
 # pages such as blog and listings). Their text never changes, so a hash, not a
-# nonce, keeps a cached page reusable. The
-# SPA runtime seam travels in a non-executable
-# ``<script type="application/json" id="quickscale-config">`` data block, which
-# ``script-src`` does not govern. ``style-src`` keeps ``'unsafe-inline'`` for
-# Radix's injected styles and the error pages; templates write no ``style=""``
-# attributes. ``frame-src`` allows the shipped social gallery's YouTube and
-# TikTok embeds. Add analytics, CDN or payment origins here when a project uses
-# them.
+# nonce, keeps a cached page reusable. ``style-src`` keeps ``'unsafe-inline'``
+# for the error pages; templates write no ``style=""`` attributes. ``frame-src``
+# allows the shipped social gallery's YouTube and TikTok embeds. Add analytics,
+# CDN or payment origins here when a project uses them.
 SECURE_CSP = {
     "default-src": [CSP.SELF],
     "script-src": [
@@ -176,11 +172,7 @@ TEMPLATES = [
                 "{{ package_name }}.context_processors.project_settings",
                 "{{ package_name }}.context_processors.installed_modules",
             ],
-            # Rule 31: the React seam's module flags and paths resolve at request
-            # time through the versioned runtime library, so the theme templates
-            # carry one tag call each instead of a generated line per module.
             "libraries": {
-                "quickscale_seam": "quickscale_core.runtime.seam_tags",
                 # Rule 37: the user-owned admin templates name no module; each
                 # module's own shortcut template renders through this tag.
                 "quickscale_admin": "quickscale_core.runtime.admin_tags",
