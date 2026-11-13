@@ -18,7 +18,7 @@ categories, tags, and optional RSS feeds.
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `blog`.
 
 Dependencies: Django >= 6.0, djangorestframework >= 3.18.2, django-markdownx >= 4.0.11,
-Pillow >= 13.0.0,<14.0.0, and the lockstep `quickscale-ui` kit package.
+django-vite >= 3.2, Pillow >= 13.0.0,<14.0.0, and the lockstep `quickscale-ui` kit package.
 
 ## Configuration
 
@@ -153,19 +153,45 @@ upgrades the blog.
 A manual installation embeds the orgs baseline first, then adds `rest_framework`, `markdownx`,
 `quickscale_modules_orgs`, `quickscale_modules_storage`, `quickscale_ui` (the lockstep
 `quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the blog pages
-render through), and `quickscale_modules_blog` to `INSTALLED_APPS`, adds
+render through), `django_vite` (the `django-vite` package's app, which serves the post-detail
+island entry), and `quickscale_modules_blog` to `INSTALLED_APPS`, adds
 `quickscale_modules_orgs.middleware.TenantMiddleware` after the session and authentication
 middleware, adds `django_htmx.middleware.HtmxMiddleware` followed by
 `quickscale_ui.middleware.QuickScaleHtmxMiddleware` (the list pages read `request.htmx`), sets the
-required `MEDIA_URL` (non-trivial) and `QS_BLOG_RSS_ENABLED` settings,
+required `MEDIA_URL` (non-trivial), `QS_BLOG_RSS_ENABLED`, and `DJANGO_VITE` settings (the
+`static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix),
 relies on storage's shared staff-guarded Markdownx editor mount, and composes DRF through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler, core's
 default throttle classes, the proxy state, and the `quickscale_blog_api` throttle rate shown
 under Configuration), mounts the module at `blog/`, and runs `python manage.py migrate
-quickscale_blog` plus `python manage.py collectstatic`. The pages render through the kit's
-Tailwind component classes, so the project's `frontend/src/index.css` must import the kit
-stylesheet (`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the
-managed `frontend/src/quickscaleSources.css` `@source` list).
+quickscale_blog`. The pages render through the kit's Tailwind component classes, so the
+project's `frontend/src/index.css` must import the kit stylesheet
+(`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the managed
+`frontend/src/quickscaleSources.css` `@source` list).
+
+The post-detail page now ships an island, so an existing project also completes the island
+sequence before it builds and deploys:
+
+1. Compare and adopt the starter `frontend/vite.config.ts` island wiring: import
+   `QS_ISLAND_ENTRIES` from `./src/quickscaleIslands`, add the module-island input builder and
+   project-island discovery, the plugin that resolves bare imports from `../modules/` through the
+   frontend package, and the dev server's `fs.allow` entry for the project root.
+2. Copy the starter `frontend/src/islands/_defineIsland.tsx` and `frontend/src/components/kit/`
+   (both user-owned after generation), and add the `react`, `react/*`, `react-dom` and
+   `react-dom/*` mappings to `frontend/tsconfig.json` so `tsc -b` resolves the runtime
+   declarations from a module entry outside `frontend/`.
+3. Add `django-vite` to `pyproject.toml`, `django_vite` to `INSTALLED_APPS`, and the
+   `DJANGO_VITE` manifest setting above.
+4. Run `quickscale apply` (or `quickscale update` when the module is embedded) to write
+   `frontend/src/quickscaleIslands.ts` and the shim under `frontend/src/islands/quickscale/`,
+   then `pnpm build` so Vite's manifest contains
+   `src/islands/quickscale/qs-blog-reading-progress.ts`; run `collectstatic` after the build.
+5. Confirm the post-detail page renders `{% vite_react_refresh %}` and `{% vite_asset %}`. A
+   deployment whose manifest lacks the shim entry fails the post page with
+   `DjangoViteAssetNotFoundError`.
+
+The generated-project contract's `sa391b-island-convention` step and the starter theme README's
+"Islands" section carry the same sequence.
 
 ```python
 urlpatterns = [
@@ -202,9 +228,11 @@ Troubleshooting:
 ### What QuickScale owns
 
 The module package under `modules/blog/` — models, migrations, admin, views, API, feed,
-templates, and the content-only prose stylesheet — its manifest options, and the managed wiring and seam files
+templates, the content-only prose stylesheet, and the `islands/reading_progress.tsx` example
+island — its manifest options, and the managed wiring and seam files
 `quickscale apply` regenerates (`<package>/settings/modules.py`, `<package>/urls_modules.py`,
-`frontend/src/quickscaleSeam.hooks.ts`).
+`frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleIslands.ts`, and the island
+shims under `frontend/src/islands/quickscale/`).
 
 ### What the project owns
 
@@ -218,6 +246,14 @@ Change option values, override templates under `templates/quickscale_blog/`, and
 publish/media-upload services from project-owned code. Template overrides survive updates
 because QuickScale never rewrites them; they also stop receiving later module fixes to that
 template.
+
+The post-detail page is the documented island example: the manifest declares
+`qs-blog-reading-progress` with `islands/reading_progress.tsx`, the generator writes its Vite
+shim from that declaration, and only the post-detail template renders
+`{% qs_island %}` plus `{% vite_react_refresh %}` and `{% vite_asset %}` for it. A project island
+follows the same shape: a `.tsx` entry under `frontend/src/islands/` that calls
+`defineIsland(tag, Component)` from `@/islands/_defineIsland` and renders the kit React
+components from `@/components/kit`.
 
 ### Structured extension points
 

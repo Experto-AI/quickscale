@@ -41,6 +41,8 @@ INSTALLED_APPS = [
     # Blog page templates render through the kit's ``qs_ui`` tags, so the
     # kit app (its tag library and partials) must be installed in the suite.
     "quickscale_ui",
+    # The post-detail page loads its island entry through django-vite.
+    "django_vite",
 ]
 
 QS_ORGS_ENABLED = True
@@ -92,6 +94,15 @@ DATABASES = {
 # Static files
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# The island tag test needs no built manifest: development mode renders the
+# dev-server URL, and the suite asserts the tag was rendered.
+DJANGO_VITE = {
+    "default": {
+        "dev_mode": True,
+        "static_url_prefix": "frontend",
+    }
+}
 
 # Media files
 # Use a temporary directory so test media files never land in the
