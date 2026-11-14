@@ -163,7 +163,7 @@
   {% endqs_dialog %}
 </div>
 
-<div data-snapshot="dropdown">
+<div data-snapshot="dropdown" style="margin-left: 200px">
   {% qs_dropdown id="snapshot-dropdown" label="Actions" %}
     {% qs_dropdown_item %}Profile{% endqs_dropdown_item %}
     {% qs_dropdown_item href="/billing" %}Billing{% endqs_dropdown_item %}
@@ -184,7 +184,7 @@
   {% endqs_tabs %}
 </div>
 
-<div data-snapshot="toast">
+<div data-snapshot="toast" style="min-height: 64px">
   {% qs_toast_region %}
     {% qs_toast id="snapshot-toast" title="Saved" description="Your changes are live." duration=0 %}{% endqs_toast %}
   {% endqs_toast_region %}

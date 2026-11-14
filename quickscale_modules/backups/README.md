@@ -360,7 +360,8 @@ them automatically. Project-owned media paths and `MEDIA_ROOT` stay project conf
 `quickscale_backups_dr_adapter_call` is the CLI bridge for core's DR engine, and the module
 registers that engine's persistence port from `ready()`. A project app joins backup identity by
 shipping ordinary migrations and placing its media under the project's media root; there is no
-per-artifact plugin registry or custom backup format to implement.
+per-artifact plugin registry or custom backup format to implement. The manifest's `settings`
+options are the configuration surface.
 
 ### Upgrade expectations
 

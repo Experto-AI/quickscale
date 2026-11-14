@@ -2,6 +2,8 @@ name: social
 version: "0.90.0"
 ui_contract: v1
 description: "Curated social links and embeds with fixed public routes and normalized provider contracts"
+extension_surfaces:
+  - settings
 
 config:
   mutable:

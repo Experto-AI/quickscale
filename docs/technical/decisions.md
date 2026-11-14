@@ -414,7 +414,7 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 | decisions.md | repo-wide policy, tie-breakers, prohibitions, this map | **A** |
 | implementation_contract.md | shipped contract, feature matrix, CLI surface | **A** |
 | module_architecture.md | plan/apply state rules, module config, manifest, derivation, wiring, implementation requirements, inventory and presence states | **A** |
-| module_conventions.md | numbered module conventions (rules 1–51) | **A** |
+| module_conventions.md | numbered module conventions (rules 1–52) | **A** |
 | design_system.md | UI kit, template component rules, island rules | **A** |
 | release_gates_policy.md | module version lockstep, gate coverage and budget, quality and file-size thresholds | **A** |
 | validation_policy.md | validation entrypoints and tiers, candidate integration, coverage, E2E | **A** |

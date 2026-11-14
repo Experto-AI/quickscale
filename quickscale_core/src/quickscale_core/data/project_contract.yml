@@ -1466,3 +1466,10 @@ steps:
     title: "Adopt the generated public-page performance budgets"
     adoption_steps:
       - "Compare and optionally copy the current tests/test_performance_budgets.py: the generated pytest suite checks the theme's step-5 public pages for the P15 first-party asset allowlist and a per-page SQL query cap with `django_assert_max_num_queries`, skips a module page the project does not route, and fails when an extra script or an extra query is seeded. Test-only: no project runtime behavior changes; a project that already customizes its tests keeps its own suite."
+  - id: sa404-extension-helper
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.89.0"
+    title: "Adopt the core extension-class helper"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.get_extension` resolves a module's behavior extension from `QS_<MODULE>_EXTENSION`, defaulting to the class its `module.yml` declares, requiring a subclass of that class, caching one instance per module, and refreshing it when the setting changes; `quickscale_core.runtime.register_extension_check` runs the same validation eagerly from a module's `ready()` and registers it as a system check, so an unimportable path or a non-subclass refuses startup. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."

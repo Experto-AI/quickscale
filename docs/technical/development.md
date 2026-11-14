@@ -519,6 +519,20 @@ poetry run playwright install chromium --with-deps
 poetry run pytest -m e2e --headed   # visible browser for debugging
 ```
 
+### UI kit PNG snapshots
+
+The kit's light/dark PNG references are produced only by the Playwright image pinned in
+`quickscale_ui/tests/visual/pinned_image.txt` (Docker required):
+
+```bash
+make ui-snapshots          # compare the committed references
+make ui-snapshots-update   # regenerate them after a reviewed component change
+```
+
+Both commands render the kit fixture page with the repository's Poetry environment and run
+Chromium inside the pinned image. A host browser never compares or writes a reference, and every
+changed PNG is reviewed before it is committed.
+
 ### Dependency management
 
 ```bash

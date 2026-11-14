@@ -13,7 +13,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [decisions.md](technical/decisions.md) **A**: repo-wide rules, prohibitions, document ownership
 - [implementation_contract.md](technical/implementation_contract.md) **A**: shipped contract and CLI surface
 - [module_architecture.md](technical/module_architecture.md) **A**: plan/apply state, module manifest, derivation, wiring, inventory
-- [module_conventions.md](technical/module_conventions.md) **A**: numbered module conventions (rules 1–51)
+- [module_conventions.md](technical/module_conventions.md) **A**: numbered module conventions (rules 1–52)
 - [design_system.md](technical/design_system.md) **A**: UI kit, template component rules, island rules
 - [release_gates_policy.md](technical/release_gates_policy.md) **A**: version lockstep, gate coverage and budget, quality thresholds
 - [validation_policy.md](technical/validation_policy.md) **A**: validation entrypoints, testing and coverage
@@ -50,6 +50,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/ui-kit-spike.md](planning/ui-kit-spike.md): UI kit spike result, exit-bar evidence and per-widget effort estimate
 - [planning/headless-theme.md](planning/headless-theme.md): proposal for an API-only `headless` theme
 - [planning/naming-conventions.md](planning/naming-conventions.md): naming decisions (`qs` prefix across the product) and the rename list for the migration release
+- [planning/module-extension-standardization.md](planning/module-extension-standardization.md): one extension model for modules: settings, templates, base classes and a per-module extension class
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 
 ## Audits (open findings only; not authoritative)

@@ -85,6 +85,9 @@ from scripts.module_conventions.rules_dependencies import (
 from scripts.module_conventions.rules_docs import (
     rule_38_readme_content,
 )
+from scripts.module_conventions.rules_extensions import (
+    rule_52_extension_surfaces,
+)
 from scripts.module_conventions.rules_identity import (
     rule_2_identity_names,
     rule_24_small_conventions,
@@ -203,6 +206,7 @@ __all__ = [
     "rule_4_public_surface",
     "rule_50_notification_links",
     "rule_51_module_ui",
+    "rule_52_extension_surfaces",
     "rule_5_dependency_direction",
     "rule_6_no_legacy_names",
     "rule_7_urls",

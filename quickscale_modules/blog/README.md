@@ -262,7 +262,8 @@ subclass in the admin with `MarkdownxModelAdmin`. Subclass
 `quickscale_modules_blog.feeds.LatestPostsFeed`, override its `title`, `description`, or
 `items()`, and mount it at `blog/feed/` under the `QS_BLOG_RSS_ENABLED` gate.
 `BlogMediaAssetImageField`'s import path is a stability promise. The automation API contract is
-documented under Public surface.
+documented under Public surface. The manifest's `settings` options configure the module, and
+project overrides under `templates/quickscale_blog/` are the presentation surface.
 
 ### Upgrade expectations
 

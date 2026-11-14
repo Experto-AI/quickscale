@@ -152,8 +152,8 @@ Each interaction uses the mechanism that fits it:
 **5. Dependency direction.** A module may import only from its own layer or lower ones, and its
 `required_modules` includes every module it imports (it may list more, such as a module whose
 models it references only by string, like orgs relying on auth's user model). The layers are fixed by the table below,
-not by a manifest key: a `module.yml` key read only by a test would break the "no parsed but
-unprojected manifest keys" prohibition. Moving a module between layers is a decision edit.
+not by a manifest key: a layer-defining key would have no runtime consumer and would break the
+"no inert manifest keys" prohibition. Moving a module between layers is a decision edit.
 
 | Layer | Modules |
 |---|---|
@@ -782,7 +782,7 @@ action in its README's Public surface (rule 19).
   package spec in the module `pyproject.toml`.
 
 **40. Enforcement.** A conformance test over every `module.yml`, every module's source, and core's
-and the CLI's option handling fails on each of rules 1–39, 42–48, and 50–51 (rule 21 stays a review rule
+and the CLI's option handling fails on each of rules 1–39, 42–48, and 50–52 (rule 21 stays a review rule
 with each module's write-effect rollback test; rule 27 through the user-FK conformance gate; rule 30
 in `apply` itself; rules 41 and 46 through the covered rules that carry their clauses; rule 49
 through the closed-world inventory test and orgs' `W006` check): names, suffixes and types, `_ENABLED`
@@ -943,3 +943,21 @@ each foundation's published extension bases, and every listed exception live in 
   written through `setdefault`/`setattr`, is outside the detector and stays a review rule.
 
 **51. Module UI contract.** Every shipped manifest declares a supported `ui_contract`; a module template renders components only through the `qs_<component>` tags, and a module ships only the listed content stylesheets ([design system](design_system.md#templates)).
+
+**52. Extension surfaces.** Every manifest declares `extension_surfaces`, the closed list of
+extension mechanisms the module supports:
+- ✅ The vocabulary is exactly `settings`, `templates`, `base_classes`, `extension_class`, and
+  `signals`; `settings` is always present. Omitting a surface the module does not support is the
+  explicit statement that it supports none.
+- ✅ `templates` is declared exactly when the module ships `templates/<app label>/`; the check
+  reads the module's own template tree, not the rule 8 `admin/` exception.
+- ✅ `base_classes` covers an abstract model or an admin/API base class the README documents for
+  subclassing; it has no file check because the subclass may live anywhere in the package.
+- ✅ `extension_class` is declared exactly when `extension.py` exists and defines
+  `<Module>Extension`; `signals` is declared exactly when `signals.py` exists and defines at
+  least one `Signal`.
+- ✅ Each declared value is named in the README's `### Structured extension points` answer
+  (`base_classes` by its `base class` or `subclass` prose); rule 38's five `## Extending`
+  headings stay fixed, so no subsection is added.
+- ❌ An unknown value, a missing `settings`, a declaration that disagrees with the README, or a
+  shipped `extension.py`, `signals.py`, or module template folder that is not declared.

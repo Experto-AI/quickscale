@@ -70,8 +70,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `script-src`, and a fresh `showcase_react` project renders the toggle in its header.
   - **The UI kit guards component drift.** The kit's browser tests compare every component
     partial's DOM, state attributes and light/dark computed styles, plus the document head, against
-    checked-in references, so a changed class or component style fails until the reference is
-    deliberately regenerated.
+    checked-in references, and `make ui-snapshots` compares light/dark PNG screenshots of every
+    partial in the pinned Playwright image, so a rendered style change fails until
+    `make ui-snapshots-update` regenerates the references in that image.
   - **The module conventions gate guards the UI contract.** A module manifest without a supported
     `ui_contract`, a module template writing a kit component class directly, or a module stylesheet
     that is not a listed content stylesheet fails `make check-module-conventions`.
@@ -402,6 +403,14 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
     `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
     auth, billing, blog, CRM, forms and listings declare the kit because their templates load `qs_ui`.
+  - **Module manifests declare their extension surfaces.** Every shipped `module.yml` lists the
+    extension mechanisms its module documents — settings, templates, base classes, and, when
+    shipped, an extension class or signals — and `make check-module-conventions` refuses an
+    unknown value or a declaration that disagrees with the README or the module's files.
+  - **Modules resolve one cached extension class.** A module's `QS_<MODULE>_EXTENSION` setting
+    selects a subclass of the class its manifest declares, `get_extension()` returns one cached
+    instance per module and refreshes it when the setting changes, and a system check refuses an
+    unimportable path or a non-subclass.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

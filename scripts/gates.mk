@@ -2,7 +2,7 @@
 # Do not edit by hand; `make check` fails when this file is not current.
 # Refresh with `poetry run python scripts/sync_ci_gate_jobs.py --write`.
 
-.PHONY: check-core-compat check-module-core-imports check-module-app-declaration check-org-context-primitives check-csrf-exempt check-commit-testimony check-project-contract-vintage frontend-proof smoke-install check-dependency-vulnerabilities check-security-static-analysis check-website-migration-smoke check-generated-deploy-posture check-generated-project-automation check-workflow-security check-secret-scanning check-module-conventions check-split-facade-imports quality check-migration-freeze check-security-negative-probes check-generated-workflow-lint check-migration-hashes release-check-module-seals
+.PHONY: check-core-compat check-module-core-imports check-module-app-declaration check-org-context-primitives check-csrf-exempt check-commit-testimony check-project-contract-vintage frontend-proof smoke-install check-dependency-vulnerabilities check-security-static-analysis check-website-migration-smoke check-generated-deploy-posture check-generated-project-automation check-workflow-security check-secret-scanning check-module-conventions check-split-facade-imports quality check-migration-freeze check-security-negative-probes check-generated-workflow-lint check-migration-hashes release-check-module-seals ui-snapshots
 
 # Check each module's quickscale_core imports against the current core API.
 # This verifies that every import from quickscale_core in a module's source
@@ -155,3 +155,7 @@ check-migration-hashes:
 # manual release-gate entry because seals are provisional until a release is cut.
 release-check-module-seals:
 	@$(PYTHON) scripts/check_module_seals.py
+
+# Compare every light/dark kit PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.
+ui-snapshots:
+	@scripts/ui_snapshots.sh check
