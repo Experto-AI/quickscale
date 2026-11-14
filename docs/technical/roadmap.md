@@ -111,7 +111,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: SA393 (c2) ─► SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
 Track 2: ✓ SA393 (c1) ─► ✓ SA403 ─► ✓ SA404 ─► SA405 ─► SA406   (optional for v0.90)
 Track 3: SA401 (a) ✓ ─► SA402 ─────────┘
-Next ready work: SA402 on Track 3; SA393 (c2) on Track 1; SA405 on Track 2.
+Next ready work: SA402 on Track 3; SA393 (c2) in progress on Track 1; SA405 on Track 2.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -124,7 +124,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA393 (c2) → SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA394 ← SA401 (a), SA402 (Track 3) | — | Owns theme `e2e/` (SA393 (c2), SA401 (b)) and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings changes landed |
+| 1 | SA393 (c2) → SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA394 ← SA402 (Track 3) | — | Owns theme `e2e/` (SA393 (c2), SA401 (b)) and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings changes landed |
 | 2 | SA405 → SA406 | — | — | Owns `quickscale_ui/tests/snapshots/` (SA393 (c1) landed); every `module.yml` and the extension-surfaces check (rule 52), `runtime/extensions.py` (SA404), notifications (SA405), `module-extension.md` (SA406). `module_conventions.md` and convention tests serialize at merge |
 | 3 | SA402 | — | SA394 | Owns the generated pytest/conftest (SA401 (a), SA402), the `quickscale_ui` caching helper and generated settings (SA402); SA401 (a) and SA402 merge one after the other |
 
@@ -132,7 +132,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA393 (c2) | yes | yes | after the pinned visual lane and review | after review, serialized queue | — |
+| 1 | SA393 (c2) (in progress) | yes | yes | after the pinned visual lane and review | after review, serialized queue | — |
 | 2 | SA405 | yes | yes | after the default path keeps current notification tests green and the subclass and extension-class checks pass | after review, serialized queue | — |
 | 3 | SA402 | yes | yes | after the caching acceptance suite passes | after review, serialized queue | — |
 
@@ -142,7 +142,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|
 | SA393 | design system step 14 | 2-full | 1: SA393 (c2) | — | M4 |
 | SA401 | design system P15 (round 13) | (a) 2-fast; (b) 2-full | 3: SA401 (a); 1: SA401 (b) | (a) none; (b) SA393 | M4 |
-| SA402 | design system § 4 "Caching" (round 13) | 2-full | 3 | after SA401 (a) on Track 3 (shared pytest setup) | M4 |
+| SA402 | design system § 4 "Caching" (round 13) | 2-full | 3 | SA401 (a) landed; Track 3 (shared pytest setup) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 | SA405 | extension standardization, rollout step 3 | 2-full | 2 | — | optional |
 | SA406 | extension standardization, rollout step 6 | 1 | 2 | SA405 | optional |
