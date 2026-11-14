@@ -82,6 +82,7 @@ required_modules:
 dependencies:
   - sqlparse
   - quickscale-core
+  - quickscale-ui
 
 # Retired Django setting names are refused at startup with the message
 # declared here; the generic settings check reads this section.
