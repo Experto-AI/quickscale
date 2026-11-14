@@ -637,7 +637,7 @@ class TestPlanNewProjectConfigureModules:
             # - \n: invite rate limit default (20/day)
             # - \n: pending invitation limit default (50)
             # - \n: organizations per page default (50)
-            # Notifications configurator (required, 11 prompts, manifest order):
+            # Notifications configurator (required, 12 prompts, manifest order):
             # - \n: enable notifications runtime (default yes)
             # - \n: provider default (resend)
             # - \n: sender name default
@@ -649,11 +649,12 @@ class TestPlanNewProjectConfigureModules:
             # - \n: default tags default
             # - \n: allowed tags default
             # - \n: webhook ttl default
+            # - \n: extension class default
             # - y: confirm save
             result = runner.invoke(
                 plan,
                 ["myapp", "--configure-modules"],
-                input=("\n\nauth,billing\nn\ny\ny\n" + "\n" * 27 + "y\n"),
+                input=("\n\nauth,billing\nn\ny\ny\n" + "\n" * 28 + "y\n"),
             )
 
             assert result.exit_code == 0

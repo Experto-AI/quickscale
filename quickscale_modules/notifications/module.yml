@@ -5,6 +5,7 @@ description: "Transactional email foundation with read-only operational settings
 extension_surfaces:
   - settings
   - templates
+  - extension_class
 
 config:
   mutable:
@@ -106,6 +107,14 @@ config:
       description: "Maximum accepted webhook timestamp skew in seconds."
       validation:
         min: 1
+
+    extension:
+      type: string
+      default: "quickscale_modules_notifications.extension.NotificationsExtension"
+      django_setting: QS_NOTIFICATIONS_EXTENSION
+      description: "Behavior extension class; subclass it to replace the delivery backend."
+      validation:
+        not_empty: true
 
   immutable: {}
 

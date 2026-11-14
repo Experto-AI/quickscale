@@ -17,6 +17,8 @@ from typing import Any
 
 from django.db import transaction
 
+from quickscale_core.runtime import get_extension
+
 import quickscale_modules_notifications._delivery as _delivery
 import quickscale_modules_notifications._settings as _settings
 import quickscale_modules_notifications._templates as _templates
@@ -207,7 +209,7 @@ def dispatch_notification_message(
             _delivery._refresh_message_status(message)
             return message
 
-        resolved_mailer = mailer or _delivery._send_email_message
+        resolved_mailer = mailer or get_extension("notifications").get_backend()
         for delivery in deliveries:
             if delivery.status not in {
                 NotificationDelivery.Status.QUEUED,
