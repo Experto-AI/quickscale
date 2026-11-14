@@ -174,7 +174,7 @@ def refresh_force_rls_policies(schema_editor: Any) -> None:
 # ---------------------------------------------------------------------------
 
 #: App-label prefix for QuickScale module apps.
-QS_APP_PREFIX: str = "quickscale_"
+MODULE_APP_LABEL_PREFIX: str = "quickscale_"
 
 #: Known third-party app-label prefixes excluded from project-app detection.
 #: Models from these apps are not expected to appear in the shipped-module
@@ -306,7 +306,7 @@ def is_project_app(app_label: str) -> bool:
     if _is_third_party_app(app_label):
         return False
     # QuickScale module apps are always project-owned.
-    if app_label.startswith(QS_APP_PREFIX):
+    if app_label.startswith(MODULE_APP_LABEL_PREFIX):
         return True
     # All remaining non-contrib, non-third-party apps are project-owned.
     return True
