@@ -45,6 +45,10 @@ class TestStarterThemeGeneration:
         base = (templates / "base.html").read_text()
         assert "{% qs_header %}" in base
         assert "{% qs_messages %}" in base
+        assert "{% qs_theme_toggle %}" in base
+        assert "{% qs_header_actions %}" in base
+        assert 'const key = "qs-theme";' in base
+        assert "theme-storage" not in base
         assert 'name="qs-modules"' in base
         assert "frontend/assets/analytics.js" in base
         # The SPA seam tag library is gone.
@@ -537,6 +541,11 @@ class TestStarterThemeTestingSetup:
         assert "javaScriptEnabled: false" in spec
         assert "__QUICKSCALE__" not in spec
         assert "readModuleFlagsFromShell" in spec
+        assert "applies the stored preference before paint" in spec
+        assert "follows the OS preference when no preference is stored" in spec
+        assert "the header toggle persists the chosen mode" in spec
+        assert "serves one inline bootstrap hash" in spec
+        assert "data-qs-theme-toggle" in spec
         assert "missing the ${publicPage.module} module flag" in public_pages
         assert "moduleFlags[page.module] === true" in spec
         assert "page.on('pageerror'" in spec
@@ -830,6 +839,12 @@ class TestStarterThemeBaseTemplate:
             )
         )
 
+        from quickscale_ui.theme import THEME_BOOTSTRAP_SCRIPT
+
+        assert rendered.count(THEME_BOOTSTRAP_SCRIPT) == 1
+        assert "data-qs-theme-toggle" in rendered
+        assert fallback.count(THEME_BOOTSTRAP_SCRIPT) == 1
+        assert "data-qs-theme-toggle" in fallback
         assert f"<title>{project_name}</title>" in fallback
         assert "application/ld+json" not in fallback
         assert 'name="description"' not in fallback
@@ -880,6 +895,20 @@ class TestStarterThemeBaseTemplate:
         content = (output_path / project_name / "settings" / "base.py").read_text()
         assert 'FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"' in content
         assert "quickscale_seam" not in content
+
+    def test_react_base_settings_allow_only_the_kit_bootstrap_hash(self, tmp_path):
+        """The shell policy carries the kit bootstrap's one fixed hash."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_bootstrap_policy_test"
+        output_path = tmp_path / project_name
+        generator.generate(project_name, output_path)
+
+        content = (output_path / project_name / "settings" / "base.py").read_text()
+
+        assert content.count("'sha256-") == 1
+        assert "sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=" in content
+        assert "0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4=" not in content
+        assert "SHA-256 hash of the one fixed" in content
 
     def test_react_base_html_has_project_navigation(self, tmp_path):
         """base.html carries the project-owned navigation links."""

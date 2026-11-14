@@ -135,7 +135,8 @@ library `qs_ui` and tags `qs_<component>`, per
   page and sitemap data come from one place.
 - ✅ Logged-in views get a default `seo` object carrying `noindex`.
 - ❌ A public page rendered without `seo`: it fails in debug and in tests.
-- ✅ The head partial is the `{% qs_head %}` tag; it also emits the dark-mode bootstrap (round 12).
+- ✅ The head partial is the `{% qs_head %}` tag; it emits the dark-mode bootstrap on SEO pages,
+  and the shell emits the same fixed bootstrap on pages without an SEO head (round 12, SA392).
 - ❌ Meta tags, `hreflang`, or JSON-LD emitted anywhere but the head partial.
 - ✅ URLs in the default language carry no language prefix; when a second language is added,
   only it gets one (`i18n_patterns` with `prefix_default_language=False`).

@@ -5,7 +5,7 @@ Rendering Decisions, SA241, rewritten), [design_system.md](../technical/design_s
 [module_architecture.md](../technical/module_architecture.md#module-implementation-checklist);
 this doc is the rationale, the implementation plan, and the open work. Scheduled in the
 [roadmap](../technical/roadmap.md) (SA363–SA397; status in section 7, "Open"); steps 1–3, 9 and
-M2 have shipped; M4 is next. Written 2026-11-06 on `v90` at `d3a17a6b`,
+M2 have shipped, and M4 is in progress (the roadmap owns the next item). Written 2026-11-06 on `v90` at `d3a17a6b`,
 restructured 2026-11-07 around a **templates-first base** after a read of the bap-web and
 experto-ai-web sources; the earlier prerender-centric plan is in reserve (section 9).
 
@@ -243,9 +243,10 @@ built-in CSP support. The CSP build accepts only a restricted expression syntax,
 logic lives in `Alpine.data()` components registered in JS files and attributes reference them
 (`x-data="qsDropdown"`, `@click="toggle"`); htmx `hx-on` inline handlers are not used. The policy:
 
-- `script-src 'self'` plus the **hashes** of the two fixed inline scripts: the shell's fallback
-  dark-mode bootstrap and the kit `qs_head` bootstrap. A hash, not a nonce: the scripts never
-  change, and a nonce baked into a cached page would be reused. Every other script (CSRF header
+- `script-src 'self'` plus the **hash** of the one fixed inline script: the kit's pre-paint
+  dark-mode bootstrap. `qs_head` emits it on SEO pages and the shell emits the same fixed text on
+  pages without an SEO head, so one hash covers both. A hash, not a nonce: the script never
+  changes, and a nonce baked into a cached page would be reused. Every other script (CSRF header
   setup, Alpine components, islands) is a static file.
 - `style-src 'self' 'unsafe-inline'`: Radix (inside islands) injects `<style>` elements, and
   injected styles are a low risk. Templates still write no `style=""` attributes.
@@ -350,8 +351,9 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 - **Server-formatted display values.** Dates, numbers, currencies, and plurals are formatted by
   Django. Serializers send display strings next to raw values (`published_at` +
   `published_display`) so islands show the same text as templates.
-- **One head partial.** `qs_head` is the only place that emits meta tags, `hreflang`, and the
-  dark-mode class or bootstrap script.
+- **One head partial.** `qs_head` is the only place that emits meta tags and `hreflang`; it emits
+  the fixed dark-mode bootstrap on SEO pages, and the shell repeats that same fixed script (never
+  a different bootstrap) when no SEO head renders.
 - **Django owns language.** Once i18n is scheduled, `i18n_patterns` and `LocaleMiddleware` decide
   the language (v1 is single-language and does not install `LocaleMiddleware`, round 11); UI strings
   for islands come from Django catalogs served by `JavaScriptCatalog` at runtime (a build-time
@@ -648,11 +650,11 @@ with step 0's renames as a non-blocking parallel release, then 15 (rounds 11 and
     them (round 8). The custom-element wrapper, the `{% qs_island %}` tag, `django-vite` loading
     per page, the kit React components (managed theme files under
     the hash guard, round 8), and one documented example island.
-13. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
-    `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in
-    `localStorage` (default: the OS setting); an inline head script allowed by its CSP hash sets
-    `.dark` before first paint; the toggle is an Alpine component. No cookie, so caching is
-    unaffected.
+13. **Dark mode.** Delivered (SA392): the tokens define a `.dark` palette, the theme stores the
+    preference in `localStorage` (default: the OS setting), an inline head script allowed by its
+    CSP hash sets `.dark` before first paint, and `{% qs_theme_toggle %}` is the Alpine toggle in
+    the generated header. The shell and `{% qs_head %}` emit the same fixed bootstrap under one
+    hash. No cookie, so caching is unaffected.
 14. **Drift guard** (round 9). Two kinds of Playwright snapshot, with the component classes as
     the source of truth: kit regression snapshots of every partial (header, card, button set,
     alert, form fields, widgets in each state), and partial-vs-island parity only for components

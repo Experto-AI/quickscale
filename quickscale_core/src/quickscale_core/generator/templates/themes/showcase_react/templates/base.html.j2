@@ -9,27 +9,34 @@
     generated client bundle.
     {% endcomment %}
     <meta name="qs-modules" content="{{ enabled_modules|join:',' }}" />
+    <link rel="icon" type="image/svg+xml" href="{% static 'frontend/favicon.svg' %}" />
     {% if seo %}
     {% qs_head %}
     {% else %}
     <title>{% block title %}{%endraw%}{{ project_name }}{%raw%}{% endblock %}</title>
+    {% comment %}
+    The kit's fixed pre-paint theme bootstrap (quickscale_ui.theme
+    THEME_BOOTSTRAP_SCRIPT). Pages with an SEO head get the same fixed script
+    from qs_head; keep this text byte-identical so one CSP hash covers both.
+    {% endcomment %}
+    <script>(() => {
+  const key = "qs-theme";
+  let preference = null;
+  try {
+    preference = window.localStorage.getItem(key);
+  } catch (error) {
+    preference = null;
+  }
+  if (preference !== "light" && preference !== "dark") {
+    const prefersDark = typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    preference = prefersDark ? "dark" : "light";
+  }
+  const root = document.documentElement;
+  root.classList.toggle("dark", preference === "dark");
+  root.style.colorScheme = preference;
+})();</script>
     {% endif %}
-    <link rel="icon" type="image/svg+xml" href="{% static 'frontend/favicon.svg' %}" />
-    <script>
-        (() => {
-            let theme = "light";
-            try {
-                const stored = JSON.parse(localStorage.getItem("theme-storage") || "{}");
-                if (stored?.state?.theme === "dark") {
-                    theme = "dark";
-                }
-            } catch (error) {
-                console.warn("QuickScale theme preference could not be restored.", error);
-            }
-            document.documentElement.classList.remove("light", "dark");
-            document.documentElement.classList.add(theme);
-        })();
-    </script>
     <script type="module" src="{% static 'quickscale_ui/js/qs-errors.js' %}"></script>
     {% if settings.DEBUG %}
     <link rel="stylesheet" href="{{ settings.QS_FRONTEND_ORIGIN|default:'http://localhost:5173' }}/static/frontend/src/index.css" />
@@ -48,6 +55,7 @@
             {% qs_header_link href="/settings/" %}Settings{% endqs_header_link %}
             {% qs_header_link href="/admin/" %}Admin{% endqs_header_link %}
         {% endqs_header_nav %}{% endblock %}
+        {% qs_header_actions %}{% qs_theme_toggle %}{% endqs_header_actions %}
     {% endqs_header %}{% endblock %}
 
     {% qs_main %}

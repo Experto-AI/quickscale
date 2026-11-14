@@ -134,7 +134,8 @@
     "sa378b": "Regenerated 2026-11-12 \u2014 SA378 (b) wires the htmx rulebook into generated projects: pyproject.toml declares django-htmx, and testproject/settings/base.py installs django_htmx.middleware.HtmxMiddleware followed by quickscale_ui.middleware.QuickScaleHtmxMiddleware after the session, authentication and messages middleware. 2 fixture hashes updated per variant: pyproject.toml and testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa379c": "Regenerated 2026-11-12 \u2014 SA379 (c) adds the CSP-violation and data-qs-ready Playwright checks and wires the generated shell: templates/base.html and templates/index.html load the kit's qs-errors.js module, testproject/urls.py mounts quickscale_ui.urls's /csp-report/ view, testproject/settings/base.py allows the kit qs_head bootstrap hash alongside the shell fallback, frontend/e2e/public-pages.ts resolves the configured development origin, frontend/e2e/public-pages.spec.ts waits for <html data-qs-ready> and fails on a securitypolicyviolation outside that origin, and frontend/playwright.config.ts loads the project root .env. Changed paths re-hashed in all three variants; all unrelated paths, hashes, and modes remain authoritative.",
     "sa382c": "Regenerated 2026-11-12 \u2014 SA382 (c2) adds the filtered listings public URL state, the generated widget runtime and the listings Back/gallery Playwright checks: templates/base.html loads the Django-shipped htmx build, the theme's assets/alpine.js entry and the kit's qs-htmx.js, qs-ui.js and qs-boot.js modules; testproject/settings/base.py installs django_htmx so its static build is served; frontend/vite.config.ts emits the new src/alpine.ts entry that exposes the CSP Alpine build; frontend/e2e/public-pages.ts lists /listings/?status=published with the listings empty state; frontend/e2e/public-pages.spec.ts observes the htmx filter response and URL push, checks Back returns the full page (the history-restore request answers with the full document) and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern; frontend/package.json adds the test-only @axe-core/playwright dev dependency with frontend/pnpm-lock.yaml refreshed. 5 fixture hashes and 1 new path updated per variant. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa390": "Regenerated 2026-11-13 \u2014 SA390 retires the React SPA: the theme emits the Django-rendered dashboard/profile/settings templates and base shell, keeps only the stylesheet, Alpine and analytics entries under frontend/src, and removes the React shell, pages, components, hooks, stores, tests, seam files and index.html. The managed seam files are no longer emitted. All three variants were regenerated; paths and hashes outside the theme are unchanged."
+    "sa390": "Regenerated 2026-11-13 \u2014 SA390 retires the React SPA: the theme emits the Django-rendered dashboard/profile/settings templates and base shell, keeps only the stylesheet, Alpine and analytics entries under frontend/src, and removes the React shell, pages, components, hooks, stores, tests, seam files and index.html. The managed seam files are no longer emitted. All three variants were regenerated; paths and hashes outside the theme are unchanged.",
+    "sa392b": "Regenerated 2026-11-14 \u2014 SA392 (b) replaces the generated shell's SPA theme-store fallback with the kit's fixed pre-paint bootstrap, adds the header theme toggle, and narrows script-src to the one kit hash. 3 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -231,7 +232,7 @@
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
+      "sha256": "767b600e6ff297b00f3a12078bc6b366012d79a82f51b954bdb39771359c74f0"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
@@ -383,7 +384,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "4a47564c569a312249ac0dc997307ac7fe5680b47db9dfae91a4237692eff92e"
+      "sha256": "d084f88bf08ef97985d46716cefc094f4b17b8194e1d374ed3631aada8356b83"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -423,7 +424,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "2afd1f8d82a0f90c7c6c39d371488768a47354344ed53ee594b0314fbc309c8e"
+      "sha256": "232980d86e6d89169a51fcab7cea28c49ada47357cc514ba8198b44821fc7050"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -565,7 +566,7 @@
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
+      "sha256": "767b600e6ff297b00f3a12078bc6b366012d79a82f51b954bdb39771359c74f0"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
@@ -717,7 +718,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "4a47564c569a312249ac0dc997307ac7fe5680b47db9dfae91a4237692eff92e"
+      "sha256": "d084f88bf08ef97985d46716cefc094f4b17b8194e1d374ed3631aada8356b83"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -757,7 +758,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "2afd1f8d82a0f90c7c6c39d371488768a47354344ed53ee594b0314fbc309c8e"
+      "sha256": "232980d86e6d89169a51fcab7cea28c49ada47357cc514ba8198b44821fc7050"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -899,7 +900,7 @@
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "3cd2f1a1133010b7ec98a43cc74d8ca05b88b84d07e5ef01d431aa4979f84030"
+      "sha256": "767b600e6ff297b00f3a12078bc6b366012d79a82f51b954bdb39771359c74f0"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
@@ -1055,7 +1056,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "4a47564c569a312249ac0dc997307ac7fe5680b47db9dfae91a4237692eff92e"
+      "sha256": "d084f88bf08ef97985d46716cefc094f4b17b8194e1d374ed3631aada8356b83"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -1095,7 +1096,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "2afd1f8d82a0f90c7c6c39d371488768a47354344ed53ee594b0314fbc309c8e"
+      "sha256": "232980d86e6d89169a51fcab7cea28c49ada47357cc514ba8198b44821fc7050"
     },
     "testproject/settings/local.py": {
       "mode": "644",
