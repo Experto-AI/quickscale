@@ -121,7 +121,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA393 (c2) → SA401 → SA402 → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns theme `e2e/` (SA393 (c2), SA401), generated pytest/conftest and `ci.yml.j2` (SA401), and the `quickscale_ui` caching helper with generated settings/tests (SA402); the SA392 shell/settings changes landed |
-| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image |
+| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image (SA393 (c1) landed) |
 | 3 | — | — | — | Idle |
 
 **Track states.**
