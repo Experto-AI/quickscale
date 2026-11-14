@@ -264,17 +264,24 @@ def _parse_ui_contract(data: dict[str, Any], module_name: str | None) -> str | N
     return value
 
 
-#: Every top-level key the loader parses.  The manifest surface is a closed
+#: Every top-level key the loader accepts.  The manifest surface is a closed
 #: world (§Module Wiring Authority, coherence proposal 18): a key outside this
 #: set is refused at load instead of loading silently.  ``implies`` is
 #: deliberately excluded here because ``_parse_required_modules`` refuses it
 #: with its dedicated retired-key message.
+#:
+#: ``extension_surfaces`` is declaration-only metadata, deliberately not
+#: projected into runtime wiring: the Module Conventions harness (rule 52)
+#: owns its closed vocabulary, its README agreement, and its agreement with
+#: the files a module ships, so the value has a live consumer there and
+#: ``plan``/``apply`` keep loading the shipped manifests unchanged.
 _TOP_LEVEL_MANIFEST_KEYS = frozenset(
     {
         "name",
         "version",
         "description",
         "ui_contract",
+        "extension_surfaces",
         "config",
         "retired_options",
         "retired_settings",

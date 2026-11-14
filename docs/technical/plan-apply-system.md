@@ -161,8 +161,12 @@ config:
         choices: [email, username, both]
 ```
 
-Optional sections: `managed_files`, `ci_env`, `operations`, `throttle_scopes`,
-`frontend_resources`, `islands`, `project_blocks`, `derivation`, and `contract_vintage`.
+Optional sections: `extension_surfaces`, `managed_files`, `ci_env`, `operations`,
+`throttle_scopes`, `frontend_resources`, `islands`, `project_blocks`, `derivation`, and
+`contract_vintage`. `extension_surfaces` declares the module's documented extension mechanisms
+from the Module Conventions rule 52 vocabulary; it is declaration metadata with no runtime
+wiring, and `make check-module-conventions` keeps it in agreement with the README and the files
+the module ships.
 `frontend_resources`
 is the retired SPA's theme resource contract: `paths` mapped a resource name to
 a module-relative API subpath and `payload_types` declared a response type; the

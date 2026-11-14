@@ -216,7 +216,7 @@ runtime surface. The module's page views call those builders and pass the payloa
 theme's server-rendered public templates; an older project's adopted React templates consume the
 managed JSON endpoints through `window.__QUICKSCALE__.publicPage`. The provider allowlist option
 and the option-declared layout variant shape the payload; YouTube and TikTok remain the only
-embed-capable providers.
+embed-capable providers. The manifest's `settings` options are the configuration surface.
 
 ### Upgrade expectations
 
