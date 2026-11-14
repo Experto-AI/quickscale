@@ -1483,3 +1483,14 @@ steps:
     title: "Adopt the kit Button's default type in the generated theme"
     adoption_steps:
       - "Compare and manually adopt the current `frontend/src/components/kit/button.tsx`: a kit `Button` without an explicit `type` renders `type=\"button\"`, and `asChild` forwards no type, so an island button matches the Django `{% qs_button %}` partial and never submits a surrounding form by accident. Keep any project edits to the component, then rebuild with `pnpm build`."
+
+  - id: sa402-public-caching-helper
+    class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "QS_PUBLIC_CACHING"
+    minimum: "0.90.0"
+    title: "Adopt the public caching setting and the kit's public marker"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/base.py: `QS_PUBLIC_CACHING = False` keeps public caching off. Setting it to `True` lets a cache-safe view marked with `quickscale_ui.cache.public_cache` (function view) or `PublicCacheMixin` (class-based view) send `Cache-Control: public, max-age=300, stale-while-revalidate=86400` to an anonymous visitor; an authenticated request, a request carrying the session cookie, a request that uses the CSRF token, an htmx request, a pending message, a response that sets a cookie, and the org and app-area paths stay `private, no-store`. The helper ships in the lockstep quickscale-ui dependency, so the setting alone changes no existing page."
+      - "Compare and optionally copy the current tests/test_public_caching.py: the generated pytest suite requests the theme's cache-safe public pages with caching on and off, checks the anonymous public header and the absence of a Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header. Test-only: a project that already customizes its tests keeps its own suite."

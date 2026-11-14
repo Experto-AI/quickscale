@@ -22,6 +22,8 @@ pass there; then each generated check is seeded with one fault and must fail:
   and removing its Vite entry makes the check fail.
 * performance budgets: the generated pytest suite passes on the fresh public
   pages, then fails when a page carries an extra script or an extra query.
+* public caching: the generated pytest suite passes with caching on and off,
+  then fails when every response carries a public header.
 
 The generated account suite runs with JavaScript disabled and enabled; the
 harness mints one password-reset and one email-confirmation link per mode so
@@ -138,6 +140,25 @@ def _performance_query_seed(project_name: str) -> str:
         "MIDDLEWARE = [\n"
         "    *MIDDLEWARE,\n"
         f'    "{project_name}.settings.local.SeededQueryMiddleware",\n'
+        "]\n"
+    )
+
+
+def _public_cache_seed(project_name: str) -> str:
+    """Return a settings fragment that marks every response public."""
+    return (
+        "\n\nclass SeededPublicCacheMiddleware:\n"
+        "    def __init__(self, get_response):\n"
+        "        self.get_response = get_response\n"
+        "\n"
+        "    def __call__(self, request):\n"
+        "        response = self.get_response(request)\n"
+        '        response["Cache-Control"] = "public, max-age=300"\n'
+        "        return response\n"
+        "\n"
+        "MIDDLEWARE = [\n"
+        "    *MIDDLEWARE,\n"
+        f'    "{project_name}.settings.local.SeededPublicCacheMiddleware",\n'
         "]\n"
     )
 
@@ -868,6 +889,50 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             )
             assert seeded.returncode != 0, (
                 "the query budget passed while every page carried an extra query"
+            )
+        finally:
+            local_settings.write_text(original_settings, encoding="utf-8")
+
+        caching_command = [
+            "poetry",
+            "run",
+            "pytest",
+            "tests/test_public_caching.py",
+            "-o",
+            "addopts=",
+            "--no-cov",
+            "-q",
+        ]
+        fresh_caching = _run(
+            caching_command,
+            cwd=project_path,
+            timeout=600,
+            environment=performance_environment,
+        )
+        assert fresh_caching.returncode == 0, (
+            "the generated public caching suite failed on a fresh project:\n"
+            f"stdout: {fresh_caching.stdout}\nstderr: {fresh_caching.stderr}"
+        )
+        assert " passed" in fresh_caching.stdout, (
+            "no generated public caching test executed:\n" + fresh_caching.stdout
+        )
+
+        local_settings = project_path / project_name / "settings" / "local.py"
+        original_settings = local_settings.read_text(encoding="utf-8")
+        local_settings.write_text(
+            original_settings + _public_cache_seed(project_name),
+            encoding="utf-8",
+        )
+        try:
+            seeded = _run(
+                [*caching_command, "-k", "unmarked"],
+                cwd=project_path,
+                timeout=600,
+                environment=performance_environment,
+            )
+            assert seeded.returncode != 0, (
+                "the unmarked-view caching check passed while every response "
+                "carried a public header"
             )
         finally:
             local_settings.write_text(original_settings, encoding="utf-8")

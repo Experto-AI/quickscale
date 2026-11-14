@@ -27,6 +27,7 @@ from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_modules_orgs.sanitization import sanitize_rendered_html
+from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 from quickscale_ui.htmx import (  # type: ignore[import-untyped]
     HX_REQUEST,
     fragment_response,
@@ -350,7 +351,9 @@ class BlogResultsFragmentMixin:
         return response
 
 
-class PostListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
+class PostListView(
+    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+):
     """Display paginated list of published blog posts"""
 
     model = Post
@@ -381,7 +384,7 @@ class PostListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
         return context
 
 
-class PostDetailView(BlogPublicReadMixin, DetailView):
+class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
     """Display single blog post"""
 
     model = Post
@@ -453,7 +456,9 @@ class PostDetailView(BlogPublicReadMixin, DetailView):
         return context
 
 
-class CategoryListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
+class CategoryListView(
+    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+):
     """Display posts filtered by category"""
 
     model = Post
@@ -488,7 +493,9 @@ class CategoryListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
         return context
 
 
-class TagListView(BlogResultsFragmentMixin, BlogPublicReadMixin, ListView):
+class TagListView(
+    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+):
     """Display posts filtered by tag"""
 
     model = Post

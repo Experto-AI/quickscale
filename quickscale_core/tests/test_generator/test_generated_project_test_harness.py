@@ -1,6 +1,7 @@
 """Focused regressions for the generated project's test entrypoints."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 from jinja2 import Environment, FileSystemLoader
@@ -311,6 +312,65 @@ def test_generated_performance_budget_allowlist_rejects_seeded_assets() -> None:
     assert asset_violations(
         seeded_unquoted, debug=False, frontend_origin="http://localhost:5173"
     )
+
+
+def test_generated_public_caching_suite_covers_the_acceptance() -> None:
+    """The generated suite checks both caching states and the private paths."""
+    output = _render("tests/test_public_caching.py.j2")
+
+    compile(output, "tests/test_public_caching.py", "exec")
+    assert "QS_PUBLIC_CACHING=True" in output
+    assert "QS_PUBLIC_CACHING=False" in output
+    for path in (
+        "/social/",
+        "/social/embeds/",
+        "/billing/pricing/",
+        "/blog/",
+        "/listings/",
+        "/listings/?status=published",
+    ):
+        assert f'"{path}"' in output
+    assert "/accounts/login/" in output
+    assert "SESSION_COOKIE_NAME" in output
+    assert "force_login" in output
+    assert "PUBLIC_CACHE_CONTROL" in output
+    assert "PRIVATE_CACHE_CONTROL" in output
+    assert '"Set-Cookie" not in response' in output
+    assert "assert not response.cookies" in output
+    assert "_is_marked" in output
+    assert "PublicCacheMixin" in output
+
+
+def test_generated_public_caching_skips_the_unmarked_social_fallback() -> None:
+    """A resolved theme fallback is not treated as a marked module page."""
+    output = _render("tests/test_public_caching.py.j2")
+
+    namespace: dict[str, Any] = {}
+    exec(compile(output, "tests/test_public_caching.py", "exec"), namespace)
+    is_marked = cast(Any, namespace["_is_marked"])
+    public_cache_mixin = cast(Any, namespace["PublicCacheMixin"])
+
+    class MarkedView(public_cache_mixin):
+        pass
+
+    class FallbackView:
+        pass
+
+    namespace["resolve"] = lambda path: SimpleNamespace(
+        func=SimpleNamespace(view_class=FallbackView)
+    )
+    assert is_marked("/social/") is False
+
+    namespace["resolve"] = lambda path: SimpleNamespace(
+        func=SimpleNamespace(view_class=MarkedView)
+    )
+    assert is_marked("/social/") is True
+
+    def missing(path: str) -> Any:
+        raise namespace["Resolver404"]("missing")
+
+    namespace["resolve"] = missing
+    assert is_marked("/social/") is False
 
 
 def test_generated_performance_budget_accepts_the_development_stylesheet() -> None:

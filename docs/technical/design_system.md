@@ -179,7 +179,15 @@ log.
   visitor and makes only GET requests. htmx requests are never served from the page cache. A page with a POST form, the logged-in header, or flash
   messages is never cached. `base.html` renders no CSRF token; a static kit script copies the
   CSRF cookie into htmx's `X-CSRFToken` header.
-- ❌ Per-user content (user menu, messages, CSRF token) in a response marked cacheable.
+- ✅ Public caching is off by default. `QS_PUBLIC_CACHING` turns it on, and a view is public only
+  when it also carries the kit's marker (`quickscale_ui.cache.public_cache` or
+  `PublicCacheMixin`). A marked view sends `Cache-Control: public, max-age=300,
+  stale-while-revalidate=86400` only to a 200 GET or HEAD response for an anonymous request with
+  no session cookie, no pending messages, no htmx request, no CSRF-token use, no cookie set by
+  the response, and a path outside `/orgs/` and the app area (`/accounts/`, `/admin/`,
+  `/dashboard/`, `/profile/`, `/settings/`); every other response sends `private, no-store`.
+- ❌ A CSRF-form page marked public, or per-user content (user menu, messages, CSRF token) in a
+  response marked cacheable.
 
 ## JavaScript failure and htmx responses {#htmx}
 
@@ -211,7 +219,10 @@ HTML is the page".
 - ✅ Same-page fragments use the page URL and a `{% partialdef %}`; shared or lazy fragments get
   their own sub-path URL named `qs_<module>:<thing>_fragment`, which redirects non-htmx requests to
   its parent page. History-restore requests (`HX-History-Restore-Request`) always get the full
-  page. Responses that vary on `HX-Request` send `Vary: HX-Request` and are never page-cached.
+  page. A fragment response is never public-cached: it sends `Vary: HX-Request`, and the public
+  caching helper keeps every htmx request `private, no-store`. A full-page response that varies on
+  `HX-Request` sends the same header; its non-htmx response carries the public header when the
+  view is marked.
 - ✅ `hx-push-url="true"` only for shareable state (filters, search, pagination, real tabs), whose
   URLs return the full page when loaded directly; `hx-replace-url` only for live-typing inputs.
 - ❌ `HX-Location`; `HX-Trigger` + JS toasts for messages; redirecting a logged-in user to login

@@ -230,6 +230,26 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
         "the generated performance-budget suite requests the documented "
         "public page; it declares no route"
     ),
+    ("generator/templates/tests/test_public_caching.py.j2", "auth"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "billing"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "blog"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "listings"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "social"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
 }
 
 # Rule 19's listed operator path where a superuser check is sanctioned

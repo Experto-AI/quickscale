@@ -89,8 +89,7 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA401 | M4: performance budgets (P15) | 1 | — | Required |
-| SA402 | M4: public caching helper | 3 | — | Required |
-| SA394 | M5: full quality check | 1 | SA401, SA402 | Required |
+| SA394 | M5: full quality check | 1 | SA401 | Required |
 | SA398 | M5: human-launched arch/tech/coherence audits | 1 | SA394 | Required |
 | SA399 | M5: schedule the audit findings | 1 | SA398 | Required |
 | SA400 | M5: full quality check again and fresh base project | 1 | SA399 | Required |
@@ -109,8 +108,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          M4                                    M5
 Track 1: ✓ SA393 (c2) ─► SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
 Track 2: ✓ SA393 (c1) ─► ✓ SA403 ─► ✓ SA404 ─► SA405 ─► SA406   (optional for v0.90)
-Track 3: SA401 (a) ✓ ─► SA402 ─────────┘
-Next ready work: SA402 on Track 3; SA401 (b) on Track 1; SA405 on Track 2.
+Track 3: SA401 (a) ✓ ─► SA402 ✓ ─────────┘
+Next ready work: SA401 (b) on Track 1; SA405 on Track 2.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -123,9 +122,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA394 ← SA402 (Track 3) | — | Owns theme `e2e/` and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings and SA393 drift-guard changes landed |
+| 1 | SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns theme `e2e/` and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings and SA393 drift-guard changes landed |
 | 2 | SA405 → SA406 | — | — | Owns `quickscale_ui/tests/snapshots/` (SA393 (c1) landed); every `module.yml` and the extension-surfaces check (rule 52), `runtime/extensions.py` (SA404), notifications (SA405), `module-extension.md` (SA406). `module_conventions.md` and convention tests serialize at merge |
-| 3 | SA402 | — | SA394 | Owns the generated pytest/conftest (SA401 (a), SA402), the `quickscale_ui` caching helper and generated settings (SA402); SA401 (a) and SA402 merge one after the other |
+| 3 | — | — | — | Owns the generated pytest/conftest, generated settings and the `quickscale_ui` caching helper (SA401 (a), SA402, landed) |
 
 **Track states.**
 
@@ -133,21 +132,20 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA401 (b) | yes | yes | after the Lighthouse reports and review | after review, serialized queue | — |
 | 2 | SA405 | yes | yes | after the default path keeps current notification tests green and the subclass and extension-class checks pass | after review, serialized queue | — |
-| 3 | SA402 | yes | yes | after the caching acceptance suite passes | after review, serialized queue | — |
+| 3 | — | — | — | — | — | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA401 | design system P15 (round 13) | (a) 2-fast; (b) 2-full | 3: SA401 (a); 1: SA401 (b) | (a) none; (b) none | M4 |
-| SA402 | design system § 4 "Caching" (round 13) | 2-full | 3 | SA401 (a) landed; Track 3 (shared pytest setup) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 | SA405 | extension standardization, rollout step 3 | 2-full | 2 | — | optional |
 | SA406 | extension standardization, rollout step 6 | 1 | 2 | SA405 | optional |
 
 SA401 (b) is next on Track 1 and writes theme `e2e/` and `ci.yml.j2`, which the landed SA393
-left free. SA401 (a) landed on Track 3; SA402 runs there next, on the same generated pytest
-setup. SA394 joins all three. M5 is serial. SA405 consumes the landed SA403 declaration check
+left free. SA401 (a) and SA402 landed on Track 3. SA394 joins SA401 (b) and the landed Track 3
+work. M5 is serial. SA405 consumes the landed SA403 declaration check
 and SA404 helper (it declares `extension_class` and calls `get_extension()`); SA406 documents the
 pattern SA405 validated. The extension chain is optional: it joins nothing in M5, and what has
 not merged when SA394 starts moves to the next release. These are the complete task dependencies.
@@ -156,7 +154,7 @@ not merged when SA394 starts moves to the next release. These are the complete t
 
 - Track 1 owns: theme base templates, theme `e2e/`, `ci.yml.j2`; M4/M5 closeouts.
 - Track 2 owns: `quickscale_ui/tests/snapshots/`, the snapshot-update command, pinned image (SA393 (c1) landed); every module's `module.yml` and the extension-surfaces check (rule 52); `quickscale_core/runtime/extensions.py` (SA404); the notifications module (SA405); `module-extension.md` (SA406).
-- Track 3 owns: generated pytest/conftest, generated settings, the `quickscale_ui` caching helper (SA401 (a), SA402).
+- Track 3 owns: generated pytest/conftest, generated settings, the `quickscale_ui` caching helper (SA401 (a), SA402, landed).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -248,20 +246,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   landed (shares theme `e2e/`). **Sizing:** the `ci.yml.j2` touch in (b) runs the release gate.
   **Gate:** (a) `make test-unit -- --core` plus a generated project's pytest; (b) release tier
   (CI change). why → design system P15
-- [ ] **SA402 — Add the public caching helper. Tier 2-full; Track 3.**
-  **Scope:** design-system § 4 "Caching" (round 13), needed by the two site migrations. Project
-  setting for public caching (off by default) plus a per-view public decorator/mixin; the helper
-  forces `private, no-store` for authenticated or cookie-setting responses; public lifetime
-  `max-age=300, stale-while-revalidate=86400`; CSRF-form pages, `/orgs/<slug>/` and the app area
-  are never public. CDN purge stays out. **Files:** `quickscale_ui` caching helper, generated
-  `settings/base.py.j2`, generated tests; module public views marked where cache-safe.
-  **Acceptance:** with caching on, every public URL gives anonymous the public header and no
-  `Set-Cookie`, logged-in gets `private`; an unmarked view and a seeded cookie never get public
-  headers; with the setting off, no public header anywhere. **Dependencies:** none; SA401 (a)
-  landed, so it runs next on Track 3 (shared pytest setup), tests in new files where possible.
-  **Sizing:** vintage-gate adoption for the settings change. **Gate:** `make test-unit -- --core`
-  plus a generated project's pytest with caching on and off. why → design system § 4 "Caching";
-  SA395, SA396
+- [x] **SA402 — Add the public caching helper.**
 
 #### Milestone M5 — real-world check (step 15)
 
@@ -274,7 +259,7 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 
 - [ ] **SA394 — Run the full quality check. Tier 2-full; Track 1.**
   **Scope:** `make ci-e2e`, then `make release-gate`; fix and rerun until green. **Files:** whatever
-  the failures name. **Acceptance:** both gates green on one commit. **Dependencies:** SA401, SA402.
+  the failures name. **Acceptance:** both gates green on one commit. **Dependencies:** SA401.
   **Sizing:** fixes found by the gates; a fix outside Tier 2 becomes its own ticket. **Gate:**
   release tier. why → M5 gate
 - [ ] **SA398 — Run the architecture, technical and coherence audits. Human-launched; Track 1.**

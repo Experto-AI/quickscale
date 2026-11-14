@@ -103,6 +103,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     project's pytest suite fails when a public page loads a script or stylesheet outside the
     shell's first-party allowlist or exceeds its per-page SQL query cap, and it skips a module
     page the project does not route.
+  - **Public pages opt into anonymous caching.** Setting `QS_PUBLIC_CACHING` and marking a
+    cache-safe view with `quickscale_ui.cache.public_cache` or `PublicCacheMixin` sends
+    `Cache-Control: public, max-age=300, stale-while-revalidate=86400` to anonymous visitors,
+    while authenticated and cookie-setting responses stay `private, no-store`; the setting is off
+    by default and the generated suite checks both states.
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.

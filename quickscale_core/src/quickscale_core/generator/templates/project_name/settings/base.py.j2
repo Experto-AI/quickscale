@@ -106,6 +106,18 @@ SECURE_CSP = {
 CSP_POLICY = SECURE_CSP
 
 
+# ── Public page caching ──────────────────────────────────────────────
+#
+# Off by default. Public caching needs this setting and the kit's per-view
+# marker (``quickscale_ui.cache.public_cache`` or ``PublicCacheMixin``). A
+# marked view sends ``Cache-Control: public, max-age=300,
+# stale-while-revalidate=86400`` only to an anonymous GET or HEAD with no
+# session cookie, no pending messages, no htmx request, no CSRF-token use and
+# no cookie set by the response; every other response gets ``private,
+# no-store``. Org management paths and the app area are never public.
+QS_PUBLIC_CACHING = False
+
+
 # ── Structured logging and correlation ID support ────────────────────
 #
 # ``CorrelationIdFilter``, ``JsonFormatter``, and

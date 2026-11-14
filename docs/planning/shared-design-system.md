@@ -366,9 +366,10 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 Rendering per request keeps content fresh; caching keeps it cheap.
 
 **Pages are cache-safe from day one; caching ships off.** The release
-renders every page fresh; the opt-in helper below ships in this release as SA402. `base.html` and module templates follow the cache-safe rule
-(cross-cutting rules above), so caching can later be turned on without template
-changes. When it is on (round 13):
+renders every page fresh; `quickscale_ui.cache` ships the opt-in helper as `QS_PUBLIC_CACHING`
+plus the `public_cache` decorator or `PublicCacheMixin`. `base.html` and module templates follow
+the cache-safe rule (cross-cutting rules above), so caching can later be turned on without
+template changes. When it is on (round 13):
 
 - **Two switches, both required.** A project setting turns public caching on (off by default),
   and a view must also be marked public with the shared helper's decorator or mixin. An unmarked
@@ -715,7 +716,7 @@ less shared.
 | Area | What the base covers | What's missing |
 |---|---|---|
 | UI kit | Own kit, Tailwind 4, kit React components in islands | Kit partials, widgets and their variant sync test are built; the kit React components follow, with the per-widget estimate in [ui-kit-spike.md](ui-kit-spike.md) |
-| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off; lifetimes and the two-switch opt-in decided (round 13) | Helper built in this release as SA402 (needed by the site migrations); CDN purge waits for a module that needs it |
+| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off; lifetimes and the two-switch opt-in decided (round 13) | Helper built and shipped in this release (SA402, needed by the site migrations); CDN purge waits for a module that needs it |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |
 | API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Thin-adapter rule enforced in step 9; ninja decided with `headless` |

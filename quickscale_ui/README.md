@@ -249,6 +249,30 @@ and keeps a caller-supplied header, so the page itself can stay token-free and c
 after htmx on pages that make non-GET htmx requests; the browser suite proves that a POST carrying
 its header passes Django's CSRF check and that the same POST without the header is rejected.
 
+## Public caching
+
+`quickscale_ui.cache` implements the design system's two-switch public caching. The project
+setting `QS_PUBLIC_CACHING` is off by default; when it is on, a view must also carry the marker:
+
+```python
+from quickscale_ui.cache import PublicCacheMixin, public_cache
+
+@public_cache
+def blog_index(request):
+    ...
+
+class SocialPage(PublicCacheMixin, TemplateView):
+    ...
+```
+
+A marked view sends `Cache-Control: public, max-age=300, stale-while-revalidate=86400` only to a
+200 `GET`/`HEAD` response for an anonymous request with no session cookie, no pending messages,
+no htmx request, no CSRF-token use and no cookie set by the response. Every other response
+receives `Cache-Control: private, no-store`, and paths under the org, account, admin, dashboard,
+profile and settings prefixes are never public. Mark only pages whose HTML is the same for every
+anonymous visitor and which make only GET requests; a page with a CSRF-token form is never
+marked.
+
 ## Failure detection
 
 `static/quickscale_ui/js/qs-errors.js` is the kit's P10 detection script. Load it as a module on

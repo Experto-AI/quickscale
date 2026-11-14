@@ -31,6 +31,7 @@ from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_modules_orgs.sanitization import sanitize_rendered_html
+from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 from quickscale_ui.htmx import (  # type: ignore[import-untyped]
     HX_REQUEST,
     fragment_response,
@@ -166,7 +167,7 @@ def _listing_json_ld(listing: Listing, seo: Seo) -> dict[str, Any]:
     return payload
 
 
-class ListingListView(ListingsPublicReadMixin, ListView):
+class ListingListView(PublicCacheMixin, ListingsPublicReadMixin, ListView):
     """Display paginated list of published listings with filtering"""
 
     model = Listing
@@ -255,7 +256,7 @@ class ListingListView(ListingsPublicReadMixin, ListView):
         return response
 
 
-class ListingDetailView(ListingsPublicReadMixin, DetailView):
+class ListingDetailView(PublicCacheMixin, ListingsPublicReadMixin, DetailView):
     """Display single listing detail"""
 
     model = Listing

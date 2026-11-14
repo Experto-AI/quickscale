@@ -16,6 +16,7 @@ from django.http import HttpRequest
 from django.views.generic import TemplateView
 
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
+from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 
 from quickscale_modules_social.services import (
     build_social_embeds_payload,
@@ -42,7 +43,7 @@ class SocialPublicReadMixin(PublicSystemOrgReadMixin):
         return super().get_public_org()
 
 
-class SocialLinkTreePageView(SocialPublicReadMixin, TemplateView):
+class SocialLinkTreePageView(PublicCacheMixin, SocialPublicReadMixin, TemplateView):
     """Render the public link tree from the module's server-side payload."""
 
     template_name = "social/link_tree.html"
@@ -54,7 +55,7 @@ class SocialLinkTreePageView(SocialPublicReadMixin, TemplateView):
         return context
 
 
-class SocialEmbedsPageView(SocialPublicReadMixin, TemplateView):
+class SocialEmbedsPageView(PublicCacheMixin, SocialPublicReadMixin, TemplateView):
     """Render the public embed gallery from the module's server-side payload."""
 
     template_name = "social/embeds.html"

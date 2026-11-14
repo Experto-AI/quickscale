@@ -61,6 +61,7 @@ from quickscale_modules_orgs.permissions import (
     resolve_request_org,
 )
 from quickscale_modules_orgs.public_context import PublicReadPresentationMixin
+from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 
 
 def _request_organization(request: Request) -> Any:
@@ -439,7 +440,7 @@ class BillingPublicReadMixin(PublicReadPresentationMixin):
     """
 
 
-class PricingPageView(BillingPublicReadMixin, TemplateView):
+class PricingPageView(PublicCacheMixin, BillingPublicReadMixin, TemplateView):
     """Public billing pricing mount page."""
 
     template_name = "quickscale_billing/pricing.html"

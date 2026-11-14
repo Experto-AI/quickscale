@@ -80,7 +80,8 @@
       "sa380e": "Regenerated 2026-11-12 \u2014 the generated templates/base.html renders the page's `seo` context object through `{% qs_head %}` when a view supplies one and keeps the block-title fallback otherwise (SA380 slice e). 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative.",
       "sa377b": "Regenerated 2026-11-12 \u2014 SA377 (b) sends the design system's Content Security Policy report-only, removes the SPA shell's inline runtime-config script, and loads the kit CSRF script. templates/index.html now renders the seam through the new seam_config_json tag as a non-executable JSON data block, frontend/src/lib/quickScaleConfig.ts hydrates window.__QUICKSCALE__ from it before validation, templates/base.html loads quickscale_ui/js/qs-csrf.js, and <package>/settings/base.py registers Django's CSP middleware with SECURE_CSP_REPORT_ONLY. Re-hashed paths: frontend/src/main.tsx, templates/base.html, templates/index.html, testproject/settings/base.py. New paths: frontend/src/lib/quickScaleConfig.ts, frontend/src/test/quickScaleConfig.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
       "sa377c": "Regenerated 2026-11-12 \u2014 SA377 (c) enforces the generated project's Content Security Policy: <package>/settings/base.py defines SECURE_CSP with a bounded frame-src for the social gallery's YouTube and TikTok embeds, and <package>/settings/local.py keeps the same policy report-only under DEBUG for the Vite dev server's inline hot-reload preamble. 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/local.py. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa401a": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains blocking public-page performance budgets: tests/test_performance_budgets.py checks the P15 asset allowlist and per-page SQL query caps, and skips a module page the project does not route (SA401 slice a). 1 new path in all three variants: tests/test_performance_budgets.py. All unrelated paths, hashes, and modes remain authoritative."
+      "sa401a": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains blocking public-page performance budgets: tests/test_performance_budgets.py checks the P15 asset allowlist and per-page SQL query caps, and skips a module page the project does not route (SA401 slice a). 1 new path in all three variants: tests/test_performance_budgets.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa402": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains the public-caching acceptance checks: tests/test_public_caching.py requests the cache-safe public pages with QS_PUBLIC_CACHING on and off, checks the anonymous public header and the absence of Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header; testproject/settings/base.py gains the off-by-default QS_PUBLIC_CACHING setting. 1 new path and 1 re-hashed path in all three variants. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -425,7 +426,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "232980d86e6d89169a51fcab7cea28c49ada47357cc514ba8198b44821fc7050"
+      "sha256": "5ee0d801d639c23a4cc05fa181781d0c56c52e1319caefd02ced0b77734dc0a4"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -470,6 +471,10 @@
     "tests/test_performance_budgets.py": {
       "mode": "644",
       "sha256": "703cad0b7dc8af955867895d5292bd26472629085373a82f90046de4f9bd6562"
+    },
+    "tests/test_public_caching.py": {
+      "mode": "644",
+      "sha256": "387a64aecc013b7a2937c3669584d38e049be498a2af89b36b3ec78f947a2020"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -763,7 +768,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "232980d86e6d89169a51fcab7cea28c49ada47357cc514ba8198b44821fc7050"
+      "sha256": "5ee0d801d639c23a4cc05fa181781d0c56c52e1319caefd02ced0b77734dc0a4"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -808,6 +813,10 @@
     "tests/test_performance_budgets.py": {
       "mode": "644",
       "sha256": "703cad0b7dc8af955867895d5292bd26472629085373a82f90046de4f9bd6562"
+    },
+    "tests/test_public_caching.py": {
+      "mode": "644",
+      "sha256": "387a64aecc013b7a2937c3669584d38e049be498a2af89b36b3ec78f947a2020"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -1105,7 +1114,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "232980d86e6d89169a51fcab7cea28c49ada47357cc514ba8198b44821fc7050"
+      "sha256": "5ee0d801d639c23a4cc05fa181781d0c56c52e1319caefd02ced0b77734dc0a4"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1150,6 +1159,10 @@
     "tests/test_performance_budgets.py": {
       "mode": "644",
       "sha256": "703cad0b7dc8af955867895d5292bd26472629085373a82f90046de4f9bd6562"
+    },
+    "tests/test_public_caching.py": {
+      "mode": "644",
+      "sha256": "387a64aecc013b7a2937c3669584d38e049be498a2af89b36b3ec78f947a2020"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",

@@ -2295,6 +2295,7 @@ develop = true
 [package.dependencies]
 Django = ">=6.0.8,<6.1.0"
 quickscale-core = {path = "../../quickscale_core", develop = true}
+quickscale-ui = {path = "../../quickscale_ui", develop = true}
 sqlparse = ">=0.6.0"
 
 [package.source]

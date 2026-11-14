@@ -1855,6 +1855,18 @@ class TestClientIpAndSharedCache:
             in output
         )
 
+    def test_public_caching_setting_defaults_off(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Base settings include the off-by-default public caching switch."""
+        output = _render_template(
+            jinja_env, "project_name/settings/base.py.j2", test_context
+        )
+
+        assert "QS_PUBLIC_CACHING = False" in output
+        assert "quickscale_ui.cache.public_cache" in output
+        assert "PublicCacheMixin" in output
+
     def test_generated_settings_have_no_local_client_ip_helper(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:

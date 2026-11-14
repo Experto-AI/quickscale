@@ -507,6 +507,9 @@ public surface is `services.py` (rule 4).
   base (`OrgApiBaseView` for an API view); a page declares it with `LoginRequiredMixin`, orgs'
   `OrgRoleMixin` (which reads `min_org_role`), or a named public-read mixin
   (`PublicSystemOrgReadMixin`, or a module-owned `*PublicReadMixin` that inherits it or declares `PublicReadPresentationMixin` for a page that reads no tenant-scoped row).
+- ✅ A module public page that is cache-safe carries the kit's public-cache marker
+  (`quickscale_ui.cache.public_cache` or `PublicCacheMixin`) beside its public-read declaration;
+  the marker changes response cache headers only and never replaces the authorization guard.
 - ✅ A view or API that manages a tenant model's data authorizes by org role through orgs'
   published `permissions` (`require_org_role`, `OrgRoleMixin`, and the DRF permission class
   `HasOrgRole(min_role)` beside them, delegating to the same `user_has_org_role` that
