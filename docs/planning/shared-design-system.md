@@ -364,7 +364,7 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 Rendering per request keeps content fresh; caching keeps it cheap.
 
 **Pages are cache-safe from day one; caching ships off.** The release
-renders every page fresh. `base.html` and module templates follow the cache-safe rule
+renders every page fresh; the opt-in helper below ships in this release as SA402. `base.html` and module templates follow the cache-safe rule
 (cross-cutting rules above), so caching can later be turned on without template
 changes. When it is on (round 13):
 
@@ -713,7 +713,7 @@ less shared.
 | Area | What the base covers | What's missing |
 |---|---|---|
 | UI kit | Own kit, Tailwind 4, kit React components in islands | Kit partials, widgets and their variant sync test are built; the kit React components follow, with the per-widget estimate in [ui-kit-spike.md](ui-kit-spike.md) |
-| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off; lifetimes and the two-switch opt-in decided (round 13) | Built when a project turns it on; CDN purge waits for a module that needs it |
+| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off; lifetimes and the two-switch opt-in decided (round 13) | Helper built in this release as SA402 (needed by the site migrations); CDN purge waits for a module that needs it |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |
 | API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Thin-adapter rule enforced in step 9; ninja decided with `headless` |
@@ -1052,7 +1052,7 @@ htmx rulebook in round 12, P11–P15 and cache lifetimes in round 13 (decision l
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
   SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 shipped as milestone M2 (SA375–SA385, SA388; closed 2026-11-13; steps 2–3 shipped as SA365 and SA367);
-  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 are SA390–SA393 (round 15, 2026-11-11) and are M4.
+  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 are SA390–SA393 (round 15, 2026-11-11) and are M4. Added to M4 on 2026-11-14: SA401 (performance budgets, P15) and SA402 (public caching helper, section 4 "Caching").
 
 ## 8. Module contract changes
 
