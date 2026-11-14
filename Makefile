@@ -21,8 +21,8 @@
 #   make check SECTIONS="core modules" - Run checks for multiple sections without `--`
 #   make test-cov             - Run tests with coverage (aggregates DR-engine coverage from backups module when PostgreSQL is available)
 #   make test-e2e             - Run E2E tests (needs Docker + Playwright)
-#   make ui-snapshots         - Compare the kit's PNG references in the pinned Playwright image
-#   make ui-snapshots-update  - Regenerate the kit's PNG references in the pinned Playwright image
+#   make ui-snapshots         - Compare the kit and generated-page PNG references in the pinned Playwright image
+#   make ui-snapshots-update  - Regenerate kit and generated-page PNG references in the pinned Playwright image
 #
 #   Fast iteration after a failure (see `make help`):
 #   make test-unit K=test_name       - Run only matching tests (coverage gate off)
@@ -307,7 +307,7 @@ help:
 	@echo "  make test-integration     - Integration tests for quickscale_modules/* (requires PostgreSQL)"
 	@echo "  make test-cov             - Tests with coverage report (aggregates backups DR-engine coverage when PostgreSQL is available)"
 	@echo "  make test-e2e             - E2E tests (needs Docker + Playwright)"
-	@echo "  make ui-snapshots-update  - Regenerate kit PNG references in the pinned Playwright image"
+	@echo "  make ui-snapshots-update  - Regenerate kit and generated-page PNG references in the pinned Playwright image"
 	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality)"
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
@@ -377,7 +377,7 @@ help:
 	@echo "  make check-generated-workflow-lint - Render a generated project and lint its workflows with actionlint"
 	@echo "  make check-migration-hashes     - Verify the module migration hash manifest is current"
 	@echo "  make release-check-module-seals - Fail when a module changed after its split tag was sealed"
-	@echo "  make ui-snapshots - Compare kit PNG references in the pinned Playwright image"
+	@echo "  make ui-snapshots - Compare kit and generated-page PNG references in the pinned Playwright image"
 	@# END GENERATED: makefile-gate-help
 	@echo "  make manifest-sync                - Materialize the bundled module manifests for a build"
 	@echo "  make security-negative-probes     - Verify scanner finding exit contracts and the known-bad Dockerfile gate control"
@@ -625,8 +625,8 @@ test-e2e:
 	$(call RECORD_FAILURES_ON_FAIL,e2e); \
 	scripts/test_e2e.sh $(PYTEST_FOCUS_ARGS)
 
-# Regenerate the kit's PNG references inside the pinned Playwright image.
-# Review every changed PNG before committing it.
+# Regenerate the kit and generated-page PNG references inside the pinned
+# Playwright image. Review every changed PNG before committing it.
 ui-snapshots-update:
 	@scripts/ui_snapshots.sh update
 

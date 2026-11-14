@@ -1459,3 +1459,13 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current templates/base.html: the header renders `{% qs_theme_toggle %}` inside `{% qs_header_actions %}` after the project-owned navigation, and the non-SEO head branch emits the kit's fixed pre-paint bootstrap instead of the retired SPA `theme-storage` fallback. Keep the bootstrap text byte-identical to `quickscale_ui.theme.THEME_BOOTSTRAP_SCRIPT`: the CSP allows it by hash, and a page with an SEO head receives the same text from `{% qs_head %}`. Keep the existing blocks and the project-owned navigation."
       - "Compare and manually adopt the current <package>/settings/base.py `script-src`: list only `'self'` and the kit bootstrap hash `sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=` (the value `quickscale_ui.theme.theme_bootstrap_csp_sources()` returns for this release), and remove the retired shell fallback hash `sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4=`. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces. Rebuild the frontend (`pnpm build`) and run the generated browser suite after adopting."
+
+  - id: sa393c2-kit-button-default-type
+    class: manual
+    content_check:
+      path: "frontend/src/components/kit/button.tsx"
+      contains: "type = 'button'"
+    minimum: "0.90.0"
+    title: "Adopt the kit Button's default type in the generated theme"
+    adoption_steps:
+      - "Compare and manually adopt the current `frontend/src/components/kit/button.tsx`: a kit `Button` without an explicit `type` renders `type=\"button\"`, and `asChild` forwards no type, so an island button matches the Django `{% qs_button %}` partial and never submits a surrounding form by accident. Keep any project edits to the component, then rebuild with `pnpm build`."

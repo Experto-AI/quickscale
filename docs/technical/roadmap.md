@@ -86,8 +86,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA393 | M4: drift guard (step 14) | 1 | — | Required |
-| SA401 | M4: performance budgets (P15) | 1 | SA393 | Required |
+| SA401 | M4: performance budgets (P15) | 1 | — | Required |
 | SA402 | M4: public caching helper | 3 | — | Required |
 | SA394 | M5: full quality check | 1 | SA401, SA402 | Required |
 | SA398 | M5: human-launched arch/tech/coherence audits | 1 | SA394 | Required |
@@ -104,10 +103,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          M4                                    M5
-Track 1: SA393 (c2) ─► SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
+Track 1: ✓ SA393 (c2) ─► SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
 Track 2: ✓ SA393 (c1)
 Track 3: SA401 (a) ─► SA402 ───────────┘
-Next ready work: SA401 (a) (Track 3); SA393 (c2) (Track 1).
+Next ready work: SA401 (a) (Track 3); SA401 (b) (Track 1).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,7 +119,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA393 (c2) → SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA394 ← SA401 (a), SA402 (Track 3) | — | Owns theme `e2e/` (SA393 (c2), SA401 (b)) and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings changes landed |
+| 1 | SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA394 ← SA401 (a), SA402 (Track 3) | — | Owns theme `e2e/` and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings and SA393 drift-guard changes landed |
 | 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image (SA393 (c1) landed) |
 | 3 | SA401 (a) → SA402 | — | SA394 | Owns the generated pytest/conftest (SA401 (a), SA402), the `quickscale_ui` caching helper and generated settings (SA402); SA401 (a) and SA402 merge one after the other |
 
@@ -128,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA393 (c2) | yes | yes | after the pinned visual lane and review | after review, serialized queue | — |
+| 1 | SA401 (b) | yes | yes | after the Lighthouse reports and review | after review, serialized queue | — |
 | 2 | — | no | — | — | — | no queued work |
 | 3 | SA401 (a) | yes | yes | after the seeded extra script and query fail | after review, serialized queue | — |
 
@@ -136,14 +135,13 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA393 | design system step 14 | 2-full | 1: SA393 (c2) | — | M4 |
-| SA401 | design system P15 (round 13) | (a) 2-fast; (b) 2-full | 3: SA401 (a); 1: SA401 (b) | (a) none; (b) SA393 | M4 |
+| SA401 | design system P15 (round 13) | (a) 2-fast; (b) 2-full | 3: SA401 (a); 1: SA401 (b) | none | M4 |
 | SA402 | design system § 4 "Caching" (round 13) | 2-full | 3 | after SA401 (a) on Track 3 (shared pytest setup) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-SA393 (c2) consumes the merged dark shell and the pinned visual lane.
-SA401 (b) follows it because both write theme `e2e/`. SA401 (a) and SA402 need neither and run on
-Track 3, one after the other, because both touch the generated pytest setup. SA394 joins all three.
+SA401 (b) is next on Track 1 and writes theme `e2e/` and `ci.yml.j2`, which the landed SA393
+left free. SA401 (a) and SA402 need neither and run on Track 3, one after the other, because both
+touch the generated pytest setup. SA394 joins all three.
 M5 is serial. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -228,12 +226,7 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 - [x] **SA391 — Ship the island convention.**
 - [x] **SA392 — Add dark mode. Tier 2-full; Track 1.**
 
-- [ ] **SA393 — Add the drift guard. (c1), (c2) Tier 2-full; (c1) Track 2, (c2) Track 1.**
-  **Scope:** step 14; (a), (b), (c1) landed. (c2) generated-page PNGs, light and dark,
-  and partial-vs-island parity for components an island reuses, on the (c1) lane.
-  **Files:** (c2) theme `e2e/`. **Acceptance:** each reference fails on a seeded drift and
-  regenerates only through the pinned image. **Dependencies:** none open. **Sizing:** one
-  owner; references reviewed in the PR. why → design system step 14
+- [x] **SA393 — Add the drift guard.**
 - [ ] **SA401 — Add the performance budgets (P15). (a) Tier 2-fast, Track 3; (b) Tier 2-full, Track 1.**
   **Scope:** design-system § 7 "Performance budgets". (1) Blocking asset allowlist: each public
   page without islands loads only htmx, the Alpine CSP build, the kit script and the kit and
@@ -243,8 +236,8 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Slices:** (a) = (1)–(2) as pytest checks on rendered pages, outside theme `e2e/`; (b) = (3).
   **Files:** (a) generated pytest/conftest; (b) theme `e2e/`, `ci.yml.j2`. **Acceptance:** (a) a
   seeded extra script and a seeded extra query each fail; (b) Lighthouse reports on every listed
-  page. **Dependencies:** (a) none; (b) SA393 (shares theme `e2e/`). **Sizing:** the `ci.yml.j2`
-  touch in (b) runs the release gate. why → design system P15
+  page. **Dependencies:** (a) none; (b) SA393 landed (shares theme `e2e/`). **Sizing:** the
+  `ci.yml.j2` touch in (b) runs the release gate. why → design system P15
 - [ ] **SA402 — Add the public caching helper. Tier 2-full; Track 3.**
   **Scope:** design-system § 4 "Caching" (round 13), needed by the two site migrations. Project
   setting for public caching (off by default) plus a per-view public decorator/mixin; the helper

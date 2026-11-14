@@ -1027,9 +1027,12 @@ covers the same behavior. They are the M4 exit evidence and are deleted when M4 
   (light/dark) and head references in `quickscale_ui/tests`; the pinned-image PNG comparison
   moves to SA393 (c) by user decision. (c1) landed 2026-11-14: `make ui-snapshots` compares
   kit-partial PNGs in the pinned image, the pin tracks the Python `playwright` package, regeneration
-  is `make ui-snapshots-update` (`--mode update`), and the lane writes its own HTML failure report;
-  (c2) generated-page PNGs and island parity remain, and may use the `@playwright/test` runner and
-  its `--update-snapshots` path.
+  is `make ui-snapshots-update` (`--mode update`), and the lane writes its own HTML failure report.
+  (c2) landed 2026-11-14 on the same lane: a scratch `showcase_react` project's dashboard, profile,
+  settings and social pages, including the social fallback and enabled states, are rendered with
+  fixed context and captured light/dark, and
+  partial-vs-island parity server-renders the theme's kit React components from the spike's esbuild
+  bundle and compares them semantically with the Django partials.
 - **Performance budgets (round 13, P15).** (1) Asset rule, blocking from day one: a Playwright
   test loads each public page from the step 5 list and records every script and stylesheet. A page
   without islands may load only htmx, the Alpine CSP build, the kit script, and the kit and project

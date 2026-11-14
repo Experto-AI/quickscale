@@ -25,6 +25,15 @@ describe('kit React components', () => {
 
     const button = screen.getByRole('button', { name: 'Save' })
     expect(button.className).toBe('qs-btn qs-btn-secondary qs-btn-sm')
+    expect(button.getAttribute('type')).toBe('button')
+  })
+
+  it('keeps an explicit button type', () => {
+    render(<Button type="submit">Save</Button>)
+
+    expect(
+      screen.getByRole('button', { name: 'Save' }).getAttribute('type'),
+    ).toBe('submit')
   })
 
   it('renders a button as its child with asChild', () => {

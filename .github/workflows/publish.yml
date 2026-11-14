@@ -219,12 +219,12 @@ jobs:
         run: |
           make check-gate-suites
 
-      - name: Run UI kit PNG snapshot check
+      - name: Run UI and generated-page PNG snapshot check
         run: |
           make ui-snapshots
       # END GENERATED: publish-gate-steps
 
-      - name: Upload UI kit snapshot failures
+      - name: Upload UI snapshot failures
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
