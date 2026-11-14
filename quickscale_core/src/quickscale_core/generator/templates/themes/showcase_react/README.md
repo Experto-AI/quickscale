@@ -87,6 +87,11 @@ pnpm build
 the project root `.env`, so the browser checks resolve the same `QS_FRONTEND_ORIGIN` and
 `QS_FRONTEND_HOST_PORT` as Django and Vite; an exported value still wins.
 
+The generated CI also audits the public pages with Lighthouse CI: each page runs three times, the
+LCP, CLS, total blocking time and TTFB budgets are warnings rather than failures, and the reports
+upload as the `lighthouse-performance-reports` artifact. The lane uses the same step-5 page list,
+so a module page the shell does not enable is skipped.
+
 ### Production build
 
 ```bash

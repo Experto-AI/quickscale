@@ -250,6 +250,31 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
         "the generated public-caching suite requests the documented public "
         "page; it declares no route"
     ),
+    ("generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs", "auth"): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
+    (
+        "generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs",
+        "billing",
+    ): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
+    (
+        "generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs",
+        "blog",
+    ): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
+    (
+        "generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs",
+        "listings",
+    ): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
 }
 
 # Rule 19's listed operator path where a superuser check is sanctioned

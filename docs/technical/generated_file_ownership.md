@@ -349,11 +349,15 @@ classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead.
  ``frontend/src/vite-env.d.ts``, ``frontend/src/posthog-js.d.ts``,
  ``frontend/src/alpine.ts``, ``frontend/src/analytics.ts``,
  ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
- ``frontend/e2e/public-pages.spec.ts``, ``frontend/e2e/auth-flows.spec.ts``.
+ ``frontend/e2e/public-pages.spec.ts``, ``frontend/e2e/auth-flows.spec.ts``,
+ ``frontend/e2e/lighthouse-pages.mjs``, ``frontend/e2e/lighthouserc.cjs``,
+ ``frontend/e2e/lighthouse-ttfb.cjs``.
  Rationale: User-editable stylesheet entry, type declarations, build-time
  runtime modules and browser checks. They are not structural migration targets;
  generated identity text in ``frontend/e2e/home.spec.ts`` is reconciled on the
- fresh scaffold. The retired SPA source, seam files, page tests, components,
+ fresh scaffold. The Lighthouse page list imports the theme's public-page list,
+ the config keeps every P15 budget a warning, and the TTFB check reads the raw
+ reports, so a project edits all three like its browser checks. The retired SPA source, seam files, page tests, components,
  pages and hooks are gone; a legacy donor's copies are carried by the
  copy-custom-router-and-pages step until the site migration replaces them with
  Django templates.

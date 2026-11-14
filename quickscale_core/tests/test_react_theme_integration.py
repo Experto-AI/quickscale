@@ -572,6 +572,37 @@ class TestStarterThemeTestingSetup:
         assert "loadEnv" in config
         assert "applyRootEnvironment" in config
 
+    def test_generated_lighthouse_lane_audits_the_public_pages(self, tmp_path):
+        """The generated Lighthouse lane follows the page list and warns on P15."""
+        generator = ProjectGenerator(theme="showcase_react")
+        output_path = tmp_path / "react_lighthouse_test"
+        generator.generate("react_lighthouse_test", output_path)
+
+        e2e_path = output_path / "frontend" / "e2e"
+        page_list = (e2e_path / "lighthouse-pages.mjs").read_text()
+        assert "from './public-pages.ts'" in page_list
+        assert "PUBLIC_PAGES" in page_list
+        assert "parseModuleFlags" in page_list
+        assert "qs-modules" in page_list
+
+        config = (e2e_path / "lighthouserc.cjs").read_text()
+        assert "numberOfRuns: 3" in config
+        assert config.count("aggregationMethod: 'median'") == 3
+        for audit, budget in (
+            ("largest-contentful-paint", "2500"),
+            ("cumulative-layout-shift", "0.1"),
+            ("total-blocking-time", "200"),
+        ):
+            assert f"'{audit}': [" in config, audit
+            assert f"maxNumericValue: {budget}" in config, audit
+        assert "'server-response-time': [" not in config
+        assert "outputDir: './node_modules/.cache/lighthouseci'" in config
+
+        ttfb = (e2e_path / "lighthouse-ttfb.cjs").read_text()
+        assert "'server-response-time'" in ttfb
+        assert "BUDGET_MS = 800" in ttfb
+        assert "median(runs)" in ttfb
+
     def test_generated_listings_browser_checks_cover_back_and_gallery(self, tmp_path):
         """The generated listings checks cover Back, axe and keyboard (SA382 c2)."""
         generator = ProjectGenerator(theme="showcase_react")

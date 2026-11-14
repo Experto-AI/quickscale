@@ -417,6 +417,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     selects a subclass of the class its manifest declares, `get_extension()` returns one cached
     instance per module and refreshes it when the setting changes, and a system check refuses an
     unimportable path or a non-subclass.
+  - **Generated CI reports public-page performance.** The generated workflow audits its public
+    pages with Lighthouse three times each, reports LCP, CLS, total blocking time and TTFB against
+    their budgets as warnings, and uploads the reports as an artifact; module pages the shell does
+    not enable are skipped.
   - **Notifications ship a behavior extension class.** A project subclasses `NotificationsExtension`
     and names it in `QS_NOTIFICATIONS_EXTENSION` to replace the delivery backend; the default class
     keeps sending through Django's configured email backend.

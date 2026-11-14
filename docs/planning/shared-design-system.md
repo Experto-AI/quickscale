@@ -1047,7 +1047,10 @@ covers the same behavior. They are the M4 exit evidence and are deleted when M4 
   real INP target applies to field data), TTFB ≤ 800 ms. CLS blocks once the step 14 pages are
   stable; LCP and TBT block only if they prove stable on the CI runner, with budgets set from
   measured medians plus headroom, never looser than the "good" thresholds. FCP and Speed Index are
-  reported, not budgeted.
+  reported, not budgeted. SA401 (b) landed 2026-11-14: the generated workflow audits the step-5
+  public pages with Lighthouse CI, three runs per page, warning-only LCP ≤ 2.5 s, CLS ≤ 0.1,
+  TBT ≤ 200 ms and TTFB ≤ 800 ms, and uploads every report; the lane follows the shell's enabled
+  modules, so a page the project does not route is never requested.
 
 ### Open
 

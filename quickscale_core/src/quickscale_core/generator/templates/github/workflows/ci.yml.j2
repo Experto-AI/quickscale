@@ -273,5 +273,37 @@ jobs:
       working-directory: frontend
       run: pnpm test:e2e --project=chromium
 
+    - name: List the Lighthouse public pages
+      working-directory: frontend
+      run: node e2e/lighthouse-pages.mjs > "$RUNNER_TEMP/quickscale-lighthouse-paths.txt"
+
+    # Lighthouse CI reports the P15 budgets as warnings, never as a build
+    # failure: three runs per page, median asserted, and every HTML/JSON report
+    # kept for the upload below. The pinned CLI version keeps the lane stable
+    # without adding a frontend dependency the project must maintain.
+    - name: Run Lighthouse performance budgets
+      working-directory: frontend
+      env:
+        QS_LIGHTHOUSE_PATHS: {% raw %}${{ runner.temp }}/quickscale-lighthouse-paths.txt{% endraw %}
+        QS_LIGHTHOUSE_BASE_URL: http://127.0.0.1:8000
+      run: |
+        CHROME_PATH="$(node -p 'require("@playwright/test").chromium.executablePath()')" \
+          pnpm dlx @lhci/cli@0.16.1 autorun --config=./e2e/lighthouserc.cjs
+
+    # Lighthouse CI remaps the server-response-time assertion to the
+    # document-latency insight, so the TTFB budget reads the real audit value
+    # from the report files instead.
+    - name: Check the Lighthouse TTFB budget
+      working-directory: frontend
+      run: node e2e/lighthouse-ttfb.cjs
+
+    - name: Upload Lighthouse reports
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: lighthouse-performance-reports
+        path: frontend/node_modules/.cache/lighthouseci
+        retention-days: 7
+
   # QuickScale module CI jobs (managed)
 {{ module_ci_jobs | default("") | indent(2, true) }}  # End QuickScale module CI jobs

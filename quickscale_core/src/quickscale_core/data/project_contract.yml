@@ -1466,6 +1466,12 @@ steps:
     title: "Adopt the generated public-page performance budgets"
     adoption_steps:
       - "Compare and optionally copy the current tests/test_performance_budgets.py: the generated pytest suite checks the theme's step-5 public pages for the P15 first-party asset allowlist and a per-page SQL query cap with `django_assert_max_num_queries`, skips a module page the project does not route, and fails when an extra script or an extra query is seeded. Test-only: no project runtime behavior changes; a project that already customizes its tests keeps its own suite."
+  - id: sa401b-generated-lighthouse-budgets
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the generated Lighthouse performance reports"
+    adoption_steps:
+      - "Compare and optionally copy the current `.github/workflows/ci.yml` e2e job's Lighthouse steps, `frontend/e2e/lighthouse-pages.mjs`, `frontend/e2e/lighthouserc.cjs` and `frontend/e2e/lighthouse-ttfb.cjs`: the lane lists the theme's step-5 public pages the shell enables, runs Lighthouse CI three times per page with warning-only LCP, CLS and total-blocking-time budgets, checks the median TTFB from the raw server-response-time reports with `frontend/e2e/lighthouse-ttfb.cjs`, and uploads the reports as the `lighthouse-performance-reports` artifact. The CLI is fetched at CI time through pnpm, so no project manifest changes; an existing project keeps its current workflow unless it adopts the steps."
   - id: sa404-extension-helper
     class: package
     package_minimum: "0.90.0"

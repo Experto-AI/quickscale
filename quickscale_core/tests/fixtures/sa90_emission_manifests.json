@@ -81,7 +81,8 @@
       "sa377b": "Regenerated 2026-11-12 \u2014 SA377 (b) sends the design system's Content Security Policy report-only, removes the SPA shell's inline runtime-config script, and loads the kit CSRF script. templates/index.html now renders the seam through the new seam_config_json tag as a non-executable JSON data block, frontend/src/lib/quickScaleConfig.ts hydrates window.__QUICKSCALE__ from it before validation, templates/base.html loads quickscale_ui/js/qs-csrf.js, and <package>/settings/base.py registers Django's CSP middleware with SECURE_CSP_REPORT_ONLY. Re-hashed paths: frontend/src/main.tsx, templates/base.html, templates/index.html, testproject/settings/base.py. New paths: frontend/src/lib/quickScaleConfig.ts, frontend/src/test/quickScaleConfig.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
       "sa377c": "Regenerated 2026-11-12 \u2014 SA377 (c) enforces the generated project's Content Security Policy: <package>/settings/base.py defines SECURE_CSP with a bounded frame-src for the social gallery's YouTube and TikTok embeds, and <package>/settings/local.py keeps the same policy report-only under DEBUG for the Vite dev server's inline hot-reload preamble. 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/local.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa401a": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains blocking public-page performance budgets: tests/test_performance_budgets.py checks the P15 asset allowlist and per-page SQL query caps, and skips a module page the project does not route (SA401 slice a). 1 new path in all three variants: tests/test_performance_budgets.py. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa402": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains the public-caching acceptance checks: tests/test_public_caching.py requests the cache-safe public pages with QS_PUBLIC_CACHING on and off, checks the anonymous public header and the absence of Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header; testproject/settings/base.py gains the off-by-default QS_PUBLIC_CACHING setting. 1 new path and 1 re-hashed path in all three variants. All unrelated paths, hashes, and modes remain authoritative."
+      "sa402": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains the public-caching acceptance checks: tests/test_public_caching.py requests the cache-safe public pages with QS_PUBLIC_CACHING on and off, checks the anonymous public header and the absence of Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header; testproject/settings/base.py gains the off-by-default QS_PUBLIC_CACHING setting. 1 new path and 1 re-hashed path in all three variants. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa401b": "Regenerated 2026-11-14 \u2014 the generated workflow gains a warning-only Lighthouse lane over the theme's step-5 public pages, three runs per URL, with the CLI pinned in the step and the reports uploaded as an artifact; the generated frontend emits frontend/e2e/lighthouse-pages.mjs and frontend/e2e/lighthouserc.cjs (SA401 slice b). 2 fixture hashes updated per variant: .github/workflows/ci.yml and frontend/e2e/lighthouserc.cjs; 3 new paths in all three variants: frontend/e2e/lighthouse-pages.mjs, frontend/e2e/lighthouserc.cjs and frontend/e2e/lighthouse-ttfb.cjs. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -162,7 +163,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "f3f79ba5cde7dd70a38191f4c858bba17395c1a359fc8aad426447e410cabda7"
+      "sha256": "a29e68c8cd6d327baf134b01f20fbddbb86290f85df20bf6828e943cc583c25f"
     },
     ".gitignore": {
       "mode": "644",
@@ -231,6 +232,18 @@
     "frontend/e2e/island.spec.ts": {
       "mode": "644",
       "sha256": "3320e54c7e2bdc6d390f80f5da5c7825bef493ccef42a6bc324d4786caeb5c38"
+    },
+    "frontend/e2e/lighthouse-pages.mjs": {
+      "mode": "644",
+      "sha256": "4056a002bfb25a64250b8ae1430aab7b8c731c038302ff491f5fc5a6a55b6bbc"
+    },
+    "frontend/e2e/lighthouserc.cjs": {
+      "mode": "644",
+      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
+    },
+    "frontend/e2e/lighthouse-ttfb.cjs": {
+      "mode": "644",
+      "sha256": "50ef5068f532a913dce1481fadf71d07de005376f290954a3870171d3620082d"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
@@ -504,7 +517,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "040f932c9e0e80599de763e5401cbaba81f484afac29fd4c64f2ad79a92dded5"
+      "sha256": "2652c6472f0116fc7c63f89a1be3dce0bca5a8cce1b471a7522dcdee7e774ff0"
     },
     ".gitignore": {
       "mode": "644",
@@ -573,6 +586,18 @@
     "frontend/e2e/island.spec.ts": {
       "mode": "644",
       "sha256": "3320e54c7e2bdc6d390f80f5da5c7825bef493ccef42a6bc324d4786caeb5c38"
+    },
+    "frontend/e2e/lighthouse-pages.mjs": {
+      "mode": "644",
+      "sha256": "4056a002bfb25a64250b8ae1430aab7b8c731c038302ff491f5fc5a6a55b6bbc"
+    },
+    "frontend/e2e/lighthouserc.cjs": {
+      "mode": "644",
+      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
+    },
+    "frontend/e2e/lighthouse-ttfb.cjs": {
+      "mode": "644",
+      "sha256": "50ef5068f532a913dce1481fadf71d07de005376f290954a3870171d3620082d"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
@@ -846,7 +871,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "040f932c9e0e80599de763e5401cbaba81f484afac29fd4c64f2ad79a92dded5"
+      "sha256": "2652c6472f0116fc7c63f89a1be3dce0bca5a8cce1b471a7522dcdee7e774ff0"
     },
     ".gitignore": {
       "mode": "644",
@@ -915,6 +940,18 @@
     "frontend/e2e/island.spec.ts": {
       "mode": "644",
       "sha256": "3320e54c7e2bdc6d390f80f5da5c7825bef493ccef42a6bc324d4786caeb5c38"
+    },
+    "frontend/e2e/lighthouse-pages.mjs": {
+      "mode": "644",
+      "sha256": "4056a002bfb25a64250b8ae1430aab7b8c731c038302ff491f5fc5a6a55b6bbc"
+    },
+    "frontend/e2e/lighthouserc.cjs": {
+      "mode": "644",
+      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
+    },
+    "frontend/e2e/lighthouse-ttfb.cjs": {
+      "mode": "644",
+      "sha256": "50ef5068f532a913dce1481fadf71d07de005376f290954a3870171d3620082d"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
