@@ -49,7 +49,7 @@ from tests._tenant_table_registry import TENANT_TABLE_REGISTRY
 # Which app labels fall under conformance-gate coverage?
 # ---------------------------------------------------------------------------
 
-QS_APP_PREFIX = "quickscale_"
+MODULE_APP_LABEL_PREFIX = "quickscale_"
 
 #: Every installed tenant-to-tenant foreign key from a QuickScale module child
 #: table, derived from model metadata — never hand-listed — so a new reference
@@ -60,7 +60,7 @@ _TENANT_REFERENCES: tuple[TenantReference, ...] = tuple(
     reference
     for reference in get_tenant_references()
     if reference.exempt_reason is None
-    and reference.model_label.split(".", 1)[0].startswith(QS_APP_PREFIX)
+    and reference.model_label.split(".", 1)[0].startswith(MODULE_APP_LABEL_PREFIX)
 )
 
 #: Every distinct child table carrying a derived tenant reference.
@@ -72,7 +72,7 @@ _TENANT_REFERENCE_CHILD_TABLES: tuple[str, ...] = tuple(
 def _is_qs_model(model: type[models.Model]) -> bool:
     """Return True for models belonging to a QuickScale module."""
     app_label: str = model._meta.app_label
-    return app_label.startswith(QS_APP_PREFIX)
+    return app_label.startswith(MODULE_APP_LABEL_PREFIX)
 
 
 def _is_concrete(model: type[models.Model]) -> bool:

@@ -66,6 +66,7 @@ references identify source findings, not evidence that their proposed checks hav
 | bap-web properties (2026-11-12) | design-system § 7 Open | Stays a project-owned app on the kit partials, not moved into `listings`. The property portal chain (SA153, SA154) stays out of scope. |
 | Naming scope this release | [naming plan](../planning/naming-conventions.md), user decision | Package and label slices N2–N13 wait for the migration release after M5 and block nothing; the two sites get a second, mechanical pass for them (N15). |
 | Migration freeze (MIG) | naming plan § migration freeze | Re-freeze at the migration release: one new `0001_initial` per module under its `qs_` label; downstream sites move by a tested operator script or backup and restore. No edits to frozen files. |
+| Module extension model (2026-11-14) | [extension standardization](../planning/module-extension-standardization.md), user decision | Four surfaces: settings, templates, base classes, one behavior mechanism. Behavior goes through a per-module `<Module>Extension` class selected by `QS_<MODULE>_EXTENSION`; events go through post-commit signals; provider swaps are a `get_backend()` method. Each `module.yml` declares `extension_surfaces`. Only notifications migrates now; other modules migrate when a real project needs the extension point. No hook registry. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
@@ -96,6 +97,10 @@ scope, sizing, write ownership and acceptance.
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA400 | Required |
 | SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Required |
 | SA397 | M5: release v0.90 | 1 | SA396 | Required |
+| SA403 | Extension: declare `extension_surfaces` | 2 | — | Optional |
+| SA404 | Extension: core `get_extension()` helper | 2 | — | Optional |
+| SA405 | Extension: notifications extension class | 2 | SA403, SA404 | Optional |
+| SA406 | Extension: four-surface contract doc | 2 | SA405 | Optional |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -105,9 +110,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          M4                                    M5
 Track 1: SA393 (c2) ─► SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Track 2: ✓ SA393 (c1)
+Track 2: ✓ SA393 (c1) ─► SA403 ─► SA404 ─► SA405 ─► SA406   (optional for v0.90)
 Track 3: SA401 (a) ─► SA402 ───────────┘
-Next ready work: SA401 (a) (Track 3); SA393 (c2) (Track 1).
+Next ready work: SA401 (a) (Track 3); SA393 (c2) (Track 1); SA403 (Track 2).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -121,7 +126,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA393 (c2) → SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA394 ← SA401 (a), SA402 (Track 3) | — | Owns theme `e2e/` (SA393 (c2), SA401 (b)) and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings changes landed |
-| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image (SA393 (c1) landed) |
+| 2 | SA403 → SA404 → SA405 → SA406 | — | — | Owns `quickscale_ui/tests/snapshots/` (SA393 (c1) landed); every `module.yml` and the new conventions check (SA403), `runtime/extensions.py` (SA404), notifications (SA405), `module-extension.md` (SA406). `module_conventions.md` and convention tests serialize at merge |
 | 3 | SA401 (a) → SA402 | — | SA394 | Owns the generated pytest/conftest (SA401 (a), SA402), the `quickscale_ui` caching helper and generated settings (SA402); SA401 (a) and SA402 merge one after the other |
 
 **Track states.**
@@ -129,7 +134,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA393 (c2) | yes | yes | after the pinned visual lane and review | after review, serialized queue | — |
-| 2 | — | no | — | — | — | no queued work |
+| 2 | SA403 | yes | yes | after the seeded mismatch controls fail | after review, serialized queue | — |
 | 3 | SA401 (a) | yes | yes | after the seeded extra script and query fail | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
@@ -140,16 +145,23 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA401 | design system P15 (round 13) | (a) 2-fast; (b) 2-full | 3: SA401 (a); 1: SA401 (b) | (a) none; (b) SA393 | M4 |
 | SA402 | design system § 4 "Caching" (round 13) | 2-full | 3 | after SA401 (a) on Track 3 (shared pytest setup) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
+| SA403 | extension standardization, rollout step 1 (option A) | 2-fast | 2 | — | optional |
+| SA404 | extension standardization, rollout step 2 (option B helper) | 2-fast | 2 | — | optional |
+| SA405 | extension standardization, rollout step 3 | 2-full | 2 | SA403, SA404 | optional |
+| SA406 | extension standardization, rollout step 6 | 1 | 2 | SA405 | optional |
 
 SA393 (c2) consumes the merged dark shell and the pinned visual lane.
 SA401 (b) follows it because both write theme `e2e/`. SA401 (a) and SA402 need neither and run on
 Track 3, one after the other, because both touch the generated pytest setup. SA394 joins all three.
-M5 is serial. These are the complete task dependencies.
+M5 is serial. SA403 and SA404 are independent; SA405 consumes both (it declares
+`extension_class` and calls `get_extension()`); SA406 documents the pattern SA405 validated. The
+extension chain is optional: it joins nothing in M5, and what has not merged when SA394 starts
+moves to the next release. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: theme base templates, theme `e2e/`, `ci.yml.j2`; M4/M5 closeouts.
-- Track 2 owns: nothing queued; owns `quickscale_ui/tests/snapshots/`, the snapshot-update command, pinned image (SA393 (c1) landed).
+- Track 2 owns: `quickscale_ui/tests/snapshots/`, the snapshot-update command, pinned image (SA393 (c1) landed); every module's `module.yml` and the extension-surfaces check (SA403); `quickscale_core/runtime/extensions.py` (SA404); the notifications module (SA405); `module-extension.md` (SA406).
 - Track 3 owns: generated pytest/conftest, generated settings, the `quickscale_ui` caching helper (SA401 (a), SA402).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
@@ -311,6 +323,67 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 
 - [x] **SA373 — Rename module settings to `QS_<MODULE>_*`.**
 
+#### Module extension standardization
+
+Plan: [module-extension-standardization.md](../planning/module-extension-standardization.md)
+§ "Definitions of the new pieces". Optional for v0.90; nothing here blocks M5.
+
+- [ ] **SA403 — Declare extension surfaces in every manifest. Tier 2-fast; Track 2.**
+  **Scope:** rollout step 1 (option A). Add `extension_surfaces` to all 12 `module.yml` files from
+  the closed vocabulary (`settings`, `templates`, `base_classes`, `extension_class`, `signals`;
+  `settings` required), matching what each README's `## Extending` already says. Add a new Module
+  Conventions rule and check: each value is named under the README's `### Structured extension
+  points` (rule 38's headings stay fixed); `extension_class` ⇔ `extension.py` with
+  `<Module>Extension`; `signals` ⇔ `signals.py` with a `Signal`; `templates` ⇔
+  `templates/<app label>/`. No runtime behavior changes.
+  **Files:** `quickscale_modules/*/module.yml`, `scripts/module_conventions/` (new check),
+  `scripts/tests_module_conventions/test_extension_surfaces.py`, `docs/technical/module_conventions.md`,
+  module READMEs only where a surface is not yet named.
+  **Acceptance:** all 12 modules pass. Negative controls: an unknown value, a missing `settings`,
+  `signals` without `signals.py`, and `signals.py` without the declaration each fail; positive
+  control: orgs' `signals` declaration passes.
+  **Dependencies:** independent of every other delivery.
+  **Sizing:** manifest data plus one check; the 12 manifest edits are mechanical, so the slice-size
+  limit applies to the check code. why → extension standardization, option A
+- [ ] **SA404 — Add the core `get_extension()` helper. Tier 2-fast; Track 2.**
+  **Scope:** rollout step 2. `get_extension(module)` reads `settings.QS_<MODULE>_EXTENSION`,
+  imports it, requires a subclass of the module's default class, caches one instance per module,
+  and clears the cache on `setting_changed`. A system check fails startup on a bad path or a
+  non-subclass. No module uses it yet.
+  **Files:** `quickscale_core/src/quickscale_core/runtime/extensions.py`, its checks registration,
+  `quickscale_core/tests/test_runtime_extensions.py`.
+  **Acceptance:** the default class resolves; an override subclass resolves; `override_settings`
+  swaps the instance. Negative controls: a bad dotted path and a non-subclass each fail the system
+  check.
+  **Dependencies:** independent of every other delivery.
+  **Sizing:** one new core module with no callers. why → extension standardization, option B
+- [ ] **SA405 — Ship the notifications extension class. Tier 2-full; Track 2.**
+  **Scope:** rollout step 3, the pilot. `NotificationsExtension` in `extension.py` with
+  `get_backend()` (the provider swap, option E) and only the methods an existing caller needs;
+  `QS_NOTIFICATIONS_EXTENSION` declared in `module.yml` with the module's class as default;
+  notifications' delivery code calls `get_extension("notifications")`; the manifest adds
+  `extension_class`; the README documents subclassing. Assess the vintage gate for the new
+  setting; existing projects keep today's behavior with no edit.
+  **Files:** `quickscale_modules/notifications/src/quickscale_modules_notifications/extension.py`,
+  its delivery/services module, `module.yml`, `README.md`, notifications tests.
+  **Acceptance:** with the default class, current notification tests pass unchanged; a test
+  subclass overriding `get_backend()` receives the send; the SA403 check passes with
+  `extension_class` declared and fails if `extension.py` is removed.
+  **Dependencies:** consumes SA403's merged check and SA404's merged helper.
+  **Sizing:** one module, a new setting and an unchanged default path; discovery of the backend
+  call sites makes it 2-full. why → extension standardization, rollout step 3
+- [ ] **SA406 — Rewrite the extension contract to the four-surface model. Tier 1; Track 2.**
+  **Scope:** rollout step 6. `module-extension.md` lists settings, templates, base classes and the
+  extension class (with signals as the event companion); service APIs become "public API", managed
+  files leave the list; the signal naming and post-commit rule is written down; notifications is the
+  worked example. Mark the planning doc's rollout steps 1–3 and 6 done.
+  **Files:** `docs/technical/module-extension.md`,
+  `docs/planning/module-extension-standardization.md`.
+  **Acceptance:** README conformance and doc link checks pass; every surface in the doc maps to an
+  `extension_surfaces` value.
+  **Dependencies:** consumes SA405's merged pilot.
+  **Sizing:** docs only. why → extension standardization, rollout step 6
+
 ### Track 3 — Lifecycle, DR and CLI contracts
 
 - [x] **SA387 — Bring the convention guards under CC 21.**
@@ -338,6 +411,7 @@ in generated projects.
 | SA153 (j) | Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | Deploy and re-prove the journey on the live site with operator approval and a tested deploy-revert path (Tier 2-full). | SA153 (j) |
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
+| Template eject | `quickscale eject <module> <template>` copies a module template into the project and records its version and hash; `quickscale status` reports upstream drift (extension standardization, option G; Tier 2-full). | a project customizes module templates |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), story ID. DRF stays and theme switching is refused permanently (2026-11-11); scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked);
@@ -368,6 +442,7 @@ every data-migration slice names a backup-based rollback and downstream parity c
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
+| Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
 | SA339 production activation (arch `media-ownership-unmodeled`) | 1–3 | First real upload/erasure requiring restore-surviving purge authority. First establish legacy history and retention authority, media identity, fail-closed coverage of every restore entry and a tested recovery path; then decompose into Tier 1/2 tasks or keep out of scope. Until then, refuse recovery that cannot prove recorded purges survive. |
 
 **Audit-side watches** (not scheduled until their triggers fire): the

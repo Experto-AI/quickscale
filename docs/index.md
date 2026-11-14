@@ -50,6 +50,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/ui-kit-spike.md](planning/ui-kit-spike.md): UI kit spike result, exit-bar evidence and per-widget effort estimate
 - [planning/headless-theme.md](planning/headless-theme.md): proposal for an API-only `headless` theme
 - [planning/naming-conventions.md](planning/naming-conventions.md): naming decisions (`qs` prefix across the product) and the rename list for the migration release
+- [planning/module-extension-standardization.md](planning/module-extension-standardization.md): one extension model for modules: settings, templates, base classes and a per-module extension class
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 
 ## Audits (open findings only; not authoritative)

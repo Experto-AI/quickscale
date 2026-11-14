@@ -10,8 +10,12 @@ to standardize them on as few mechanisms as possible.
 
 What is already standardized:
 
-- **Build-time wiring**: every module ships `adapter.py` with the same shape
-  (`_<module>_post_hook`, `_<module>_manifest_adapter`, `get_manifest_adapter()`).
+- **Build-time wiring**: every module ships `adapter.py` with `_<module>_manifest_adapter` and
+  `get_manifest_adapter()`. `_<module>_post_hook` is optional by contract
+  ([implementation_contract.md](../technical/implementation_contract.md)); backups has none
+  because its manifest covers its whole wiring.
+- **Module layout**: all 12 modules ship `module.yml`, `pyproject.toml`, `README.md`, `src/`,
+  `tests/`.
 - **Contract doc**: [module-extension.md](../technical/module-extension.md) defines seven approved
   surfaces (settings, template overrides, signals/events, helper/service APIs, admin base classes,
   abstract base models, managed integration files); each module picks a subset.
@@ -19,7 +23,11 @@ What is already standardized:
   questions, checked by the Module Conventions rule 38 conformance test.
 - **Module-to-module hooks**: go through `collect_capabilities` on `AppConfig`
   (`account_deletion_handlers`, `removal_obligations`, ...).
-- **Settings**: flat `QS_<MODULE>_*` naming.
+- **Settings**: flat `QS_<MODULE>_*` naming, in every module. The unprefixed
+  `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND` that orgs' RLS boot guard reads are core's
+  runtime-role environment variables, a listed exception in Module Conventions rules 33 and 35,
+  not orgs settings. Orgs' app-label prefix constant, formerly `QS_APP_PREFIX`, is now
+  `MODULE_APP_LABEL_PREFIX` so it no longer looks like a setting.
 
 What is not standardized — the runtime "how do I change behavior" answer differs per module:
 
@@ -228,6 +236,75 @@ Per-module landing:
 Why B over C: typed, discoverable, and simple matters more for a single maintainer than stacking.
 B does not block a later move to C — an extension method can fan out to signals internally if
 stacking is ever needed.
+
+## Definitions of the new pieces
+
+None of these exist yet. This section fixes their shape so the rollout steps have a target.
+
+### `extension_surfaces` in `module.yml`
+
+```yaml
+extension_surfaces:
+  - settings          # always present
+  - templates         # module ships templates/quickscale_<module>/...
+  - base_classes      # abstract models or admin base classes
+  - extension_class   # module ships extension.py
+  - signals           # module ships signals.py
+```
+
+- Closed vocabulary: exactly these five values. `settings` is required.
+- An explicit empty-behavior module (backups, forms, analytics) lists no `extension_class`
+  and no `signals`; omission is the declaration.
+- Conformance check (new Module Conventions rule):
+  - each listed value is named in the README's `### Structured extension points` (rule 38
+    keeps the five `## Extending` headings fixed, so no new subsections);
+  - `extension_class` ⇔ `src/<pkg>/extension.py` exists and defines `<Module>Extension`;
+  - `signals` ⇔ `src/<pkg>/signals.py` exists and defines at least one `Signal`;
+  - `templates` ⇔ `src/<pkg>/templates/<app label>/` exists (today
+    `templates/quickscale_<module>/`; social and storage ship none).
+
+### Extension class
+
+- File: `src/<pkg>/extension.py`. Class: `<Module>Extension` (for example
+  `NotificationsExtension`). Never named "adapter".
+- Setting: `QS_<MODULE>_EXTENSION`, a dotted path, defaulting to the module's own class. It is
+  declared in `module.yml` like any other option.
+- Methods are the contract: each one is public, typed, documented, and covered by a test that
+  subclasses it. Adding a method is a minor version change; removing or changing a signature is
+  a breaking change.
+- A provider swap (option E) is a `get_backend()` method on the class, not a separate setting.
+- A module calls its extension only through `get_extension("<module>")`, never by importing a
+  project class.
+
+### Core `get_extension()` helper
+
+```python
+# quickscale_core/runtime/extensions.py
+def get_extension(module: str) -> Any:
+    """Return the cached instance of the module's configured extension class."""
+```
+
+- Reads `settings.QS_<MODULE>_EXTENSION`, imports it with `import_string`, and checks that it
+  subclasses the module's default class.
+- One instance is cached per module; the cache is cleared on `setting_changed` so tests can
+  override the setting.
+- A system check fails startup on a bad path or a class that is not a subclass.
+
+### Signals
+
+- File: `src/<pkg>/signals.py`. Name: past-tense event, `<noun>_<verb_past>`
+  (`organization_created`, `payment_succeeded`).
+- Fired after the transaction commits (`transaction.on_commit`), with keyword-only arguments
+  documented in the README.
+- Receivers react only; a decision that changes an outcome belongs on the extension class.
+
+### Eject command
+
+- `quickscale eject <module> <template path>` copies the module's template into the project's
+  `templates/<app label>/...` and records the module version and file hash in
+  `.quickscale/state.yml`, next to the managed-file drift records.
+- `quickscale status` (or the upgrade flow) reports each ejected file whose upstream hash
+  changed since it was ejected.
 
 ## Rollout
 

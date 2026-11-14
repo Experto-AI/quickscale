@@ -30,7 +30,7 @@ from quickscale_modules_orgs.removal import (
 )
 from quickscale_modules_orgs.tenancy import has_organization_id_field
 
-QS_APP_PREFIX = "quickscale_"
+MODULE_APP_LABEL_PREFIX = "quickscale_"
 
 
 class _FixedUploadField:
@@ -108,7 +108,7 @@ def _module_media_fields() -> list[tuple[str, Any]]:
     """Return every media field on a concrete QuickScale module model."""
     fields: list[tuple[str, Any]] = []
     for model in apps.get_models(include_auto_created=True):
-        if not model._meta.app_label.startswith(QS_APP_PREFIX):
+        if not model._meta.app_label.startswith(MODULE_APP_LABEL_PREFIX):
             continue
         if model._meta.abstract or model._meta.proxy:
             continue
@@ -209,7 +209,7 @@ def _tenant_media_fields() -> list[tuple[str, str]]:
     """
     fields: list[tuple[str, str]] = []
     for model in apps.get_models(include_auto_created=True):
-        if not model._meta.app_label.startswith(QS_APP_PREFIX):
+        if not model._meta.app_label.startswith(MODULE_APP_LABEL_PREFIX):
             continue
         if model._meta.abstract or model._meta.proxy:
             continue

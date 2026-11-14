@@ -56,7 +56,7 @@ Python functions and classes have no `qs` prefix. The package path already names
 | `QS_REDIRECT` | `quickscale_devtools/.../website_migration/start_sh.py` | Placeholder text, not an env var |
 | `__QS_ENV__` | core deferred-reference marker | Internal marker, not an env var |
 
-`QS_APP_PREFIX` in orgs' `tenancy.py` did not match a whole-word search, so it is part of a longer identifier and not an env read. Confirm this when writing the detector.
+Orgs' `tenancy.py` app-label prefix constant was renamed from `QS_APP_PREFIX` to `MODULE_APP_LABEL_PREFIX` so it no longer looks like a setting or env var.
 
 After SA372(a) the core, CLI and deploy reads in the next section use `QS_*`; `QS_SKIP_POETRY_LOCK` remains the generator's own product read.
 
