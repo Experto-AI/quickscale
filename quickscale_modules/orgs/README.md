@@ -301,6 +301,9 @@ obligations on its `AppConfig`, and a module that owns organization-scoped cache
 its keys through `organization_cache_keys`, so purge and account deletion discharge them
 without orgs naming the app. See
 [module-extension.md](../../docs/technical/module-extension.md#project-owned-tenant-models).
+The manifest's `settings` options configure the module, project overrides under
+`templates/quickscale_orgs/` are the presentation surface, and `signals.organization_created` is
+the documented signal.
 
 ### Upgrade expectations
 

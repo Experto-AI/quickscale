@@ -221,7 +221,9 @@ Ship the FORCE RLS migration through orgs' `apply_force_rls`, classify every non
 `*_id` field in `provider_id_classification`, and point project views, URLs, filters, and admin
 registration at the concrete model. The
 [module extension guide](../../docs/technical/module-extension.md) documents project-owned
-tenant models, their provider-ID classification, and the RLS boundary they inherit.
+tenant models, their provider-ID classification, and the RLS boundary they inherit. The
+manifest's `settings` options configure the module, and project overrides under
+`templates/quickscale_listings/` are the presentation surface.
 
 ### Upgrade expectations
 

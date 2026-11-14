@@ -399,6 +399,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
     `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
     auth, billing, blog, CRM, forms and listings declare the kit because their templates load `qs_ui`.
+  - **Module manifests declare their extension surfaces.** Every shipped `module.yml` lists the
+    extension mechanisms its module documents — settings, templates, base classes, and, when
+    shipped, an extension class or signals — and `make check-module-conventions` refuses an
+    unknown value or a declaration that disagrees with the README or the module's files.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

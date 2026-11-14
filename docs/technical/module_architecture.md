@@ -201,6 +201,11 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
 - ✅ Every shipped `module.yml` declares `ui_contract: v1`, the kit compatibility contract this
   release supports; generation refuses a manifest that omits it or names another contract, while an
   embedded historical copy stays readable so an older project can be inspected and upgraded (SA389)
+- ✅ Every shipped `module.yml` declares `extension_surfaces` from the closed vocabulary (`settings`
+  required, plus `templates`, `base_classes`, `extension_class`, and `signals`); it is declaration
+  metadata with no runtime wiring, and the Module Conventions conformance check (rule 52) keeps it
+  in agreement with the README's Structured extension points and the module's `extension.py`,
+  `signals.py`, and template folder
 - ✅ `module.yml` `dependencies` names MUST match the non-baseline runtime package names declared in the module `pyproject.toml`, listing the bare name only; `module.yml` defines the required package set and `pyproject.toml` carries the Poetry specs. Every module declares `quickscale-core`
 - ✅ Mutable options MUST specify `django_setting` key
 - ✅ Immutable options MUST NOT have `django_setting`
@@ -369,13 +374,17 @@ The **adapter** is the machine-readable form of Django's "add this app to
   guard **G4** and the [§Fail-Hard Principle](decisions.md#fail-hard-principle). Bundled manifests
   are inventory metadata, never a second wiring authority
 - ❌ **No parsed-but-unread declarative surface.** A key accepted by the manifest
-  loader MUST be projected into wiring by a live code path, or MUST be removed from
-  the schema. A `QUICKSCALE_`-named derived setting MUST be read by module source or
-  rendered/read by core, CLI, or script source; an option with no consumer is removed
-  or refused by name with a "not supported" message. A key that looks authoritative
-  and is inert is a false-green. The loader's top-level key set is closed: a key outside the
-  parsed set is refused at load, so a stray or misspelled top-level section fails hard instead
-  of loading silently
+  loader MUST have a live consumer — a wiring projection, a runtime/CLI read path, or a
+  repository conformance gate that fails when it is absent or disagrees with the shipped
+  files — or MUST be removed from the schema. A `QUICKSCALE_`-named derived setting MUST be
+  read by module source or rendered/read by core, CLI, or script source; an option with no
+  consumer is removed or refused by name with a "not supported" message. A key that looks
+  authoritative and is inert is a false-green. The one declaration-only key is
+  `extension_surfaces` (Module Conventions rule 52): it is deliberately not projected into
+  wiring, and `make check-module-conventions` is its live consumer, refusing an unknown
+  value or a declaration that disagrees with the README and the module's files. The loader's
+  top-level key set is closed: a key outside the parsed set is refused at load, so a stray or
+  misspelled top-level section fails hard instead of loading silently
 
 **Tie-breaker:** When two places state which apps a module contributes, the module's
 own `module.yml` wins and the other copy is deleted, not reconciled.

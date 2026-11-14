@@ -249,7 +249,8 @@ The services `build_public_media_url()`, `build_upload_path()`, `build_user_uplo
 `delete_organization_media()`, `validate_file_upload()`, `make_cache_friendly_name()`,
 `select_storage_backend()`, and the `StorageError` base are the documented surface. A project
 stores relative media keys and lets the service-backed URL resolution turn them into final public
-URLs; `public_base_url` is the one supported public media host setting.
+URLs; `public_base_url` is the one supported public media host setting. The manifest's `settings`
+options are the configuration surface.
 
 ### Upgrade expectations
 

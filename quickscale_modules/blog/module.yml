@@ -5,6 +5,10 @@ name: blog
 version: "0.90.0"
 ui_contract: v1
 description: "Markdown-powered blog module"
+extension_surfaces:
+  - settings
+  - templates
+  - base_classes
 
 config:
   mutable:
