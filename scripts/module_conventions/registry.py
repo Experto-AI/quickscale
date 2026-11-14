@@ -23,6 +23,7 @@ from scripts.module_conventions.rules_dependencies import (
     rule_39_module_dependencies,
 )
 from scripts.module_conventions.rules_docs import rule_38_readme_content
+from scripts.module_conventions.rules_extensions import rule_52_extension_surfaces
 from scripts.module_conventions.rules_identity import (
     rule_2_identity_names,
     rule_24_small_conventions,
@@ -140,6 +141,7 @@ RULES: tuple[Rule, ...] = (
     Rule(48, "replacement values and entry-point name", rule_48_replacement_values),
     Rule(50, "notification person links", rule_50_notification_links),
     Rule(51, "module UI contract and kit-class drift", rule_51_module_ui),
+    Rule(52, "extension surfaces", rule_52_extension_surfaces),
 )
 
 

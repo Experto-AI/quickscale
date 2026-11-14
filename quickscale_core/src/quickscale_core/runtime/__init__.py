@@ -17,6 +17,10 @@ adapters.  It re-exports all symbols from its sub-modules:
   collection, startup checks, the one DRF error shape, and the scheduled-off
   refusal helper).  Loaded only when one
   of its symbols is requested, so a process without Django never imports it.
+* ``runtime.extensions`` — the per-module extension-class resolver (setting
+  lookup, subclass validation, one cached instance per module, its system
+  check, and the eager check-registration helper).  Loaded only when one of
+  its symbols is requested, so a process without Django never imports it.
 * ``runtime.drf`` — the shared Django REST Framework helper classes (the one
   session authentication class, rule 9; the one list paginator, rule 9; and
   the one scoped throttle class, rule 32).  Loaded only when one of its
@@ -87,6 +91,13 @@ _LAZY_CONVENTIONS_SYMBOLS: frozenset[str] = frozenset(
     }
 )
 
+#: Symbols served lazily by ``runtime.extensions``.  A process that never
+#: resolves a module extension never imports the setting, signal, and check
+#: surfaces.
+_LAZY_EXTENSIONS_SYMBOLS: frozenset[str] = frozenset(
+    {"get_extension", "register_extension_check"}
+)
+
 #: Symbols served lazily by ``runtime.admin``.  Admin mixins drag in the
 #: Django admin stack, so processes that never touch it never import it.
 _LAZY_ADMIN_SYMBOLS: frozenset[str] = frozenset({"ReadOnlyAdminMixin"})
@@ -152,14 +163,13 @@ _LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
 )
 
 # ---------------------------------------------------------------------------
-# Public API — the curated hardcoded literal union of the dr, manifest,
-# conventions, admin, and redaction surfaces.  Kept as a literal so the SA9.2
-# static-analysis checker (check_module_core_compatibility.py) can resolve
-# every symbol without importing the sub-modules.
+# Public API — the curated hardcoded literal union of the runtime sub-module
+# surfaces.  Kept as a literal so the SA9.2 static-analysis checker
+# (check_module_core_compatibility.py) can resolve every symbol without
+# importing the sub-modules.
 #
-# When adding a new public symbol to dr.py, manifest.py, conventions.py,
-# admin.py, or redaction.py, add it here too.  The compatibility checker will
-# catch any mismatch.
+# When adding a new public symbol to any runtime sub-module, add it here too.
+# The compatibility checker will catch any mismatch.
 # ---------------------------------------------------------------------------
 __all__ = [
     # DR adapter surface (from dr)
@@ -273,6 +283,9 @@ __all__ = [
     "register_module_checks",
     "register_module_settings_check",
     "require_scheduled_module_enabled",
+    # Per-module extension classes (from extensions)
+    "get_extension",
+    "register_extension_check",
     # Shared admin behavior (from admin)
     "ReadOnlyAdminMixin",
     # Shared DRF helpers (from drf)
@@ -323,6 +336,11 @@ def _load_conventions() -> typing.Any:
     return importlib.import_module("quickscale_core.runtime.conventions")
 
 
+def _load_extensions() -> typing.Any:
+    """Load and return the extension resolver on first extension access."""
+    return importlib.import_module("quickscale_core.runtime.extensions")
+
+
 def _load_admin() -> typing.Any:
     """Load and return the shared admin helpers on first admin access."""
     return importlib.import_module("quickscale_core.runtime.admin")
@@ -368,6 +386,10 @@ def __getattr__(name: str) -> typing.Any:
         return _load_conventions()
     if name in _LAZY_CONVENTIONS_SYMBOLS:
         return getattr(_load_conventions(), name)
+    if name == "extensions":
+        return _load_extensions()
+    if name in _LAZY_EXTENSIONS_SYMBOLS:
+        return getattr(_load_extensions(), name)
     if name in _LAZY_ADMIN_SYMBOLS:
         return getattr(_load_admin(), name)
     if name in _LAZY_DRF_SYMBOLS:

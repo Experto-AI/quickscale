@@ -27,14 +27,17 @@ quality_gate_authority:
       - make lint
       - make typecheck
       - poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov
-    task:                     # a completed plan, a convergence pass, a cross-package delta
+    task:                     # a completed plan or roadmap task, a convergence pass, a cross-package delta
       - make test-unit -- --core        # or -- --cli, per the owning section
       - make test-integration MODULE=<name>
       - make check QUIET=1              # when repository gates sit in the delta's surface
-    release:                  # closeout, version bump, generator-template change, pre-merge
-      # Owned by the orchestrator's post-review Final gate; never a phase's tier.
+      # generator-template change: also the generated-project lane (validation_policy.md)
+    release:                  # milestone/release closeout, version bump, shared build/CI/test infra
+      # Not every task's Final gate: a roadmap task with other open items in its
+      # milestone closes at `task` and defers `release` to the milestone gate.
       - make ci
       - make ci-e2e                     # instead of make ci when an E2E trigger applies
+      - make release-gate               # after make ci / make ci-e2e
 
 review_rule_authority:
   owner: Adaptive independent review

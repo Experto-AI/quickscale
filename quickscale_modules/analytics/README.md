@@ -123,7 +123,8 @@ module's template tags.
 `analytics_enabled_for_request()`, `get_distinct_id()`, and
 `get_template_analytics_context()` are the documented service surface; feature modules name
 their own events under the `quickscale_<module>_<event>` stem. The settings snapshot and client
-internals stay private.
+internals stay private. Project template overrides under `templates/quickscale_analytics/` are the
+presentation surface.
 
 ### Upgrade expectations
 

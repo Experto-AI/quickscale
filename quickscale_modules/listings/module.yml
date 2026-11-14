@@ -5,6 +5,10 @@ name: listings
 version: "0.90.0"
 ui_contract: v1
 description: "Generic listings module for marketplace-style products"
+extension_surfaces:
+  - settings
+  - templates
+  - base_classes
 
 config:
   mutable:

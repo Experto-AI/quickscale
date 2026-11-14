@@ -326,7 +326,9 @@ retried call return the original transaction. The module also publishes `credit_
 `require_org_feature(feature_key)` is the published plan-feature gate, and the module declares
 the `account_deletion_handlers` and `organization_pricing_url_hooks` capabilities that auth and
 orgs collect. Stripe catalog authoring, coupons, tax/VAT, metered billing, seat billing, and
-custom invoice-history UI are explicit non-goals of the current contract.
+custom invoice-history UI are explicit non-goals of the current contract. The manifest's
+`settings` options configure the module, and project overrides under
+`templates/quickscale_billing/` are the presentation surface.
 
 ### Upgrade expectations
 

@@ -176,10 +176,11 @@ registered from project URLs or admin code.
 
 ### Structured extension points
 
-The module's admin, API viewsets, serializers, and filters are the documented customization
-points, and the tenant behavior comes from orgs' `TenantModel` and `TenantModelAdmin`. The
+The module's admin, API viewsets, serializers, and filters are the documented base classes to
+subclass, and the tenant behavior comes from orgs' `TenantModel` and `TenantModelAdmin`. The
 `crm/api/stats/` totals contract and the snake_case route names are stable API surface; the
-terminal stage semantics stay internal.
+terminal stage semantics stay internal. The manifest's `settings` options configure the module,
+and project overrides under `templates/quickscale_crm/` are the presentation surface.
 
 ### Upgrade expectations
 

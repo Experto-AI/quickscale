@@ -1460,6 +1460,14 @@ steps:
       - "Compare and manually adopt the current templates/base.html: the header renders `{% qs_theme_toggle %}` inside `{% qs_header_actions %}` after the project-owned navigation, and the non-SEO head branch emits the kit's fixed pre-paint bootstrap instead of the retired SPA `theme-storage` fallback. Keep the bootstrap text byte-identical to `quickscale_ui.theme.THEME_BOOTSTRAP_SCRIPT`: the CSP allows it by hash, and a page with an SEO head receives the same text from `{% qs_head %}`. Keep the existing blocks and the project-owned navigation."
       - "Compare and manually adopt the current <package>/settings/base.py `script-src`: list only `'self'` and the kit bootstrap hash `sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=` (the value `quickscale_ui.theme.theme_bootstrap_csp_sources()` returns for this release), and remove the retired shell fallback hash `sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4=`. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces. Rebuild the frontend (`pnpm build`) and run the generated browser suite after adopting."
 
+  - id: sa404-extension-helper
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.89.0"
+    title: "Adopt the core extension-class helper"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.get_extension` resolves a module's behavior extension from `QS_<MODULE>_EXTENSION`, defaulting to the class its `module.yml` declares, requiring a subclass of that class, caching one instance per module, and refreshing it when the setting changes; `quickscale_core.runtime.register_extension_check` runs the same validation eagerly from a module's `ready()` and registers it as a system check, so an unimportable path or a non-subclass refuses startup. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
   - id: sa393c2-kit-button-default-type
     class: manual
     content_check:
