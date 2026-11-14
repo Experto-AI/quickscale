@@ -4,8 +4,8 @@ Status: direction adopted 2026-11-07. The binding rules live in `decisions.md` (
 Rendering Decisions, SA241, rewritten), [design_system.md](../technical/design_system.md), and
 [module_architecture.md](../technical/module_architecture.md#module-implementation-checklist);
 this doc is the rationale, the implementation plan, and the open work. Scheduled in the
-[roadmap](../technical/roadmap.md) (SA363–SA397; status in section 7, "Open"); steps 1–3, 9 and
-M2 have shipped, and M4 is in progress (the roadmap owns the next item). Written 2026-11-06 on `v90` at `d3a17a6b`,
+[roadmap](../technical/roadmap.md) (SA363–SA397; status in section 7, "Open"); steps 1–3, 9, M2
+and M4 shipped, and M5 is next (the roadmap owns the next item). Written 2026-11-06 on `v90` at `d3a17a6b`,
 restructured 2026-11-07 around a **templates-first base** after a read of the bap-web and
 experto-ai-web sources; the earlier prerender-centric plan is in reserve (section 9).
 
