@@ -104,9 +104,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          M4                                    M5
 Track 1: SA392 (b) ─► SA393 (c2) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Track 2: SA393 (c1) ─────────────►┘
+Track 2: ✓ SA393 (c1)
 Track 3: —
-Next ready work: SA392 (b) (Track 1); SA393 (c1) (Track 2).
+Next ready work: SA392 (b) (Track 1).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,8 +119,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA392 (b) → SA393 (c2) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA393 (c2) ← SA393 (c1) | — | Owns `base.html.j2`, generated settings, theme `e2e/` |
-| 2 | SA393 (c1) | — | SA393 (c2) | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image |
+| 1 | SA392 (b) → SA393 (c2) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns `base.html.j2`, generated settings, theme `e2e/` |
+| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image |
 | 3 | — | — | — | Idle |
 
 **Track states.**
@@ -128,23 +128,23 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA392 (b) | yes | yes | after focused theme/generator and browser checks | after review, serialized queue | — |
-| 2 | SA393 (c1) | yes | yes | after the kit visual lane passes in the pinned image | after review, serialized queue | — |
+| 2 | — | no | — | — | — | no queued work |
 | 3 | — | no | — | — | — | no queued work |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA392–SA393 | design system steps 13–14 | 2-full | 1: SA392 (b), SA393 (c2); 2: SA393 (c1) | SA393 (c2) ← SA392 (b), SA393 (c1) | M4 |
+| SA392–SA393 | design system steps 13–14 | 2-full | 1: SA392 (b), SA393 (c2) | SA393 (c2) ← SA392 (b) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-SA392 (b) and SA393 (c1) share no file and start now. SA393 (c2) consumes the merged dark shell
-and the pinned visual lane. M5 is serial. These are the complete task dependencies.
+SA393 (c2) consumes the merged dark shell and the pinned visual lane. M5 is serial. These are
+the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: theme base templates, generated settings, theme `e2e/`, `ci.yml.j2`; M4/M5 closeouts.
-- Track 2 owns: `quickscale_ui/tests/snapshots/`, the snapshot-update command, pinned image (SA393 (c1)).
+- Track 2 owns: nothing queued (SA393 (c1) landed).
 - Track 3 owns: nothing queued.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
@@ -231,13 +231,11 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Dependencies:** none open. **Sizing:** known targets; vintage-gate adoption keeps it 2-full.
   why → design system step 13
 - [ ] **SA393 — Add the drift guard. (c1), (c2) Tier 2-full; (c1) Track 2, (c2) Track 1.**
-  **Scope:** step 14; (a), (b) landed. (c1) the pinned-Chromium PNG lane for kit partials, light and
-  dark, with its snapshot-update command and pinned image. (c2) generated-page PNGs, light and dark,
+  **Scope:** step 14; (a), (b), (c1) landed. (c2) generated-page PNGs, light and dark,
   and partial-vs-island parity for components an island reuses, on the (c1) lane.
-  **Files:** (c1) `quickscale_ui/tests/snapshots/`, the update command, pinned Playwright image
-  reference; (c2) theme `e2e/`. **Acceptance:** each reference fails on a seeded drift and
-  regenerates only through the pinned image. **Dependencies:** (c1) none; (c2) SA392 (b), (c1).
-  **Sizing:** one owner each; references reviewed in the PR. why → design system step 14
+  **Files:** (c2) theme `e2e/`. **Acceptance:** each reference fails on a seeded drift and
+  regenerates only through the pinned image. **Dependencies:** (c2) SA392 (b). **Sizing:** one
+  owner; references reviewed in the PR. why → design system step 14
 
 #### Milestone M5 — real-world check (step 15)
 
