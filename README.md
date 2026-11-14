@@ -201,7 +201,9 @@ The server-rendered `FormPageView` (which calls the module service), the optiona
 schema/submit APIs (enabled with `api_enabled: true`), the submission-management API contract,
 and the `quickscale_forms.submission` notification template are the documented surfaces. The form
 model is data-driven, so adding or changing a form is configuration in the admin, not code.
-Forms emits `quickscale_forms_submitted` through analytics' generic `capture_event` service.
+Forms emits `quickscale_forms_submitted` through analytics' generic `capture_event` service. The
+manifest's `settings` options configure the module, and project overrides under
+`templates/quickscale_forms/` are the presentation surface.
 
 ### Upgrade expectations
 
