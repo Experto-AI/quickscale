@@ -363,20 +363,19 @@ canonicalizes a substituted string default exactly as an omitted value.
 <a id="backend-extensions-policy"></a>
 ### Module Extension Contract
 
-QuickScale uses a layered Django-native extension model. Each module declares which extension surfaces it supports from a standard approved set. Projects extend modules through a project-owned extension app when project-owned glue is required, never by editing module source directly. Service-style integration modules may intentionally expose Tier 1 support only through settings, helper and service APIs, and QuickScale-owned generated files when that narrower contract is documented explicitly.
+QuickScale uses a four-surface Django-native extension model. Each module declares the subset it supports from a closed vocabulary in its `module.yml`. Projects extend modules through those surfaces, never by editing module source directly. Service-style integration modules may expose Tier 1 support only through settings and their public service APIs when that narrower contract is documented explicitly.
 
-**Approved extension surfaces:**
-- Settings contract.
-- Template overrides.
-- Signals and events.
-- Helper and service APIs.
-- Admin base classes.
-- Abstract base models (domain modules only).
-- Managed integration files (QuickScale-owned, never user-edited).
+**Extension surfaces (`extension_surfaces`):**
+- Settings (`settings`) — flat `QS_<MODULE>_*` options.
+- Templates (`templates`) — project overrides under `templates/<app label>/...`.
+- Base classes (`base_classes`) — abstract models and admin/API base classes a project subclasses.
+- Extension class (`extension_class`) — one `<Module>Extension` class selected by `QS_<MODULE>_EXTENSION`.
+
+Signals (`signals`) are the event companion: a new signal fires in the past tense after commit through `transaction.on_commit`, and a project receiver reacts without changing the outcome. The shipped `organization_created` signal dispatches synchronously at its creation call site and can run inside the creating transaction; a receiver that acts on it defers its own effects with `transaction.on_commit`. A module's `services.py` is its public API, not an extension surface; managed integration files are QuickScale-owned wiring, never user-edited.
 
 **Two support tiers:**
-- **Tier 1 (Stable):** Project-owned app, settings, template overrides, documented service APIs, and documented signals. Survives module updates with minimal merge work.
-- **Tier 2 (Structured):** Module-specific subclassing such as abstract models and admin bases. Survives minor updates when the contract is documented and versioned.
+- **Tier 1 (Stable):** Project-owned app, settings, template overrides, the extension class and its documented methods, documented public service APIs, and documented signals. Survives module updates with minimal merge work.
+- **Tier 2 (Structured):** Module-specific subclassing such as abstract models and admin/API base classes. Survives minor updates when the contract is documented and versioned.
 
 See [module-extension.md](./module-extension.md) for the full extension contract and per-module surface declarations.
 

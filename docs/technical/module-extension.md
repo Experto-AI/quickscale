@@ -18,27 +18,42 @@ This contract covers how a **project** extends a module. How one module uses ano
 surfaces, signals, `AppConfig` capabilities, and dependency layers — is governed by
 [module_conventions.md](module_conventions.md#module-conventions).
 
-QuickScale standardizes on a **layered Django-native extension contract**:
+QuickScale standardizes on a **four-surface Django-native extension contract**, with signals
+as the event companion. Each module declares the subset it supports in its `module.yml`
+`extension_surfaces` list, and Module Conventions rule 52 keeps the declaration, the module's
+README and the files the module ships in agreement.
 
-1. **Project-owned extension app, when a project uses one,** as the canonical place for signal registration, admin customization, orchestration, project-only service wrappers, and glue code that must survive module updates.
-2. **Stable module-owned extension surfaces** chosen from the approved set below — each module declares which surfaces it supports; no module needs all of them.
+| Surface | `extension_surfaces` value | What it is |
+| --- | --- | --- |
+| Settings | `settings` | Flat `QS_<MODULE>_*` options for runtime behavior, providers and configuration |
+| Templates | `templates` | Project overrides of `templates/<app label>/...` for HTML, email and presentation |
+| Base classes | `base_classes` | Abstract models and admin/API base classes a project subclasses |
+| Extension class | `extension_class` | One `<Module>Extension` class selected by `QS_<MODULE>_EXTENSION` |
+| Signals | `signals` | Past-tense events a project receiver reacts to; the event companion |
 
-This is the most Django-native and update-compatible model. It matches the mainstream Django patterns: project-level overrides, explicit registration, package-level contracts, and selective subclassing rather than a mandatory inheritance hierarchy.
+The four surfaces are settings, templates, base classes and the extension class. Signals are the
+event companion to the extension class, not a fifth behavior mechanism: a receiver reacts but
+cannot change the outcome. `settings` is present in every module; a module declares the other
+surfaces only when it ships them.
+
+**Public API, not extension surface.** A module's `services.py` is its public API — what a project
+calls. Managed integration files are QuickScale-owned generated wiring: never user-edited, never
+an extension surface.
 
 ### What That Means In Practice
 
-#### 1. Project-Owned Extension App
+#### Project-Owned Extension App
 
-When a project adopts a project-owned extension app, it is the canonical place for:
+A project-owned extension app remains the place for project glue that must survive module
+updates:
 
-- signal registration
+- signal receivers
 - admin customization
 - orchestration across modules
 - project-only service wrappers
 - optional integrations
-- glue code that survives module updates untouched
 
-Project-owned glue for a module lives in this app. However, QuickScale does not require every module or milestone to generate or depend on it.
+QuickScale does not require every module or milestone to generate or depend on it.
 
 Analytics is the current example of the narrower service-style contract:
 - QuickScale owns flat `QS_ANALYTICS_*` settings and analytics service APIs
@@ -48,21 +63,101 @@ Analytics is the current example of the narrower service-style contract:
 
 See [examples/client_extensions/README.md](../../examples/client_extensions/README.md).
 
-#### 2. Standard Approved Extension Surfaces
+#### Settings
 
-Every module declares its supported extension mechanisms from this set:
+Every module declares `settings`. Options are flat `QS_<MODULE>_*` names declared in `module.yml`
+with their type, default and description; `quickscale apply` writes the mutable ones to the
+project's settings. A project changes behavior by changing option values in `quickscale.yml`,
+never by editing module code.
 
-| Extension surface | When to use it |
-| --- | --- |
-| Settings contract | Runtime behavior and provider/config toggles |
-| Template overrides | HTML, email, and presentation customization |
-| Signals/events | Cross-module reactions and lifecycle hooks |
-| Helper/service APIs | Reusable backend behavior without inheritance |
-| Admin base classes | Shared admin behaviors for project-owned models |
-| Abstract base models | Domain entities intended for project-level subclassing |
-| Managed integration files | QuickScale-owned generated wiring — never user-edited |
+#### Templates
 
-Every module does **not** need to implement every surface.
+A module that ships templates under `templates/<app label>/...` declares `templates`. A project
+overrides a module template by placing its own file at the same path under the project's
+`templates/` directory; Django's loader resolves the project copy first, and an update never
+rewrites it. A template override stops receiving the module's later fixes to that template; see
+[user_manual.md: What `quickscale update` changes, and what stays yours](./user_manual.md#what-quickscale-update-changes-and-what-stays-yours).
+
+#### Base Classes
+
+A module that owns a reusable data shape or admin/API base declares `base_classes`. The project
+subclasses the abstract model or base class in its own app. This is the only surface that changes
+database shape; a project-owned model that subclasses a module's tenant base participates in the
+same tenant isolation checks as a shipped model (see [Project-Owned Tenant Models](#project-owned-tenant-models)).
+Only modules explicitly designed for subclassing declare `base_classes`.
+
+#### Extension Class
+
+A module whose behavior decisions are project-specific ships `extension.py` with a
+`<Module>Extension` class and declares `extension_class`. Its `module.yml` declares the extension
+option:
+
+```yaml
+extension:
+  type: string
+  default: "<package>.extension.<Module>Extension"
+  django_setting: QS_<MODULE>_EXTENSION
+  description: "Behavior extension class; subclass it to change behavior."
+  validation:
+    not_empty: true
+```
+
+The module resolves the class through `quickscale_core.runtime.get_extension("<module>")` and
+never imports a project class. `get_extension()` reads `settings.QS_<MODULE>_EXTENSION`, imports
+the configured dotted path, requires it to subclass the manifest-declared default class, and
+caches one instance per module; the cache clears on Django's `setting_changed` signal. A module
+that ships an extension calls `register_extension_check(self)` from its `ready()`, so an
+unimportable path or a non-subclass fails a system check and refuses startup.
+
+The class's public methods are the behavior contract: the module calls every extension method
+through the class, and a project overrides only the methods it needs. Adding a method is a minor
+release; removing or changing a signature is a breaking change. A provider swap is a
+`get_backend()` method on the class, not a separate setting.
+
+**Worked example: notifications.** Notifications ships `NotificationsExtension` with
+`get_backend()` as the provider-swap point. A project subclasses it and names the subclass in
+`QS_NOTIFICATIONS_EXTENSION`:
+
+```python
+# myproject/notifications.py
+from quickscale_modules_notifications.extension import NotificationsExtension
+
+class ProjectNotificationsExtension(NotificationsExtension):
+    def get_backend(self):
+        return send_through_my_provider
+```
+
+```python
+# myproject/settings/local.py
+QS_NOTIFICATIONS_EXTENSION = "myproject.notifications.ProjectNotificationsExtension"
+```
+
+The default class keeps sending through Django's configured email backend. The module's delivery
+path always calls `get_extension("notifications")` and asks the returned instance for the backend;
+it never imports the project class.
+
+#### Signals (the Event Companion)
+
+A module that announces events ships `signals.py` and declares `signals`:
+
+- File: `src/<package>/signals.py`. A signal name is past tense, `<noun>_<verb_past>` — for
+  example `organization_created` (orgs) or `payment_succeeded`.
+- A new signal fires after the transaction commits, through `transaction.on_commit`, so a
+  receiver never observes uncommitted state. The shipped `organization_created` signal dispatches
+  synchronously at its creation call site and can run inside the creating transaction; a receiver
+  that acts on it defers its own effects with `transaction.on_commit`, as CRM's default-stage
+  receiver does.
+- Keyword-only arguments are documented in the module's README.
+- Receivers react only. A decision that changes an outcome belongs on the extension class, not in
+  a receiver.
+
+#### Public API and Managed Files
+
+- A module's `services.py` is its public API: functions a project calls, with typed keyword-only
+  parameters after at most one subject. A public service API is a compatibility promise, not an
+  extension surface.
+- Managed integration files are QuickScale-owned generated wiring. A project never edits them;
+  `quickscale apply` and `quickscale update` regenerate them.
 
 ### Project-Owned Tenant Models
 
@@ -347,11 +442,11 @@ those fallbacks; new sends use the keyword.
 
 | Module category | Extension model | Example modules |
 | --- | --- | --- |
-| Foundation/auth | Project-owned foundational model plus module integration surfaces | `auth` |
-| Domain/content | Optional abstract models and admin bases, templates, settings | `listings`, parts of `blog`, future vertical modules |
-| Data-driven | Configuration, admin, documented routed/admin/public APIs, settings, selected signals | `forms`, parts of `crm` |
-| Integration/service | Settings plus helper/service APIs, with tightly scoped operational routes when explicitly documented | `storage`, `notifications`, `analytics` |
-| Operational | Settings, commands, services, admin actions | `backups` |
+| Foundation/auth | Project-owned user-related models plus settings and templates | `auth` |
+| Domain/content | Base classes, templates, settings, documented public APIs | `listings`, parts of `blog`, future vertical modules |
+| Data-driven | Settings, templates, documented public APIs, selected signals | `forms`, parts of `crm` |
+| Integration/service | Settings plus public service APIs, and an extension class where behavior is project-specific | `storage`, `notifications`, `analytics` |
+| Operational | Settings, commands, public service APIs, admin actions | `backups` |
 | Theme/frontend | User-owned generated code | showcase themes |
 
 Some modules also ship QuickScale-owned routed surfaces as part of their
@@ -365,8 +460,8 @@ arbitrary new module HTTP APIs.
 
 | Tier | Meaning | Upgrade expectation |
 | --- | --- | --- |
-| Tier 1: Stable | Project-owned app when adopted, settings, template overrides, documented helper/service APIs, documented signals | Survives normal module updates with little or no merge work |
-| Tier 2: Structured | Module-specific subclassing such as abstract models or admin bases | Survives minor updates while the contract is documented and versioned |
+| Tier 1: Stable | Project-owned app when adopted, settings, template overrides, the extension class and its documented methods, documented public service APIs, documented signals | Survives normal module updates with little or no merge work |
+| Tier 2: Structured | Module-specific subclassing such as abstract models or admin/API base classes | Survives minor updates while the contract is documented and versioned |
 
 Any direct edit to files under `modules/<name>/` is outside the supported extension contract. `quickscale update` compares the embedded tree with the split commit recorded in `.quickscale/state.yml`, refuses to pull a detected edit while listing the changed paths (or when that recorded tree cannot be read), and accepts `--allow-local-changes` to proceed; users who override accept responsibility for manual reconciliation.
 
@@ -400,11 +495,15 @@ answer. Module Conventions rule 38's conformance test checks them.
 4. **Structured extension points**
 5. **Upgrade expectations**
 
+The `### Structured extension points` answer names each surface the manifest declares. Module
+Conventions rule 52 checks that answer against `extension_surfaces`, and rule 38 keeps the five
+`###` headings fixed.
+
 Suggested supporting material for those answers (not separately checked):
 
 | Section | Purpose |
 | --- | --- |
-| Supported extension surfaces | Names the approved customization mechanisms for the module |
+| Supported extension surfaces | Names the module's declared `extension_surfaces` mechanisms |
 | Update-safe examples | Shows the normal path for project developers |
 | Managed files | Lists files regenerated by QuickScale |
 | Compatibility notes | Identifies stable APIs versus internal implementation details |
@@ -413,12 +512,15 @@ Suggested supporting material for those answers (not separately checked):
 
 1. **Tier 1 surfaces are stable across minor releases** unless explicitly deprecated.
 2. **Tier 2 surfaces may evolve, but changes must be called out in release notes.**
-3. **Managed files are never user-editable and may be regenerated at any time.**
-4. **Themes remain user-owned frontend code and do not participate in the module update guarantee.**
+3. **Extension-class methods follow the tier their module declares.** Adding a method is a minor
+   release; removing a method or changing its signature is a breaking change.
+4. **Managed files are never user-editable, may be regenerated at any time, and are not an
+   extension surface.**
+5. **Themes remain user-owned frontend code and do not participate in the module update guarantee.**
 
 ## Final Rule
 
-> Extend QuickScale through a **project-owned extension app** when a module requires project-owned glue, and otherwise through the module's **documented extension surfaces**. Use abstract base classes only for modules that are explicitly designed for subclassing. Embedded module source MUST NOT be edited directly.
+> Extend QuickScale only through a module's **declared extension surfaces** — settings, template overrides, base classes where the module offers them, and its extension class — and connect a documented signal to react to events. Service APIs are the module's public API. Embedded module source MUST NOT be edited directly.
 
 ## Building a Module (Authoring Checklist) {#building-a-module-authoring-checklist}
 
@@ -570,6 +672,8 @@ disable_error_code = var-annotated
   post-hook — and even then, source `apps` from the manifest, never as a literal.
   A missing or unimportable adapter raises `ImproperlyConfigured`; there is no fallback.
 - [ ] `services.py` — **Required.** The module's public surface for other modules, including `is_enabled()`; `__all__` lists it, public functions take keyword-only parameters after at most one subject, and failures raise the module's `<Name>Error` (Module Conventions rule 23)
+- [ ] `extension.py` — **Required when the module declares `extension_class`.** Defines the module's `<Name>Extension` behavior class; `module.yml` declares the `QS_<MODULE>_EXTENSION` option whose default is this class, and the module resolves it through `get_extension("<name>")` (rule 52 checks the file and class)
+- [ ] `signals.py` — **Required when the module declares `signals`.** Holds only the module's outgoing signals, named past tense, and receivers live in `receivers.py` (rules 15–16); every newly authored signal fires after commit through `transaction.on_commit`
 - [ ] `py.typed` — **Required** (rule 24)
 - [ ] `checks.py` — configuration and invariant checks, run from `ready()` through the core helper (when the module has checks)
 - [ ] `exceptions.py` — one `<Name>Error` base for the module's own errors (when it raises any)
@@ -602,6 +706,18 @@ The manifest also always carries `required_modules` and `dependencies`: `require
 lists bare first-party module names (or `[]`), and `dependencies` lists bare package names —
 one per runtime package in the module's `pyproject.toml`, which carries the specs, including
 the lockstep `quickscale-core` dependency every module declares.
+
+`extension_surfaces` declares the module's subset of `settings`, `templates`, `base_classes`,
+`extension_class` and `signals`; `settings` is always present. Rule 52 keeps the declaration in
+agreement with the README's `### Structured extension points` answer and the module's
+`extension.py`, `signals.py` and `templates/<app label>/` tree:
+
+```yaml
+extension_surfaces:
+  - settings
+  - templates
+  - extension_class
+```
 
 A module whose startup check reads a vendor credential in CI declares the non-live CI
 placeholders in a top-level `ci_env` section: each key names one of its declared string
@@ -718,6 +834,7 @@ closed; their final and retained-partial evidence is archived in [CHANGELOG.md](
 - [ ] Tests use concrete models (not abstract stubs)
 - [ ] Required test files: `test_apps.py`, `test_services.py`, `test_migrations.py` (with models), and `test_isolation.py` plus `test_rls_boundary.py` (with tenant models); the boundary queries every tenant table under matching, non-matching and unset context, the isolation suite exercises a non-operator path, and `tests/settings.py` defaults to the restricted role
 - [ ] Every `module.yml` option has `type`, `default`, `description`, and its own `validation` block where invalid values exist, each validation key matching the option's type; a mutable option also has `django_setting`; checks spanning options use rule 12's declarative keys (`required_when`, `any_of`, `subset_of`, `excludes`, `intersects`); core and the CLI hold no code for the module's options (Module Conventions rule 12)
+- [ ] A module that declares `extension_class` tests a subclass that overrides each documented method, and proves the module resolves it through `get_extension()`
 - [ ] Tenant models subclass `TenantModel` (directly or through a module base) with a `Meta` that inherits the base's — the only tenant marker; relations to other modules' models use a `quickscale_<module>_<name>` `related_name` (plural, or singular for a one-to-one); concrete models define `__str__` and `Meta.ordering` (rules 13–14)
 - [ ] `__init__.py` holds only `__version__` and `__all__ = ["__version__"]`; `signals.py` holds only sent signals and receivers live in `receivers.py` (rules 15–16)
 - [ ] Commands raise `CommandError` on expected failure (no `print()` or `sys.exit()`); data-destroying commands take `--dry-run` (rule 17)
