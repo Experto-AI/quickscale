@@ -128,9 +128,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA401 (b) | yes | yes | after the Lighthouse reports and review | after review, serialized queue | — |
+| 1 | SA401 (b) (in progress) | yes | yes | after the Lighthouse reports and review | after review, serialized queue | — |
 | 2 | — | no | — | — | — | no queued work |
-| 3 | — | — | — | — | — | — |
+| 3 | — | no | — | — | — | no queued work |
 
 ### Audit integration — tiering, tracks and batches
 
