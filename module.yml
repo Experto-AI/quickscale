@@ -6,6 +6,9 @@ name: auth
 version: "0.90.0"
 ui_contract: v1
 description: "Production-ready authentication module using django-allauth"
+extension_surfaces:
+  - settings
+  - templates
 
 config:
   # Mutable options - can be changed after embed via quickscale apply

@@ -253,7 +253,9 @@ None of these edits module source, and `quickscale update` never rewrites projec
 model related to `settings.AUTH_USER_MODEL`, not in `modules/auth/models.py`. Installed modules
 publish post-auth redirect hooks and `account_deletion_handlers` capabilities that the module's
 adapter and deletion view collect, so a project module can contribute either without auth
-naming it. Social provider integrations are not part of the shipped contract.
+naming it. Social provider integrations are not part of the shipped contract. The module's
+`settings` options and project `templates/quickscale_auth/` overrides are the configuration and
+presentation surfaces.
 
 ### Upgrade expectations
 
