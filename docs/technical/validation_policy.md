@@ -60,7 +60,7 @@ run the tier the current work owns and stop there.
 |------|-----------|---------|
 | `change` | one implementation phase, one correction, one edit session | `make lint`, `make typecheck`, then a focused `make test-unit K=<expr>` (or `SECTIONS=<section> K=<expr>`) over the changed behavior; equivalently `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` |
 | `task` | a completed plan, a convergence pass, or a delta crossing a package or module boundary | the owning section suite — `make test-unit -- --core` or `-- --cli`, or `make test-integration MODULE=<name>` — or `make check QUIET=1` when repository gates sit in the delta's surface |
-| `release` | plan closeout, version bump, generator-template change, pre-merge | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance-sa151) |
+| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance-sa151) |
 
 **Each tier's command already subsumes the narrower ones.** `make check` covers
 lint, typecheck, the unit gate, and the repository gates; `make ci` covers those
@@ -72,13 +72,22 @@ pick the tier, run its command once.
 - Default to `change`. Escalate to `task` when the delta crosses a package or
   module boundary, touches a file an earlier phase of the same plan already
   changed, or changes shared or generated surface.
-- Escalate to `release` at plan closeout and whenever an E2E trigger under
-  [E2E Testing Policy](#e2e-testing-policy) fires — notably after generator
-  template changes.
-- **`release` is owned by the final gate, not an implementation phase.** It runs
-  once over the merged tree after independent review, by whoever closes the task
-  (the Adaptive orchestrator's Final gate). Implementation phases and review fixes
-  validate at `change` or `task` and defer `release` to that gate by name.
+- A generator-template change escalates to `task` plus the generated-project
+  lane: the core suite's generated-project tests (`make test-unit -- --core`
+  covers them) and, when the change touches the generated project's own tests,
+  that project's pytest; plus the E2E specs the change touches. The full
+  `make ci-e2e` waits for the `release` tier.
+- Escalate to `release` at milestone or release closeout (in the roadmap, the
+  M5 gate tasks and the release task), on a version bump, and on any change to
+  shared build, CI or test infrastructure (`Makefile`, `.github/workflows/`,
+  `ci.yml.j2`, shared test harnesses). A roadmap task with other open items in
+  its milestone is not a closeout: it closes at `task`, and its report names
+  `release` as deferred to the milestone gate.
+- **`release` is owned by the final gate, not an implementation phase.** When it
+  applies, it runs once over the merged tree after independent review, by
+  whoever closes the work (the Adaptive orchestrator's Final gate).
+  Implementation phases and review fixes validate at `change` or `task` and
+  defer `release` to that gate by name.
 - A green `change` tier is a complete obligation at that tier. Report every check
   deferred to a wider tier by naming that tier; a deferral with no named tier is
   an omission, not a tier choice.
@@ -323,8 +332,9 @@ depth; fetch a full-history clone before running the gate locally.
 - A generated artifact runs its shipped `predeploy.sh` and then boots through its shipped `start.sh` under the shipped production settings, answering `/healthcheck/` (liveness) and `/ready/` (readiness) with a plain-text `OK`, so a template regression that survives rendered-template assertions still fails the lane.
 - Separate from fast CI using `@pytest.mark.e2e`.
 
-**When Required:** each trigger below escalates the work to the `release` tier
-(see [Validation Tiers](#validation-tiers)).
+**When Required:** at the `release` tier (see [Validation Tiers](#validation-tiers)),
+each trigger below selects `make ci-e2e` over `make ci`. Below `release`, a
+trigger runs only the E2E specs its change touches.
 - Pre-release validation.
 - Production-readiness verification.
 - Frontend regression testing.

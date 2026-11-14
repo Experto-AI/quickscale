@@ -48,11 +48,12 @@ references identify source findings, not evidence that their proposed checks hav
 - **Execution model.** Each task goes to an AI session that starts from a cold context. Sessions
   measure state instead of trusting this file. The human approves operator gates only: every push,
   tag push, Railway change, restore, deletion and PyPI upload.
-- **Closeout.** Run the owning change/task gates in [validation policy](validation_policy.md#validation-tiers)
-  during work; generator/contract changes also satisfy its release/E2E triggers. Run the release gate
-  (`make ci` or `make ci-e2e`, then `make release-gate`) once at release close, and on any task that
-  touches shared build, CI or test infrastructure. A task's tests, docs, operator/user guidance, guard
-  updates, audit reconciliation and one CHANGELOG line are part of that task.
+- **Closeout.** Each task closes at the gate its **Gate:** line names, from the `change`/`task` tiers
+  in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
+  generated-project lane, not the release tier. The release gate (`make ci` or `make ci-e2e`, then
+  `make release-gate`) runs only in SA394, SA400 and SA397, and on a task that touches shared build,
+  CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
+  reconciliation and one CHANGELOG line are part of that task.
 
 ## Decisions locked
 
@@ -243,7 +244,8 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   and partial-vs-island parity for components an island reuses, on the (c1) lane.
   **Files:** (c2) theme `e2e/`. **Acceptance:** each reference fails on a seeded drift and
   regenerates only through the pinned image. **Dependencies:** none open. **Sizing:** one
-  owner; references reviewed in the PR. why → design system step 14
+  owner; references reviewed in the PR. **Gate:** the pinned visual lane over theme `e2e/`.
+  why → design system step 14
 - [ ] **SA401 — Add the performance budgets (P15). (a) Tier 2-fast, Track 3; (b) Tier 2-full, Track 1.**
   **Scope:** design-system § 7 "Performance budgets". (1) Blocking asset allowlist: each public
   page without islands loads only htmx, the Alpine CSP build, the kit script and the kit and
@@ -254,7 +256,8 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Files:** (a) generated pytest/conftest; (b) theme `e2e/`, `ci.yml.j2`. **Acceptance:** (a) a
   seeded extra script and a seeded extra query each fail; (b) Lighthouse reports on every listed
   page. **Dependencies:** (a) none; (b) SA393 (shares theme `e2e/`). **Sizing:** the `ci.yml.j2`
-  touch in (b) runs the release gate. why → design system P15
+  touch in (b) runs the release gate. **Gate:** (a) `make test-unit -- --core` plus a generated
+  project's pytest; (b) release tier (CI change). why → design system P15
 - [ ] **SA402 — Add the public caching helper. Tier 2-full; Track 3.**
   **Scope:** design-system § 4 "Caching" (round 13), needed by the two site migrations. Project
   setting for public caching (off by default) plus a per-view public decorator/mixin; the helper
@@ -265,8 +268,10 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
   **Acceptance:** with caching on, every public URL gives anonymous the public header and no
   `Set-Cookie`, logged-in gets `private`; an unmarked view and a seeded cookie never get public
   headers; with the setting off, no public header anywhere. **Dependencies:** none; runs after
-  SA401 (a) on Track 3 (shared pytest setup), tests in new files where possible. **Sizing:** vintage-gate adoption for the settings change. why → design
-  system § 4 "Caching"; SA395, SA396
+  SA401 (a) on Track 3 (shared pytest setup), tests in new files where possible.
+  **Sizing:** vintage-gate adoption for the settings change. **Gate:** `make test-unit -- --core`
+  plus a generated project's pytest with caching on and off. why → design system § 4 "Caching";
+  SA395, SA396
 
 #### Milestone M5 — real-world check (step 15)
 
@@ -280,7 +285,8 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 - [ ] **SA394 — Run the full quality check. Tier 2-full; Track 1.**
   **Scope:** `make ci-e2e`, then `make release-gate`; fix and rerun until green. **Files:** whatever
   the failures name. **Acceptance:** both gates green on one commit. **Dependencies:** SA401, SA402.
-  **Sizing:** fixes found by the gates; a fix outside Tier 2 becomes its own ticket. why → M5 gate
+  **Sizing:** fixes found by the gates; a fix outside Tier 2 becomes its own ticket. **Gate:**
+  release tier. why → M5 gate
 - [ ] **SA398 — Run the architecture, technical and coherence audits. Human-launched; Track 1.**
   **Scope:** the human launches the three audit prompts on the SA394-green commit; no AI session
   starts it. **Files:** `docs/others/{arch,tech,coherence}-audit.md`. **Acceptance:** three reports
@@ -288,17 +294,19 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 - [ ] **SA399 — Schedule the audit findings. Tier 1; Track 1.**
   **Scope:** every open SA398 finding becomes a Tier 1/2 ticket or a watch with a trigger; SA400
   depends on those tickets. **Files:** this roadmap. **Acceptance:** FILL-IN CHECKLIST passes.
-  **Dependencies:** SA398. why → goal 3
+  **Dependencies:** SA398. **Gate:** the roadmap consistency test. why → goal 3
 - [ ] **SA400 — Rerun the full quality check and build a fresh base project. Tier 2-full; Track 1.**
   **Scope:** both gates after the audit fixes; generate a project with every module and walk its
   public and logged-in pages JS-off and JS-on. **Files:** whatever the failures name.
-  **Acceptance:** gates green and every page renders. **Dependencies:** SA399. why → M5 gate
+  **Acceptance:** gates green and every page renders. **Dependencies:** SA399. **Gate:** release
+  tier. why → M5 gate
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full; Track 1.**
   **Scope:** step 15, smallest site first. (a) port pages, logged-in screens and tokens to Tailwind 4
   locally, green. (b) operator-gated deploy after a tested deploy-revert drill. **Files:** the site
   repo; QuickScale fixes with their tests. **Acceptance:** served pages and login pass on the live
   site; revert restores the previous revision. **Dependencies:** SA400; (b) after (a).
-  **Sizing:** the deploy is its own slice. why → design system step 15
+  **Sizing:** the deploy is its own slice. **Gate:** the site's own checks; any QuickScale fix
+  reruns the SA400 checks. why → design system step 15
 - [ ] **SA396 — Migrate bap-web. Tier 2-full; Track 1.**
   **Scope:** step 15. (a) port search, gallery, contact questionnaire and logged-in screens locally;
   `properties` stays project-owned on the kit partials. (b) operator-gated deploy with a tested
@@ -306,12 +314,12 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
   12 demo listings (operator-gated). **Files:** the site repo; QuickScale fixes with their tests.
   **Acceptance:** as SA395; (c) row count drops by exactly 12 and the backup restores them.
   **Dependencies:** SA395; each slice after the previous. **Sizing:** deletion isolated in (c).
-  why → design system step 15
+  **Gate:** as SA395. why → design system step 15
 - [ ] **SA397 — Release v0.90. Tier 2-full; Track 1.**
   **Scope:** when SA395, SA396 and SA400 are green on the final commit: `make release-gate`, merge
   `v90` into `main`, tag, publish, release notes. Tag push and PyPI upload are operator-gated.
   **Files:** CHANGELOG, `docs/releases/`, version pins. **Acceptance:** the tag's wheels install.
-  **Dependencies:** SA396. why → goal 2
+  **Dependencies:** SA396. **Gate:** release tier. why → goal 2
 
 ### Track 2 — Module service and model behavior
 
@@ -339,7 +347,8 @@ Plan: [module-extension-standardization.md](../planning/module-extension-standar
   swaps the instance. Negative controls: a bad dotted path and a non-subclass each fail the system
   check.
   **Dependencies:** independent of every other delivery.
-  **Sizing:** one new core module with no callers. why → extension standardization, option B
+  **Sizing:** one new core module with no callers. **Gate:** `make test-unit -- --core`.
+  why → extension standardization, option B
 - [ ] **SA405 — Ship the notifications extension class. Tier 2-full; Track 2.**
   **Scope:** rollout step 3, the pilot. `NotificationsExtension` in `extension.py` with
   `get_backend()` (the provider swap, option E) and only the methods an existing caller needs;
@@ -354,7 +363,8 @@ Plan: [module-extension-standardization.md](../planning/module-extension-standar
   `extension_class` declared and fails if `extension.py` is removed.
   **Dependencies:** consumes SA404's merged helper; SA403's check has landed.
   **Sizing:** one module, a new setting and an unchanged default path; discovery of the backend
-  call sites makes it 2-full. why → extension standardization, rollout step 3
+  call sites makes it 2-full. **Gate:** `make test-integration MODULE=notifications`, then
+  `make check QUIET=1` (rule 52). why → extension standardization, rollout step 3
 - [ ] **SA406 — Rewrite the extension contract to the four-surface model. Tier 1; Track 2.**
   **Scope:** rollout step 6. `module-extension.md` lists settings, templates, base classes and the
   extension class (with signals as the event companion); service APIs become "public API", managed
@@ -365,7 +375,8 @@ Plan: [module-extension-standardization.md](../planning/module-extension-standar
   **Acceptance:** README conformance and doc link checks pass; every surface in the doc maps to an
   `extension_surfaces` value.
   **Dependencies:** consumes SA405's merged pilot.
-  **Sizing:** docs only. why → extension standardization, rollout step 6
+  **Sizing:** docs only. **Gate:** README conformance and doc link checks. why → extension
+  standardization, rollout step 6
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
