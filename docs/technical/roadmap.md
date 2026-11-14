@@ -102,10 +102,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 `v90`.
 
 ```text
-         M4                                    M5
-Track 1: ✓ SA393 (c2) ─► ✓ SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Track 2: ✓ SA393 (c1) ─► ✓ SA403 ─► ✓ SA404 ─► ✓ SA405 ─► ✓ SA406   (optional for v0.90)
-Track 3: SA401 (a) ✓ ─► SA402 ✓ ─────────┘
+         M5
+Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
+Track 2: —
+Track 3: —
 Next ready work: SA394 on Track 1.
 ```
 
@@ -119,9 +119,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns theme `e2e/` and `ci.yml.j2`; SA401 (b) landed, and the SA392 shell/settings and SA393 drift-guard changes landed |
-| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/` (SA393 (c1) landed); every `module.yml` and the extension-surfaces check (rule 52), `runtime/extensions.py` (SA404), notifications (SA405 landed), `module-extension.md` (SA406, landed). `module_conventions.md` and convention tests serialize at merge |
-| 3 | — | — | — | Owns the generated pytest/conftest, generated settings and the `quickscale_ui` caching helper (SA401 (a), SA402, landed) |
+| 1 | SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns theme `e2e/` and `ci.yml.j2` |
+| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md` |
+| 3 | — | — | — | Owns the generated pytest/conftest, generated settings and the `quickscale_ui` caching helper |
 
 **Track states.**
 
@@ -137,18 +137,14 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-SA401 landed on both tracks: slice (a) on Track 3 and slice (b) on Track 1. SA402 landed on
-Track 3 on the same generated pytest setup. SA394 joins the landed work and waits on no ticket.
-M5 is serial. SA405 and SA406 landed on Track 2: SA405 consumes the SA403 declaration check and
-SA404 helper (it declares `extension_class` and calls `get_extension()`), and SA406 documents the
-pattern as the four-surface contract. The extension chain is complete and optional: it joins
-nothing in M5. These are the complete task dependencies.
+SA394 waits on no ticket. M5 is one serial chain: each step consumes the green commit of the one
+before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: theme base templates, theme `e2e/`, `ci.yml.j2`; M4/M5 closeouts.
-- Track 2 owns: `quickscale_ui/tests/snapshots/`, the snapshot-update command, pinned image (SA393 (c1) landed); every module's `module.yml` and the extension-surfaces check (rule 52); `quickscale_core/runtime/extensions.py` (SA404); the notifications module (SA405); `module-extension.md` (SA406).
-- Track 3 owns: generated pytest/conftest, generated settings, the `quickscale_ui` caching helper (SA401 (a), SA402, landed).
+- Track 2 owns: `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image; every `module.yml` and the extension-surfaces check (rule 52); `quickscale_core/runtime/extensions.py`; the notifications module; `module-extension.md`.
+- Track 3 owns: generated pytest/conftest, generated settings, the `quickscale_ui` caching helper.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -173,61 +169,18 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 ### Track 1 — Generated frontend, guidance and org API
 
-- [x] **SA363 — Spike the own UI kit widgets against shadcn.**
-
-- [x] **SA365 — Move the theme to Tailwind 4 with generated template scanning.**
-
-- [x] **SA367 — Write the kit component classes.**
-
 - [x] **SA370 — Verify and document the combined release.**
 
 #### Milestone M2 — kit and base (design system steps 4–5)
 
-Plan: [shared-design-system.md](../planning/shared-design-system.md) §§ 4, 5, 7. Every M2 task
-assesses the vintage gate and ships adoption steps for user-owned theme files.
-
-- [x] **SA375 — Build the kit partials.**
-
-- [x] **SA388 — Ship `quickscale-ui` as a lockstep distribution.**
-
 - [x] **SA389 — Declare the kit version and stamp the kit stylesheet.**
 
-- [x] **SA376 — Ship the new `base.html`, form renderer and `qs_icon`.**
-
-- [x] **SA377 — Turn on the strict CSP. Tier 2-full; Track 1.**
-
-- [x] **SA378 — Implement the htmx rulebook. Tier 2-full; Track 1.**
-
-- [x] **SA379 — Detect JS failures (P10). Tier 2-full; (a) Track 3, (b), (c) Track 1.**
-
-- [x] **SA380 — Fill the head and serve real 404s. Tier 2-full; Track 2.**
-
 #### Milestone M2 — module templates (steps 6–8, 10)
-
-Each step moves module templates onto kit partials, deletes the module CSS, adds its public URLs
-to the generated JS-off list and assesses the module's vintage gate. Template strings a slice writes or
-moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddleware` stays off
-(design-system § 7, round 15).
-
-- [x] **SA381 — Move the blog onto kit partials. Tier 2-fast; Track 2.**
-
-- [x] **SA382 — Move listings onto kit partials. Tier 2-full; Track 3.**
-
-- [x] **SA383 — Move auth onto kit partials. Tier 2-full; Track 2.**
-
-- [x] **SA384 — Move the remaining module templates. Tier 2-full; Track 3.**
 
 - [x] **SA385 — Verify and document milestone M2.**
 
 #### Milestone M4 — SPA retirement, islands, dark mode, drift guard (steps 11–14)
 
-- [x] **SA390 — Retire the SPA. Tier 2-full; Track 1.**
-
-- [x] **SA391 — Ship the island convention.**
-- [x] **SA392 — Add dark mode. Tier 2-full; Track 1.**
-
-- [x] **SA393 — Add the drift guard.**
-- [x] **SA401 — Add the performance budgets (P15). (a) Tier 2-fast, Track 3; (b) Tier 2-full, Track 1.**
 - [x] **SA402 — Add the public caching helper.**
 
 #### Milestone M5 — real-world check (step 15)
@@ -244,14 +197,15 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
   the failures name. **Acceptance:** both gates green on one commit. **Dependencies:** —.
   **Sizing:** fixes found by the gates; a fix outside Tier 2 becomes its own ticket. **Gate:**
   release tier. why → M5 gate
-- [ ] **SA398 — Run the architecture, technical and coherence audits. Human-launched; Track 1.**
+- [ ] **SA398 — Run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
   **Scope:** the human launches the three audit prompts on the SA394-green commit; no AI session
   starts it. **Files:** `docs/others/{arch,tech,coherence}-audit.md`. **Acceptance:** three reports
-  audited at the same commit. **Dependencies:** SA394. why → coverage limits below
+  audited at the same commit. **Dependencies:** SA394. **Sizing:** no code change. **Gate:** each
+  report's index names the commit and its `run`. why → coverage limits below
 - [ ] **SA399 — Schedule the audit findings. Tier 1; Track 1.**
   **Scope:** every open SA398 finding becomes a Tier 1/2 ticket or a watch with a trigger; SA400
   depends on those tickets. **Files:** this roadmap. **Acceptance:** FILL-IN CHECKLIST passes.
-  **Dependencies:** SA398. **Gate:** the roadmap consistency test. why → goal 3
+  **Dependencies:** SA398. **Sizing:** one file. **Gate:** the roadmap consistency test. why → goal 3
 - [ ] **SA400 — Rerun the full quality check and build a fresh base project. Tier 2-full; Track 1.**
   **Scope:** both gates after the audit fixes; generate a project with every module and walk its
   public and logged-in pages JS-off and JS-on. **Files:** whatever the failures name.
@@ -282,32 +236,13 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 
 - [x] **SA386 — Split `qs_ui.py` under the large-file limit.**
 
-- [x] **SA364 — Move crm, forms and orgs logic into services.**
-
-- [x] **SA373 — Rename module settings to `QS_<MODULE>_*`.**
-
 #### Module extension standardization
 
-Plan: [module-extension-standardization.md](../planning/module-extension-standardization.md)
-§ "Definitions of the new pieces". Complete; optional for v0.90 and nothing here blocks M5.
-
-- [x] **SA403 — Declare extension surfaces in every manifest.**
-
-- [x] **SA404 — Add the core `get_extension()` helper.**
-- [x] **SA405 — Ship the notifications extension class. Tier 2-full; Track 2.**
-- [x] **SA406 — Rewrite the extension contract to the four-surface model. Tier 1; Track 2.**
+- [x] **SA406 — Rewrite the extension contract to the four-surface model.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
 - [x] **SA387 — Bring the convention guards under CC 21.**
-
-- [x] **SA369 — Decompose the `qs` naming migration.**
-
-- [x] **SA371 — Make the convention guards stem-agnostic.**
-
-- [x] **SA374 — Move repo tooling env vars off `QS_`.**
-
-- [x] **SA372 — Rename core, CLI, deploy and backups env vars.**
 
 ## Out of scope for this release
 
@@ -328,7 +263,7 @@ in generated projects.
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), story ID. DRF stays and theme switching is refused permanently (2026-11-11); scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked);
-The env renames in N9, N13, N14 and each module slice are SA372/SA373. Unchanged: product packages,
+the env renames have shipped. Unchanged: product packages,
 the `quickscale` CLI, `quickscale.yml`, distribution names, the `quickscale_modules/` workspace, `QS_SKIP_POETRY_LOCK`, `__QS_ENV__`.
 
 | Slice | Scope and files | Depends on | Tier | Rollback and checks |
