@@ -138,7 +138,8 @@
     "sa379c": "Regenerated 2026-11-12 \u2014 SA379 (c) adds the CSP-violation and data-qs-ready Playwright checks and wires the generated shell: templates/base.html and templates/index.html load the kit's qs-errors.js module, testproject/urls.py mounts quickscale_ui.urls's /csp-report/ view, testproject/settings/base.py allows the kit qs_head bootstrap hash alongside the shell fallback, frontend/e2e/public-pages.ts resolves the configured development origin, frontend/e2e/public-pages.spec.ts waits for <html data-qs-ready> and fails on a securitypolicyviolation outside that origin, and frontend/playwright.config.ts loads the project root .env. Changed paths re-hashed in all three variants; all unrelated paths, hashes, and modes remain authoritative.",
     "sa382c": "Regenerated 2026-11-12 \u2014 SA382 (c2) adds the filtered listings public URL state, the generated widget runtime and the listings Back/gallery Playwright checks: templates/base.html loads the Django-shipped htmx build, the theme's assets/alpine.js entry and the kit's qs-htmx.js, qs-ui.js and qs-boot.js modules; testproject/settings/base.py installs django_htmx so its static build is served; frontend/vite.config.ts emits the new src/alpine.ts entry that exposes the CSP Alpine build; frontend/e2e/public-pages.ts lists /listings/?status=published with the listings empty state; frontend/e2e/public-pages.spec.ts observes the htmx filter response and URL push, checks Back returns the full page (the history-restore request answers with the full document) and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern; frontend/package.json adds the test-only @axe-core/playwright dev dependency with frontend/pnpm-lock.yaml refreshed. 5 fixture hashes and 1 new path updated per variant. All unrelated paths, hashes, and modes remain authoritative.",
     "sa390": "Regenerated 2026-11-13 \u2014 SA390 retires the React SPA: the theme emits the Django-rendered dashboard/profile/settings templates and base shell, keeps only the stylesheet, Alpine and analytics entries under frontend/src, and removes the React shell, pages, components, hooks, stores, tests, seam files and index.html. The managed seam files are no longer emitted. All three variants were regenerated; paths and hashes outside the theme are unchanged.",
-    "sa392b": "Regenerated 2026-11-14 \u2014 SA392 (b) replaces the generated shell's SPA theme-store fallback with the kit's fixed pre-paint bootstrap, adds the header theme toggle, and narrows script-src to the one kit hash. 3 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative."
+    "sa392b": "Regenerated 2026-11-14 \u2014 SA392 (b) replaces the generated shell's SPA theme-store fallback with the kit's fixed pre-paint bootstrap, adds the header theme toggle, and narrows script-src to the one kit hash. 3 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa394": "Regenerated 2026-11-14 \u2014 the full quality gate found the generated public-caching test's import block out of Ruff's isort order; tests/test_public_caching.py now groups the quickscale_ui import with the Django third-party imports. 1 fixture hash updated per variant: tests/test_public_caching.py. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -487,7 +488,7 @@
     },
     "tests/test_public_caching.py": {
       "mode": "644",
-      "sha256": "387a64aecc013b7a2937c3669584d38e049be498a2af89b36b3ec78f947a2020"
+      "sha256": "b49d4e697a07c512c9493d03e9a8f4a7ae1f16aa3e04d68729d88f244d67d4fa"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -841,7 +842,7 @@
     },
     "tests/test_public_caching.py": {
       "mode": "644",
-      "sha256": "387a64aecc013b7a2937c3669584d38e049be498a2af89b36b3ec78f947a2020"
+      "sha256": "b49d4e697a07c512c9493d03e9a8f4a7ae1f16aa3e04d68729d88f244d67d4fa"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",
@@ -1199,7 +1200,7 @@
     },
     "tests/test_public_caching.py": {
       "mode": "644",
-      "sha256": "387a64aecc013b7a2937c3669584d38e049be498a2af89b36b3ec78f947a2020"
+      "sha256": "b49d4e697a07c512c9493d03e9a8f4a7ae1f16aa3e04d68729d88f244d67d4fa"
     },
     "tests/test_tenant_isolation.py": {
       "mode": "644",

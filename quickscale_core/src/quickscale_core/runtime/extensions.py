@@ -204,14 +204,14 @@ def _modules_declaring_extension() -> list[str]:
 
 
 def check_extensions(
-    app_configs: object = None, **kwargs: object
+    _app_configs: object = None, **kwargs: object
 ) -> list[CheckMessage]:
     """Return one error per module whose extension configuration is invalid.
 
     The shared runner calls this eagerly from a module's ``ready()`` and
     registers it as a system check; the project's ``MODULE_SETTINGS_SCHEMA``
-    already names every module that declares an extension setting, so
-    ``app_configs`` is not consulted.
+    already names every module that declares an extension setting, so the
+    protocol's ``app_configs`` argument is not consulted.
     """
     errors: list[CheckMessage] = []
     for module in _modules_declaring_extension():

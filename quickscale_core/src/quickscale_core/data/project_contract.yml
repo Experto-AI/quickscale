@@ -1500,3 +1500,11 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current <package>/settings/base.py: `QS_PUBLIC_CACHING = False` keeps public caching off. Setting it to `True` lets a cache-safe view marked with `quickscale_ui.cache.public_cache` (function view) or `PublicCacheMixin` (class-based view) send `Cache-Control: public, max-age=300, stale-while-revalidate=86400` to an anonymous visitor; an authenticated request, a request carrying the session cookie, a request that uses the CSRF token, an htmx request, a pending message, a response that sets a cookie, and the org and app-area paths stay `private, no-store`. The helper ships in the lockstep quickscale-ui dependency, so the setting alone changes no existing page."
       - "Compare and optionally copy the current tests/test_public_caching.py: the generated pytest suite requests the theme's cache-safe public pages with caching on and off, checks the anonymous public header and the absence of a Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header. Test-only: a project that already customizes its tests keeps its own suite."
+
+  - id: sa394-gate-fixes
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the Ruff-clean generated caching test"
+    adoption_steps:
+      - "Compare and optionally copy the current tests/test_public_caching.py: the generated pytest suite keeps its acceptance checks, and its import block now groups the `quickscale_ui` import with the Django third-party imports so a fresh project passes its own Ruff check. Test-only: a project that already customizes its tests keeps its own suite."
+      - "No project edit is needed for the extension check: `quickscale_core.runtime.check_extensions` accepts the same `app_configs` keyword the runner and Django pass, and its unused protocol parameter is now named `_app_configs`; behavior is unchanged."
