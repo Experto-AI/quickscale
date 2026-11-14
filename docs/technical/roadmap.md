@@ -269,7 +269,7 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 
 - [ ] **SA394 — Run the full quality check. Tier 2-full; Track 1.**
   **Scope:** `make ci-e2e`, then `make release-gate`; fix and rerun until green. **Files:** whatever
-  the failures name. **Acceptance:** both gates green on one commit. **Dependencies:** SA393.
+  the failures name. **Acceptance:** both gates green on one commit. **Dependencies:** SA402.
   **Sizing:** fixes found by the gates; a fix outside Tier 2 becomes its own ticket. why → M5 gate
 - [ ] **SA398 — Run the architecture, technical and coherence audits. Human-launched; Track 1.**
   **Scope:** the human launches the three audit prompts on the SA394-green commit; no AI session
