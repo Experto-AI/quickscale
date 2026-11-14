@@ -22,6 +22,8 @@ pass there; then each generated check is seeded with one fault and must fail:
   and removing its Vite entry makes the check fail.
 * performance budgets: the generated pytest suite passes on the fresh public
   pages, then fails when a page carries an extra script or an extra query.
+* Lighthouse page list: the generated list names every enabled public page and
+  drops a module page after its module is disabled.
 
 The generated account suite runs with JavaScript disabled and enabled; the
 harness mints one password-reset and one email-confirmation link per mode so
@@ -678,6 +680,93 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             f"stdout: {fresh.stdout}\nstderr: {fresh.stderr}"
         )
 
+        lighthouse_paths = _run(
+            ["node", "e2e/lighthouse-pages.mjs"],
+            cwd=frontend_path,
+            timeout=120,
+            environment={**os.environ, "QS_LIGHTHOUSE_BASE_URL": base_url},
+        )
+        assert lighthouse_paths.returncode == 0, (
+            "the generated Lighthouse page list failed on a fresh project:\n"
+            f"stdout: {lighthouse_paths.stdout}\n"
+            f"stderr: {lighthouse_paths.stderr}"
+        )
+        assert lighthouse_paths.stdout.splitlines() == [
+            "/social/",
+            "/social/embeds/",
+            "/billing/pricing/",
+            "/blog/",
+            "/listings/",
+            "/listings/?status=published",
+            "/accounts/login/",
+        ], (
+            "the Lighthouse lane must audit every enabled step-5 public page:\n"
+            + lighthouse_paths.stdout
+        )
+
+        # The TTFB budget reads the real server-response-time audit from the
+        # raw reports and asserts the median, not the optimistic best run.
+        lighthouse_reports = tmp_path / "lighthouse-reports"
+        lighthouse_reports.mkdir()
+
+        def _write_lighthouse_report(name: str, url: str, value: int) -> None:
+            (lighthouse_reports / name).write_text(
+                json.dumps(
+                    {
+                        "requestedUrl": url,
+                        "audits": {"server-response-time": {"numericValue": value}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+        for index, value in enumerate((1200, 900, 700)):
+            _write_lighthouse_report(
+                f"over-budget-{index}.report.json",
+                "http://example.test/over-budget/",
+                value,
+            )
+        for index, value in enumerate((300, 100, 200)):
+            _write_lighthouse_report(
+                f"under-budget-{index}.report.json",
+                "http://example.test/under-budget/",
+                value,
+            )
+        ttfb = _run(
+            ["node", "e2e/lighthouse-ttfb.cjs"],
+            cwd=frontend_path,
+            timeout=120,
+            environment={
+                **os.environ,
+                "QS_LIGHTHOUSE_REPORTS": str(lighthouse_reports),
+            },
+        )
+        assert ttfb.returncode == 0, (
+            "the generated TTFB budget must warn without failing:\n"
+            f"stdout: {ttfb.stdout}\nstderr: {ttfb.stderr}"
+        )
+        assert (
+            "::warning::http://example.test/over-budget/ median TTFB 900 ms"
+            in ttfb.stdout
+        ), "the TTFB budget did not warn on the over-budget median:\n" + ttfb.stdout
+        assert "http://example.test/under-budget/ median TTFB 200 ms" in ttfb.stdout
+        assert "1 over the 800 ms TTFB budget" in ttfb.stdout
+
+        empty_reports = tmp_path / "empty-lighthouse-reports"
+        empty_reports.mkdir()
+        missing_reports = _run(
+            ["node", "e2e/lighthouse-ttfb.cjs"],
+            cwd=frontend_path,
+            timeout=120,
+            environment={
+                **os.environ,
+                "QS_LIGHTHOUSE_REPORTS": str(empty_reports),
+            },
+        )
+        assert missing_reports.returncode != 0, (
+            "the TTFB budget passed without any Lighthouse report"
+        )
+
         # The seeded listing and the filtered URL feed the new listings checks.
         back_fresh = _run_grep(frontend_path, base_url, BACK_GREP)
         assert back_fresh.returncode == 0, (
@@ -1246,6 +1335,24 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
         assert "passed" not in skipped.stdout, (
             "a disabled auth module flow test executed:\n" + skipped.stdout
         )
+
+        # The Lighthouse lane follows the same module gating as the browser
+        # suite: a disabled module's page is never put in the audit list.
+        lighthouse_paths = _run(
+            ["node", "e2e/lighthouse-pages.mjs"],
+            cwd=frontend_path,
+            timeout=120,
+            environment={**os.environ, "QS_LIGHTHOUSE_BASE_URL": base_url},
+        )
+        assert lighthouse_paths.returncode == 0, (
+            "the generated Lighthouse page list failed with disabled modules:\n"
+            f"stdout: {lighthouse_paths.stdout}\n"
+            f"stderr: {lighthouse_paths.stderr}"
+        )
+        listed_paths = lighthouse_paths.stdout.splitlines()
+        assert "/billing/pricing/" not in listed_paths
+        assert "/accounts/login/" not in listed_paths
+        assert "/social/" in listed_paths
     finally:
         _stop_process(vite_process)
         _stop_process(django_process)

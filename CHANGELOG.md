@@ -412,6 +412,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     selects a subclass of the class its manifest declares, `get_extension()` returns one cached
     instance per module and refreshes it when the setting changes, and a system check refuses an
     unimportable path or a non-subclass.
+  - **Generated CI reports public-page performance.** The generated workflow audits its public
+    pages with Lighthouse three times each, reports LCP, CLS, total blocking time and TTFB against
+    their budgets as warnings, and uploads the reports as an artifact; module pages the shell does
+    not enable are skipped.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

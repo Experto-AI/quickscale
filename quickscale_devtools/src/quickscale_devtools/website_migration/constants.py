@@ -353,6 +353,9 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/e2e/public-pages.ts",
     "frontend/e2e/public-pages.spec.ts",
     "frontend/e2e/auth-flows.spec.ts",
+    "frontend/e2e/lighthouse-pages.mjs",
+    "frontend/e2e/lighthouserc.cjs",
+    "frontend/e2e/lighthouse-ttfb.cjs",
 )
 
 

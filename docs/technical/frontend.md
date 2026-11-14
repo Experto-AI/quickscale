@@ -213,7 +213,9 @@ mounted. The API is never a page's rendering path.
 
 The generated Playwright suite covers the server-rendered pages: JS-off public content and
 links, JS-on errors/CSP/assets/readiness, the listings htmx Back path and gallery keyboard/axe
-checks, and both JavaScript modes for the allauth flows. `scripts/lint_frontend.sh` and
+checks, and both JavaScript modes for the allauth flows. The generated workflow also audits the
+same public pages with Lighthouse CI, three runs per URL, reporting LCP, CLS, total blocking time
+and TTFB as warnings and uploading the reports as an artifact. `scripts/lint_frontend.sh` and
 `scripts/frontend_proof.sh` drive the repository-side checks against rendered theme output.
 
 ---

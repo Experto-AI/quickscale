@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from jinja2 import Environment, FileSystemLoader
+import yaml
 
 import quickscale_core
 from quickscale_core.generator.runtime_database import runtime_db_template_context
@@ -170,6 +171,80 @@ def test_ci_e2e_job_runs_the_generated_playwright_checks() -> None:
     assert "http://127.0.0.1:8000/healthcheck/" in job
     assert "http://127.0.0.1:5173/static/frontend/src/index.css" in job
     assert 'QS_ALLOW_BYPASSRLS: "1"' in job
+
+
+def test_ci_e2e_job_runs_the_generated_lighthouse_lane() -> None:
+    """The generated workflow audits the step-5 public pages and keeps reports."""
+    output = _render("github/workflows/ci.yml.j2")
+    job = output.split("\n  e2e:\n", 1)[1].split(
+        "\n  # QuickScale module CI jobs (managed)", 1
+    )[0]
+
+    assert job.index("pnpm test:e2e --project=chromium") < job.index(
+        "node e2e/lighthouse-pages.mjs"
+    )
+    assert (
+        "node e2e/lighthouse-pages.mjs > "
+        '"$RUNNER_TEMP/quickscale-lighthouse-paths.txt"' in job
+    )
+    assert "pnpm dlx @lhci/cli@0.16.1 autorun --config=./e2e/lighthouserc.cjs" in job
+    assert "CHROME_PATH" in job
+    assert job.index("autorun --config=./e2e/lighthouserc.cjs") < job.index(
+        "node e2e/lighthouse-ttfb.cjs"
+    )
+    assert "if: always()" in job
+    assert "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" in job
+    assert "name: lighthouse-performance-reports" in job
+    assert "path: frontend/node_modules/.cache/lighthouseci" in job
+
+
+def test_generated_lighthouse_lane_uses_median_public_page_budgets() -> None:
+    """The lane reuses the step-5 list and warns on the median of three runs."""
+    core_dir = Path(quickscale_core.__file__).resolve().parent
+    e2e_dir = core_dir / "generator" / "templates" / "themes" / "showcase_react" / "e2e"
+
+    page_list = (e2e_dir / "lighthouse-pages.mjs").read_text()
+    assert "from './public-pages.ts'" in page_list
+    assert "PUBLIC_PAGES" in page_list
+    assert "parseModuleFlags" in page_list
+    assert "qs-modules" in page_list
+    assert "console.log(path)" in page_list
+
+    config = (e2e_dir / "lighthouserc.cjs").read_text()
+    assert "numberOfRuns: 3" in config
+    assert config.count("aggregationMethod: 'median'") == 3
+    for audit, budget in (
+        ("largest-contentful-paint", "2500"),
+        ("cumulative-layout-shift", "0.1"),
+        ("total-blocking-time", "200"),
+    ):
+        assert f"'{audit}': [" in config, audit
+        assert f"maxNumericValue: {budget}" in config, audit
+    assert "'server-response-time': [" not in config
+    assert "outputDir: './node_modules/.cache/lighthouseci'" in config
+
+    ttfb = (e2e_dir / "lighthouse-ttfb.cjs").read_text()
+    assert "'server-response-time'" in ttfb
+    assert "BUDGET_MS = 800" in ttfb
+    assert "median(runs)" in ttfb
+
+
+def test_lighthouse_adoption_step_names_every_generated_lane_file() -> None:
+    """An existing project's adoption instructions list every lane file it copies."""
+    core_dir = Path(quickscale_core.__file__).resolve().parent
+    contract = yaml.safe_load(
+        (core_dir / "data" / "project_contract.yml").read_text(encoding="utf-8")
+    )
+    steps = {step["id"]: step for step in contract["steps"]}
+    adoption = "\n".join(steps["sa401b-generated-lighthouse-budgets"]["adoption_steps"])
+
+    for path in (
+        ".github/workflows/ci.yml",
+        "frontend/e2e/lighthouse-pages.mjs",
+        "frontend/e2e/lighthouserc.cjs",
+        "frontend/e2e/lighthouse-ttfb.cjs",
+    ):
+        assert path in adoption, path
 
 
 def test_ci_tenant_isolation_lane_provisions_and_runs_the_restricted_role() -> None:

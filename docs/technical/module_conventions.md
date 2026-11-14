@@ -843,8 +843,8 @@ each foundation's published extension bases, and every listed exception live in 
   the fallback routes; the manifest also declares the `_quickscale/social/` transport.
   `TenantMiddleware`'s exempt prefixes (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`) are
   not orgs paths; the 404 hint's path tests are diagnostics, not route declarations; and the
-  generated performance-budget suite's step-5 public-page requests are test targets, not route
-  declarations.
+  generated performance-budget suite's and Lighthouse page list's step-5 public-page requests are
+  test targets, not route declarations.
 **42. Settings snapshots.**
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private
   `_settings.py` as a frozen dataclass with a `from_settings()` classmethod, reading each setting
