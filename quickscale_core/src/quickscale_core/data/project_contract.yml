@@ -1473,3 +1473,13 @@ steps:
     title: "Adopt the core extension-class helper"
     adoption_steps:
       - "Update the QuickScale dependency to this release: `quickscale_core.runtime.get_extension` resolves a module's behavior extension from `QS_<MODULE>_EXTENSION`, defaulting to the class its `module.yml` declares, requiring a subclass of that class, caching one instance per module, and refreshing it when the setting changes; `quickscale_core.runtime.register_extension_check` runs the same validation eagerly from a module's `ready()` and registers it as a system check, so an unimportable path or a non-subclass refuses startup. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: sa393c2-kit-button-default-type
+    class: manual
+    content_check:
+      path: "frontend/src/components/kit/button.tsx"
+      contains: "type = 'button'"
+    minimum: "0.90.0"
+    title: "Adopt the kit Button's default type in the generated theme"
+    adoption_steps:
+      - "Compare and manually adopt the current `frontend/src/components/kit/button.tsx`: a kit `Button` without an explicit `type` renders `type=\"button\"`, and `asChild` forwards no type, so an island button matches the Django `{% qs_button %}` partial and never submits a surrounding form by accident. Keep any project edits to the component, then rebuild with `pnpm build`."

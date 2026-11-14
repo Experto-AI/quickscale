@@ -986,7 +986,7 @@
         },
         {
             "id": "ui-snapshots",
-            "description": "Compare the UI kit's light/dark PNG references in the pinned Playwright image",
+            "description": "Compare the UI kit and generated-page light/dark PNG references in the pinned Playwright image",
             "required_contexts": [
                 "publish",
                 "e2e-trigger"
@@ -998,12 +998,12 @@
             },
             "publish": {
                 "order": 24,
-                "step_name": "Run UI kit PNG snapshot check"
+                "step_name": "Run UI and generated-page PNG snapshot check"
             },
-            "help": "Compare every light/dark kit PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.",
+            "help": "Compare every light/dark kit and generated-page PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.",
             "makefile_help": {
                 "order": 22,
-                "text": "make ui-snapshots - Compare kit PNG references in the pinned Playwright image"
+                "text": "make ui-snapshots - Compare kit and generated-page PNG references in the pinned Playwright image"
             },
             "make_recipe": [
                 "@scripts/ui_snapshots.sh check"
@@ -1014,7 +1014,8 @@
                 "quickscale_ui/pyproject.toml",
                 "quickscale_ui/src/**",
                 "quickscale_ui/spike/**",
-                "quickscale_ui/tests/**"
+                "quickscale_ui/tests/**",
+                "quickscale_core/src/quickscale_core/generator/templates/themes/**"
             ]
         }
     ]

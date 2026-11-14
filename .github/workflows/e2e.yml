@@ -66,6 +66,7 @@ on:
       - 'quickscale_ui/src/**'
       - 'quickscale_ui/spike/**'
       - 'quickscale_ui/tests/**'
+      - 'quickscale_core/src/quickscale_core/generator/templates/themes/**'
       # END GENERATED: e2e-trigger-paths
 
 permissions:
@@ -123,11 +124,11 @@ jobs:
       run: |
         poetry run playwright install --with-deps chromium
 
-    - name: Run UI kit PNG snapshot check
+    - name: Run UI and generated-page PNG snapshot check
       run: |
         make ui-snapshots
 
-    - name: Upload UI kit snapshot failures
+    - name: Upload UI snapshot failures
       if: failure()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

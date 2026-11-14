@@ -156,6 +156,6 @@ check-migration-hashes:
 release-check-module-seals:
 	@$(PYTHON) scripts/check_module_seals.py
 
-# Compare every light/dark kit PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.
+# Compare every light/dark kit and generated-page PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.
 ui-snapshots:
 	@scripts/ui_snapshots.sh check

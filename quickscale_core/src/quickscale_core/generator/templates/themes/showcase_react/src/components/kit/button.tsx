@@ -50,11 +50,15 @@ function buttonClassName(
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = 'primary', size, asChild = false, ...props }, ref) => {
+  (
+    { className, variant = 'primary', size, asChild = false, type = 'button', ...props },
+    ref,
+  ) => {
     const Comp = asChild ? Slot : 'button'
     return (
       <Comp
         ref={ref}
+        type={asChild ? undefined : type}
         className={buttonClassName(variant, size, className)}
         {...props}
       />

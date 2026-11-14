@@ -68,11 +68,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `{% qs_head %}` and the generated shell's head emit the same pre-paint bootstrap whose one
     CSP hash `quickscale_ui.theme.theme_bootstrap_csp_sources()` adds to a project's
     `script-src`, and a fresh `showcase_react` project renders the toggle in its header.
-  - **The UI kit guards component drift.** The kit's browser tests compare every component
-    partial's DOM, state attributes and light/dark computed styles, plus the document head, against
-    checked-in references, and `make ui-snapshots` compares light/dark PNG screenshots of every
-    partial in the pinned Playwright image, so a rendered style change fails until
-    `make ui-snapshots-update` regenerates the references in that image.
+  - **The UI kit and generated pages guard component drift.** The kit's browser tests compare
+    every component partial's DOM, state attributes and light/dark computed styles, plus the
+    document head, against checked-in references, while `make ui-snapshots` compares light/dark PNG
+    screenshots of every partial and of a fresh project's dashboard, profile, settings and social
+    pages in the pinned Playwright image and checks that the kit React components an island reuses
+    match their Django partials; `make ui-snapshots-update` is the only regeneration path.
   - **The module conventions gate guards the UI contract.** A module manifest without a supported
     `ui_contract`, a module template writing a kit component class directly, or a module stylesheet
     that is not a listed content stylesheet fails `make check-module-conventions`.
