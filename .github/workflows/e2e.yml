@@ -61,6 +61,11 @@ on:
       - 'quickscale_core/src/**'
       - 'quickscale_devtools/src/**'
       - 'quickscale_modules/*/src/**'
+      - 'scripts/ui_snapshots.sh'
+      - 'quickscale_ui/pyproject.toml'
+      - 'quickscale_ui/src/**'
+      - 'quickscale_ui/spike/**'
+      - 'quickscale_ui/tests/**'
       # END GENERATED: e2e-trigger-paths
 
 permissions:
@@ -117,6 +122,18 @@ jobs:
     - name: Install Playwright browsers
       run: |
         poetry run playwright install --with-deps chromium
+
+    - name: Run UI kit PNG snapshot check
+      run: |
+        make ui-snapshots
+
+    - name: Upload UI kit snapshot failures
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ui-kit-snapshot-failures
+        path: .quickscale/ui-snapshots-failures/
+        retention-days: 7
 
     - name: Run E2E tests (Core + CLI via maintained runner)
       env:

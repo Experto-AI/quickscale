@@ -105,9 +105,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          M4                                    M5
 Track 1: SA393 (c2) ─► SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Track 2: SA393 (c1) ─►┘                ▲
+Track 2: ✓ SA393 (c1)
 Track 3: SA401 (a) ─► SA402 ───────────┘
-Next ready work: SA401 (a) on Track 3; SA393 (c1) is in progress on Track 2; Track 1 waits on it.
+Next ready work: SA401 (a) (Track 3); SA393 (c2) (Track 1).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -120,28 +120,28 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA393 (c2) → SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA393 (c2) ← SA393 (c1); SA394 ← SA401 (a), SA402 (Track 3) | — | Owns theme `e2e/` (SA393 (c2), SA401 (b)) and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings changes landed |
-| 2 | SA393 (c1) | — | SA393 (c2) | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image |
+| 1 | SA393 (c2) → SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | SA394 ← SA401 (a), SA402 (Track 3) | — | Owns theme `e2e/` (SA393 (c2), SA401 (b)) and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings changes landed |
+| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image (SA393 (c1) landed) |
 | 3 | SA401 (a) → SA402 | — | SA394 | Owns the generated pytest/conftest (SA401 (a), SA402), the `quickscale_ui` caching helper and generated settings (SA402); SA401 (a) and SA402 merge one after the other |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA393 (c2) | no | — | after the pinned visual lane and review | after SA393 (c1), serialized queue | SA393 (c1) (Track 2) |
-| 2 | SA393 (c1) (in progress) | yes | yes | after the kit visual lane passes in the pinned image | after review, serialized queue | — |
+| 1 | SA393 (c2) | yes | yes | after the pinned visual lane and review | after review, serialized queue | — |
+| 2 | — | no | — | — | — | no queued work |
 | 3 | SA401 (a) | yes | yes | after the seeded extra script and query fail | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA393 | design system step 14 | 2-full | 1: SA393 (c2); 2: SA393 (c1) | SA393 (c2) ← SA393 (c1) | M4 |
+| SA393 | design system step 14 | 2-full | 1: SA393 (c2) | — | M4 |
 | SA401 | design system P15 (round 13) | (a) 2-fast; (b) 2-full | 3: SA401 (a); 1: SA401 (b) | (a) none; (b) SA393 | M4 |
 | SA402 | design system § 4 "Caching" (round 13) | 2-full | 3 | after SA401 (a) on Track 3 (shared pytest setup) | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-SA393 (c1) is in progress. SA393 (c2) consumes the merged dark shell and the pinned visual lane.
+SA393 (c2) consumes the merged dark shell and the pinned visual lane.
 SA401 (b) follows it because both write theme `e2e/`. SA401 (a) and SA402 need neither and run on
 Track 3, one after the other, because both touch the generated pytest setup. SA394 joins all three.
 M5 is serial. These are the complete task dependencies.
@@ -149,7 +149,7 @@ M5 is serial. These are the complete task dependencies.
 ### Ownership and merge coordination
 
 - Track 1 owns: theme base templates, theme `e2e/`, `ci.yml.j2`; M4/M5 closeouts.
-- Track 2 owns: `quickscale_ui/tests/snapshots/`, the snapshot-update command, pinned image (SA393 (c1)).
+- Track 2 owns: nothing queued; owns `quickscale_ui/tests/snapshots/`, the snapshot-update command, pinned image (SA393 (c1) landed).
 - Track 3 owns: generated pytest/conftest, generated settings, the `quickscale_ui` caching helper (SA401 (a), SA402).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
@@ -229,13 +229,11 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 - [x] **SA392 — Add dark mode. Tier 2-full; Track 1.**
 
 - [ ] **SA393 — Add the drift guard. (c1), (c2) Tier 2-full; (c1) Track 2, (c2) Track 1.**
-  **Scope:** step 14; (a), (b) landed. (c1) the pinned-Chromium PNG lane for kit partials, light and
-  dark, with its snapshot-update command and pinned image. (c2) generated-page PNGs, light and dark,
+  **Scope:** step 14; (a), (b), (c1) landed. (c2) generated-page PNGs, light and dark,
   and partial-vs-island parity for components an island reuses, on the (c1) lane.
-  **Files:** (c1) `quickscale_ui/tests/snapshots/`, the update command, pinned Playwright image
-  reference; (c2) theme `e2e/`. **Acceptance:** each reference fails on a seeded drift and
-  regenerates only through the pinned image. **Dependencies:** (c1) none; (c2) SA393 (c1).
-  **Sizing:** one owner each; references reviewed in the PR. why → design system step 14
+  **Files:** (c2) theme `e2e/`. **Acceptance:** each reference fails on a seeded drift and
+  regenerates only through the pinned image. **Dependencies:** none open. **Sizing:** one
+  owner; references reviewed in the PR. why → design system step 14
 - [ ] **SA401 — Add the performance budgets (P15). (a) Tier 2-fast, Track 3; (b) Tier 2-full, Track 1.**
   **Scope:** design-system § 7 "Performance budgets". (1) Blocking asset allowlist: each public
   page without islands loads only htmx, the Alpine CSP build, the kit script and the kit and

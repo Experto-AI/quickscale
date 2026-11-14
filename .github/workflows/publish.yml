@@ -218,7 +218,19 @@ jobs:
       - name: Run registered scripts test suites
         run: |
           make check-gate-suites
+
+      - name: Run UI kit PNG snapshot check
+        run: |
+          make ui-snapshots
       # END GENERATED: publish-gate-steps
+
+      - name: Upload UI kit snapshot failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-kit-snapshot-failures
+          path: .quickscale/ui-snapshots-failures/
+          retention-days: 7
 
       - name: Run linting (ruff)
         run: |

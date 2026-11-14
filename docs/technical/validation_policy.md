@@ -253,6 +253,7 @@ Every listed gate runs in each of its declared contexts.
 | `check-generated-workflow-lint` | `make check-generated-workflow-lint` | local-serial, local-parallel, hosted, publish | 7 | `generated-workflow-lint-gate` |
 | `check-migration-hashes` | `make check-migration-hashes` | local-serial, local-parallel, hosted, publish | 7 | `migration-hashes-gate` |
 | `check-module-seals` | `make release-check-module-seals` | publish | — | — |
+| `ui-snapshots` | `make ui-snapshots` | publish, e2e-trigger | — | — |
 <!-- END GENERATED: gate-registry-table -->
 
 `make check-gate-suites` is the owning execution context for all current

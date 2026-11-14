@@ -60,6 +60,13 @@ library `qs_ui` and tags `qs_<component>`, per
   is `ui_contract: vN`, bumped only when the kit removes or renames a component, variant, or tag
   argument; each release supports exactly one. The managed kit stylesheet carries the version
   stamp of the package that rendered it, and `quickscale check` fails on a mismatch (round 9).
+- ✅ The kit's light/dark PNG references are compared only in the Playwright image pinned in
+  `quickscale_ui/tests/visual/pinned_image.txt`. The image tag and the repository's `playwright`
+  version are bumped together with regenerated references, `make ui-snapshots` is the comparison
+  command, and `make ui-snapshots-update` is the only regeneration path. Hosted CI and the publish
+  workflow run the comparison and upload the failure report.
+- ❌ A PNG reference generated or rewritten by a host browser, or a pinned-image bump without
+  regenerated references.
 - ✅ Every name the kit or a module puts in the browser carries the `qs` prefix: classes
   `qs-<component>[-<variant>]` and `qs-<module>-<thing>`, custom elements `qs-<name>`, data
   attributes `data-qs-<name>`, events `qs:<module>:<event>`, Alpine components `qs<Name>`, one

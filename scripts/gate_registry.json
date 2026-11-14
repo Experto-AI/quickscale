@@ -983,6 +983,39 @@
             ],
             "depends_on": [],
             "trigger_inputs": []
+        },
+        {
+            "id": "ui-snapshots",
+            "description": "Compare the UI kit's light/dark PNG references in the pinned Playwright image",
+            "required_contexts": [
+                "publish",
+                "e2e-trigger"
+            ],
+            "bindings": {
+                "make_target": "ui-snapshots",
+                "ci_job": null,
+                "local_ci_stage": null
+            },
+            "publish": {
+                "order": 24,
+                "step_name": "Run UI kit PNG snapshot check"
+            },
+            "help": "Compare every light/dark kit PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.",
+            "makefile_help": {
+                "order": 22,
+                "text": "make ui-snapshots - Compare kit PNG references in the pinned Playwright image"
+            },
+            "make_recipe": [
+                "@scripts/ui_snapshots.sh check"
+            ],
+            "depends_on": [],
+            "trigger_inputs": [
+                "scripts/ui_snapshots.sh",
+                "quickscale_ui/pyproject.toml",
+                "quickscale_ui/src/**",
+                "quickscale_ui/spike/**",
+                "quickscale_ui/tests/**"
+            ]
         }
     ]
 }
