@@ -1,0 +1,166 @@
+"""Blocking performance budgets for the generated project's public pages.
+
+Design-system P15: a public page that renders without islands loads only the
+shell's first-party assets, and every public page stays within its SQL query
+cap. The page list mirrors the theme's step-5 JS-off list; a module page is
+checked only while the project routes it.
+"""
+
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
+
+import pytest
+from django.conf import settings
+from django.urls import Resolver404, resolve
+
+#: Public pages that render without islands, in the theme's step-5 order.
+#: A page that loads an island bundle belongs to the island budget instead.
+PUBLIC_PATHS = (
+    "/social/",
+    "/social/embeds/",
+    "/billing/pricing/",
+    "/blog/",
+    "/listings/",
+    "/listings/?status=published",
+    "/accounts/login/",
+)
+
+#: Maximum SQL queries for one anonymous render, after a warm-up request.
+#: The caps are the data-free page costs: rows come back in a fixed number of
+#: queries, so a page whose count grows with its rows fails here.
+MAX_QUERIES = {
+    "/social/": 6,
+    "/social/embeds/": 6,
+    "/billing/pricing/": 1,
+    "/blog/": 8,
+    "/listings/": 8,
+    "/listings/?status=published": 8,
+    "/accounts/login/": 0,
+}
+
+#: Every external script or stylesheet the shell may add on a public page: the
+#: Django-shipped htmx build, the theme's Alpine and analytics entries, the
+#: kit's stylesheet and scripts, and an embedded module's first-party assets.
+_SHELL_SCRIPTS = frozenset(
+    {
+        "/static/django_htmx/htmx-2.min.js",
+        "/static/frontend/assets/alpine.js",
+        "/static/frontend/assets/analytics.js",
+    }
+)
+_DEV_STYLESHEET_PATH = "/static/frontend/src/index.css"
+_PROD_STYLESHEET_PATH = "/static/frontend/assets/index.css"
+_FIRST_PARTY_ASSET_PREFIX = "/static/quickscale_"
+
+#: P15's named failures: island and vendor chunks, a stray development bundle.
+_FORBIDDEN_ASSET_MARKERS = (
+    "/islands/",
+    "/@vite/",
+    "/.vite/",
+    "node_modules",
+    "vendor",
+    "chunk",
+)
+
+
+class _AssetParser(HTMLParser):
+    """Collect external script and stylesheet URLs from rendered HTML."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.assets: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = {name.lower(): value for name, value in attrs if value is not None}
+        if tag.lower() == "script":
+            src = attributes.get("src")
+            if src:
+                self.assets.append(("script", src))
+        elif tag.lower() == "link":
+            href = attributes.get("href")
+            if href and attributes.get("rel", "").lower() == "stylesheet":
+                self.assets.append(("stylesheet", href))
+
+    handle_startendtag = handle_starttag
+
+
+def _element_assets(html: str) -> list[tuple[str, str]]:
+    """Return each external script and stylesheet URL with its element kind."""
+    parser = _AssetParser()
+    parser.feed(html)
+    parser.close()
+    return parser.assets
+
+
+def _allowed_asset(kind: str, url: str, *, debug: bool, frontend_origin: str) -> bool:
+    """Return whether one asset URL stays inside the public-page allowlist."""
+    parsed = urlsplit(url)
+    path = parsed.path
+    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else ""
+    if any(marker in path for marker in _FORBIDDEN_ASSET_MARKERS):
+        return False
+    if kind == "script":
+        if path in _SHELL_SCRIPTS:
+            return not origin
+        return not origin and path.startswith(_FIRST_PARTY_ASSET_PREFIX) and path.endswith(".js")
+    if path == _PROD_STYLESHEET_PATH:
+        return not origin
+    if debug and path == _DEV_STYLESHEET_PATH:
+        return origin == frontend_origin
+    return not origin and path.startswith(_FIRST_PARTY_ASSET_PREFIX) and path.endswith(".css")
+
+
+def asset_violations(html: str, *, debug: bool, frontend_origin: str) -> list[str]:
+    """Return every script or stylesheet outside the P15 allowlist."""
+    violations: list[str] = []
+    for kind, url in _element_assets(html):
+        if _allowed_asset(kind, url, debug=debug, frontend_origin=frontend_origin):
+            continue
+        violations.append(f"{kind} {url!r} is not in the public-page allowlist")
+    return violations
+
+
+def _is_routed(path: str) -> bool:
+    """Return whether the project routes this page for its installed modules."""
+    try:
+        resolve(path.split("?", 1)[0])
+    except Resolver404:
+        return False
+    return True
+
+
+def _frontend_origin() -> str:
+    configured = getattr(settings, "QS_FRONTEND_ORIGIN", "")
+    if configured:
+        return configured.rstrip("/")
+    port = getattr(settings, "QS_FRONTEND_HOST_PORT", 5173)
+    return f"http://localhost:{port}"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", PUBLIC_PATHS)
+def test_public_page_assets_stay_within_budget(client, path):
+    """A public page without islands loads only allowlisted first-party assets."""
+    if not _is_routed(path):
+        pytest.skip(f"{path} belongs to a module that is not installed")
+    response = client.get(path)
+    assert response.status_code == 200
+    violations = asset_violations(
+        response.content.decode("utf-8"),
+        debug=settings.DEBUG,
+        frontend_origin=_frontend_origin(),
+    )
+    assert not violations, "\n".join(violations)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", PUBLIC_PATHS)
+def test_public_page_query_budget(client, django_assert_max_num_queries, path):
+    """Each public page renders in no more SQL queries than its budget."""
+    if not _is_routed(path):
+        pytest.skip(f"{path} belongs to a module that is not installed")
+    warm_up = client.get(path)
+    assert warm_up.status_code == 200
+    with django_assert_max_num_queries(MAX_QUERIES[path]):
+        response = client.get(path)
+    assert response.status_code == 200

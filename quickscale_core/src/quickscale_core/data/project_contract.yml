@@ -1459,3 +1459,10 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current templates/base.html: the header renders `{% qs_theme_toggle %}` inside `{% qs_header_actions %}` after the project-owned navigation, and the non-SEO head branch emits the kit's fixed pre-paint bootstrap instead of the retired SPA `theme-storage` fallback. Keep the bootstrap text byte-identical to `quickscale_ui.theme.THEME_BOOTSTRAP_SCRIPT`: the CSP allows it by hash, and a page with an SEO head receives the same text from `{% qs_head %}`. Keep the existing blocks and the project-owned navigation."
       - "Compare and manually adopt the current <package>/settings/base.py `script-src`: list only `'self'` and the kit bootstrap hash `sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=` (the value `quickscale_ui.theme.theme_bootstrap_csp_sources()` returns for this release), and remove the retired shell fallback hash `sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4=`. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces. Rebuild the frontend (`pnpm build`) and run the generated browser suite after adopting."
+
+  - id: sa401a-generated-performance-budgets
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the generated public-page performance budgets"
+    adoption_steps:
+      - "Compare and optionally copy the current tests/test_performance_budgets.py: the generated pytest suite checks the theme's step-5 public pages for the P15 first-party asset allowlist and a per-page SQL query cap with `django_assert_max_num_queries`, skips a module page the project does not route, and fails when an extra script or an extra query is seeded. Test-only: no project runtime behavior changes; a project that already customizes its tests keeps its own suite."

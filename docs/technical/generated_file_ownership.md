@@ -321,9 +321,11 @@ targets — ``showcase_react`` does not emit them.
 
 ### Category U5 — Test scaffolding
 ``tests/__init__.py``, ``tests/conftest.py``, ``tests/test_example.py``,
-``tests/test_tenant_isolation.py``.
+``tests/test_tenant_isolation.py``, ``tests/test_performance_budgets.py``.
 Rationale: One-time generated test scaffold that users customize. Fresh-first
-reconciles only its generated project-name docstrings.
+reconciles only its generated project-name docstrings. The performance-budget
+suite is emitted with the shell's own public-page asset allowlist and SQL query
+caps; a project that changes those pages owns the resulting edits.
 
 ### Category U6 — Frontend build settings (user-owned after generation)
 ``frontend/vite.config.ts``, ``frontend/tsconfig.json``,

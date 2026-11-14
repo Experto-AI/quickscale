@@ -20,6 +20,8 @@ pass there; then each generated check is seeded with one fault and must fail:
 * listings gallery: a featured image loses its kit dialog trigger.
 * island mount: the seeded blog post's reading-progress island must render,
   and removing its Vite entry makes the check fail.
+* performance budgets: the generated pytest suite passes on the fresh public
+  pages, then fails when a page carries an extra script or an extra query.
 
 The generated account suite runs with JavaScript disabled and enabled; the
 harness mints one password-reset and one email-confirmation link per mode so
@@ -114,6 +116,32 @@ JS_ON_SEED = "<script>throw new Error('seeded uncaught exception');</script></bo
 ASSET_SEED = (
     '<link rel="stylesheet" href="/static/frontend/assets/seeded-missing.css" /></head>'
 )
+PERFORMANCE_ASSET_SEED = (
+    '<script src="/static/frontend/assets/seeded-extra.js"></script></body>'
+)
+
+
+def _performance_query_seed(project_name: str) -> str:
+    """Return a settings fragment that adds one SQL query to every request."""
+    return (
+        "\n\nclass SeededQueryMiddleware:\n"
+        "    def __init__(self, get_response):\n"
+        "        self.get_response = get_response\n"
+        "\n"
+        "    def __call__(self, request):\n"
+        "        from django.db import connection\n"
+        "\n"
+        "        with connection.cursor() as cursor:\n"
+        '            cursor.execute("SELECT 1")\n'
+        "        return self.get_response(request)\n"
+        "\n"
+        "MIDDLEWARE = [\n"
+        "    *MIDDLEWARE,\n"
+        f'    "{project_name}.settings.local.SeededQueryMiddleware",\n'
+        "]\n"
+    )
+
+
 CSP_SEED = "<script>window.__qsSeededInline = true;</script></body>"
 CSP_FOREIGN_ORIGIN_SEED = (
     '<link rel="stylesheet" href="http://127.0.0.1:9/seeded.css" /></head>'
@@ -776,6 +804,73 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             / "quickscale_blog"
             / "post_detail.html"
         )
+
+        # The generated pytest budgets run against pytest-django's own empty
+        # test database, so the seeded browser content cannot inflate a cap.
+        performance_environment = build_isolated_poetry_env(
+            {
+                "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.local",
+                "DATABASE_URL": postgres_url,
+                "QS_ALLOW_BYPASSRLS": "1",
+                "QS_FRONTEND_ORIGIN": f"http://127.0.0.1:{vite_port}",
+            }
+        )
+        performance_command = [
+            "poetry",
+            "run",
+            "pytest",
+            "tests/test_performance_budgets.py",
+            "-o",
+            "addopts=",
+            "--no-cov",
+            "-q",
+        ]
+        fresh_budgets = _run(
+            performance_command,
+            cwd=project_path,
+            timeout=600,
+            environment=performance_environment,
+        )
+        assert fresh_budgets.returncode == 0, (
+            "the generated performance budgets failed on a fresh project:\n"
+            f"stdout: {fresh_budgets.stdout}\nstderr: {fresh_budgets.stderr}"
+        )
+        assert " passed" in fresh_budgets.stdout, (
+            "no generated performance budget test executed:\n" + fresh_budgets.stdout
+        )
+
+        original = _seed(base_template, "</body>", PERFORMANCE_ASSET_SEED)
+        try:
+            seeded = _run(
+                [*performance_command, "-k", "assets"],
+                cwd=project_path,
+                timeout=600,
+                environment=performance_environment,
+            )
+            assert seeded.returncode != 0, (
+                "the asset budget passed while a public page carried an extra script"
+            )
+        finally:
+            base_template.write_text(original, encoding="utf-8")
+
+        local_settings = project_path / project_name / "settings" / "local.py"
+        original_settings = local_settings.read_text(encoding="utf-8")
+        local_settings.write_text(
+            original_settings + _performance_query_seed(project_name),
+            encoding="utf-8",
+        )
+        try:
+            seeded = _run(
+                [*performance_command, "-k", "query"],
+                cwd=project_path,
+                timeout=600,
+                environment=performance_environment,
+            )
+            assert seeded.returncode != 0, (
+                "the query budget passed while every page carried an extra query"
+            )
+        finally:
+            local_settings.write_text(original_settings, encoding="utf-8")
 
         original = _seed(link_tree_template, SOCIAL_EMPTY_MARKER, SOCIAL_EMPTY_SEED)
         try:

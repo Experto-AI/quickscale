@@ -97,6 +97,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     development asset server, or when the kit never marks the document `data-qs-ready`; the
     generated shell loads the kit's failure-detection script and mounts its `/csp-report/` view,
     and the generated CI runs the checks against a migrated database and a built frontend.
+  - **Generated projects budget public-page assets and queries.** A fresh `showcase_react`
+    project's pytest suite fails when a public page loads a script or stylesheet outside the
+    shell's first-party allowlist or exceeds its per-page SQL query cap, and it skips a module
+    page the project does not route.
   - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
     checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
     so `quickscale_billing/css/billing.css` is no longer shipped.

@@ -312,6 +312,7 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "tests/conftest.py",
     "tests/test_example.py",
     "tests/test_tenant_isolation.py",
+    "tests/test_performance_budgets.py",
     # ---- Frontend root configs (user-owned after generation) ----
     # Generated once, user-editable, and not migration targets.  The
     # frontend build configs (vite, tsconfig, eslint) are kept exactly as the

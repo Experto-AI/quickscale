@@ -1,6 +1,7 @@
 """Focused regressions for the generated project's test entrypoints."""
 
 from pathlib import Path
+from typing import Any, cast
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -232,3 +233,106 @@ def test_generated_conftest_registers_and_deselects_the_isolation_marker() -> No
     assert "pytest_collection_modifyitems" in output
     assert "tenant_isolation" in output
     assert "QS_REQUIRE_TENANT_ISOLATION" in output
+
+
+def test_generated_performance_budget_suite_covers_the_public_pages() -> None:
+    """The generated suite checks assets and SQL caps on the step-5 pages."""
+    output = _render("tests/test_performance_budgets.py.j2")
+
+    namespace: dict[str, Any] = {}
+    exec(compile(output, "tests/test_performance_budgets.py", "exec"), namespace)
+    assert set(namespace["PUBLIC_PATHS"]) == set(namespace["MAX_QUERIES"])
+    assert all(isinstance(cap, int) for cap in namespace["MAX_QUERIES"].values())
+    for path in (
+        "/social/",
+        "/social/embeds/",
+        "/billing/pricing/",
+        "/blog/",
+        "/listings/",
+        "/listings/?status=published",
+        "/accounts/login/",
+    ):
+        assert f'"{path}"' in output
+    assert "django_assert_max_num_queries" in output
+    assert "MAX_QUERIES" in output
+    assert "Resolver404" in output
+
+
+def test_generated_performance_budget_allowlist_rejects_seeded_assets() -> None:
+    """A seeded extra script or stylesheet fails the generated asset check."""
+    output = _render("tests/test_performance_budgets.py.j2")
+    namespace: dict[str, Any] = {}
+    exec(compile(output, "tests/test_performance_budgets.py", "exec"), namespace)
+    asset_violations = cast(Any, namespace["asset_violations"])
+
+    shell = (
+        '<script src="/static/django_htmx/htmx-2.min.js"></script>'
+        '<script src="/static/frontend/assets/alpine.js"></script>'
+        '<script src="/static/frontend/assets/analytics.js"></script>'
+        '<script src="/static/quickscale_ui/js/qs-ui.js"></script>'
+        '<link rel="stylesheet" href="/static/frontend/assets/index.css">'
+    )
+    assert (
+        asset_violations(shell, debug=False, frontend_origin="http://localhost:5173")
+        == []
+    )
+
+    seeded_script = (
+        shell + '<script src="/static/frontend/assets/seeded-extra.js"></script>'
+    )
+    assert asset_violations(
+        seeded_script, debug=False, frontend_origin="http://localhost:5173"
+    ) == [
+        "script '/static/frontend/assets/seeded-extra.js' is not in the "
+        "public-page allowlist"
+    ]
+
+    seeded_stylesheet = (
+        shell + '<link rel="stylesheet" href="https://cdn.example.com/seeded.css">'
+    )
+    violations = asset_violations(
+        seeded_stylesheet, debug=False, frontend_origin="http://localhost:5173"
+    )
+    assert violations and "cdn.example.com" in violations[0]
+
+    seeded_chunk = '<script src="/static/quickscale_ui/js/vendor-chunk.js"></script>'
+    assert asset_violations(
+        seeded_chunk, debug=False, frontend_origin="http://localhost:5173"
+    )
+
+    seeded_single_quotes = (
+        "<script SRC='/static/frontend/assets/seeded-single.js'></script>"
+    )
+    assert asset_violations(
+        seeded_single_quotes, debug=False, frontend_origin="http://localhost:5173"
+    )
+
+    seeded_unquoted = "<script src=/static/frontend/assets/seeded-unquoted.js></script>"
+    assert asset_violations(
+        seeded_unquoted, debug=False, frontend_origin="http://localhost:5173"
+    )
+
+
+def test_generated_performance_budget_accepts_the_development_stylesheet() -> None:
+    """The DEBUG shell's cross-origin Vite stylesheet is the one allowed origin."""
+    output = _render("tests/test_performance_budgets.py.j2")
+    namespace: dict[str, Any] = {}
+    exec(compile(output, "tests/test_performance_budgets.py", "exec"), namespace)
+    asset_violations = cast(Any, namespace["asset_violations"])
+
+    stylesheet = (
+        '<link rel="stylesheet" '
+        'href="http://localhost:5173/static/frontend/src/index.css">'
+    )
+    assert (
+        asset_violations(
+            stylesheet, debug=True, frontend_origin="http://localhost:5173"
+        )
+        == []
+    )
+    assert asset_violations(
+        stylesheet, debug=False, frontend_origin="http://localhost:5173"
+    )
+    assert asset_violations(
+        stylesheet, debug=True, frontend_origin="http://127.0.0.1:5173"
+    )

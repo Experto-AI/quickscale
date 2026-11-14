@@ -214,6 +214,22 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
     ("generator/templates/themes/showcase_react/templates/profile.html.j2", "auth"): (
         "the theme's project-owned profile hub links the auth module's public account paths"
     ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "auth"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "billing"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "blog"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "listings"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
 }
 
 # Rule 19's listed operator path where a superuser check is sanctioned

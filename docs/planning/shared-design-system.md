@@ -1029,7 +1029,10 @@ covers the same behavior. They are the M4 exit evidence and are deleted when M4 
 - **Performance budgets (round 13, P15).** (1) Asset rule, blocking from day one: a Playwright
   test loads each public page from the step 5 list and records every script and stylesheet. A page
   without islands may load only htmx, the Alpine CSP build, the kit script, and the kit and project
-  CSS; anything else fails (island or vendor chunks, third-party scripts, a stray dev bundle).
+  CSS; anything else fails (island or vendor chunks, third-party scripts, a stray dev bundle). The
+  roadmap's SA401 slice (a) implements (1) and (2) as generated pytest checks over each rendered
+  page's HTML and SQL counts; the step-4 browser lane keeps its script and stylesheet return-200
+  check.
   (2) Query cap, blocking: a pytest check per public page caps SQL queries with
   `django_assert_max_num_queries`. (3) Lighthouse CI on the same pages, median of 3 runs, as
   warnings: LCP ≤ 2.5 s, CLS ≤ 0.1, Total Blocking Time ≤ 200 ms as the lab stand-in for INP (the
