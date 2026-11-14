@@ -107,7 +107,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: SA393 (c2) ─► SA401 ─► SA402 ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
 Track 2: SA393 (c1) ─────────────►┘
 Track 3: —
-Next ready work: SA393 (c1) (Track 2).
+Next ready work: none — SA393 (c1) is in progress on Track 2; Track 1 waits on it.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -129,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA393 (c2) | no | — | after the pinned visual lane and review | after SA393 (c1), serialized queue | SA393 (c1) (Track 2) |
-| 2 | SA393 (c1) | yes | yes | after the kit visual lane passes in the pinned image | after review, serialized queue | — |
+| 2 | SA393 (c1) (in progress) | yes | yes | after the kit visual lane passes in the pinned image | after review, serialized queue | — |
 | 3 | — | no | — | — | — | no queued work |
 
 ### Audit integration — tiering, tracks and batches
@@ -141,7 +141,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA402 | design system § 4 "Caching" (round 13) | 2-full | 1 | SA401 | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
 
-SA393 (c1) starts now. SA393 (c2) consumes the merged dark shell and the pinned visual lane. SA401
+SA393 (c1) is in progress. SA393 (c2) consumes the merged dark shell and the pinned visual lane. SA401
 follows it because both write theme `e2e/`; SA402 follows SA401 because both write the generated
 tests and settings. M5 is serial. These are the complete task dependencies.
 
@@ -226,13 +226,14 @@ moves are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddlew
 
 - [x] **SA391 — Ship the island convention.**
 - [x] **SA392 — Add dark mode. Tier 2-full; Track 1.**
+
 - [ ] **SA393 — Add the drift guard. (c1), (c2) Tier 2-full; (c1) Track 2, (c2) Track 1.**
   **Scope:** step 14; (a), (b) landed. (c1) the pinned-Chromium PNG lane for kit partials, light and
   dark, with its snapshot-update command and pinned image. (c2) generated-page PNGs, light and dark,
   and partial-vs-island parity for components an island reuses, on the (c1) lane.
   **Files:** (c1) `quickscale_ui/tests/snapshots/`, the update command, pinned Playwright image
   reference; (c2) theme `e2e/`. **Acceptance:** each reference fails on a seeded drift and
-  regenerates only through the pinned image.   **Dependencies:** (c1) none; (c2) SA393 (c1).
+  regenerates only through the pinned image. **Dependencies:** (c1) none; (c2) SA393 (c1).
   **Sizing:** one owner each; references reviewed in the PR. why → design system step 14
 - [ ] **SA401 — Add the performance budgets (P15). Tier 2-full; Track 1.**
   **Scope:** design-system § 7 "Performance budgets". (1) Blocking asset allowlist: each public
