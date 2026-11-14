@@ -33,6 +33,7 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 | `default_tags` | list | `["quickscale", "transactional"]` | `QS_NOTIFICATIONS_DEFAULT_TAGS` | Provider-visible default tags from the approved non-sensitive allowlist. |
 | `allowed_tags` | list | `["quickscale", "transactional", "notifications", "auth", "forms", "ops", "testing"]` | `QS_NOTIFICATIONS_ALLOWED_TAGS` | Non-sensitive allowlist for provider-visible tags. |
 | `webhook_ttl_seconds` | integer | `300` | `QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS` | Maximum accepted webhook timestamp skew in seconds. |
+| `extension` | string | `quickscale_modules_notifications.extension.NotificationsExtension` | `QS_NOTIFICATIONS_EXTENSION` | Behavior extension class; subclass it to replace the delivery backend. |
 
 Retired option keys (`resend_api_key`, `webhook_secret`) are refused by name; use the
 `_env_var` options to reference environment variables instead.
@@ -145,6 +146,10 @@ snapshot accessors, the webhook signature/ingestion helpers, and the provider sa
 the documented service surface. A sending module owns its template key
 (`quickscale_<module>.<purpose>`) and a `NotificationTemplateDefinition`; notifications refuses
 an unknown key. The signed, replay-safe Resend webhook endpoint is the transport contract.
+
+To change behavior, subclass the `NotificationsExtension` extension class and name it in
+`QS_NOTIFICATIONS_EXTENSION`; its `get_backend()` method is the provider-swap point, and the
+default class sends through Django's configured email backend.
 
 ### Upgrade expectations
 

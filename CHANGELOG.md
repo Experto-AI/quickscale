@@ -412,6 +412,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     selects a subclass of the class its manifest declares, `get_extension()` returns one cached
     instance per module and refreshes it when the setting changes, and a system check refuses an
     unimportable path or a non-subclass.
+  - **Notifications ship a behavior extension class.** A project subclasses `NotificationsExtension`
+    and names it in `QS_NOTIFICATIONS_EXTENSION` to replace the delivery backend; the default class
+    keeps sending through Django's configured email backend.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

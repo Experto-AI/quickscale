@@ -124,6 +124,7 @@ RULE_28_ALLOWED_FILES = frozenset(
         "apps.py",
         "checks.py",
         "exceptions.py",
+        "extension.py",
         "feeds.py",
         "filters.py",
         "forms.py",
