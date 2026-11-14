@@ -75,10 +75,10 @@ TRUSTED_PROXY_COUNT = config("TRUSTED_PROXY_COUNT", default=0, cast=int)
 # ``Content-Security-Policy`` header. Development keeps the same policy
 # report-only in ``local.py`` because the Vite dev server's hot-reload preamble
 # is an inline script; production (this file) enforces it. ``script-src``
-# allows only same-origin scripts plus the SHA-256 hashes of the two fixed
-# inline bootstraps: the shell's fallback in ``templates/base.html`` (used by
-# pages without an SEO head) and the kit's ``qs_head`` bootstrap (used by SEO
-# pages such as blog and listings). Their text never changes, so a hash, not a
+# allows only same-origin scripts plus the SHA-256 hash of the one fixed
+# pre-paint theme bootstrap (``quickscale_ui.theme``): the shell emits that
+# fixed text on pages without an SEO head and ``qs_head`` emits it on SEO
+# pages such as blog and listings. Its text never changes, so a hash, not a
 # nonce, keeps a cached page reusable. ``style-src`` keeps ``'unsafe-inline'``
 # for the error pages; templates write no ``style=""`` attributes. ``frame-src``
 # allows the shipped social gallery's YouTube and TikTok embeds. Add analytics,
@@ -87,9 +87,7 @@ SECURE_CSP = {
     "default-src": [CSP.SELF],
     "script-src": [
         CSP.SELF,
-        # The shell's fallback dark-mode bootstrap in templates/base.html.
-        "'sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4='",
-        # The kit's qs_head bootstrap (quickscale_ui.theme), on SEO pages.
+        # The kit's qs_head theme bootstrap (quickscale_ui.theme), on every page.
         "'sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o='",
     ],
     "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],

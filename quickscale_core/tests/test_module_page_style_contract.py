@@ -328,6 +328,7 @@ def test_generated_shell_renders_through_the_kit() -> None:
         "{% qs_main %}",
         "{% qs_messages %}",
         "{% qs_footer %}",
+        "{% qs_theme_toggle %}",
     ):
         assert tag in shell
     assert "<style>" not in shell
@@ -346,8 +347,9 @@ def test_generated_shell_loads_the_react_token_source() -> None:
     assert "frontend/assets/index.css" in shell
     assert "settings.QS_FRONTEND_ORIGIN" in shell
     assert "{% if settings.DEBUG %}" in shell
-    assert 'localStorage.getItem("theme-storage")' in shell
-    assert "classList.add(theme)" in shell
+    assert 'const key = "qs-theme";' in shell
+    assert 'root.classList.toggle("dark", preference === "dark")' in shell
+    assert "theme-storage" not in shell
     assert "--primary:" not in shell
 
 

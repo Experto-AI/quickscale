@@ -3,10 +3,11 @@
 The generated settings install Django's CSP middleware and send the design
 system's policy as the enforcing ``Content-Security-Policy`` header; local
 development keeps the same policy report-only for the Vite dev server's inline
-preamble.  The only inline executable scripts on generated pages are the shell's
-fallback dark-mode bootstrap and the kit's ``qs_head`` bootstrap emitted on SEO
-pages; their SHA-256 digests are the hashes ``script-src`` allows.  The retired
-SPA's runtime seam is gone; every page is a Django template.
+preamble.  The only inline executable script on generated pages is the kit's
+fixed pre-paint theme bootstrap: the shell emits it on pages without an SEO
+head and ``qs_head`` emits it on SEO pages.  Its SHA-256 digest is the one hash
+``script-src`` allows.  The retired SPA's runtime seam is gone; every page is a
+Django template.
 """
 
 from __future__ import annotations
@@ -22,6 +23,11 @@ import pytest
 from django.utils.csp import CSP, build_policy
 
 from quickscale_core.generator import ProjectGenerator
+from quickscale_ui.theme import (
+    THEME_BOOTSTRAP_SCRIPT,
+    theme_bootstrap_csp_sources,
+    theme_bootstrap_hash,
+)
 
 SCRIPT_ELEMENT = re.compile(
     r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.DOTALL
@@ -107,15 +113,14 @@ def test_social_gallery_frames_are_allowed(generated_project: Path) -> None:
 def test_an_injected_inline_script_has_no_allowed_hash(
     generated_project: Path,
 ) -> None:
-    """The enforcing policy blocks every inline script but the bootstraps."""
-    from quickscale_ui.theme import theme_bootstrap_csp_sources
+    """The enforcing policy blocks every inline script but the bootstrap."""
 
     policy = _enforcing_policy(_settings_source(generated_project))
     script_src = policy["script-src"]
 
     assert script_src[0] == CSP.SELF
-    assert len(script_src) == 3, (
-        "script-src must name only 'self' and the two fixed bootstrap hashes"
+    assert len(script_src) == 2, (
+        "script-src must name only 'self' and the one fixed bootstrap hash"
     )
     base_html = (generated_project / "templates" / "base.html").read_text()
     inline = [
@@ -125,10 +130,8 @@ def test_an_injected_inline_script_has_no_allowed_hash(
     ]
     body = inline[0].group("body")
     digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode()
-    assert set(script_src[1:]) == {
-        f"'sha256-{digest}'",
-        *theme_bootstrap_csp_sources(),
-    }
+    assert set(script_src[1:]) == {f"'sha256-{digest}'"}
+    assert set(theme_bootstrap_csp_sources()) == {f"'sha256-{digest}'"}
     assert not any("'unsafe-inline'" in source for source in script_src)
     assert not any("'unsafe-eval'" in source for source in script_src)
     assert not any(source.startswith("'nonce-") for source in script_src)
@@ -147,8 +150,6 @@ def test_an_injected_inline_script_has_no_allowed_hash(
 
 def test_seo_head_bootstrap_hash_is_allowed(generated_project: Path) -> None:
     """SEO pages emit the kit bootstrap; its hash must be allowed too."""
-    from quickscale_ui.theme import theme_bootstrap_csp_sources
-
     policy = _enforcing_policy(_settings_source(generated_project))
 
     assert set(theme_bootstrap_csp_sources()) <= set(policy["script-src"])
@@ -157,7 +158,7 @@ def test_seo_head_bootstrap_hash_is_allowed(generated_project: Path) -> None:
 def test_base_shell_allows_its_only_inline_script_by_hash(
     generated_project: Path,
 ) -> None:
-    """The shell's fallback bootstrap is its one inline script and is allowed."""
+    """The shell's bootstrap is the kit's script and is allowed by its hash."""
     base_html = (generated_project / "templates" / "base.html").read_text()
     policy = _enforcing_policy(_settings_source(generated_project))
 
@@ -170,11 +171,36 @@ def test_base_shell_allows_its_only_inline_script_by_hash(
 
     body = inline[0].group("body")
     digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode()
-    assert f"'sha256-{digest}'" in policy["script-src"]
+    assert body == THEME_BOOTSTRAP_SCRIPT
+    assert policy["script-src"] == [CSP.SELF, f"'sha256-{digest}'"]
+    assert theme_bootstrap_hash() == f"sha256-{digest}"
+    assert (
+        "'sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4='"
+        not in policy["script-src"]
+    )
 
     assert "quickscale_ui/js/qs-csrf.js" in base_html
     assert "<style" not in base_html
     assert not re.search(r'\sstyle="', base_html)
+
+
+def test_changed_shell_bootstrap_is_not_allowed(
+    generated_project: Path,
+) -> None:
+    """Changing the fixed bootstrap text moves its digest out of the policy."""
+    base_html = (generated_project / "templates" / "base.html").read_text()
+    policy = _enforcing_policy(_settings_source(generated_project))
+    inline = [
+        match
+        for match in SCRIPT_ELEMENT.finditer(base_html)
+        if "src=" not in match.group("attrs")
+    ]
+    body = inline[0].group("body")
+    mutated = body.replace('"qs-theme"', '"theme-storage"')
+    assert mutated != body
+
+    digest = base64.b64encode(hashlib.sha256(mutated.encode("utf-8")).digest()).decode()
+    assert f"'sha256-{digest}'" not in policy["script-src"]
 
 
 def test_generated_shell_loads_the_failure_detector(generated_project: Path) -> None:
@@ -215,10 +241,11 @@ def test_only_the_hashed_bootstrap_uses_an_inline_script(
                 continue
             if any(marker in attributes for marker in allowed_non_executable_types):
                 continue
-            if template_path.name == "base.html" and "theme-storage" in match.group(
-                "body"
+            if (
+                template_path.name == "base.html"
+                and match.group("body") == THEME_BOOTSTRAP_SCRIPT
             ):
-                continue  # the shell's hash-allowlisted fallback bootstrap
+                continue  # the shell's copy of the hash-allowlisted kit bootstrap
             unexpected.append(str(template_path.relative_to(generated_project)))
 
     assert not unexpected, (
@@ -254,6 +281,16 @@ def _sa377c1_step():
         step
         for step in load_project_contract_vintage().steps
         if step.id == "sa377c1-strict-csp-enforcing-alias"
+    )
+
+
+def _sa392b_step():
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa392b-dark-mode-shell"
     )
 
 
@@ -356,3 +393,39 @@ def test_alias_step_requires_the_captured_policy(
         "csp_project/settings/base.py",
         "csp_project/settings/local.py",
     ]
+
+
+def test_dark_mode_step_witnesses_the_shell(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """The adoption step covers the toggle and the single kit bootstrap."""
+    from quickscale_core.contracts.adoption_checks import failed_content_checks
+
+    step = _sa392b_step()
+    project = tmp_path / "dark_mode_project"
+    shutil.copytree(generated_project, project)
+
+    assert failed_content_checks((step,), project, package="csp_project") == ()
+
+    base_path = project / "templates" / "base.html"
+    original_base = base_path.read_text()
+    base_path.write_text(original_base.replace("{% qs_theme_toggle %}", ""))
+    failures = failed_content_checks((step,), project, package="csp_project")
+    assert [failure.path for failure in failures] == ["templates/base.html"]
+
+    base_path.write_text(
+        original_base.replace('const key = "qs-theme";', 'const key = "theme-storage";')
+    )
+    failures = failed_content_checks((step,), project, package="csp_project")
+    assert [failure.path for failure in failures] == ["templates/base.html"]
+
+    base_path.write_text(original_base)
+    settings_path = project / "csp_project" / "settings" / "base.py"
+    settings_path.write_text(
+        settings_path.read_text().replace(
+            "SHA-256 hash of the one fixed",
+            "SHA-256 hashes of the two fixed",
+        )
+    )
+    failures = failed_content_checks((step,), project, package="csp_project")
+    assert [failure.path for failure in failures] == ["csp_project/settings/base.py"]

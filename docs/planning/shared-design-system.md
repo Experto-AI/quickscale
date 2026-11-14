@@ -5,7 +5,7 @@ Rendering Decisions, SA241, rewritten), [design_system.md](../technical/design_s
 [module_architecture.md](../technical/module_architecture.md#module-implementation-checklist);
 this doc is the rationale, the implementation plan, and the open work. Scheduled in the
 [roadmap](../technical/roadmap.md) (SA363–SA397; status in section 7, "Open"); steps 1–3, 9 and
-M2 have shipped; M4 is next. Written 2026-11-06 on `v90` at `d3a17a6b`,
+M2 have shipped, and M4 is in progress (the roadmap owns the next item). Written 2026-11-06 on `v90` at `d3a17a6b`,
 restructured 2026-11-07 around a **templates-first base** after a read of the bap-web and
 experto-ai-web sources; the earlier prerender-centric plan is in reserve (section 9).
 
@@ -243,9 +243,10 @@ built-in CSP support. The CSP build accepts only a restricted expression syntax,
 logic lives in `Alpine.data()` components registered in JS files and attributes reference them
 (`x-data="qsDropdown"`, `@click="toggle"`); htmx `hx-on` inline handlers are not used. The policy:
 
-- `script-src 'self'` plus the **hashes** of the two fixed inline scripts: the shell's fallback
-  dark-mode bootstrap and the kit `qs_head` bootstrap. A hash, not a nonce: the scripts never
-  change, and a nonce baked into a cached page would be reused. Every other script (CSRF header
+- `script-src 'self'` plus the **hash** of the one fixed inline script: the kit's pre-paint
+  dark-mode bootstrap. `qs_head` emits it on SEO pages and the shell emits the same fixed text on
+  pages without an SEO head, so one hash covers both. A hash, not a nonce: the script never
+  changes, and a nonce baked into a cached page would be reused. Every other script (CSRF header
   setup, Alpine components, islands) is a static file.
 - `style-src 'self' 'unsafe-inline'`: Radix (inside islands) injects `<style>` elements, and
   injected styles are a low risk. Templates still write no `style=""` attributes.
@@ -350,8 +351,9 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 - **Server-formatted display values.** Dates, numbers, currencies, and plurals are formatted by
   Django. Serializers send display strings next to raw values (`published_at` +
   `published_display`) so islands show the same text as templates.
-- **One head partial.** `qs_head` is the only place that emits meta tags, `hreflang`, and the
-  dark-mode class or bootstrap script.
+- **One head partial.** `qs_head` is the only place that emits meta tags and `hreflang`; it emits
+  the fixed dark-mode bootstrap on SEO pages, and the shell repeats that same fixed script (never
+  a different bootstrap) when no SEO head renders.
 - **Django owns language.** Once i18n is scheduled, `i18n_patterns` and `LocaleMiddleware` decide
   the language (v1 is single-language and does not install `LocaleMiddleware`, round 11); UI strings
   for islands come from Django catalogs served by `JavaScriptCatalog` at runtime (a build-time
@@ -364,7 +366,7 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 Rendering per request keeps content fresh; caching keeps it cheap.
 
 **Pages are cache-safe from day one; caching ships off.** The release
-renders every page fresh. `base.html` and module templates follow the cache-safe rule
+renders every page fresh; the opt-in helper below ships in this release as SA402. `base.html` and module templates follow the cache-safe rule
 (cross-cutting rules above), so caching can later be turned on without template
 changes. When it is on (round 13):
 
@@ -648,11 +650,11 @@ with step 0's renames as a non-blocking parallel release, then 15 (rounds 11 and
     them (round 8). The custom-element wrapper, the `{% qs_island %}` tag, `django-vite` loading
     per page, the kit React components (managed theme files under
     the hash guard, round 8), and one documented example island.
-13. **Dark mode.** The tokens already define a `.dark` palette and the preset uses
-    `darkMode: ["class"]`, but the theme has no toggle yet. Store the preference in
-    `localStorage` (default: the OS setting); an inline head script allowed by its CSP hash sets
-    `.dark` before first paint; the toggle is an Alpine component. No cookie, so caching is
-    unaffected.
+13. **Dark mode.** Delivered (SA392): the tokens define a `.dark` palette, the theme stores the
+    preference in `localStorage` (default: the OS setting), an inline head script allowed by its
+    CSP hash sets `.dark` before first paint, and `{% qs_theme_toggle %}` is the Alpine toggle in
+    the generated header. The shell and `{% qs_head %}` emit the same fixed bootstrap under one
+    hash. No cookie, so caching is unaffected.
 14. **Drift guard** (round 9). Two kinds of Playwright snapshot, with the component classes as
     the source of truth: kit regression snapshots of every partial (header, card, button set,
     alert, form fields, widgets in each state), and partial-vs-island parity only for components
@@ -713,7 +715,7 @@ less shared.
 | Area | What the base covers | What's missing |
 |---|---|---|
 | UI kit | Own kit, Tailwind 4, kit React components in islands | Kit partials, widgets and their variant sync test are built; the kit React components follow, with the per-widget estimate in [ui-kit-spike.md](ui-kit-spike.md) |
-| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off; lifetimes and the two-switch opt-in decided (round 13) | Built when a project turns it on; CDN purge waits for a module that needs it |
+| Caching | Cache-safe pages, anonymous-only caching, coarse version-bump invalidation; ships off; lifetimes and the two-switch opt-in decided (round 13) | Helper built in this release as SA402 (needed by the site migrations); CDN purge waits for a module that needs it |
 | Forms | Django form renderer on the partials | Field template set written in step 4 |
 | Accessibility | WCAG 2.2 AA with axe blocking CI on `serious`/`critical` (round 10); WAI-ARIA + axe bar per kit widget (step 1); the drift guard adds axe and keyboard checks | Not yet measured on real pages |
 | API layer | Optional thin adapter over services, DRF kept with an enforced thin-adapter rule (section 4) | Thin-adapter rule enforced in step 9; ninja decided with `headless` |
@@ -1056,7 +1058,7 @@ htmx rulebook in round 12, P11–P15 and cache lifetimes in round 13 (decision l
 - Roadmap: scheduled 2026-11-07 as SA363 (spike), SA364 (module logic into services), SA365
   (Tailwind 4 and template scanning), SA366 (decision batch D1: P1–P5, P16–P21; closed 2026-11-08), SA367 (step 3),
   SA368 (decision batch D2: P6–P10, htmx rulebook; closed 2026-11-09), SA369 (step 0 decomposition). Steps 4–8 and 10 shipped as milestone M2 (SA375–SA385, SA388; closed 2026-11-13; steps 2–3 shipped as SA365 and SA367);
-  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 are SA390–SA393 (round 15, 2026-11-11) and are M4.
+  batches D3–D5 (P11–P15) closed 2026-11-10 in round 13, so steps 11–14 are SA390–SA393 (round 15, 2026-11-11) and are M4. Added to M4 on 2026-11-14: SA401 (performance budgets, P15) and SA402 (public caching helper, section 4 "Caching").
 
 ## 8. Module contract changes
 

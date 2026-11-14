@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { test, expect } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
@@ -103,7 +105,7 @@ function isDevelopmentAssetViolation(
   )
 }
 
-/** The SA377 policy: same-origin scripts plus the two fixed bootstraps. */
+/** The SA377 policy: same-origin scripts plus the one fixed bootstrap. */
 function expectStrictPolicy(
   path: string,
   headers: Record<string, string>,
@@ -535,6 +537,147 @@ test.describe('listings filters and gallery', () => {
       expect(
         await trigger.evaluate((element) => element === document.activeElement),
         'Escape must return focus to the gallery trigger',
+      ).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
+})
+
+const THEME_STORAGE_KEY = 'qs-theme'
+
+/** The one inline executable script the generated document serves. */
+async function inlineScripts(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll('script:not([src])'))
+      .filter((script) => !script.getAttribute('type'))
+      .map((script) => script.textContent ?? ''),
+  )
+}
+
+test.describe('dark mode', () => {
+  test('applies the stored preference before paint', async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: 'light' })
+    const page = await context.newPage()
+    try {
+      await page.addInitScript((key) => {
+        window.localStorage.setItem(key, 'dark')
+      }, THEME_STORAGE_KEY)
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+
+      expect(
+        await page.evaluate(() => ({
+          dark: document.documentElement.classList.contains('dark'),
+          colorScheme: document.documentElement.style.colorScheme,
+        })),
+        'the synchronous head bootstrap must apply the stored mode before the body renders',
+      ).toEqual({ dark: true, colorScheme: 'dark' })
+      await expect(page.locator('[data-qs-theme-toggle]')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('follows the OS preference when no preference is stored', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ colorScheme: 'dark' })
+    const page = await context.newPage()
+    try {
+      await page.addInitScript((key) => {
+        window.localStorage.removeItem(key)
+      }, THEME_STORAGE_KEY)
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+
+      expect(
+        await page.evaluate(() =>
+          document.documentElement.classList.contains('dark'),
+        ),
+        'an absent preference must follow prefers-color-scheme',
+      ).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('the header toggle persists the chosen mode', async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: 'light' })
+    const page = await context.newPage()
+    try {
+      await page.goto('/', { waitUntil: 'networkidle' })
+      const toggle = page.locator('[data-qs-theme-toggle]')
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        await page.evaluate(
+          (key) => window.localStorage.getItem(key),
+          THEME_STORAGE_KEY,
+        ),
+        'the toggle must write the explicit mode under the kit key',
+      ).toBe('dark')
+      expect(
+        await page.evaluate(() =>
+          document.documentElement.classList.contains('dark'),
+        ),
+      ).toBe(true)
+
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      expect(
+        await page.evaluate(() =>
+          document.documentElement.classList.contains('dark'),
+        ),
+        'the next page load must restore the stored mode',
+      ).toBe(true)
+      await expect(page.locator('[data-qs-theme-toggle]')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('serves one inline bootstrap hash', async ({ browser }) => {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    try {
+      const response = await page.goto('/', { waitUntil: 'domcontentloaded' })
+      expect(response?.status()).toBe(200)
+      const headers = response?.headers() ?? {}
+      const policy =
+        headers['content-security-policy']
+        ?? headers['content-security-policy-report-only']
+        ?? ''
+      const scriptSrc = policy
+        .split(';')
+        .map((directive) => directive.trim())
+        .find((directive) => directive.startsWith('script-src '))
+      expect(scriptSrc, 'the page must declare script-src').toBeTruthy()
+      const hashes = scriptSrc?.match(/'sha256-[^']+'/g) ?? []
+      const scripts = await inlineScripts(page)
+
+      expect(scripts, 'the shell serves exactly one inline script').toHaveLength(
+        1,
+      )
+      const digest = createHash('sha256')
+        .update(scripts[0])
+        .digest('base64')
+      expect(
+        hashes,
+        'script-src must allow only the kit bootstrap hash',
+      ).toEqual([`'sha256-${digest}'`])
+      expect(scriptSrc).not.toContain("'unsafe-inline'")
+      expect(scriptSrc).not.toContain("'unsafe-eval'")
+      expect(
+        await page.evaluate(() =>
+          Boolean(document.querySelector('head script:not([src])')),
+        ),
+        'the bootstrap must run from the document head',
       ).toBe(true)
     } finally {
       await context.close()

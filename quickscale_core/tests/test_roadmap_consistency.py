@@ -12,6 +12,7 @@ ROOT = Path(__file__).parents[2]
 TICKET = r"SA\d+[a-z]?"
 RETAINED_CLOSED_TICKETS = {
     "SA390",
+    "SA392",
     "SA338",
     "SA331",
     "SA332",

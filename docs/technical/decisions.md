@@ -133,8 +133,9 @@ Branch and generated-project layouts:
 - ❌ Vertical themes (CRM and similar) are not part of the shipped generator
   surface until a release note and this file explicitly add them
 - Transition: the templates-first migration release (§[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241))
-  is in progress: the SPA is retired (SA390), and the island convention, dark mode and drift
-  guard follow; the naming release then renames `showcase_react` to `standard` ("QuickScale UI").
+  is in progress: the SPA is retired (SA390), the island convention and dark mode landed (SA391,
+  SA392), and the drift guard follows; the naming release then renames `showcase_react` to
+  `standard` ("QuickScale UI").
 
 Theme-owned fresh-generation scaffolding is enumerated in
 [generated_project_structure.md §React Starter Output](./generated_project_structure.md#react-starter-output);

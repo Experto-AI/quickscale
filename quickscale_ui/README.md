@@ -127,7 +127,9 @@ class on `<html>`. The preference is stored under the `qs-theme` key as an expli
 is set, so pages stay cache-safe.
 
 `{% qs_head %}` emits the one permitted inline script: a synchronous bootstrap that applies the
-stored or OS preference and sets `color-scheme` before first paint. The script's CSP hash is
+stored or OS preference and sets `color-scheme` before first paint. The generated `showcase_react`
+shell also renders `{% qs_theme_toggle %}` in its header and repeats this fixed bootstrap text on
+pages without an SEO head, so one CSP hash covers every generated page. The script's hash is
 exposed for the project's policy:
 
 ```python

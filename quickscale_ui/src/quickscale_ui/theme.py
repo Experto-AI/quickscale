@@ -23,9 +23,9 @@ from django.utils.safestring import SafeString, mark_safe
 THEME_STORAGE_KEY: Final[str] = "qs-theme"
 
 #: The kit's fixed inline theme bootstrap.  A generated project's policy adds
-#: this hash to ``script-src``; the shell's fallback bootstrap carries its own
-#: hash until the kit bootstrap replaces it.  The text is fixed: the hash is
-#: only stable while this string does not change.
+#: this hash to ``script-src``; the generated shell emits the same fixed text on
+#: pages without an SEO head, so one hash covers both.  The text is fixed: the
+#: hash is only stable while this string does not change.
 THEME_BOOTSTRAP_SCRIPT: Final[str] = """\
 (() => {
   const key = "qs-theme";
