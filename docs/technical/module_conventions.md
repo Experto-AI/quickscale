@@ -617,7 +617,8 @@ public surface is `services.py` (rule 4).
   apps; nothing checks a generated project's own apps, where the rule is a review rule.
 
 **28. Module file names.** A package holds only: rule 11's files; `checks.py`, `exceptions.py`
-(rule 10); `signals.py`, `receivers.py` (rule 16); the Django and DRF names (`models`, `views`,
+(rule 10); `signals.py`, `receivers.py` (rule 16); `extension.py` (rule 52's behavior extension
+class); the Django and DRF names (`models`, `views`,
 `urls`, `admin`, `forms`, `serializers`, `managers`, `filters`, `feeds`, `middleware`, `validators`,
 `throttles`, `permissions`, `templatetags/`, `management/`, `migrations/`); `templates/` and
 `static/` (rule 8); rule 4's listed

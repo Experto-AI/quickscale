@@ -73,6 +73,9 @@ MODULE_SETTINGS_SCHEMA = module_settings_schema(
 
 # notifications (forms requires it; every declared value is a complete stub)
 QS_NOTIFICATIONS_ENABLED = True
+QS_NOTIFICATIONS_EXTENSION = (
+    "quickscale_modules_notifications.extension.NotificationsExtension"
+)
 QS_NOTIFICATIONS_PROVIDER = "resend"
 QS_NOTIFICATIONS_SENDER_NAME = "QuickScale"
 QS_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"

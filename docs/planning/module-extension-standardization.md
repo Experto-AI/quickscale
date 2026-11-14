@@ -16,9 +16,10 @@ What is already standardized:
   because its manifest covers its whole wiring.
 - **Module layout**: all 12 modules ship `module.yml`, `pyproject.toml`, `README.md`, `src/`,
   `tests/`.
-- **Contract doc**: [module-extension.md](../technical/module-extension.md) defines seven approved
-  surfaces (settings, template overrides, signals/events, helper/service APIs, admin base classes,
-  abstract base models, managed integration files); each module picks a subset.
+- **Contract doc**: [module-extension.md](../technical/module-extension.md) defines four extension
+  surfaces — settings, templates, base classes, and the extension class, with signals as the event
+  companion. Service APIs are the module's public API, and managed integration files are not an
+  extension surface.
 - **README structure**: every module README's `## Extending` section answers the same five
   questions, checked by the Module Conventions rule 38 conformance test.
 - **Module-to-module hooks**: go through `collect_capabilities` on `AppConfig`
@@ -36,9 +37,10 @@ What is not standardized — the runtime "how do I change behavior" answer diffe
 - **Admin / viewsets / serializers**: crm
 - **Configuration only**: forms (data-driven), backups (no plugin registry)
 
-Signals are barely used: only orgs defines one (`organization_created`). Which surfaces a module
-supports is recorded only in README prose; the conformance test checks the headings exist, not
-their content.
+Signals are barely used: only orgs defines one (`organization_created`). Each module declares its
+supported surfaces in `module.yml` `extension_surfaces`, and Module Conventions rule 52 checks the
+declaration against the README's `### Structured extension points` answer and the files the module
+ships.
 
 ## Can one mechanism cover everything?
 
@@ -239,7 +241,7 @@ stacking is ever needed.
 
 ## Definitions of the new pieces
 
-None of these exist yet. This section fixes their shape so the rollout steps have a target.
+Rollout steps 1–3 landed the manifest declaration, the core helper and the notifications pilot; this section records their settled shape. The eject command in the last subsection remains rollout step 5.
 
 ### `extension_surfaces` in `module.yml`
 
@@ -255,7 +257,7 @@ extension_surfaces:
 - Closed vocabulary: exactly these five values. `settings` is required.
 - An explicit empty-behavior module (backups, forms, analytics) lists no `extension_class`
   and no `signals`; omission is the declaration.
-- Conformance check (new Module Conventions rule):
+- Conformance check (Module Conventions rule 52):
   - each listed value is named in the README's `### Structured extension points` (rule 38
     keeps the five `## Extending` headings fixed, so no new subsections);
   - `extension_class` ⇔ `src/<pkg>/extension.py` exists and defines `<Module>Extension`;
@@ -294,8 +296,11 @@ def get_extension(module: str) -> Any:
 
 - File: `src/<pkg>/signals.py`. Name: past-tense event, `<noun>_<verb_past>`
   (`organization_created`, `payment_succeeded`).
-- Fired after the transaction commits (`transaction.on_commit`), with keyword-only arguments
-  documented in the README.
+- New signals fire after the transaction commits (`transaction.on_commit`), with keyword-only
+  arguments documented in the README. The shipped `organization_created` signal dispatches
+  synchronously at its creation call site and can run inside the creating transaction; its
+  receivers defer their own effects with `transaction.on_commit`, as CRM's default-stage receiver
+  does.
 - Receivers react only; a decision that changes an outcome belongs on the extension class.
 
 ### Eject command
@@ -308,12 +313,14 @@ def get_extension(module: str) -> Any:
 
 ## Rollout
 
-1. Add `extension_surfaces` to every `module.yml` plus a conformance test against the README (A).
-2. Add the core `get_extension()` helper (setting lookup, default class, import caching).
-3. Migrate one module end to end — notifications, whose backend swap is concrete — and validate
-   the pattern.
-4. Migrate the rest only when a real project needs that extension point; do not add methods
+1. [x] Add `extension_surfaces` to every `module.yml` plus a conformance test against the README (A).
+2. [x] Add the core `get_extension()` helper (setting lookup, default class, import caching).
+3. [x] Migrate one module end to end — notifications, whose backend swap is concrete — and
+   validate the pattern.
+4. [ ] Migrate the rest only when a real project needs that extension point; do not add methods
    speculatively.
-5. Add the eject command and drift report for templates (G) once a project has customized
+5. [ ] Add the eject command and drift report for templates (G) once a project has customized
    module templates.
-6. Update [module-extension.md](../technical/module-extension.md) to the four-surface model.
+6. [x] Update [module-extension.md](../technical/module-extension.md) to the four-surface model.
+
+Steps 1–3 and 6 landed; steps 4–5 remain open.

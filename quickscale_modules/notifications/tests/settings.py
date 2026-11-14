@@ -125,6 +125,9 @@ CACHES = {
 }
 
 QS_NOTIFICATIONS_ENABLED = True
+QS_NOTIFICATIONS_EXTENSION = (
+    "quickscale_modules_notifications.extension.NotificationsExtension"
+)
 QS_NOTIFICATIONS_PROVIDER = "resend"
 QS_NOTIFICATIONS_SENDER_NAME = "QuickScale"
 QS_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"

@@ -96,8 +96,6 @@ scope, sizing, write ownership and acceptance.
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA400 | Required |
 | SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Required |
 | SA397 | M5: release v0.90 | 1 | SA396 | Required |
-| SA405 | Extension: notifications extension class | 2 | — | Optional |
-| SA406 | Extension: four-surface contract doc | 2 | SA405 | Optional |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
@@ -107,9 +105,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          M4                                    M5
 Track 1: ✓ SA393 (c2) ─► SA401 (b) ─► SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
-Track 2: ✓ SA393 (c1) ─► ✓ SA403 ─► ✓ SA404 ─► SA405 ─► SA406   (optional for v0.90)
+Track 2: ✓ SA393 (c1) ─► ✓ SA403 ─► ✓ SA404 ─► ✓ SA405 ─► ✓ SA406   (optional for v0.90)
 Track 3: SA401 (a) ✓ ─► SA402 ✓ ─────────┘
-Next ready work: SA401 (b) on Track 1; SA405 on Track 2.
+Next ready work: SA401 (b) on Track 1.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -123,7 +121,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA401 (b) → SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns theme `e2e/` and `ci.yml.j2` (SA401 (b)); the SA392 shell/settings and SA393 drift-guard changes landed |
-| 2 | SA405 → SA406 | — | — | Owns `quickscale_ui/tests/snapshots/` (SA393 (c1) landed); every `module.yml` and the extension-surfaces check (rule 52), `runtime/extensions.py` (SA404), notifications (SA405), `module-extension.md` (SA406). `module_conventions.md` and convention tests serialize at merge |
+| 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/` (SA393 (c1) landed); every `module.yml` and the extension-surfaces check (rule 52), `runtime/extensions.py` (SA404), notifications (SA405), `module-extension.md` (SA406, landed). `module_conventions.md` and convention tests serialize at merge |
 | 3 | — | — | — | Owns the generated pytest/conftest, generated settings and the `quickscale_ui` caching helper (SA401 (a), SA402, landed) |
 
 **Track states.**
@@ -131,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA401 (b) | yes | yes | after the Lighthouse reports and review | after review, serialized queue | — |
-| 2 | SA405 | yes | yes | after the default path keeps current notification tests green and the subclass and extension-class checks pass | after review, serialized queue | — |
+| 2 | — | no | — | — | — | no queued work |
 | 3 | — | — | — | — | — | — |
 
 ### Audit integration — tiering, tracks and batches
@@ -140,15 +138,13 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|
 | SA401 | design system P15 (round 13) | (a) 2-fast; (b) 2-full | 3: SA401 (a); 1: SA401 (b) | (a) none; (b) none | M4 |
 | SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
-| SA405 | extension standardization, rollout step 3 | 2-full | 2 | — | optional |
-| SA406 | extension standardization, rollout step 6 | 1 | 2 | SA405 | optional |
 
 SA401 (b) is next on Track 1 and writes theme `e2e/` and `ci.yml.j2`, which the landed SA393
 left free. SA401 (a) and SA402 landed on Track 3. SA394 joins SA401 (b) and the landed Track 3
-work. M5 is serial. SA405 consumes the landed SA403 declaration check
-and SA404 helper (it declares `extension_class` and calls `get_extension()`); SA406 documents the
-pattern SA405 validated. The extension chain is optional: it joins nothing in M5, and what has
-not merged when SA394 starts moves to the next release. These are the complete task dependencies.
+work. M5 is serial. SA405 landed on Track 2, consuming the SA403 declaration check and SA404
+helper (it declares `extension_class` and calls `get_extension()`); SA406 documented the pattern
+as the four-surface contract. The extension chain is complete and optional: it joins nothing in
+M5. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -307,40 +303,13 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 #### Module extension standardization
 
 Plan: [module-extension-standardization.md](../planning/module-extension-standardization.md)
-§ "Definitions of the new pieces". Optional for v0.90; nothing here blocks M5.
+§ "Definitions of the new pieces". Complete; optional for v0.90 and nothing here blocks M5.
 
 - [x] **SA403 — Declare extension surfaces in every manifest.**
 
 - [x] **SA404 — Add the core `get_extension()` helper.**
-- [ ] **SA405 — Ship the notifications extension class. Tier 2-full; Track 2.**
-  **Scope:** rollout step 3, the pilot. `NotificationsExtension` in `extension.py` with
-  `get_backend()` (the provider swap, option E) and only the methods an existing caller needs;
-  `QS_NOTIFICATIONS_EXTENSION` declared in `module.yml` with the module's class as default;
-  notifications' delivery code calls `get_extension("notifications")`; its app config calls
-  `register_extension_check(self)` from `ready()`; the manifest adds `extension_class`; the
-  README documents subclassing. Assess the vintage gate for the new setting; existing projects
-  keep today's behavior with no edit.
-  **Files:** `quickscale_modules/notifications/src/quickscale_modules_notifications/extension.py`,
-  its delivery/services module, its app config, `module.yml`, `README.md`, notifications tests.
-  **Acceptance:** with the default class, current notification tests pass unchanged; a test
-  subclass overriding `get_backend()` receives the send; the SA403 check passes with
-  `extension_class` declared and fails if `extension.py` is removed.
-  **Dependencies:** consumes SA404's merged helper; SA403's check has landed.
-  **Sizing:** one module, a new setting and an unchanged default path; discovery of the backend
-  call sites makes it 2-full. **Gate:** `make test-integration MODULE=notifications`, then
-  `make check QUIET=1` (rule 52). why → extension standardization, rollout step 3
-- [ ] **SA406 — Rewrite the extension contract to the four-surface model. Tier 1; Track 2.**
-  **Scope:** rollout step 6. `module-extension.md` lists settings, templates, base classes and the
-  extension class (with signals as the event companion); service APIs become "public API", managed
-  files leave the list; the signal naming and post-commit rule is written down; notifications is the
-  worked example. Mark the planning doc's rollout steps 1–3 and 6 done.
-  **Files:** `docs/technical/module-extension.md`,
-  `docs/planning/module-extension-standardization.md`.
-  **Acceptance:** README conformance and doc link checks pass; every surface in the doc maps to an
-  `extension_surfaces` value.
-  **Dependencies:** consumes SA405's merged pilot.
-  **Sizing:** docs only. **Gate:** README conformance and doc link checks. why → extension
-  standardization, rollout step 6
+- [x] **SA405 — Ship the notifications extension class. Tier 2-full; Track 2.**
+- [x] **SA406 — Rewrite the extension contract to the four-surface model. Tier 1; Track 2.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
