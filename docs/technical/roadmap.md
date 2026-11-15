@@ -88,8 +88,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA394 | M5: full quality check | 1 | — | Required |
-| SA398 | M5: human-launched arch/tech/coherence audits | 1 | SA394 | Required |
+| SA398 | M5: human-launched arch/tech/coherence audits | 1 | — | Required |
 | SA399 | M5: schedule the audit findings | 1 | SA398 | Required |
 | SA400 | M5: full quality check again and fresh base project | 1 | SA399 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA400 | Required |
@@ -103,10 +102,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          M5
-Track 1: SA394 ─► SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
+Track 1: SA398 (human) ─► SA399 ─► SA400 ─► SA395 ─► SA396 ─► SA397
 Track 2: —
 Track 3: —
-Next ready work: SA394 on Track 1.
+Next ready work: SA398 on Track 1 (human-launched).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -119,7 +118,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA394 → SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns theme `e2e/` and `ci.yml.j2` |
+| 1 | SA398 → SA399 → SA400 → SA395 → SA396 → SA397 | — | — | Owns theme `e2e/` and `ci.yml.j2` |
 | 2 | — | — | — | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md` |
 | 3 | — | — | — | Owns the generated pytest/conftest, generated settings and the `quickscale_ui` caching helper |
 
@@ -127,7 +126,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA394 | yes | yes | after the release gate passes | after review, serialized queue | — |
+| 1 | SA398 | yes (human-launched) | — | after the three audit reports | after review, serialized queue | — |
 | 2 | — | no | — | — | — | no queued work |
 | 3 | — | no | — | — | — | no queued work |
 
@@ -135,9 +134,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA394–SA400 | step 15; next audits | 1–2-full | 1 | serial chain | M5 |
+| SA398–SA400 | next audits; fresh base project | 1–2-full | 1 | serial chain | M5 |
 
-SA394 waits on no ticket. M5 is one serial chain: each step consumes the green commit of the one
+SA398 waits on no ticket. M5 is one serial chain: each step consumes the green commit of the one
 before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -186,7 +185,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 #### Milestone M5 — real-world check (step 15)
 
 The two website migrations are the last proof that everything works. Order: every task above
-lands, then SA394, SA398, SA399, SA400, the two sites, the release. **Fix until pass:** a step is
+lands, then SA398, SA399, SA400, the two sites, the release. **Fix until pass:** a step is
 never closed red and the next never starts on a red one. A fault found
 in a site migration is fixed in QuickScale (with its test), not by a site-only workaround; the
 site itself is fixed only for project-owned code. After a QuickScale fix during SA395 or SA396,
@@ -196,7 +195,7 @@ rerun the SA400 checks before continuing. Every push, deploy, restore and deleti
 - [ ] **SA398 — Run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
   **Scope:** the human launches the three audit prompts on the SA394-green commit; no AI session
   starts it. **Files:** `docs/others/{arch,tech,coherence}-audit.md`. **Acceptance:** three reports
-  audited at the same commit. **Dependencies:** SA394. **Sizing:** no code change. **Gate:** each
+  audited at the same commit. **Dependencies:** —. **Sizing:** no code change. **Gate:** each
   report's index names the commit and its `run`. why → coverage limits below
 - [ ] **SA399 — Schedule the audit findings. Tier 1; Track 1.**
   **Scope:** every open SA398 finding becomes a Tier 1/2 ticket or a watch with a trigger; SA400
