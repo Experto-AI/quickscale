@@ -455,7 +455,7 @@ def _validate_legacy_env_names(report: WebsiteMigrationReport) -> None:
         report,
         f"{settings_path} still reads the retired environment names "
         f"{', '.join(legacy_names)}. Adopt the QS_ core, CLI and deploy names "
-        "(the sa372a-env-var-rename contract step) before migrating.",
+        "(the sa372a-env-var-rename-v2 contract step) before migrating.",
     )
 
 

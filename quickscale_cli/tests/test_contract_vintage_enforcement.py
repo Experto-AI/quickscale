@@ -3264,7 +3264,7 @@ def test_error_parser_check_rejects_the_historical_parser(tmp_path: Path) -> Non
     step = next(
         declared_step
         for declared_step in load_project_contract_vintage().steps
-        if declared_step.id == "sa289-theme-one-error-parser"
+        if declared_step.id == "sa289-theme-one-error-parser-v2"
     )
     hook = tmp_path / "frontend" / "src" / "hooks" / "useApi.ts"
     hook.parent.mkdir(parents=True)

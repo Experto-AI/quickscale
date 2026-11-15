@@ -430,6 +430,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A fresh generated project passes its own lint.** The generated
     `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
     `showcase_react` project's Ruff run reports no import-order error.
+  - **The contract vintage gate binds each adopted step to its evidence.** A commit that changes an
+    existing generated-project step's class, content check, targets, optionality or package minimum
+    must issue a new step id, while a prose-only edit keeps its id only with an explicit
+    `prose_only` marker; steps that earlier releases rewrote in place are reissued so a recorded id
+    always names the evidence the project actually adopted.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

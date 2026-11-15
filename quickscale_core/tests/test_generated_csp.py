@@ -260,7 +260,7 @@ def _sa377b_step():
     return next(
         step
         for step in load_project_contract_vintage().steps
-        if step.id == "sa377b-strict-csp-report-only"
+        if step.id == "sa377b-strict-csp-report-only-v2"
     )
 
 
