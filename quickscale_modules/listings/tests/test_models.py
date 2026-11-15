@@ -170,6 +170,46 @@ class TestAbstractListingViaConcreteModel:
         listing.save()
         assert listing.updated_at > original_updated
 
+    def test_partial_save_persists_a_generated_slug(self, listing_factory):
+        """A partial save writes the slug it derives from the new title."""
+        listing = listing_factory(title="Original Title")
+        listing.slug = ""
+        listing.title = "Renamed Title"
+
+        listing.save(update_fields=["title"])
+        listing.refresh_from_db()
+
+        assert listing.slug == "renamed-title"
+        assert listing.slug_history == ["original-title"]
+
+    def test_price_only_partial_save_keeps_the_stored_slug(self, listing_factory):
+        """A partial save does not publish a slug derived from an unsaved title."""
+        listing = listing_factory(title="Original Title")
+        listing.title = "Unsaved Title"
+        listing.slug = ""
+        listing.price = Decimal("42.00")
+
+        listing.save(update_fields=["price"])
+        listing.refresh_from_db()
+
+        assert listing.title == "Original Title"
+        assert listing.slug == "original-title"
+        assert listing.slug_history == []
+        assert listing.price == Decimal("42.00")
+
+    def test_empty_update_fields_remains_a_noop(self, listing_factory):
+        """An empty update_fields keeps Django's no-op and leaves the row alone."""
+        listing = listing_factory(title="No Op")
+        listing.slug = ""
+        listing.title = "Ignored Title"
+
+        listing.save(update_fields=[])
+        listing.refresh_from_db()
+
+        assert listing.title == "No Op"
+        assert listing.slug == "no-op"
+        assert listing.slug_history == []
+
     def test_featured_image_alt_optional(self, db):
         """Test featured_image_alt can be blank"""
         system_org = Organization.objects.get_system_org()

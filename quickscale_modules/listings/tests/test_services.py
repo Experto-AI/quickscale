@@ -263,6 +263,68 @@ class TestCreatePublishedListingFromPayload:
 
         assert error.value.errors == {"price": "Must be a finite number"}
 
+    @pytest.mark.parametrize("price", ["-5", "99999999999.99"])
+    def test_out_of_range_price_raises_a_price_field_error(
+        self,
+        org,
+        price,
+    ) -> None:
+        with pytest.raises(ListingPublishValidationError) as error:
+            services.create_published_listing_from_payload(
+                {
+                    "title": "Price Test",
+                    "description": "Body text",
+                    "price": price,
+                },
+                organization=org,
+            )
+
+        assert error.value.errors == {"price": "Must be between 0 and 9999999999.99"}
+
+    def test_price_at_the_model_bound_creates_a_listing(
+        self,
+        org,
+    ) -> None:
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with org_scope(org):
+            listing = services.create_published_listing_from_payload(
+                {
+                    "title": "Maximum Price",
+                    "description": "Body text",
+                    "price": "9999999999.99",
+                },
+                organization=org,
+            )
+
+        assert listing.price == Decimal("9999999999.99")
+
+    def test_data_error_raises_the_price_field_error(
+        self,
+        org,
+    ) -> None:
+        from django.db import DataError as DjangoDataError
+
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with org_scope(org):
+            with patch.object(
+                Listing.objects,
+                "create",
+                side_effect=DjangoDataError("numeric field overflow"),
+            ):
+                with pytest.raises(ListingPublishValidationError) as error:
+                    services.create_published_listing_from_payload(
+                        {
+                            "title": "Broken Write",
+                            "description": "Body text",
+                            "price": "1.00",
+                        },
+                        organization=org,
+                    )
+
+        assert error.value.errors == {"price": "Must be between 0 and 9999999999.99"}
+
     def test_conflict_race_inside_a_transaction_raises_the_module_conflict_error(
         self,
         org,

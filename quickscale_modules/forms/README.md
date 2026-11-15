@@ -50,7 +50,9 @@ working while the JSON adapters are off.
 Every error answers the shared `{"error": {"code", "message", "fields"}}` shape (`fields` only
 for validation errors), produced by `quickscale_core.runtime.conventions.exception_handler` —
 the handler `quickscale apply` installs in `REST_FRAMEWORK`; a manual installation must install
-it the same way (see Operations).
+it the same way (see Operations). Submission lists accept `status`, `is_spam`, and ISO-date
+`submitted_at__date__gte` / `submitted_at__date__lte` query filters; a malformed date answers a
+shaped `400`.
 
 Forms emits the `quickscale_forms_submitted` analytics event for each accepted submission
 through analytics' generic `capture_event`; `analytics` is declared in `required_modules` and

@@ -19,7 +19,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.conf import settings
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, DataError, transaction
 from django.db.models import Model
 from django.utils.text import slugify
 
@@ -77,6 +77,25 @@ def _generated_slug_error(
     return None
 
 
+def _price_bounds(model: type[Model]) -> tuple[Decimal, Decimal]:
+    """Return the inclusive range a model's decimal price column can store."""
+    field = model._meta.get_field("price")
+    max_digits = getattr(field, "max_digits", None)
+    decimal_places = getattr(field, "decimal_places", None)
+    if not isinstance(max_digits, int) or not isinstance(decimal_places, int):
+        # A non-decimal column declares no finite range to enforce here; the
+        # write's defensive DataError handling below still prevents a 500.
+        return Decimal(0), Decimal("Infinity")
+    quantum = Decimal(1).scaleb(-decimal_places)
+    return Decimal(0), Decimal(10) ** (max_digits - decimal_places) - quantum
+
+
+def _price_range_message(bounds: tuple[Decimal, Decimal]) -> str:
+    """Return the shared field error for a price outside its column's range."""
+    minimum, maximum = bounds
+    return f"Must be between {minimum} and {maximum}"
+
+
 def _parse_price(price: Any, errors: dict[str, str]) -> Decimal | None:
     """Parse a payload price, recording a field error when it is invalid."""
     if isinstance(price, bool):
@@ -89,6 +108,10 @@ def _parse_price(price: Any, errors: dict[str, str]) -> Decimal | None:
         return None
     if not parsed_price.is_finite():
         errors["price"] = "Must be a finite number"
+        return None
+    bounds = _price_bounds(Listing)
+    if parsed_price < bounds[0] or parsed_price > bounds[1]:
+        errors["price"] = _price_range_message(bounds)
         return None
     return parsed_price
 
@@ -164,6 +187,13 @@ def create_published_listing_from_payload(
                 status=Listing.Status.PUBLISHED,
                 organization=organization,
             )
+    except DataError as exc:
+        # The decimal price is the only numeric value this payload writes, so
+        # a range the database rejects is a field error rather than a 500.
+        logger.exception("Database rejected the listing price")
+        raise ListingPublishValidationError(
+            {"price": _price_range_message(_price_bounds(Listing))}
+        ) from exc
     except DatabaseError as exc:
         # The write ran in its own savepoint, so the conflict lookup below runs
         # on a usable transaction even when the caller is inside atomic().

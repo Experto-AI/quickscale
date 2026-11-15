@@ -358,6 +358,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     validate titles, tag names, featured-image alt text, locations and generated slugs against
     their model-declared lengths and answer a shaped `400` field error instead of a failed
     database write; a duplicate slug still answers `409`.
+  - **Publication inputs answer field errors.** A listing price outside its decimal column's range
+    and a malformed submission date filter return shaped `400` errors, and a partial blog-post or
+    listing save persists the slug and excerpt it derives from the submitted fields.
   - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
     report a failed status when the operator declines a preflight or confirmation prompt, matching
     the documented CLI contract; an optional choice or a completed no-op still succeeds.
