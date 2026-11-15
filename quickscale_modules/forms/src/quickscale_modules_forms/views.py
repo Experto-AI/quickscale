@@ -178,6 +178,14 @@ class FormSubmitAPIView(PublicFormsApiEnabledMixin, CreateAPIView):
         return Response(result.as_payload(), status=status.HTTP_201_CREATED)
 
 
+def _parse_query_date(value: str, parameter: str) -> date:
+    """Parse an ISO date query parameter, refusing an invalid one with a 400."""
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValidationError({parameter: ["Enter a valid date."]}) from exc
+
+
 class AdminFormListAPIView(FormsAdminApiMixin, ListAPIView):
     """Viewer-role: list all forms with submission counts.
 
@@ -251,11 +259,19 @@ class AdminSubmissionListAPIView(FormsAdminApiMixin, ListAPIView):
 
         date_gte = self.request.query_params.get("submitted_at__date__gte")
         if date_gte:
-            qs = qs.filter(submitted_at__date__gte=date_gte)
+            qs = qs.filter(
+                submitted_at__date__gte=_parse_query_date(
+                    date_gte, "submitted_at__date__gte"
+                )
+            )
 
         date_lte = self.request.query_params.get("submitted_at__date__lte")
         if date_lte:
-            qs = qs.filter(submitted_at__date__lte=date_lte)
+            qs = qs.filter(
+                submitted_at__date__lte=_parse_query_date(
+                    date_lte, "submitted_at__date__lte"
+                )
+            )
 
         return qs
 

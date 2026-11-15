@@ -404,6 +404,115 @@ class TestPost:
             )
         assert post.excerpt == "Custom excerpt"
 
+    def test_post_partial_save_persists_a_generated_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A partial save writes the slug it derives from the new title."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Original Title",
+                author=author_user,
+                content="Content",
+                organization=org,
+            )
+        post.slug = ""
+        post.title = "Renamed Title"
+
+        with blog_org_scope(org):
+            post.save(update_fields=["title"])
+            post.refresh_from_db()
+
+        assert post.slug == "renamed-title"
+        assert post.slug_history == ["original-title"]
+
+    def test_post_partial_save_persists_a_generated_excerpt(
+        self, author_user, org, blog_org_scope
+    ):
+        """A partial save writes the excerpt it derives from the new content."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Excerpt Post",
+                author=author_user,
+                content="Original content",
+                organization=org,
+            )
+        post.content = "Rewritten content"
+        post.excerpt = ""
+
+        with blog_org_scope(org):
+            post.save(update_fields=["content"])
+            post.refresh_from_db()
+
+        assert post.excerpt == "Rewritten content"
+
+    def test_title_only_partial_save_keeps_an_unsaved_excerpt(
+        self, author_user, org, blog_org_scope
+    ):
+        """A partial save does not persist an excerpt derived from unsaved content."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Title Only",
+                author=author_user,
+                content="Original content",
+                organization=org,
+            )
+        post.title = "Renamed Title"
+        post.content = "Private unsaved draft"
+        post.excerpt = ""
+
+        with blog_org_scope(org):
+            post.save(update_fields=["title"])
+            post.refresh_from_db()
+
+        assert post.title == "Renamed Title"
+        assert post.content == "Original content"
+        assert post.excerpt == "Original content"
+
+    def test_non_slug_partial_save_keeps_an_unsaved_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A partial save does not publish a slug derived from an unsaved title."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Original Title",
+                author=author_user,
+                content="Content",
+                organization=org,
+            )
+        post.title = "Unsaved Title"
+        post.slug = ""
+
+        with blog_org_scope(org):
+            post.save(update_fields=["status"])
+            post.refresh_from_db()
+
+        assert post.title == "Original Title"
+        assert post.slug == "original-title"
+        assert post.slug_history == []
+
+    def test_post_empty_update_fields_remains_a_noop(
+        self, author_user, org, blog_org_scope
+    ):
+        """An empty update_fields keeps Django's no-op and leaves the row alone."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="No Op",
+                author=author_user,
+                content="Content",
+                organization=org,
+            )
+        post.slug = ""
+        post.title = "Ignored Title"
+        post.excerpt = ""
+
+        with blog_org_scope(org):
+            post.save(update_fields=[])
+            post.refresh_from_db()
+
+        assert post.title == "No Op"
+        assert post.slug == "no-op"
+        assert post.excerpt == "Content"
+
     def test_post_published_at_auto_set(self, author_user, org, blog_org_scope):
         """Test published_at is set when status changes to published"""
         with blog_org_scope(org):

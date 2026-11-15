@@ -72,7 +72,8 @@ middleware before the view runs, and a request that reaches the view without an 
 is refused with `permission_denied` instead of falling back to the System organization. The
 service takes that organization as a required argument. Requests are validated before creation
 and answer with a validation error, or a conflict error when the slug or a unique field already
-exists.
+exists. `price`, when supplied, must be a finite number between `0` and `9999999999.99`; an
+out-of-range value answers a `price` field error instead of a database failure.
 
 ### Filtering
 

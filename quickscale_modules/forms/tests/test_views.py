@@ -1674,6 +1674,33 @@ class TestAdminSubmissionListFilters:
         response = superuser_client.get(url, {"submitted_at__date__lte": "2099-12-31"})
         assert response.status_code == 200
 
+    @pytest.mark.parametrize(
+        "parameter",
+        ["submitted_at__date__gte", "submitted_at__date__lte"],
+    )
+    @pytest.mark.parametrize("value", ["not-a-date", "2026-13-01"])
+    def test_invalid_date_filter_returns_400(
+        self,
+        superuser_client,
+        form,
+        submission,
+        parameter,
+        value,
+    ):
+        """A malformed date filter is a shaped 400, never a 500."""
+        url = reverse("quickscale_forms:admin_submission_list", kwargs={"pk": form.pk})
+
+        response = superuser_client.get(url, {parameter: value})
+
+        assert response.status_code == 400
+        assert response.data == {
+            "error": {
+                "code": "validation_error",
+                "message": "Invalid input.",
+                "fields": {parameter: ["Enter a valid date."]},
+            }
+        }
+
 
 @pytest.mark.django_db
 class TestAdminSubmissionDetailNotFound:
