@@ -164,7 +164,7 @@ class AbstractListing(TenantModel):
         return self.title
 
     def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        """Auto-generate slug and set published_at on status change"""
+        """Auto-generate the slug when the title is saved; set published_at."""
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             update_fields = set(update_fields)
@@ -174,7 +174,9 @@ class AbstractListing(TenantModel):
                 super().save(*args, **kwargs)
                 return
 
-        if not self.slug:
+        if not self.slug and (
+            update_fields is None or "title" in update_fields or "slug" in update_fields
+        ):
             generated_slug = slugify(self.title)
             if generated_slug != self.slug:
                 self.slug = generated_slug

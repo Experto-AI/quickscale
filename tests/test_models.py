@@ -182,6 +182,21 @@ class TestAbstractListingViaConcreteModel:
         assert listing.slug == "renamed-title"
         assert listing.slug_history == ["original-title"]
 
+    def test_price_only_partial_save_keeps_the_stored_slug(self, listing_factory):
+        """A partial save does not publish a slug derived from an unsaved title."""
+        listing = listing_factory(title="Original Title")
+        listing.title = "Unsaved Title"
+        listing.slug = ""
+        listing.price = Decimal("42.00")
+
+        listing.save(update_fields=["price"])
+        listing.refresh_from_db()
+
+        assert listing.title == "Original Title"
+        assert listing.slug == "original-title"
+        assert listing.slug_history == []
+        assert listing.price == Decimal("42.00")
+
     def test_empty_update_fields_remains_a_noop(self, listing_factory):
         """An empty update_fields keeps Django's no-op and leaves the row alone."""
         listing = listing_factory(title="No Op")
