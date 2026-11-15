@@ -565,7 +565,13 @@ def _previous_publication_row(
 def _append_previous_slug(
     instance: Any, previous_slug: str | None, update_fields: set[str] | None
 ) -> None:
-    """Keep the stored slug in ``slug_history`` so an old URL can redirect."""
+    """Keep the stored slug in ``slug_history`` when the slug is being written.
+
+    A partial save that does not write ``slug`` must not record the in-memory
+    slug of an unsaved title as a history entry.
+    """
+    if update_fields is not None and "slug" not in update_fields:
+        return
     if not previous_slug or previous_slug == instance.slug:
         return
     history = list(instance.slug_history or [])
