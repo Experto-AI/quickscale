@@ -192,11 +192,7 @@ in a site migration is fixed in QuickScale (with its test), not by a site-only w
 site itself is fixed only for project-owned code. After a QuickScale fix during SA395 or SA396,
 rerun the SA400 checks before continuing. Every push, deploy, restore and deletion is operator-gated.
 
-- [ ] **SA394 — Run the full quality check. Tier 2-full; Track 1.**
-  **Scope:** `make ci-e2e`, then `make release-gate`; fix and rerun until green. **Files:** whatever
-  the failures name. **Acceptance:** both gates green on one commit. **Dependencies:** —.
-  **Sizing:** fixes found by the gates; a fix outside Tier 2 becomes its own ticket. **Gate:**
-  release tier. why → M5 gate
+- [x] **SA394 — Run the full quality check.**
 - [ ] **SA398 — Run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
   **Scope:** the human launches the three audit prompts on the SA394-green commit; no AI session
   starts it. **Files:** `docs/others/{arch,tech,coherence}-audit.md`. **Acceptance:** three reports

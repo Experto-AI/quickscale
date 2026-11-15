@@ -427,6 +427,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The module extension contract names four surfaces.** The contract describes settings,
     templates, base classes, and the per-module extension class selected by `QS_<MODULE>_EXTENSION`,
     with signals as the event companion; service APIs are the module's public API.
+  - **A fresh generated project passes its own lint.** The generated
+    `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
+    `showcase_react` project's Ruff run reports no import-order error.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
