@@ -51,7 +51,9 @@ Models: `Tag`, `Company`, `Contact`, `Stage`, `Deal`, `ContactNote`, and `DealNo
 
 The module's `services.py` is the service surface behind the API: it owns CRM writes, the
 organization-scoped rules behind validation and display fields, and the bulk deal transitions;
-the serializers validate input and render its results.
+the serializers validate input and render its results. A contact or deal update writes only the
+fields the request submits, so a stale edit cannot revert a newer note time or a bulk stage move,
+and deleting a stage that still holds deals answers `409`.
 
 Terminal won/lost stages are managed internally through hidden stage semantics. Stage CRUD
 stays editable through the admin and API, and the bulk `mark-won` / `mark-lost` actions

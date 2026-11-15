@@ -350,6 +350,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.
+  - **CRM partial edits keep concurrent changes.** A contact or deal update writes only the
+    submitted fields inside one transaction with its tags, so a stale edit cannot revert a newer
+    `last_contacted_at` or a bulk stage move; deleting a stage that still holds deals answers
+    `409` instead of a server error.
   - **Publication fields are bounded before persistence.** Blog and listing publish requests
     validate titles, tag names, featured-image alt text, locations and generated slugs against
     their model-declared lengths and answer a shaped `400` field error instead of a failed

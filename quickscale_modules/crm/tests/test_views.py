@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.shortcuts import resolve_url
 from rest_framework import status
 
+from quickscale_core.runtime.settings import compose_rest_framework
 from quickscale_modules_crm.models import Deal, Stage
 from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
 from quickscale_modules_orgs.current_org import org_scope
@@ -47,6 +48,15 @@ def _activate_org_in_session(client, organization):
     session = client.session
     session[ACTIVE_ORG_SESSION_KEY] = str(organization.id)
     session.save()
+
+
+def _generated_rest_framework() -> dict[str, object]:
+    """Return the ``REST_FRAMEWORK`` a generated project composes here."""
+    return compose_rest_framework(
+        settings.REST_FRAMEWORK,
+        use_x_forwarded_for=False,
+        trusted_proxy_count=0,
+    )
 
 
 def _perform_api_request(client, method, url, data=None):
@@ -809,6 +819,23 @@ class TestStageViewSet:
         response = authenticated_client.post(reverse("quickscale_crm:stage_list"), data)
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data["name"] == "Proposal"
+
+    def test_delete_stage_with_deals_answers_409(
+        self, authenticated_client, stage, deal
+    ):
+        """A protected stage delete is a declared conflict, not a 500."""
+        with override_settings(REST_FRAMEWORK=_generated_rest_framework()):
+            response = authenticated_client.delete(
+                reverse("quickscale_crm:stage_detail", args=[stage.id])
+            )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.data["error"] == {
+            "code": "crm_conflict",
+            "message": "The record is still referenced and cannot be deleted.",
+        }
+        with org_scope(stage.organization):
+            assert Stage.all_objects.filter(pk=stage.pk).exists()
 
 
 @pytest.mark.django_db
