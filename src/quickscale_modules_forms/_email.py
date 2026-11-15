@@ -124,10 +124,10 @@ def _prepare_submission_notification(
             )
 
     logger.warning(
-        "Queueing notification for submission #%s (form: %s) to %s",
+        "Queueing notification for submission #%s (form: %s) to %d recipient(s)",
         submission.pk,
         form_slug,
-        recipients,
+        len(recipients),
     )
     return "queued", _dispatch
 

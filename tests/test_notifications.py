@@ -1,5 +1,7 @@
 """Tests for Forms module email notification helper"""
 
+import logging
+
 import pytest
 from django.core import mail
 from django.test import override_settings
@@ -98,6 +100,29 @@ class TestNotifySubmission:
         assert NotificationMessage.objects.filter(
             template_key="quickscale_forms.submission"
         ).exists()
+
+    def test_queue_log_names_identifiers_not_recipients(
+        self,
+        submission,
+        field_value,
+        caplog,
+        django_capture_on_commit_callbacks,
+    ):
+        """The queue log carries the submission and form, never an address."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        submission.form.notify_emails = "hidden-a@example.com, hidden-b@example.com"
+        with org_scope(submission.organization):
+            submission.form.save()
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+            with django_capture_on_commit_callbacks(execute=True):
+                notify_submission(submission)
+
+        messages = "\n".join(record.getMessage() for record in caplog.records)
+        assert "hidden-a@example.com" not in messages
+        assert "hidden-b@example.com" not in messages
+        assert f"submission #{submission.pk}" in messages
+        assert "2 recipient(s)" in messages
 
     def test_declares_an_explicit_empty_about_users(
         self,
