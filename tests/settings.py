@@ -67,6 +67,12 @@ WSGI_APPLICATION = "tests._wsgi.application"
 DATABASES = {
     "default": suite_database("backups"),
 }
+# The capture preflight compares the privileged backup URL with the default
+# connection by database name. Keep the test database name the configured
+# name so the suite's QS_BACKUPS_DB_URL names the database Django actually
+# creates; otherwise the prefix Django adds would look like a different
+# database to the engine.
+DATABASES["default"]["TEST"] = {"NAME": DATABASES["default"]["NAME"]}
 
 # The DR engine never runs a dump or restore under the restricted runtime role.
 # The integration harness connects this suite as that role, so point the
