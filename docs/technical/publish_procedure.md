@@ -88,6 +88,16 @@ make release-gate
 The target owns the lane list and the exact pytest invocations, so this document does not
 restate them and there is no second copy to drift. It aborts at the first failing lane.
 
+When the unscoped `make ci-e2e` above passed on the exact bytes being published, skip the
+lanes it already ran (integration, typecheck, E2E, quality):
+
+```bash
+make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1
+```
+
+Seal freshness, the migration topology guard, the generated-project proof and UI snapshots
+still run. Any edit after that `ci-e2e` run voids the shortcut; run the full `make release-gate`.
+
 The generated-project proof is non-skippable: acceptance is **one pass, zero skips**.
 
 ### 1.3 Release artifacts
