@@ -6,7 +6,8 @@ declaration share one adopted-id namespace; this sibling parses both, keeps the
 historical id sets, and decides when an edit lacks a fresh identity.  The facade
 imports these names from this defining sibling, never through the facade
 (decisions.md, Split-Facade Seams).  Behavior is unchanged from the pre-split
-module.
+module apart from the SA412 per-step identity rule, which parses each step's
+body and semantic digest so a changed evidence body cannot keep its id.
 """
 
 from __future__ import annotations
@@ -68,17 +69,22 @@ class ModuleVintage:
 @dataclass(frozen=True)
 class DeclaredStep:
     """
-    One project-contract step body as the gate needs it (SA336a).
+    One project-contract step body as the gate needs it (SA336a, SA412).
 
     The values stay raw: the class rule reports an invalid or missing class
     as a violation instead of raising, and the content check is validated by
-    the defining sibling so the runtime loader and the gate agree.
+    the defining sibling so the runtime loader and the gate agree.  ``body``
+    is the whole parsed declaration step without ``prose_only``, so the
+    identity rule can tell a prose edit from an unchanged step; ``prose_only``
+    is the explicit reviewed marker that lets a prose edit keep its id.
     """
 
     id: str
     step_class: object
     content_check: object
     package_minimum: object = None
+    prose_only: object = None
+    body: object = None
 
 
 def _is_module_manifest_path(path: str) -> bool:
@@ -402,11 +408,18 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
         step_id = step.get("id")
         if not isinstance(step_id, str) or not step_id:
             continue
+        prose_only = step.get("prose_only")
+        if "prose_only" in step and not isinstance(prose_only, bool):
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} step {step_id!r} prose_only must be a boolean"
+            )
         declared[step_id] = DeclaredStep(
             id=step_id,
             step_class=step.get("class"),
             content_check=step.get("content_check"),
             package_minimum=step.get("package_minimum"),
+            prose_only=prose_only,
+            body={key: value for key, value in step.items() if key != "prose_only"},
         )
     return declared
 

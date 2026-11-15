@@ -93,11 +93,10 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA412 | Audit fix: per-step contract identity gate | 1 | — | Required |
 | SA414 | Audit fix: generated Vitest lane collects its tests | 1 | — | Required |
 | SA426 | Audit fix: derive the closed-ticket and count pins | 1 | — | Required |
 | SA425 | Audit fix: derive gate package roots; kit version lockstep | 1 | — | Required |
-| SA415 | Audit fix: kit-owned shell fragments | 1 | SA412, SA413 | Required |
+| SA415 | Audit fix: kit-owned shell fragments | 1 | SA413 | Required |
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
 | SA419 | Audit fix: listing price, forms date filter, derived fields | 2 | — | Required |
@@ -126,11 +125,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave A (audit fixes)                                         M5
-Track 1: SA412 ─► SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
+Track 1: SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► SA419 ─► SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: SA413 ─► SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ──────────┘
 Cross-track: SA415 waits on SA413 (Track 3).
-Next ready work: SA412 (Track 1), SA419 (Track 2), SA413 (Track 3).
+Next ready work: SA414 (Track 1), SA419 (Track 2), SA413 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -143,7 +142,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA412 → SA414 → SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | SA415 ← SA413 | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 1 | SA414 → SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | SA415 ← SA413 | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA419 → SA420 → SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA413 → SA407 → SA408 → SA409 → SA410 → SA411 | — | SA415, SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, `quickscale_ui` reporting and caching helpers |
 
@@ -151,7 +150,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA412 | yes | — | after its gate | after review, serialized queue | SA415 waits on SA413 |
+| 1 | SA414 | yes | — | after its gate | after review, serialized queue | SA415 waits on SA413 |
 | 2 | SA419 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA413 | yes | — | after its gate | after review, serialized queue | — |
 
@@ -159,11 +158,10 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA412 | arch `contract-step-identity-unbound` | 2-full | 1 | — | A |
 | SA414 | tech `generated-vitest-collects-zero-tests` | 2-full | 1 | — | A |
 | SA426 | arch `process-ledgers-hand-synced` | 2-fast | 1 | — | A |
 | SA425 | arch `package-roster-hand-enumerated`; tech tooling gaps (UI stations, version lockstep) | 2-full | 1 | — | A |
-| SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | SA412, SA413 | A |
+| SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | SA413 | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
 | SA419 | tech `listing-publish-price-range-500`, `forms-submission-date-filter-500`, `publication-partial-save-derived-fields` | 2-fast | 2 | — | A |
@@ -262,28 +260,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Audit fixes — kit shell, generated frontend, gates (wave A)
 
-- [ ] **SA412 — Gate per-step contract identity. Tier 2-full; Track 1.**
-  **Context:** the gate compares the contract at the base and head commits. Today it accepts a
-  changed `content_check`, target set, class or `optional` flag on an existing step ID. Projects
-  that already recorded that ID never re-apply it, so the change silently never reaches them. SA390
-  (`1638d66a`) did this to 31 steps.
-  **Scope:** arch `contract-step-identity-unbound`, option 1. In `_contract_change_violation`, compute
-  a semantic digest of every existing project step. The digest covers the check, the targets, the
-  class and `optional`. A changed digest without a new ID fails. A prose-only edit must carry an
-  explicit `prose_only` marker. Replay `1638d66a^..1638d66a` through the new gate. Reissue only the
-  IDs the replay proves were silently rewritten, and list them in the CHANGELOG line.
-  **Files:** `scripts/check_project_contract_vintage.py`,
-  `quickscale_core/src/quickscale_core/data/project_contract.yml`, and that script's tests.
-  **Acceptance:**
-  - A synthetic declaration-only rewrite of an adopted step's check fails the gate.
-  - A prose-only edit with the marker passes.
-  - The replay output is recorded in the delivery.
-  - A fresh project records only live IDs.
-
-  **Dependencies:** —. **Sizing:** one gate plus step data. Medium risk, so not Tier 1. The risk
-  stop rule applies to any reissue, because a reissued ID re-runs a step in existing projects.
-  **Gate:** task tier plus `check-project-contract-vintage`.
-  **Why:** SA415 and SA417 add steps under this gate.
+- [x] **SA412 — Gate per-step contract identity. Tier 2-full; Track 1.**
 - [ ] **SA414 — Make the generated Vitest lane collect its tests. Tier 2-full; Track 1.**
   **Context:** the theme's `vitest.config.ts` `include` pattern misses `src/test/`, so the generated
   frontend lane collects zero tests. The coverage thresholds then pass or fail without testing
@@ -365,7 +342,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   - Add `quickscale_ui/settings.py` exporting `KIT_APPS`, `KIT_MIDDLEWARE` and
     `kit_csp_script_sources`.
   - The theme base and the generated settings replace the inline wiring with one-line references.
-  - Add one new contract step, under the SA412 gate, that adopts this in existing projects. Where a
+  - Add one new contract step, under the per-step identity gate, that adopts this in existing projects. Where a
     user edited the wiring block, the step reports and stops rather than overwriting.
 
   **Files:**
@@ -381,7 +358,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   - A missing kit import fails at startup.
   - An existing project adopted through the step renders the same output as a fresh one.
 
-  **Dependencies:** SA412 (the step gate), SA413 (SA413 also edits `settings/base.py.j2`).
+  **Dependencies:** SA413 (SA413 also edits `settings/base.py.j2`).
   **Gate:** task tier plus the generated-project lane and the vintage gate.
   **Why:** the two sites should adopt the shell once, in SA395/SA396.
 - [ ] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**

@@ -5,7 +5,8 @@ Staged-index contract vintage checks for the SA267(d) split.
 emission-mapping comparison is unavailable and the index is the after side of
 every check.  The facade imports these names from this defining sibling, never
 through the facade (decisions.md, Split-Facade Seams).  Behavior is unchanged
-from the pre-split module; SA316 added the staged runtime-watch controls.
+from the pre-split module; SA316 added the staged runtime-watch controls and
+SA412 added the staged per-step identity check.
 """
 
 from __future__ import annotations
@@ -27,6 +28,10 @@ from _vintage_git import (
     _git,
     _path_exists_in_index,
     _staged_paths,
+)
+from _vintage_identity import (
+    _staged_identity_checked,
+    _staged_identity_violations,
 )
 from _vintage_manifest import (
     DECLARATION_PATH,
@@ -85,6 +90,7 @@ def _staged_merge_violations(
     revisions: tuple[str, ...],
     runtime_watched: bool,
     step_classes_checked: bool,
+    step_identity_checked: bool,
 ) -> list[Violation]:
     """Violations for a staged merge resolution, against both parents."""
     violations: list[Violation] = []
@@ -93,6 +99,9 @@ def _staged_merge_violations(
     # A change inherited from one side is not this author's edit to declare.
     changed_vs_merge = set(_git("diff", "--cached", "--name-only", merge_head_sha).splitlines())
     resolution_paths = tuple(path for path in paths if path in changed_vs_merge)
+    violations.extend(
+        _staged_identity_violations(revisions, resolution_paths, step_identity_checked)
+    )
     template_paths = _template_contract_paths(
         resolution_paths,
         emitted_before=lambda path: _emitted_in_revisions(path, revisions),
@@ -179,10 +188,11 @@ def _staged_ordinary_violations(
     revisions: tuple[str, ...],
     runtime_watched: bool,
     step_classes_checked: bool,
+    step_identity_checked: bool,
 ) -> list[Violation]:
     """Violations for a staged index change against the working parents."""
     violations: list[Violation] = []
-
+    violations.extend(_staged_identity_violations(revisions, paths, step_identity_checked))
     template_paths = _template_contract_paths(
         paths,
         emitted_before=lambda path: _emitted_in_revisions(path, revisions),
@@ -282,6 +292,7 @@ def _staged_violation() -> tuple[Violation, ...]:
     revisions = ("HEAD", merge_head_sha) if merge_head_sha is not None else ("HEAD",)
     runtime_watched = _runtime_watch_introduction("HEAD") is not None
     step_classes_checked = _step_class_introduction("HEAD") is not None
+    step_identity_checked = _staged_identity_checked(revisions)
 
     if merge_head_sha is not None:
         return tuple(
@@ -291,6 +302,7 @@ def _staged_violation() -> tuple[Violation, ...]:
                 revisions,
                 runtime_watched,
                 step_classes_checked,
+                step_identity_checked,
             )
         )
     return tuple(
@@ -299,5 +311,6 @@ def _staged_violation() -> tuple[Violation, ...]:
             revisions,
             runtime_watched,
             step_classes_checked,
+            step_identity_checked,
         )
     )

@@ -434,6 +434,26 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A fresh generated project passes its own lint.** The generated
     `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
     `showcase_react` project's Ruff run reports no import-order error.
+  - **The contract vintage gate binds each adopted step to its evidence.** A commit that changes an
+    existing generated-project step's class, content check, targets, optionality or package minimum
+    must issue a new step id, while a prose-only edit keeps its id only with an explicit
+    `prose_only` marker; steps that earlier releases rewrote in place are reissued —
+    `sa153e3-public-page-prerender-reverted-v2`, `sa219-discovery-seam-producer-v2`,
+    `sa219-foundation-enabled-flags-v2`, `sa219-module-enabled-flags-v2`,
+    `sa219-orgs-mode-setting-v2`, `sa223-billing-url-mount-v2`, `sa223-crm-forms-url-mount-v2`,
+    `sa223-orgs-url-mount-v2`, `sa223-theme-error-shape-v2`,
+    `sa223-theme-error-shape-social-v2`, `sa223-theme-error-shape-forms-v2`,
+    `sa226-org-role-back-offices-v2`, `sa235-module-shell-routes-v2`,
+    `sa258-runtime-seam-tag-v2`, `sa261-seam-module-api-paths-v2`, `sa274-crm-theme-stats-v2`,
+    `sa276-theme-seam-consumers-v2`, `sa289-theme-one-error-parser-v2`,
+    `sa289-theme-request-client-and-seam-paths-v2`, `sa320-managed-module-hooks-v2`,
+    `sa320b-theme-module-contracts-v2`, `sa333-react-theme-advisories-v2`,
+    `sa348c-session-backed-org-selection-v2`, `sa349-org-list-pagination-v2`,
+    `sa353-blank-optional-form-fields-v2`, `sa372a-env-var-rename-v2`,
+    `sa373-module-qs-settings-v2`, `sa373c-orgs-mode-setting-v2`,
+    `sa373c-sa372a-merged-theme-settings-v2`, `sa377b-strict-csp-report-only-v2`, and
+    `sa379c-generated-shell-failure-detection-v2` — so a recorded id always names the evidence the
+    project actually adopted.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
