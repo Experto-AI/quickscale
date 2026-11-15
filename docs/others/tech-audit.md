@@ -1,585 +1,359 @@
-Audited: e885a1077edcad4d4b931eca9f422d1fdddd8f0e (v90) · 2026-11-04 · working tree dirty · repository public · prompt: deep-technical-audit v8
+Audited: ce5933b7aeed799ebd6537a134d9c277a1c4f6dc (v90) · 2026-11-15 · working tree dirty (only the companion `docs/others/arch-audit.md` and this audit's own deliverable) · repository public · prompt: deep-technical-audit v9 · run: complete
 
-Source snapshot: HEAD above; SHA-256 of staged source diff `c0fb4a9805101eb399c77a9eb5853ae6d6cb1cc113336bced343891718855149`; unstaged source diff `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`; relevant untracked inputs: none. Fingerprint excludes the three audit deliverables. Eleven paths were dirty at orientation (including architectural deliverable); all ten non-audit source/doc/test changes were read. Concurrent drift was detected and re-read: existing edits moved to staging, and a package-capability contract step plus its manifest assertions were added. They do not alter finding evidence. Final fingerprint above supersedes the initial fingerprint; both are retained in snapshot.json and snapshot-final.json. Scratch orientation and exact status: `/tmp/quickscale-tech-v8/orientation.yaml`, `orientation.md`, `snapshot-final.json`.
+Source snapshot: HEAD `ce5933b7`; staged source diff empty; unstaged source diff excluding both audit deliverables SHA-256 `e3b0c442…b855` (empty); no untracked inputs. The source tree is clean; the dirty flag is the audit deliverables. The shared orientation artifact for this snapshot is `/tmp/quickscale-arch-v12/orientation.md` (architecture audit v12, complete); its archetype, deployment, populations, configuration axes, measurements, and declared architecture were reused. This pass re-did the technical-specific exposure/crown-jewel analysis, oracle list, data-sensitivity line, and audit-tool runs. Scratch ledgers and the private companion are under `/tmp/quickscale-tech-v9/`.
 
 ## Orientation summary
 
-QuickScale is a Python3.14 / Django6.0 generator and CLI with twelve first-party Django modules, a React19/TypeScript starter, PostgreSQL18 tenant RLS, and separate maintainer migration/release tools. Deployment realities: generated internet-facing Railway applications, self-managed generated output subject to the same shipped defaults, local development Compose, and privileged maintainer publishing. Railway is the documented production deployment path; Compose is development. Public visibility was independently verified from unauthenticated [GitHub hosting metadata](https://github.com/Experto-AI/quickscale); no SECURITY.md was found. Entry points include CLI plan/apply/update/remove/up/deploy/DR, exported model/service APIs, Django management/admin, module views/DRF routes, Stripe and Resend webhooks, and CI/publishing. Actors are anonymous visitors, members/admins/owners, operators, host-library consumers and release maintainers. Crown jewels are tenant data, credentials, billing, database/media recovery, local project files and the release pipeline. Axes include solo/SaaS, enabled/API module flags, runtime versus privileged DB URLs, explicit bypass/test command modes, local/S3/R2 storage, backup local/remote and automation, cache backend/TTL, proxy trust, and worker count. CI has blocking lint/types, convention, migration, negative-security-probe, dependency, secret, workflow and generated-project gates. Depth focused on tenant boundaries, restore/capture, project mutation and release paths; every module received signature searches. This pass began independently; previous audits were opened only after the fresh enumeration was complete.
+QuickScale is a Python 3.14 / Django 6 code generator, CLI, runtime library, first-party UI-kit distribution (`quickscale_ui`), and monorepo of twelve embedded Django modules. Two deployment realities: (a) the maintainer release toolchain and generated-project support; (b) generated applications — templates-first Django on the UI kit, Tailwind 4, Alpine CSP build, htmx, React 19 islands, PostgreSQL 18 with FORCE RLS, Railway production or Docker development. Generated projects are user-owned after generation. Repository visibility is public (unauthenticated GitHub hosting metadata); no `SECURITY.md` was found. Entry points include CLI plan/apply/update/remove/up/deploy/DR, generated HTTP routes (public module pages, org/account/admin, htmx fragments, islands, SEO), the kit CSP-report endpoint, Stripe/Resend webhooks, management/admin commands, and CI/publish. Actors are anonymous visitors, members/admins/owners, operators, host-library consumers, and release maintainers. Crown jewels are tenant data, credentials/keys, billing/provider payloads, notification recipients, uploaded media, full database/media backups, local project files, and the release pipeline.
 
-**Declared oracles checked:**
+**Declared oracles checked:** the public cache is off by default and only a kit-marked anonymous, session-free, CSRF-free, htmx-free, cookie-free, non-app-area 200 GET/HEAD may be public; templates are first, CSP is enforced, React only in declared islands, SEO head on every public page; the four-surface module extension resolves only a deployment setting that subclasses the manifest default and fails closed at startup; tenant isolation uses marker-derived managers, FORCE RLS, a restricted runtime role, and an eager boot guard; a purge is recorded in an independent journal outside the DB, and restore refuses an unreconciled pre-journal purge point; apply/update is serialized and bound to a canonical intent before effects; a changed contract step gets a new ID; DR capture refuses unapplied migrations and records the dump's identity; every QuickScale-defined env name is `QS_*` and retired `QUICKSCALE_*` names are refused; module conventions 1–52 and the gate registry are executable; auth is session+CSRF with object-level org scope, webhooks verify raw bytes with event dedup, forms validate schema, CSV exports neutralize formulas, and retention anonymizes IP/user-agent.
 
-- Runtime setting schema is validated at boot; secrets are referenced by environment-variable name and required enabled features fail closed.
-- Tenant managers/RLS fail closed without org context; public org scopes restore previous context; session selects flat SaaS content; owner/member roles gate mutations.
-- One owner survives org membership deletion; invitation acceptance and credit/webhook effects respect uniqueness/transaction guards.
-- Stripe/Resend signatures use raw bytes; event IDs deduplicate, and delivery status does not regress.
-- Backups are private PostgreSQL18 custom dumps with captured media and applied-migration compatibility; restore requires exact confirmation and production opt-in.
-- Module removal leaves an operable project; apply/update have locks/recovery state; managed/manual/package adoption records only its supported proof.
-- Public form validation agrees with schema; retention clears IP and user agent; CSV exports neutralize spreadsheet formulas.
-- Generated production startup separates restricted serving from privileged schema work, rejects unsafe production defaults, and executes Gunicorn with signal propagation.
+**Data sensitivity:** accounts/emails, organization membership, CRM content, form content and IP/user-agent, billing/provider payloads, notification recipients, uploaded media, full DB/media snapshots, and deployment secrets by env-var name. The kit reporter receives browser URL/stack/user-agent; forms logs recipient addresses. No provider-side erasure, immediate media-row erasure, or backup-erasure obligation was invented.
 
-**Data sensitivity:** accounts, emails, organization membership, CRM data, form content/IP/user agents, billing/provider payloads, notification recipients, uploaded media, and full database/media snapshots. Credentials travel through runtime environment and child connection settings. Personal-data purge/anonymization and form metadata retention are declared; no universal provider-side erasure, immediate media-row erasure or independent backup-erasure replay obligation was invented. No credential was used or printed.
+**Guarantees/platforms:** Python 3.14.6 (local), Django 6.0.x, DRF 3.18.3, PostgreSQL 18, Poetry, Node 24/pnpm for the generated frontend. Tenant FORCE-RLS assumes a restricted runtime role. PostgreSQL restore is `--single-transaction`; capture/restore locks are same-host filesystem mechanisms; no cross-host lock, exact mail delivery, or recovery-time objective is inferred. Platform claims use the installed framework/version source; no claim depends solely on remembered folklore.
 
-**Guarantees/platforms:** Python3.14 (local3.14.6, CI3.14.9), Django6.0.8, DRF3.18.3, PostgreSQL18 (CI18.6), Poetry2.4.1/core2.4.0, Node24.22.1 and locked Zod4.6.7. Tenant FORCE-RLS assumes a restricted runtime role. PostgreSQL restore is one `--single-transaction`; capture/restore locks are same-host filesystem mechanisms. No cross-host lock, exact mail delivery or recovery-time objective is inferred. Primary semantics checked: [Django6.0 transactions](https://docs.djangoproject.com/en/6.0/topics/db/transactions/), [Django6.0 model saves](https://docs.djangoproject.com/en/6.0/ref/models/instances/#specifying-which-fields-to-save), [PostgreSQL18 restore](https://www.postgresql.org/docs/18/app-pgrestore.html), [PostgreSQL18 ALTER ownership](https://www.postgresql.org/docs/18/sql-altertable.html), [Zod4 validation](https://zod.dev/api); installed Django/Poetry source supplies the exact local-version details. No claimed defect depends solely on a remembered framework default.
+**Measurements (reused from the same-snapshot orientation):** 2,449 retained non-merge commits, 1,568 source files; churn×size leaders `Makefile` 98×1,648, `scripts/test_gate_parity.py` 44×3,491, `project_contract.yml` 90×1,510, `tests/test_publish_module.py` 21×2,208, hosted `ci.yml` 47×980, `apply_command.py` 79×409, backups `services.py` 33×771, `current_org.py` 29×799, blog `views.py` 36×530, `generator.py` 34×502, generated `settings/base.py.j2` 31×400, `manifest/entry_point.py` 33×366. Fix density: `project_contract.yml` 32/90, `apply_command.py` 17/79, `generator.py` 14/34, `entry_point.py` 14/33, `module_wiring_manager.py` 12/26. History is not thin.
 
-**Measurements:** raw12-month nonmerge ≤30-file query:3,763 commits after129 bulk exclusions; subtree-split replay made obsolete paths misleading. Refined first-parent/existing-production-source/scripts/workflows, excluding tests/docs/lock/vendor/build:380 production-touching commits,61 bulk exclusions. Top meaningful churn: apply_command37, project_contract29, module_config29, ci.yml19, Dockerfile17, module_commands17, publish.yml15, blog/views15, generator15. Fix density includes project_contract8/29, apply8/37, Dockerfile6/17, module_config7/29. History is not thin. Current source—not raw rankings—determined reading depth. Runtime seam imports and tenant/public helpers were traced as shared high-fan-in code; a full resolved dynamic import graph was not built.
-
-**Rerun delta, after the fresh pass:** prior header9b337c33..HEAD:13 nonmerge commits (10 review-tracked,3 housekeeping),6 merges. SA336 adoption/content checks and SA338/339 media work dominate. `c363596c` (“satisfy module-convention gates”) changes purge dispatch/error semantics: treated as behavioral and read fully despite its gate-shaped title, with an explicit ticket trail. Merge533ce0fc combines storage exports; d7fe5764 resolves status/tests; four other merge-owned diffs are documentation. Contract proof production mechanisms and all44 media production/test delta paths were read; repetitive declaration retrofit and large additive tests sampled. Removed/inverted assertion hunks were inspected; informational auto-record changes match reviewed policy, failed-manual checks remain. No unexplained safety weakening found. Existing fixes were reopened at current anchors; no resolved ID regressed. At final review, an additive package capability step changed the declaration census from72 to73 (manual55 unchanged); its8 source lines and2 added test assertions were re-read, with no changed finding or removed assertion.
+**Rerun delta:** prior header `e885a107` (2026-11-04) to HEAD: 333 commits (210 non-merge, 123 merges; 154 first-parent), 1,196 files, +81,490/−33,944. Behavioural core is the v0.90 templates-first/kit/islands/caching/extension migration (SA376–406), SA339 c1/c2 purge barrier, the SA372/373 `QS_*` env rename, SA347b apply intent, and SA345/346/350–362 fixes. Generic-message commits were sampled (`Refactor documentation…` touched only docs; `833b254d` is docs-only; the WIP purge checkpoint `49cb2185` is labelled and reviewed); no unlabeled-behavioural commit was found. The delta is the least-soaked code and replaced the churn ranking for reading depth.
 
 ### Coverage and residual risk
 
-- **Full reads:** exposed views/services/models/URLs of analytics/blog/CRM/forms/listings/notifications; forms/CRM serializers; notifications delivery/webhooks; org context/priming/middleware/managers/permissions/control-plane views and RLS helpers; social model/services/admin; auth profile/deletion entry flows; billing views/credits/locks/webhooks; DR connection/metadata/restore/lock/prune/remote/media/adapter; storage services/backends/helpers/guards; apply/remove/up entry and recovery steps, dependency synchronization; generated settings/launchers; release preparation/publish scripts and publishing workflows; frontend API/org navigation/forms/public launchers; developer migration execution/shell/snapshot code. “Full” applies to named files, not every file of those subsystems.
-- **Sampled/partial:** remaining billing provider transforms and deletion internals, org purge/private machinery beyond delta, larger DR capture/sidecar/admin/report modules, generator internals/update subtree plumbing, full historical migrations, maintainer migration planning/AST rewrites, React components outside traced flows, full tests, static import graph and docs. Inventory dirty capability changes and org operator changes were read explicitly.
-- **Skipped runtime/external:** all actual project services, PostgreSQL concurrency/restore drills, Docker/Railway/build/install/migration/deploy, browser E2E, real vendor calls, current CVE feeds, external IAM/WAF/branch protection and publisher settings. No dependency advisory is asserted without feature/version verification. Historical runtime claims in the prior report were not adopted as current facts.
-- **Tools run:** git2.43.0, rg15.2.0, Python3.14.6, Node24.22.1; Bandit1.9.4 read-only scan (Ruff0.16.3 version checked, not lint run). Initial Bandit roots inadvertently included module-local virtualenvs:3,362 raw hits/902,348 lines; third-party/tests/migration results excluded, leaving240 first-party leads, chiefly subprocess/import/assert signatures. Nontrivial HTML/Jinja/SQL/bind/catch hits were inspected with their safeguards; low-only subprocess/assert breadth was sampled, not each hit independently certified. No scanner lead became a finding without source tracing; parse errors0. Scanner output and exact triage remain in scratch. Existing CI scanner enforcement was inspected rather than invoked because acquisition/build/install paths are outside this read-only audit.
-- **Empirical checks:** pure Zod4.6.7 on Node24.22.1: optional blank email/URL/min-length text rejected while undefined accepted; `.min` exists on format schemas, killing the suspected format-method crash. Inspected publish helper in isolated temp fixture: prepare twice then restore did not recover original bytes. Isolated AST-extracted apply helpers: skipped duplicate migration on resume, but upstream `up` already migrates before checkpoint, killing the missing-schema claim. First AST harness failed before execution due absent lineno, then was corrected. No project tests or live-service experiment ran. All scratch writes stayed outside repo.
-- **Category activation:** active I–IX and X generator/CLI/library/frontend/service-webhook/multi-tenant/deploy-config. Inert X mobile/desktop, GraphQL/RPC, data-stream engine, ML/LLM, firmware/native/unsafe/FFI: no corresponding first-party runtime surface found. IaC considered through generated deployment, not an invented cloud infrastructure estate. Produced findings: I,II,III,IV,V,VI,IX. VIII/VII searches supplied evidence/tooling/clean results, not stand-alone quotas.
-- **Sibling/variant/chain passes:** all12 modules signature-searched for SQL/shell/deserialization/network/HTML/broad-catch/update/validation patterns (141 matching lines, including a few migration signatures, individually not all full reads).20 correctness/security fix commits from2026-09-30..11-01 were read/sampled and collapsed into14 variant patterns: provider-lock cleanup, stale events, path deps, module discovery, package inclusion, public page tails, suppression identities and contract gates. Prior/companion leads were reconciled afterward. No confirmed pair raises severity beyond the individual findings; migration-identity and forward-role defects affect different restore branches and both must be fixed. No new chain with accepted/watch items was established.
-- **Failure scenarios (§3b):** reply-lost/retry: webhook/event/credit guards read, provider transport outcomes only sampled; interrupted steps: module removal dependency defect, publish recovery, scope cleanup and restore dispatch findings; old work: CRM timestamp ordering, provider authoritative-event repair; authority/data withdrawal: current membership checks and social bulk deletion defect, account/provider erasure sampled and restore/erasure authority structural; dependency slow: explicit subprocess limits inspected, mail/SDK aggregate deadlines and fleet capacity unresolved; versions/environments: forward restore role and applied identity findings, package/adoption proof and media migrations checked. Media capture coherence during simultaneous writes and cross-host recovery remain unverified; no runtime consistency proof is claimed.
-
-This is broad source coverage with explicitly partial depths, not proof of production safety or a fresh CVE/credential clearance. Out-of-repo settings, runtime interleavings, real latency, restoration behavior and skipped paths remain residual risk. Detailed receipts/ledgers are under `/tmp/quickscale-tech-v8/ledger/`. Prior audit visibility was corrected from initial unknown using hosting metadata; stale one-org/no-switcher prose and the pre-signature query count were corrected from code.
+- **Full reads:** kit `cache.py`, `middleware.py`, `reporting.py`, `htmx.py`, `forms.py`, `theme.py`, `urls.py`, the template-tag modules and JS assets; generated `urls.py.j2`, `settings/base.py.j2`, `settings/production.py.j2`, theme base/error templates, generated public-caching tests; social/listings/blog/billing public views and cache-marked mixins; extension runtime, notifications extension and manifest; DR `_metadata`, `_capture`, `_restore`, `_media`, `_paths`, `_purge_barrier`, `purge_barrier`, `adapter`, `_remote`, `primitives`, `_lock`, `_connection`; purge authority journal/files/events/types, `purge_records`, runtime purge/dr; orgs purge support and purge command; apply intent/ledger/executor; CLI apply/update/remove helpers, dependency sync, module wiring; orgs/CRM/forms service and serializer/view delta; generated contract/vintage scripts and generator emission/island/UI-contract modules; CI/publish/Make/gate scripts. “Full” applies to the named files, not every file of those subsystems.
+- **Sampled/partial:** remaining module business logic, historical migrations, large test files, React theme components outside island paths, docs, maintainer migration internals, full static import graph. Performance (§4.V) and dependency/pipeline (§4.VII) were sampled by design; no runtime performance or CVE clearance is claimed.
+- **Skipped runtime/external:** live PostgreSQL concurrency/restore drills, Docker/Railway/build/install/migration/deploy, browser E2E, real Stripe/Resend/cloud calls, current CVE feeds, gateway/log-retention settings, multi-host restore topology, non-superuser staff policy. No dependency advisory is asserted. No project test, service, generator, migration, or installation was run.
+- **Tools:** `bandit 1.9.4` read-only over `quickscale_ui/src`, `quickscale_core/dr_engine`, `quickscale_core/apply`, `quickscale_core/runtime`, and CLI commands: 137 hits, dominated by `subprocess`/`assert`/`mark_safe`. The 11 `mark_safe` hits were opened: attribute values are escaped, JSON-LD `<`/`>`/`&` escaped, the theme bootstrap is static repository text, and `render_to_string` is autoescaped; no new XSS finding. `zizmor 1.30.1` over `.github/workflows`: 59 findings (3 informational, 1 low, 35 medium, 5 high), chiefly `artipacked` and `cache-poisoning`; these remain pending leads because no concrete attacker path through the release-triggered cache was established. `ruff 0.16.3`, `mypy 2.3.0`, `vulture`, and `zizmor` are installed; `pip-audit`/`npm audit` are not available and no advisory was invented.
+- **Empirical checks:** (1) `psycopg2.extensions.parse_dsn` on synthetic malformed URLs showed the parse error echoes the full URI for an unmatched IPv6 bracket and the password fragment for an invalid percent escape; no real credential was used. (2) The generator emission mapping was invoked read-only and emits `frontend/src/test/islands.test.tsx` and `kitcomponents.test.tsx`, with no `frontend/src/islands/**/*.test` file. (3) A pure size calculation showed a 64 KiB `reports+json` body can carry thousands of minimal entries. No database, service, or test was started.
+- **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream engine, ML/LLM/agentic, firmware, native/unsafe/FFI (no first-party runtime surface found) · archetypes: generator, CLI, library, frontend, service/webhook, multi-tenant, deploy-config · produced: I, II, III, IV, VI, IX, X`. V, VII, and VIII supplied evidence/tooling and clean results, not stand-alone quotas.
+- **Sibling/variant/chain passes:** all twelve modules were signature-searched in the prior pass; this pass's delta unit re-read the changed module services. Variant analysis of SA342–SA360 fixes produced three survivors: `dr-capture-verifies-wrong-database` (SA342's preflight uses the wrong connection identity), `crm-update-full-row-clobbers-concurrent-fields` (SA354b's conditional note update was not applied to the contact/deal edit services), and `org-scope-restored-cleanup-masks-error` (SA345's transaction-usable guard was not applied to `org_scope_restored`). `publication-partial-save-derived-fields` is the SA356a sibling for blog/listings. Chains: `kit-report-sink-unthrottled-unredacted` + `dr-backup-url-error-leaks-password` share the log/error boundary; `purge-restore-no-mutual-exclusion` + `purge-heal-advances-completion-time` share the purge/restore lifecycle; the two CRM findings share service atomicity/error shape. No confirmed pair raises a finding above its individual severity.
+- **Failure scenarios (§3b):** reply-lost/retry: webhook/credit guards unchanged and still read; interrupted steps: `cli-update-resume-clobbers-later-work` (update resume), `purge-restore-no-mutual-exclusion` (restore interleaving); old work: the same purge pair; authority/data withdrawn: the purge pair; dependency slow: no new evidence; versions/environments: `dr-capture-verifies-wrong-database`, `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`. Runtime interleavings and cross-host recovery remain unverified; no runtime consistency proof is claimed.
 
 ## Machine-readable index
 
 ```yaml
-{
-  "schema": "tech-audit/v6",
-  "audited": "e885a1077edcad4d4b931eca9f422d1fdddd8f0e",
-  "items": [
-    {
-      "id": "dr-capture-records-unapplied-migrations",
-      "severity": "S2",
-      "category": "IX",
-      "title": "Backup metadata claims installed migrations were applied",
-      "effort": "Small",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_core/src/quickscale_core/dr_engine/_metadata.py",
-        "quickscale_core/src/quickscale_core/dr_engine/_capture.py"
-      ],
-      "status": "resolved",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04",
-      "fix_files": [
-        "quickscale_core/src/quickscale_core/dr_engine/_metadata.py",
-        "quickscale_core/src/quickscale_core/dr_engine/_capture.py",
-        "quickscale_core/tests/test_dr_engine_orchestration.py"
-      ]
-    },
-    {
-      "id": "dr-password-whitespace-stripped",
-      "severity": "S3",
-      "category": "I",
-      "title": "Backup subprocess changes valid database passwords",
-      "effort": "Trivial",
-      "confidence": "High",
-      "reality": "generated-project",
-      "anchors": [
-        "quickscale_core/src/quickscale_core/dr_engine/primitives.py"
-      ],
-      "status": "resolved",
-      "depends_on": [],
-      "first_seen": "2026-11-04",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "apply-yes-auto-confirms-destructive-remote",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "orgs-role-mixin-checks-request-org",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "backups-upload-restore-by-model-permission",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "single-sync-worker-vendor-calls",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "social-config-error-served-200",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "account-deletion-hook-exception-text",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "deploy-existing-settings-module-never-corrected",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "orgs-provider-id-check-blocks-migrate",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "crm-stage-seed-lost-on-commit-failure",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "development-workflow-intermittent-root-500",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "core-e2e-poetry-cache-install-candidates",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "orgs-personal-membership-not-owner",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "orgs-purge-unclassified-models",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "tenant-admin-org-selector",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "billing-webhook-payload-retention",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "billing-provider-erasure",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "billing-refunds-disputes",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "auth-email-verification-none",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "auth-account-deletion-no-reauth",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "notifications-pre-signature-db-read",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "media-storage-orphans",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    },
-    {
-      "id": "backups-artifact-path-trust",
-      "status": "watchlist",
-      "last_verified": "2026-11-04"
-    }
-  ]
-}
+schema: tech-audit/v7
+audited: ce5933b7aeed799ebd6537a134d9c277a1c4f6dc
+run: complete
+continuation:
+  units:
+    - {id: I-correctness, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: II-concurrency, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: III-security, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: IV-resources, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "delta paths read; full-category sweep not repeated"}
+    - {id: V-performance, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "no new evidenced hot path; prior N+1 fix re-read"}
+    - {id: VI-error-handling, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: VII-dependencies-pipeline, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "zizmor pending; no CVE feed"}
+    - {id: VIII-tests, state: complete, runs_sampled: 0, last_basis: ce5933b7, note: "delta test hunks and generated lanes read"}
+    - {id: IX-data-handling, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: X-archetypes, state: complete, runs_sampled: 0, last_basis: ce5933b7, note: "generator/CLI/library/frontend/service/multi-tenant/deploy; inert rest"}
+    - {id: matrix, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: variant-analysis, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: closure-reconciliation, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: ce5933b7}
+    - {id: failure-scenarios, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "paper traces; runtime interleavings unverified"}
+items:
+  - {id: kit-report-sink-unthrottled-unredacted, status: open, severity: S2, category: III, title: "Unauthenticated report sink logs unbounded, unredacted client data", effort: Medium, confidence: High, reality: generated-application, anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2], depends_on: [], chain: [dr-backup-url-error-leaks-password], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: purge-restore-no-mutual-exclusion, status: open, severity: S2, category: II, title: "Purge and restore/media sync share no exclusion", effort: Medium, confidence: Medium, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_core/src/quickscale_core/dr_engine/_media.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py], depends_on: [], chain: [purge-heal-advances-completion-time], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: dr-backup-url-error-leaks-password, status: open, severity: S2, category: III, title: "Malformed backup URL echoes the DB password into output and sidecars", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_connection.py, quickscale_cli/src/quickscale_cli/commands/dr_commands.py], depends_on: [], chain: [kit-report-sink-unthrottled-unredacted], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: generated-vitest-collects-zero-tests, status: open, severity: S2, category: X, title: "Generated frontend test lane collects zero tests", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/vitest.config.ts, quickscale_core/src/quickscale_core/generator/templates/Makefile.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: dr-capture-verifies-wrong-database, status: open, severity: S3, category: IX, title: "DR preflight checks the default DB while the dump uses the backup URL", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_metadata.py, quickscale_core/src/quickscale_core/dr_engine/_connection.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: generated-htmx-csrf-http-only, status: open, severity: S3, category: III, title: "HttpOnly CSRF cookie defeats the kit htmx fallback in production", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js, quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: crm-update-full-row-clobbers-concurrent-fields, status: open, severity: S3, category: I, title: "CRM full-row saves clobber concurrent note and bulk-stage changes", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/crm/src/quickscale_modules_crm/services.py, quickscale_modules/crm/src/quickscale_modules_crm/models.py], depends_on: [], chain: [crm-protected-delete-500], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: cli-update-resume-clobbers-later-work, status: open, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: listing-publish-price-range-500, status: open, severity: S3, category: I, title: "Listing publish accepts an out-of-range price and answers 500", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/listings/src/quickscale_modules_listings/services.py, quickscale_modules/listings/src/quickscale_modules_listings/models.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: forms-submission-date-filter-500, status: open, severity: S3, category: I, title: "Forms submission date filters 500 on invalid dates", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_modules/forms/src/quickscale_modules_forms/views.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: crm-protected-delete-500, status: open, severity: S3, category: I, title: "CRM protected-delete refusal is answered as 500", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_modules/crm/src/quickscale_modules_crm/services.py, quickscale_modules/crm/src/quickscale_modules_crm/exceptions.py], depends_on: [], chain: [crm-update-full-row-clobbers-concurrent-fields], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: purge-heal-advances-completion-time, status: open, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [purge-restore-no-mutual-exclusion], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: publication-partial-save-derived-fields, status: open, severity: S4, category: I, title: "Blog/listing partial saves leave derived fields stale", effort: Small, confidence: High, reality: host-library, anchors: [quickscale_modules/blog/src/quickscale_modules_blog/models.py, quickscale_modules/listings/src/quickscale_modules_listings/models.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: org-scope-restored-cleanup-masks-error, status: open, severity: S4, category: II, title: "Tenant cleanup after a DB error replaces the original exception", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, title: "`--yes` takes destructive prompt defaults", last_verified: 2026-11-15}
+  - {id: orgs-role-mixin-checks-request-org, status: watchlist, title: "Role mixin checks request org, not URL slug", last_verified: 2026-11-15}
+  - {id: backups-upload-restore-by-model-permission, status: watchlist, title: "Upload restore needs model permission plus env gate", last_verified: 2026-11-15}
+  - {id: single-sync-worker-vendor-calls, status: watchlist, title: "One sync worker plus vendor latency", last_verified: 2026-11-15}
+  - {id: social-config-error-served-200, status: watchlist, title: "Social config errors served as 200", last_verified: 2026-11-15}
+  - {id: account-deletion-hook-exception-text, status: watchlist, title: "Deletion hook exception text flashed", last_verified: 2026-11-15}
+  - {id: deploy-existing-settings-module-never-corrected, status: watchlist, title: "Deploy keeps an existing settings module", last_verified: 2026-11-15}
+  - {id: orgs-provider-id-check-blocks-migrate, status: watchlist, title: "Provider-id conformance error blocks migrate", last_verified: 2026-11-15}
+  - {id: crm-stage-seed-lost-on-commit-failure, status: watchlist, title: "CRM stage seed lost on commit failure", last_verified: 2026-11-15}
+  - {id: development-workflow-intermittent-root-500, status: watchlist, title: "Unreproduced root 500 in E2E", last_verified: 2026-11-15}
+  - {id: core-e2e-poetry-cache-install-candidates, status: watchlist, title: "Poetry cache install candidates failure", last_verified: 2026-11-15}
+  - {id: orgs-personal-membership-not-owner, status: watchlist, title: "Any membership in a personal org is treated as personal", last_verified: 2026-11-15}
+  - {id: orgs-purge-unclassified-models, status: watchlist, title: "Purge plan misses plain organization_id models", last_verified: 2026-11-15}
+  - {id: tenant-admin-org-selector, status: watchlist, title: "TenantModelAdmin trusts a POST/GET org UUID", last_verified: 2026-11-15}
+  - {id: billing-webhook-payload-retention, status: watchlist, title: "Webhook payloads retain full customer PII", last_verified: 2026-11-15}
+  - {id: billing-provider-erasure, status: watchlist, title: "No Stripe Customer/invoice deletion after removal", last_verified: 2026-11-15}
+  - {id: billing-refunds-disputes, status: watchlist, title: "Refund/dispute/void events ignored", last_verified: 2026-11-15}
+  - {id: auth-email-verification-none, status: watchlist, title: "Open registration with no email verification", last_verified: 2026-11-15}
+  - {id: auth-account-deletion-no-reauth, status: watchlist, title: "Account deletion needs no re-authentication", last_verified: 2026-11-15}
+  - {id: notifications-pre-signature-db-read, status: watchlist, title: "Webhook settings lookup precedes signature verification", last_verified: 2026-11-15}
+  - {id: media-storage-orphans, status: watchlist, title: "Direct media-row deletion leaves objects behind", last_verified: 2026-11-15}
+  - {id: backups-artifact-path-trust, status: watchlist, title: "Download/restore/purge trust a restored row's paths", last_verified: 2026-11-15}
+  - {id: media-sync-secrets-on-argv, status: watchlist, title: "Media-sync command accepts target secrets on argv", last_verified: 2026-11-15}
+  - {id: restore-lock-tmp-predictable, status: watchlist, title: "Restore lease lives under a predictable /tmp path", last_verified: 2026-11-15}
+  - {id: script-name-path-prefix-gaps, status: watchlist, title: "Subpath deployment breaks hardcoded redirects/cache-prefix checks", last_verified: 2026-11-15}
+  - {id: kit-version-lockstep-ungated, status: watchlist, title: "UI `__version__` is not updated or checked", last_verified: 2026-11-15}
 ```
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 0 · S4 0**. Ten new IDs; one prior watchlist ID promoted. No accepted items.
+Open: **S1 0 · S2 4 · S3 7 · S4 3**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
+| `kit-report-sink-unthrottled-unredacted` | S2 | III | Unauthenticated report sink logs unbounded, unredacted client data | Medium | High | new |
+| `purge-restore-no-mutual-exclusion` | S2 | II | Purge and restore/media sync share no exclusion | Medium | Medium | new |
+| `dr-backup-url-error-leaks-password` | S2 | III | Malformed backup URL echoes the DB password into output and sidecars | Small | High | new |
+| `generated-vitest-collects-zero-tests` | S2 | X | Generated frontend test lane collects zero tests | Small | High | new |
+| `dr-capture-verifies-wrong-database` | S3 | IX | DR preflight checks the default DB while the dump uses the backup URL | Small | High | new |
+| `generated-htmx-csrf-http-only` | S3 | III | HttpOnly CSRF cookie defeats the kit htmx fallback in production | Small | High | new |
+| `crm-update-full-row-clobbers-concurrent-fields` | S3 | I | CRM full-row saves clobber concurrent note and bulk-stage changes | Small | High | new |
+| `cli-update-resume-clobbers-later-work` | S3 | I | Interrupted-update resume restores over later operator work | Medium | High | new |
+| `listing-publish-price-range-500` | S3 | I | Listing publish accepts an out-of-range price and answers 500 | Small | High | new |
+| `forms-submission-date-filter-500` | S3 | I | Forms submission date filters 500 on invalid dates | Trivial | High | new |
+| `crm-protected-delete-500` | S3 | I | CRM protected-delete refusal is answered as 500 | Trivial | High | new |
+| `purge-heal-advances-completion-time` | S4 | I | No-op tombstone heal advances the purge completion time | Small | High | new |
+| `publication-partial-save-derived-fields` | S4 | I | Blog/listing partial saves leave derived fields stale | Small | High | new |
+| `org-scope-restored-cleanup-masks-error` | S4 | II | Tenant cleanup after a DB error replaces the original exception | Small | High | new |
 
 ## Findings
 
+### Finding 1: Unauthenticated report sink logs unbounded, unredacted client data
 
-### Finding 1: Backup metadata claims installed migrations were applied
+**ID:** `kit-report-sink-unthrottled-unredacted` · **Status:** open
 
-**ID:** `dr-capture-records-unapplied-migrations` · **Status:** resolved (SA342)
+- **Severity:** S2 · High impact (sensitive token/PII in logs, log/error-tracker flooding) × Common reachability (every generated page loads the reporter; any JS/CSP error; an anonymous POST) · generated-application reality · violates the §2i data-handling line and the reporting/logging boundary. The CSRF exemption is deliberate; the absence of a throttle, entry cap, and redaction is not.
+- **Category:** III (secondary IV/VI) · **Confidence:** High: the view, JS payload, generated URLconf, logging settings, and forms log were read end to end; the 64 KiB capacity and the absence of a throttle were checked; the parse/size behavior was verified with a pure calculation.
+- **Location:** `quickscale_ui/src/quickscale_ui/reporting.py:26,38-40,54,66-80,86-105`; `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js:31-47`; generated `project_name/urls.py.j2:64-70`; `quickscale_modules/forms/src/quickscale_modules_forms/_email.py:126-131`; generated `settings/base.py.j2:343-377`.
+- **Defect:** the CSRF-exempt, POST-only `csp_report` view caps one body at 64 KiB but accepts a `reports+json` array and logs *every* entry at WARNING; it has no rate limit, per-request entry cap, field allowlist, or redaction. The kit reporter sends the full token-bearing `window.location.href`, stack, and user agent; forms logs the recipient list on every queued notification.
+- **Failure scenario:** held in the private companion (`/tmp/quickscale-tech-v9/private-companion.md`).
+- **Evidence:** held in the private companion.
+- **Refutation:** held in the private companion. The generated settings have no redaction filter; no throttle is installed on the view; the `reports+json` batch branch is intentional and unbounded in entry count; the reporter is loaded on every page.
+- **Fix:** add a server-side allowlist/schema (kind, bounded message/source/stack, no full URL or a token-stripped path), a per-request entry cap, and a per-IP/user throttle; add a shared log-redaction filter for token/email shapes and change the forms log to submission/form identifiers. **Effort:** Medium.
+- **Fix files:** `quickscale_ui/src/quickscale_ui/reporting.py`, `.../qs-errors.js`, `quickscale_modules/forms/src/quickscale_modules_forms/_email.py`, generated `settings/base.py.j2`/`production.py.j2`, tests. **Depends on:** none.
+- **Verification:** a test posting many minimal entries asserts a bounded count and no token/email in captured logs; a browser test reports a reset/invitation URL and asserts redaction; a throttle test asserts 429/backoff.
+- **Fix risk:** dropping URL/stack detail reduces debugging; keep a redacted path. A shared redaction filter must not strip normal fields. Coordinate with the companion architecture finding `log-redaction-absent` to avoid two policies.
+- **Detection signal:** `/csp-report/` request volume and WARNING records per request; token patterns or email addresses in logs; rotated-file growth.
+- **Deliberate?** CSRF exemption is deliberate and sound; no throttle/redaction justification found. The endpoint is recent (SA379, `ccd78d0b`, 2026-11-12).
 
-- **Severity:** S2 · High × Common; zero unverified preconditions · generated PostgreSQL projects, including host-owned apps · violates the documented applied-migration compatibility guarantee. Pre-migration capture is ordinary operator work.
-- **Category / Confidence:** IX · High: capture, compatibility comparison and direct restore read end to end; paper replay, independently cold-verified.
-- **Location:** `_metadata.py:58–95,122–173,332–343`, `_collect_module_migration_hashes`, `_collect_project_migration_hashes`, `_build_backup_metadata`; `_capture.py:639–704`, dump/metadata sequence.
-- **Defect:** Capture hashes every installed migration file without checking the database's applied set. A dump can therefore be labeled compatible with schema it never contained.
-- **Failure scenario:** Install project migration `0002` adding a column while the database is still at `0001`; take a backup before migration; apply `0002`; restore that artifact directly on the same code. Both recorded and installed maps include `0002`, so compatibility passes, but the restored database lacks the column and current queries fail. Paper replay; no restore executed.
-- **Evidence:** `_build_backup_metadata` assigns `migration_hashes = _collect_module_migration_hashes()` and `project_migration_hashes = _collect_project_migration_hashes()`; both collectors call `compute_migration_hashes(migrations_dir)`. Direct restore compares those maps and does not run forward migrations (`_restore.py:274–306`).
-- **Refutation:** Generated startup normally migrates, but the exported backup/management entry points have no pending-migration guard. `/ready/` checking migrations does not protect an operator capture. Use a project-owned migration so backup operational tables already exist. No test or comment justifies mislabeling; the collector docstrings explicitly promise applied identity.
-- **Fix:** Validate database migration state before dumping and refuse a capture with unapplied migrations, or derive the existing identity maps from the applied set while ensuring they describe the dump snapshot. Keep installed-file comparison on restore. **Effort:** Small.
-- **Fix files:** `_metadata.py`, `_capture.py`, core DR capture/compatibility tests. **Depends on:** none.
-- **Verification:** Scratch PostgreSQL project with installed/unapplied `0002`: capture must refuse or accurately record only `0001`; a direct restore must never claim it is current-schema compatible.
-- **Fix risk:** A refusal changes pre-migration backup workflows; give a clear diagnostic. Applied-set filtering must handle squashed/replaced migrations and avoid comparing a different point in time from the dump.
-- **Detection signal:** Successful direct restore followed by missing-column/table errors; compare restored `django_migrations` with recorded file identities.
-- **Deliberate?** No justification found; directory hashing is deliberate, its equivalence to applied state is not. Long-standing collector behavior.
+### Finding 2: Purge and restore/media sync share no exclusion
 
+**ID:** `purge-restore-no-mutual-exclusion` · **Status:** open
 
-### Finding 2: Backup subprocess changes valid database passwords
+- **Severity:** S2 · Critical impact (a completed erasure is resurrected in the database/media) × Rare reachability (two deliberate operator operations overlap) · generated-application reality · violates the declared “purged org stays absent or recovery refuses before usable” guarantee. One unverified precondition: the restore and purge are run on the same host against the same database; named in §8.13.
+- **Category:** II · **Confidence:** Medium: the call order, the missing shared participant, and the journal/tombstone behavior were read; the runtime interleaving was not executed.
+- **Location:** `quickscale_core/src/quickscale_core/dr_engine/_restore.py:305-316,372-374`; `_media.py:673-679`; `quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py:139-149,252-272`; `quickscale_orgs_purge_organization.py:346-348,485-487`; `_lock.py:84-101`.
+- **Defect:** restore and media sync run the purge-authority preflight before acquiring the host-local restore lease, and the purge command takes no shared lease. A purge that commits after the preflight and before/during the restore is overwritten by the recovery point; the durable journal and tombstone record a completed purge while the rows/media return.
+- **Failure scenario:** held in the private companion.
+- **Evidence:** held in the private companion.
+- **Refutation:** held in the private companion. The barrier is fail-closed for a purge completed before it runs; the lease serializes only restores; re-running the barrier inside the lease does not cover a purge that starts during the restore.
+- **Fix:** introduce one shared cross-process lifecycle lease (under `BASE_DIR`, or a database advisory lock) acquired for the whole operation by purge, restore, and media sync; re-check the barrier after acquiring; document that purge and restore wait on each other. **Effort:** Medium.
+- **Fix files:** a core lock helper, `_restore.py`, `_media.py`, the orgs purge command, and a disposable-PostgreSQL drill. **Depends on:** none.
+- **Verification:** a drill pauses the restore between preflight and load, starts a purge, and asserts one side waits/refuses; the final state is either the org absent or the restore refused, never both success.
+- **Fix risk:** longer purge/restore latency; stale lease after a crash (reuse the existing stale handling); cross-host restores need a DB-level lease or an explicit same-host restriction.
+- **Detection signal:** a tombstone/journal says “purged” while org rows/media reappear after a restore; restore and purge timestamps overlap.
+- **Deliberate?** No; the preflight was added to prevent exactly this, but it is point-in-time. Age: purge barrier introduced in SA339 (2026-11).
 
-**ID:** `dr-password-whitespace-stripped` · **Status:** resolved (SA360)
+### Finding 3: Malformed backup URL echoes the DB password into output and sidecars
 
-**S3 · High × Rare · generated PostgreSQL backup/restore with a valid whitespace-bearing role password; quick win.** `primitives.py:291–309`, `_resolve_postgres_connection_parameters`, strips PASSWORD before assigning PGPASSWORD, although URL parsing preserved it (`_connection.py:154–161`). Django/privilege preflight can authenticate with the exact password while pg_dump/pg_restore fails with the altered one. No credential was read or used; legitimate edge password class only.
+**ID:** `dr-backup-url-error-leaks-password` · **Status:** open
 
-**Fix / verification:** Preserve password bytes instead of stripping; assert synthetic leading/trailing whitespace survives both command builders. **Effort:** Trivial. **Confidence:** High, source trace. **Depends on:** none. No normalization justification found; long-standing `f5da1b36b`.
+- **Severity:** S2 · Critical impact (a privileged DB credential is exposed) × Rare reachability (a malformed `QS_BACKUPS_DB_URL` with an unmatched bracket or bad percent escape) · generated-application/operator reality · violates the “never quote secret material” and secret-handling rules. No credential was used or printed.
+- **Category:** III · **Confidence:** High: the parse path was read and `parse_dsn` was exercised on synthetic malformed URLs; the DR error capture and sidecar path were read.
+- **Location:** `quickscale_core/src/quickscale_core/dr_engine/_connection.py:136-141`; `quickscale_cli/src/quickscale_cli/commands/dr_commands.py:292-303`; `_dr_adapter.py:93-108`.
+- **Defect:** `_postgresql_settings_from_url` interpolates psycopg2's `parse_dsn` exception into the user-facing `BackupConfigurationError`; libpq's message contains the whole URI for an unmatched IPv6 bracket and the password fragment for an invalid percent escape. The DR surface loop stores `str(exc)` in its payload, which is written to the verification sidecar (and can be uploaded).
+- **Failure scenario:** held in the private companion.
+- **Evidence:** held in the private companion.
+- **Refutation:** held in the private companion. The URL is operator-supplied, but sidecar/log persistence widens the audience; no redaction layer exists; the error can remain useful without the URL.
+- **Fix:** never interpolate the raw URL or psycopg2 text; parse and redact userinfo before formatting, or emit a generic “not a valid PostgreSQL connection URL” with the env-var name and parse position/class. Add a regression asserting the synthetic password is absent from the exception, CLI output, and sidecar. **Effort:** Small.
+- **Fix files:** `_connection.py`, the sidecar/report writer, tests. **Depends on:** none.
+- **Verification:** malformed synthetic URLs with a placeholder password produce diagnostics that name the variable but contain neither the password nor the full URL.
+- **Fix risk:** less diagnostic detail; keep the parse error class and position. Do not add the URL back through `extra` fields.
+- **Detection signal:** grep logs/sidecars for `postgresql://` or a userinfo `@`; DR failure payload contains a URL.
+- **Deliberate?** No. Age: resolver and error formatting are long-standing; the sidecar persistence is new in the DR work.
 
+### Finding 4: Generated frontend test lane collects zero tests
+
+**ID:** `generated-vitest-collects-zero-tests` · **Status:** open
+
+- **Severity:** S2 · Moderate impact (a fresh generated project's `make test`/CI frontend job fails out of the box; the theme is user-owned, so a workaround exists) × Direct reachability (every generation) · generated-application reality · violates the “generated project's CI passes as rendered” oracle. No preconditions.
+- **Category:** X · **Confidence:** High: the generator emission mapping was executed read-only and the emitted paths, Vitest include, Make/CI commands, and the guard test were read. Vitest's `passWithNoTests` defaults to `false` (documented: https://vitest.dev/config/passwithnotests, v5.1.0; the generated pin is `^4.1.12`, same default), so a run with no collected files exits nonzero; no install/run was performed.
+- **Location:** `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/vitest.config.ts:10`; theme `src/test/islands.test.tsx` and `src/test/kitComponents.test.tsx`; `generator/emission_mapping.py:40` (`src` → `frontend/src`); generated `Makefile.j2:61`; generated `github/workflows/ci.yml.j2:162`; `quickscale_core/tests/test_react_theme_integration.py:483-485`.
+- **Defect:** Vitest includes only `src/islands/**/*.test.{ts,tsx}`, but the emitted tests live in `frontend/src/test/`; no emitted file under `src/islands` is a test (only `_defineIsland.tsx` and module shims). `pnpm test:coverage` therefore finds no tests and exits nonzero; `kitComponents.test.tsx` also imports the retired `@/components/kit`. The guard test pins the broken glob.
+- **Failure scenario:** generate a project, run `cd frontend && pnpm test:coverage` (or `make test`) → “No test files found”, nonzero; every fresh project and generated CI fails. Paper trace; no install.
+- **Evidence:** emission census: `frontend/src/test/islands.test.tsx`, `frontend/src/test/kitComponents.test.tsx`, `frontend/src/islands/_defineIsland.tsx`; config line 10; Make/CI commands; guard test asserts `src/islands/**/*.test` and never that a test is collected.
+- **Refutation:** checked the generator mapping, theme tree, module island shims, and generated tests; there is no module-provided test under `src/islands`; the comment says “island tests only” but no island test is emitted. This is a configuration/population mismatch, not a deliberate exclusion.
+- **Fix:** include `src/test/**/*.test.{ts,tsx}` (or move the island test under `src/islands`), delete or repair the stale `kitComponents.test.tsx`, and add a generated-project test that asserts at least one collected test and a green `test:coverage`. **Effort:** Small.
+- **Fix files:** `vitest.config.ts`, theme `src/test/*`, generator tests, generated Make/CI if needed. **Depends on:** none.
+- **Verification:** a generator test renders the frontend lane and asserts a nonzero collected-test count; `pnpm test:coverage` is green with the coverage thresholds.
+- **Fix risk:** the remaining test may not meet per-file 80% thresholds; adjust the test set/thresholds deliberately rather than silently dropping coverage.
+- **Detection signal:** generated CI job “Run frontend tests” fails with “No test files found”; a stale `@/components/kit` import error.
+- **Deliberate?** The include comment is intentional; the mismatch is not. Age: SA390 (`1638d66a`, 2026-11-13) retired the SPA and left the tests/config.
+
+### Finding 5: DR preflight checks the default DB while the dump uses the backup URL
+
+**ID:** `dr-capture-verifies-wrong-database` · **S3 (High × Rare)** · IX · `quickscale_core/src/quickscale_core/dr_engine/_metadata.py:249-267,298,318`; `_connection.py:82-112,150`; `_capture.py:606-614` · The preflight reads `connections["default"]`, while `_resolve_backup_connection` may select `QS_BACKUPS_DB_URL` or `DATABASE_URL` with a different `dbname`; the resolver parses that `dbname`, the dump uses that connection, and the artifact records its `database_name`, but restore compatibility never compares the name. A backup of a different database is labeled with the default database's applied-migration state; a later restore can accept incompatible schema. **Failure:** point `QS_BACKUPS_DB_URL` at a second scratch DB with a pending migration while the default is migrated, capture, then restore the artifact — the preflight and compatibility pass. **Fix:** compare the resolved NAME/HOST/PORT to the default settings and fail closed, or run the migration preflight on the resolved connection; allow an explicit documented exception for proxy aliases. **Effort:** Small. **Confidence:** High on code, Medium on deployment. **Depends on:** none.
+
+### Finding 6: HttpOnly CSRF cookie defeats the kit htmx fallback in production
+
+**ID:** `generated-htmx-csrf-http-only` · **S3 (Moderate × Common)** · III · `project_name/settings/production.py.j2:94`; `themes/showcase_react/templates/base.html.j2:1-83`; `quickscale_ui/static/quickscale_ui/js/qs-csrf.js:44-49`; `quickscale_ui/tests/test_browser_csrf.py:158-191` · Production sets `CSRF_COOKIE_HTTPONLY=True`; the generated base renders no `meta[name="csrf-token"]`; `getCsrfToken` falls back to `document.cookie`, which cannot read HttpOnly. A project-added unsafe htmx request outside a form gets no `X-CSRFToken` and is rejected 403 in production while working in development. The kit test only exercises the `?meta=1` path; the prior clean sweep's meta-token premise was removed with `templates/index.html.j2` in SA390. Shipped module forms carry hidden `{% csrf_token %}` inputs, so this hits the documented extension path, not every page. **Fix:** render a token meta on authenticated/non-public-cacheable pages, or expose a token endpoint, or keep the cookie readable where public caching is off; add a browser test using the generated base with HttpOnly. **Effort:** Small/Medium. **Confidence:** High. **Depends on:** none.
+
+### Finding 7: CRM full-row saves clobber concurrent note and bulk-stage changes
+
+**ID:** `crm-update-full-row-clobbers-concurrent-fields` · **S3 (Moderate × Common)** · I/II · `quickscale_modules/crm/src/quickscale_modules_crm/services.py:467-482,531-550,463,527`; `models.py:244-267`; bulk updates at `:631-699` · `update_contact`/`update_deal` call `instance.save()` with no `update_fields` after applying allowed changes, so a stale edit writes back `last_contacted_at`, `stage`, or `probability` and reverts a newer note or a bulk stage move. Tags are set after the row save without a transaction; a concurrent tag delete can leave the row saved plus a 500. The prior SA354b fix made `ContactNote.save` conditional but did not cover the edit services. **Failure:** load a contact; add a note (advances the timestamp); save a phone edit from the stale object → the timestamp reverts. **Fix:** save only the changed fields, wrap row+tags in `transaction.atomic()`, and use conditional/queryset updates or a version for stage/probability. **Effort:** Small. **Confidence:** High mechanism, Medium trigger. **Depends on:** none (same fix area as `crm-protected-delete-500`).
+
+### Finding 8: Interrupted-update resume restores over later operator work
+
+**ID:** `cli-update-resume-clobbers-later-work` · **S3 (High × Rare)** · I · `quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py:175-201`; `_module_update_io.py:538-567`; `_module_update.py:299-334,487-501`; `remove_command.py:617-711` · Resume restores `pyproject.toml`, `poetry.lock`, state/config, and module trees from `pre_update_head`; the dirty-path guard explicitly excludes those paths, so uncommitted operator edits are treated as the transaction's own and `git rm`/`checkout`ed away. Committed changes after the interruption are not refused unless they carry the transaction id; an unrelated commit falls through to resume. `quickscale remove` takes the advisory lock but does not check the journal, so a later update resume can restore the pre-removal baseline and undo the removal. **Failure:** interrupt an update; edit/commit a dependency; rerun update → the edit is reverted and committed as rollback. Or interrupt update, remove a module, rerun update → the module returns. **Fix:** refuse resume when any commit in `pre_update_head..HEAD` lacks the transaction id; require each restored path to match the baseline or a recorded transaction output; make `remove` refuse while a journal exists. **Effort:** Medium. **Confidence:** High. **Depends on:** none.
+
+### Finding 9: Listing publish accepts an out-of-range price and answers 500
+
+**ID:** `listing-publish-price-range-500` · **S3 (Moderate × Common)** · I/IX · `quickscale_modules/listings/src/quickscale_modules_listings/services.py:80-93,158-163`; `models.py:112-118`; `views.py:95-102` · `_parse_price` checks only finite `Decimal`; no min/max. `Listing.price` is `numeric(12,2)`. A too-large value raises a PostgreSQL numeric-overflow `DataError` (not the view's `IntegrityError` handler) → 500; a negative value is accepted and published. **Failure:** authenticated member publishes `price=99999999999.99` → 500; `price=-5` → negative listing. **Fix:** derive the `[0, 9,999,999,999.99]` range from `max_digits`/`decimal_places`, return a `price` field error, and catch `DataError` defensively; add a model check if existing rows allow it. **Effort:** Small. **Confidence:** High. **Depends on:** none.
+
+### Finding 10: Forms submission date filters 500 on invalid dates
+
+**ID:** `forms-submission-date-filter-500` · **S3 (Moderate × Common)** · I/VI · `quickscale_modules/forms/src/quickscale_modules_forms/views.py:252-258` · The `submitted_at__date__gte`/`lte` query params are passed raw to the ORM; Django raises a `ValidationError` during queryset evaluation, which DRF's handler does not translate, so the admin list answers 500. **Failure:** `GET …/submissions/?submitted_at__date__gte=not-a-date` → 500. **Fix:** parse with `date.fromisoformat`, raise DRF `ValidationError` (400), and filter with the parsed dates. **Effort:** Trivial. **Confidence:** High. **Depends on:** none.
+
+### Finding 11: CRM protected-delete refusal is answered as 500
+
+**ID:** `crm-protected-delete-500` · **S3 (Moderate × Common)** · I/VI · `quickscale_modules/crm/src/quickscale_modules_crm/services.py:396-406`; `exceptions.py:12`; `quickscale_core/src/quickscale_core/runtime/_error_shape.py:21-38` · `delete_record` converts `ProtectedError` to a plain `CrmError`, which declares no `status_code`/`default_code`; the shared handler returns `None` and Django answers 500. The docstring claims a controlled refusal; the duplicate-tag 4xx tests pass only because the serializer pre-validates. **Failure:** delete a stage with deals → 500. **Fix:** declare `status_code`/`default_code` on `CrmError` (or a specific conflict subclass, 409) and add a delete regression. **Effort:** Trivial. **Confidence:** High. **Depends on:** none.
+
+### S4 one-liners
+
+- **`purge-heal-advances-completion-time`** · S4 · **I** · `_purge_support.py:252-272`; `dr_engine/purge_barrier.py:137-171,489-504` · A no-op tombstone heal records effects/terminal at `now`, so a backup captured after the original purge but before the heal is treated as predating a completed purge and refused. Fix: preserve the original terminal time or record heal provenance. **Effort:** Small · **Confidence:** High · **Depends on:** none.
+- **`publication-partial-save-derived-fields`** · S4 · **I** · `quickscale_modules/blog/src/quickscale_modules_blog/models.py:490-530`; `quickscale_modules/listings/src/quickscale_modules_listings/models.py:166-177` · `Post.save`/`Listing.save` regenerate slug/excerpt but do not extend a caller-supplied `update_fields`, so a host project's partial save persists stale derived values (the social sibling was fixed in SA356a). Fix: add the derived field names to `update_fields` when changed. **Effort:** Small · **Confidence:** High · **Depends on:** none.
+- **`org-scope-restored-cleanup-masks-error`** · S4 · **II/VI** · `quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py:192-217,220-282` vs `:290-370` · `org_scope_restored`/`_tenant_context` restore the DB GUC in `finally` without the `_scope_transaction_usable` guard; after a DB error marks the transaction rollback-only, the cleanup `SET LOCAL` raises and replaces the original exception. Fix: guard the cleanup and preserve/log the original. **Effort:** Small · **Confidence:** High · **Depends on:** none.
 
 ## Safeguard matrix
 
-V = verified in source at named layer; U = unverified, with missing evidence; N/A = inapplicable for the stated reason. These are safeguard populations, not statements that every method in a partially read population is clean.
+V = verified at the named layer; U = unverified with the missing evidence; N/A = inapplicable with the reason. This is a safeguard population table, not a claim that every method in a partially read population is clean.
 
-| Population | Authentication / authorization / object scope | Input / output / CSRF | Resource controls | Atomicity / audit / exceptions |
+| Population | Auth / object scope | Input / output / CSRF | Resource / cache | Atomicity / audit / errors |
 |---|---|---|---|---|
-| Org HTML/JSON management | V LoginRequired/session auth; OrgRoleMixin/API base; member/invite identifiers constrained to org | V Mapping/forms/allowlists; template encoding; session CSRF | V invite user/org throttles; U gateway/global limits | V document selection writes the session before flat content; V org/invite locks; once-only acceptance; U comprehensive write audit |
-| Tenant scopes / scoped query consumers | V manager ContextVar + FORCE-RLS; current session membership rechecked; operator explicit | N/A transport checks on internal helper; V caller-role checks on request entry | N/A no outbound work in scope primitive | V HTTP finally resets; U host caller context |
-| Auth profile/delete | V self-object + login; deletion owner/provider guards | V profile allowlist, allauth email route, CSRF; deliberate reauth watch | U external allauth/proxy throttles not re-proven; provider deadlines sampled | V deletion coordination/owner locks; U full retention/provider policy |
-| Billing APIs | V session + owner permission; organization-filtered reads/writes | V explicit payload handling, CSRF; N/A caller price authority (plan loaded server-side) | V pagination; U complete SDK/proxy total deadlines | V credit/org locks, reference uniqueness, checkout reservations/provider keys; event history |
-| Stripe / Resend webhook | V raw-byte signature; no ambient session authority | V signature TTL/constant-time where local; malformed payload handling; N/A CSRF for signed transport | V generated Django body default; deliberate no webhook throttle; U external ingress limits | V event ID uniqueness + locks, forward-only status; V event history; pre-signature settings watch |
-| Blog/listings publish + uploads | V member role, resolved org FK/scope | V Mapping/type/image byte+dimension and model-bound length checks; V sanitized Markdown, CSRF | V publish throttle, upload caps | V transaction + scoped slug uniqueness; U failed-file-write ownership cleanup; U promised write audit absent |
-| Blog/listings public page/feed | V explicit public System-org or active-org context | V eager template render and sanitized output; safe GET so CSRF N/A | V pagination/feed20 | N/A idempotency for read; U service runtime cache behavior |
-| CRM7 viewsets + stats/actions | V shared session/role + explicit org filtering; related FK/owner membership | V ModelSerializer types/allowlists, CSRF; JSON encoding | V page25/50; V bounded list queries; U bulk input/outer gateway max | V bulk SQL update; V monotonic note recency; U audit promise |
-| Forms public schema/submit | V deliberately anonymous; always System org | V Mapping/text/choices/required/custom validators/honeypot, including blank optional values; N/A ambient CSRF auth | V submit throttle/generated body cap; U gateway rates | V submission/value atomic writes, on_commit side effects; U exact external delivery |
-| Forms admin/export/retention | V viewer/member, target-org scope; audited operator escape | V patch allowlist; CSV formula neutralization incl headers | V pagination/iterator200; U historical-field cardinality | V iterator restores scope; V retention anonymizes IP+agent; U comprehensive deletion obligations |
-| Social public/admin/model | V public System-org payload and org cache keys; operator admin policy | V URL/provider/model validation, safe payload; V admin CSRF | V configured TTL; N/A public list remote fetch | V partial-save derived fields; V admin bulk-delete on_commit cache invalidation; V ordinary save/delete on_commit cache invalidation |
-| Analytics | V viewer dashboard; anonymous-ID configuration; no tenant data query | V startup config, JSON HTML escaping; N/A safe read CSRF | U vendor shutdown/aggregate deadline | N/A once-only: explicitly best effort; V initialization/capture failure log |
-| Storage/inventory | V staff-only Markdownx; owner keys; inventory single capability + command-only audited scope | V safe paths/formats/size/dimensions/symlink checks; N/A web CSRF on local command | V streaming/spooling; U live cloud IAM/limits | V partial provider-delete errors fail; V report-only inventory; U row-level media lifecycle |
-| Backup admin / commands / public service | V model permission/trusted-match upload; exact confirmation + env/role guards | V root/path/checksum/private0700/0600; V admin CSRF; N/A local command CSRF | V process timeout; same-host lock; U cross-host exclusion | V pg_restore transaction; `dr-capture-records-unapplied-migrations`; V metadata relink errors visible |
-| CLI apply/update/remove/up/generator | N/A remote request auth; local operator; V config/module/path checks | V explicit argv, no shell in traced paths; V prompts/locks | V subprocess deadlines; U every Git/network subprocess deadline | V apply staging/update journal; V removal dependency prune and lock rollback; V own-project port reconciliation; V failure exit paths |
-| Maintainer migration | N/A request auth; operator-controlled source/destination | V distinct roots, disposable-recipient/stage checks, static launcher grammar | V verification subprocess timeout | V clean-tree guard, partial-report failure; U hard-crash recovery outside staged regeneration |
-| CI / publish | V read token default; publish OIDC/job env; U external protections | V SHA-pinned actions, fixed-scope artifact; N/A browser CSRF | U full workflow total deadline; V scanner timeouts/checksums | V same-run build→artifact→publish; V publish preparation restores outstanding backups on failure/interrupt; V gates fail; U external publisher policy |
+| Generated public pages (blog/listings/social/billing pricing) | V public System/active-org mixins; unmarked private | V autoescape, sanitized Markdown, JSON-LD escaped; N/A ambient CSRF on reads | V cache helper + browser tests; U `SCRIPT_NAME` prefix cell (watch); V pagination/throttles | V read-only; U gateway limits |
+| Kit report endpoint | N/A anonymous by design; CSRF exemption deliberate | F1 unbounded batch/fields; V content-type/JSON checks | F1 no throttle/entry cap; U early body cap on chunked encoding | F1 logging/redaction; V `no-store` |
+| Generated auth/org pages | V allauth/session + org role/object scope | V hidden CSRF tokens; U subpath redirect cell (watch) | U external auth/provider throttles; V session rotation | V deletion/last-owner guards; V audit |
+| Generated htmx extension path | V page auth reused by fragments | F6 project-added unsafe requests; V hidden-token forms | V fragment Vary/HX handling | V response/message semantics |
+| CRM API/services | V session + role + explicit org filter | V serializers/allowlists; V JSON | V page sizes/query annotations; U gateway | F7 full-row/tag race; F11 error shape; V bulk query updates |
+| Forms public/admin | V System org for public; V viewer/member for admin | V schema/choices/required; V CSV formula neutralization | V submit throttle/body cap; F10 date filter | V submission/value atomicity; V retention; V on_commit |
+| DR capture/restore/media | V privileged role + exact confirmation | Finding 3 URL error secret; V checksums/content identity | V process timeout/host lease; Finding 2 purge exclusion | Finding 5 DB identity; V single-transaction restore; V report checksums |
+| Orgs purge | V exact ID/confirmation; V reserved-org guards | N/A transport; V provider-terminal checks | V media delete + retry; Findings 2/12 lifecycle | V journal-before-delete/tombstone; U cross-host |
+| CLI apply/update/remove | N/A remote auth; local operator | V argv/no-shell; V prompts | V subprocess deadlines; F8 journal ownership | V apply intent/staging; V removal rollback; F8 resume/remove |
+| Generated contract / UI package | N/A | U step-identity binding (arch); V `QS_*` refusal | Finding 4 frontend test lane; U UI vintage watch | V content/pin checks; U UI adoption step |
+| CI / publish | V SHA-pinned actions/OIDC | V no untrusted interpolation in inspected steps | U zizmor cache-poisoning/artipacked pending | V same-run build→artifact→publish; V scanner gates |
 
-Additional negative-space cells: outbound CLI/DR commands have explicit command timeouts in traced adapters; actual TLS/provider SDK deadline/retry combinations are **U** (read SDK/client wrappers only partially), not blanket clean. Scheduled backup/prune/retention is operator-run, with disabled-trigger guards and dry-run where destructive; deployment cron overlap/replica schedule is **U**. Sensitive-store retention is V only for declared form metadata/account-handler paths, U for downstream contracts and restore-erasure continuity. Backup completeness/media-under-concurrent-write/key availability have no real drill evidence and remain U. Readiness/liveness startup contract was inspected; external routing/probe enforcement is U. No sessions/subscriptions instant-revocation guarantee was invented.
+Additional negative-space cells: the kit public cache correctly refuses authenticated requests, session cookies, CSRF use, htmx, pending messages, response cookies, non-200, and the app-area prefixes in the tested cells; a subpath (`SCRIPT_NAME`) cell is unverified because no supported deployment was evidenced (watch). Outbound vendor SDK deadlines and fleet capacity remain U; no cross-host restore lock or exact mail-delivery guarantee was invented. The report endpoint's body cap is verified in bytes, not in entry count.
 
 ## Fix order and batching
 
-Both findings are resolved: the role-separated PostgreSQL drill covers applied migration identity
-and forward restore, and password preservation is enforced by the command-builder regressions. Keep
-those checks green; no open finding remains and no finding-to-finding dependency was established.
+- **Batch A — secrets/logging/lifecycle (land first):** `dr-backup-url-error-leaks-password` (rotate any exposed value before purging logs; redact parse errors), `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter), `purge-restore-no-mutual-exclusion` (shared lifecycle lease; re-check the barrier inside it). `dr-backup-url-error-leaks-password` and `kit-report-sink-unthrottled-unredacted` touch different files; `purge-restore-no-mutual-exclusion` touches core+orgs. The purge fix should land before relying on the purge barrier in any recovery run.
+- **Batch B — generated output:** `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`, `listing-publish-price-range-500`, `forms-submission-date-filter-500`. `generated-vitest-collects-zero-tests`/`generated-htmx-csrf-http-only` are generator/theme changes; `listing-publish-price-range-500`/`forms-submission-date-filter-500` are module-local. Keep the generated-project lane green.
+- **Batch C — CLI:** `cli-update-resume-clobbers-later-work` (journal ownership + remove interlock). Land before the next module-set update.
+- **Batch D — CRM:** `crm-update-full-row-clobbers-concurrent-fields` and `crm-protected-delete-500` share `services.py`/`exceptions.py`; land together with the interleaving regressions.
+- **Batch E — DR identity/heal:** `dr-capture-verifies-wrong-database` and `purge-heal-advances-completion-time` share the metadata/barrier area; land the identity check before the heal timestamp change.
+- **Independent:** the three S4 one-liners; no cross-batch ordering constraint. No two open findings touch the same lines except the CRM and DR pairs named above.
 
 ## Per-subsystem verdicts
 
-- **Org/tenant core:** exposed scope/permission/middleware/control-plane files read fully; the document selection route now writes the session before flat content. Deletion internals only partially read.
-- **Auth:** profile/deletion entry paths clean for inspected invariants; underlying provider cleanup sampled, no blanket whole-module verdict.
-- **Billing:** no new closeable defect in fully read credits/locks/webhook/view paths; provider transformations/retries partially read.
-- **Blog/listings:** exposed production files read; publish fields now validate against model-declared lengths; updated media ownership/purge delta has no new confirmed defect.
-- **CRM:** exposed files/serializers read; no open CRM finding at the inspected layers.
-- **Forms:** backend paths clean at inspected validation/CSV/retention safeguards; the frontend optional-blank defect is fixed, with component and generated-project browser regression coverage.
-- **Notifications/analytics:** no new qualifying defect in fully read views/services and delivery/webhook/settings paths; provider runtime/retention remains partial/unverified.
-- **Social:** model/admin/public paths read; partial-save derived fields and admin bulk-delete cache invalidation are fixed; no open social finding at the inspected layers.
-- **Storage/backups/DR:** storage guards inspected without new qualifying defect; DR applied identity and password findings; large report/admin portions partial.
-- **CLI/core generator:** removal dependency cleanup inspected and fixed with an applied-project regression; own-project port reconciliation inspected and fixed with a running-stack fixture; recovery/adoption mechanisms inspected, several internals sampled.
-- **Maintainer/release:** workflow trust checks clean for inspected source; external policy unverified.
-- **Frontend/devtools:** traced org/form paths produce findings; remaining UI/AST rewrites sampled, no whole-subsystem clean claim.
+- **Kit/UI (`quickscale_ui`):** `kit-report-sink-unthrottled-unredacted`, `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`; the public-cache helper, htmx middleware, extension resolver, template escaping, and cache tests were read and are clean for the tested cells. The UI package is outside several quality stations (tooling gaps).
+- **DR/backups:** `dr-capture-verifies-wrong-database`, `purge-restore-no-mutual-exclusion`, `dr-backup-url-error-leaks-password`, `purge-heal-advances-completion-time`; capture/restore atomicity, checksums, migration identity, privileged-role preflight, media path normalization, and the purge barrier were read. The remaining capture/report/admin internals were sampled.
+- **Orgs/tenancy:** `purge-restore-no-mutual-exclusion` (shared with DR), `org-scope-restored-cleanup-masks-error`; the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:337-366`; `org_scope_restored`/`_tenant_context` are the unguarded siblings. Purge authority/journal/media tests were read as intent.
+- **CRM:** F7, F11; the prior N+1 and note-recency fixes are still present; the edit-service sibling and error-shape gap survive.
+- **Forms:** F10; public schema validation, CSV neutralization, retention, and submission atomicity are clean at inspected anchors; the recipient log is in F1.
+- **Blog/listings:** F9, F13; the prior publication-bounds and media-cache fixes are still present; the partial-save and numeric-range siblings survive.
+- **CLI/generator:** `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`, `cli-update-resume-clobbers-later-work`; apply intent, removal rollback, own-port reconciliation, and contract adoption checks were read; the resume ownership boundary and generated frontend lane are the gaps.
+- **Auth/billing/social/notifications/analytics/storage:** no new qualifying defect in the inspected delta paths; the prior watchlist items remain carried. Notification recipient/log behavior is F1; billing/social erasure and refunds remain policy-dependent watches.
+- **CI/release:** no new confirmed finding from source; zizmor leads are pending, and the package/gate inventory gaps are tooling gaps owned conceptually by the architecture companion.
 
 ## Clean sweeps and rejected candidates
 
-- Missing migration on resumed apply was **killed**: successful step12 already ran migrations through `up`; the isolated helper result was real but its alleged schema failure was not.
-- Production HttpOnly-CSRF-cookie concern was **killed**: generated index injects a meta token and the client reads it before cookies.
-- Zod format `.min` crash was **killed** by installed4.6.7 source and pure experiment; format schemas expose the method.
-- Duplicate blog/listing slug creation is protected by scoped UniqueConstraint and savepoint-aware conflict handling; check-then-act alone is not duplicate-data proof.
-- Lazy template/RLS context concern was **killed** by eager render inside public org scope; CSV streaming explicitly restores tenant/operator context.
-- CSV formula injection was **killed** by lstrip-aware neutralization on every header/cell. Markdown/analytics script injection was **killed** by sanitization/JSON HTML escaping in traced paths.
-- Webhook spoofing/duplicate status races were **killed** by raw signature, unique event, locking and status-rank safeguards. Notifications' system-wide store is explicitly excluded from tenant enrollment.
-- The old live-lock expiry, non-atomic restore, private-file permissions, media traversal, owner-deletion, profile-email and scoped invoice/credit defects retain their fixes at inspected anchors; per-ID log follows.
-- Arbitrary uploaded restore was **killed** by exact size+checksum matching to a trusted catalog artifact and staging. Catalog-authority corruption remains a watch, not a caller-upload bypass.
-- Scanner B104 is a port-availability bind probe, not a listening service. B608 in migration settings is diagnostic prose, not SQL execution. `mark_safe` hits have bounded/runtime-reversed inputs or HTML-safe JSON encoding. Generator autoescape exception is deliberate for code output; no current tainted HTML sink established. Broad catch probes either fail with an explicit caller error or are declared best-effort inventory. First-party subprocess/assert remainder is sampled; no claim every low scanner hit was fully adjudicated.
-- Historical secret signatures returned documented fixtures/example classes and suppression ledgers; no live credential established. This is targeted tree/history inspection, not fresh full-history scanner clearance. No dependency advisory finding was invented from the lock or old audit.
-- Test changes that newly mock adoption checks are local recovery-test isolation; real check/acceptance tests still execute the guard. No global safety-test bypass established.
+- **Public cache cannot serve authenticated/tenant/CSRF content** in the tested cells: user/session/CSRF/HX/message/cookie/status/path checks, eager rendering, HEAD, and Vary were read; tests exist. The only latent cell is `SCRIPT_NAME` path-prefix handling (watch), with no current marked view under an app-area prefix.
+- **HX-Current-URL → `next=` is not an open redirect**: the value is URL-encoded and allauth/Django's `url_has_allowed_host_and_scheme` validates the downstream redirect; no header injection found.
+- **Extension resolution cannot be request-tainted**: `get_extension` reads only Django settings, imports the manifest default and the configured subclass, validates `issubclass`, caches per module, and fails closed at startup/use.
+- **JSON-LD, island props, messages, SEO head, and Markdown** are escaped at the inspected layers; the 11 Bandit `mark_safe` hits are escaped/static/autoescaped.
+- **htmx fragments reuse the page's authorization and queryset**; no new IDOR or private-page fragment was found.
+- **`qsToast`/`qsAvatar` multi-instance candidate killed**: `root`/`paused` are closure locals inside the Alpine factory, not module-scope globals; each component instance calls the factory.
+- **CRM races killed:** invitation acceptance and last-owner deletion serialize on the model row; personal-org creation is protected by the slug uniqueness plus recheck; slug TOCTOU is backed by the DB constraint; owner-transfer behavior is documented.
+- **SA352 `install_global.sh` backup clobber candidate not promoted**: the script and `prepare_publish.py` are separate operator workflows; no concurrent publish/install use was evidenced.
+- **`_media.py` path normalization, S3 key construction, symlink checks, and backup permissions** were read; no concrete traversal or world-readable artifact was found in the inspected paths.
+- **Bandit** triage: subprocess/assert hits sampled; `mark_safe` inspected; no new finding. **zizmor** `cache-poisoning`/`artipacked` leads remain pending in residual risk, not findings.
+- **Dependency advisories:** no `pip-audit`/`npm audit` available and no current advisory feed consulted; no claim is made. The prior withdrawn `braces`/`postcss` items remain withdrawn/retired.
+- **Prior closures:** all 18 post-delivery closures re-verified at current anchors (see the log); none regressed. The 22 prior watchlist items were re-read; none fired.
 
 ## Structural smells
 
-- Restoring an old database also rewinds deletion/tombstone authority; independent erasure authority and replay-before-serve require a recovery ownership/contract decision (architectural `media-ownership-unmodeled`).
-- DR route/service labels are not bound to database transport: local adapter dispatch ignores the named remote target. Honest remote execution/target ownership is a boundary/control-flow decision; alternatively refuse unsupported database routes in a contained follow-up after scope is agreed.
-- Notification email effect and state commit lack durable once-only dispatch/retry ownership; crash-after-send and on_commit-loss fixes require a delivery protocol, not a new local catch.
-- Media-row replacement/deletion and failed database writes can orphan objects; universal lifecycle cleanup needs an explicit ownership contract. Existing org purge does handle declared owner prefixes.
-- Generator-wide autoescape-off needs validated context discipline for mixed source/HTML templates; no concrete live injection found.
+- **Contract step identity is not bound to evidence:** an adopted step ID can survive a semantic rewrite of its check/targets/class. The architecture companion owns `contract-step-identity-unbound`; the technical audit did not duplicate it as a finding.
+- **The UI package is outside the generated-contract vintage watch:** UI-only template/tag changes can reach generated pages through the lockstep `quickscale_ui` pin without an adoption step. This is a contract-ownership decision, not a local bug.
+- **Logging/reporting has no field classification or redaction policy:** F1 fixes the current sink; every new report field or log site inherits the absence. A shared policy is the structural fix; the companion architecture audit records this as `log-redaction-absent`.
+- **The generated frontend test population has no single owner after the SPA retirement:** the theme, vitest config, and CI lane disagree (`generated-vitest-collects-zero-tests`). A generator-level ownership/test-population rule would prevent the next stale lane.
 
 ## Tooling gaps
 
-- Real PostgreSQL role-separated recovery fixture coverage: applied migration identity and forward restore are now exercised in `quickscale_modules/backups/tests/test_restore_drill.py`.
-- The running-stack fixture covers own-project port reconciliation, a mutable-option re-apply and preservation of a foreign container and volume.
-- The orgs middleware suite crosses first and retained document selection into flat blog, listings and CRM content; the generated-theme Vitest suite pins the no-switcher surfaces. Table-driven blank/required/typed field tests cover the form class.
-- Constant query-count checks plus timestamp interleaving assertion catch the two CRM findings. Boundary-field tests cover the collapsed publication class.
-- Public-model save(update_fields) regressions cover the derived partial-save finding, and an end-to-end default admin `delete_selected` regression covers the bulk-delete invalidation finding. The synthetic password-preservation check catches the remaining local defect.
+- **`quickscale_ui` is outside the default lint/typecheck/unit/coverage sections, generated CI lanes, the CSRF-exempt AST gate, and the Bandit roots.** Tie to `kit-report-sink-unthrottled-unredacted`/`generated-vitest-collects-zero-tests`/`generated-htmx-csrf-http-only`: the new `@csrf_exempt` view and the stale frontend lane sit outside the checks that would have caught them. Add the package to the derived package/section inventory and the scanner roots.
+- **No generated-project test asserts that the frontend lane collects at least one test.** Tie to `generated-vitest-collects-zero-tests`: run `pnpm test:coverage` in the generated-project lane or assert the include matches the emitted test paths.
+- **`version_tool.sh` updates/checks the UI `pyproject.toml` but not `quickscale_ui.__version__`.** Tie to `kit-version-lockstep-ungated`; add a lockstep version assertion.
+- **No regression for a backup URL that names a different database.** Tie to `dr-capture-verifies-wrong-database`; a two-scratch-DB test would fail closed on the mismatch.
+- **No regression for malformed-URL redaction.** Tie to `dr-backup-url-error-leaks-password`; a synthetic password must not appear in `str(exc)`, CLI output, or the sidecar.
+- **No purge/restore concurrency drill.** Tie to `purge-restore-no-mutual-exclusion`; the current tests prove each side, not their exclusion.
+- **No CRM edit-vs-note/bulk-stage interleaving regression.** Tie to F7; the prior note test covers only `ContactNote.save`.
+- **No invalid-date query-param test and no protected-delete view test.** Tie to F10/F11; both are cheap.
+- **The gate registry does not cover seven `scripts/check_*.py` files and pre-commit has no registry context** (architecture companion's station inventory). This pass confirms the UI-package and CSRF-gate omissions as the concrete cases; it does not re-file the structural finding.
 
 ## Watchlist and accepted trade-offs
 
-Twenty-two carried watchlist IDs; **no team-accepted current items**. “Not fired / unverified” means the source trigger was evaluated but deployment/incident facts are unavailable; it never means an external safeguard or absent exposure was verified. Two previous watch IDs moved to Findings because fresh evidence/gate correction establishes current liveness.
+No team-accepted current items. The 22 prior IDs are carried with their triggers; “not fired” means the source mechanism remains and no current trigger evidence was supplied, not that an external safeguard was verified. Four new near-findings were added.
 
-| ID | Concern / failed gate today | Trigger | This pass |
+| ID | Concern / why not a finding today | Trigger | This pass |
 |---|---|---|---|
-
-| `apply-yes-auto-confirms-destructive-remote` | `--yes` takes the destructive/remote prompt's default `True` (stale-volume removal, local migrations, Railway deploy); the stale-volume prompt also defaults to removal | an automation uses `quickscale apply --yes` on a Railway-linked or Docker-starting project expecting only non-destructive prompts; a stale-volume removal surprises an operator | **not fired**: behavior explicitly documented; no new incident/authorization-policy change supplied. |
-| `orgs-role-mixin-checks-request-org` | `OrgRoleMixin.dispatch` checks `resolve_request_org()` while `get_organization()` prefers the URL slug | a new path sets `request.org` on `/orgs/<slug>/` for a non-superuser | **not fired**: shipped management routes are exempt from middleware org assignment; no conflicting ordinary-user setter traced. |
-| `backups-upload-restore-by-model-permission` | uploaded-dump restore needs `change_backuppolicy` + `QS_BACKUPS_ALLOW_RESTORE=true` | that permission granted to non-superuser staff while restore is enabled | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `single-sync-worker-vendor-calls` | one sync worker plus Stripe's default stalls all requests | A latency incident or supported deployment workload demonstrating capacity exhaustion with the one-worker default. | **not fired / runtime unknown**: one-worker default remains. Corrects prior inverted trigger: more workers mitigate this particular concern, rather than cause it. |
-| `social-config-error-served-200` | DRF payload views return 200 with `str(exc)` | a new raise of `SocialConfigurationError` | **not fired**: service catches the exception, but no current settings raise site; uncaught template payload exceptions have a stable503 boundary. |
-| `account-deletion-hook-exception-text` | undeclared reconcile hooks flash `str(exc)` | a documented host extension point for that hook | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `deploy-existing-settings-module-never-corrected` | deploy keeps an existing `DJANGO_SETTINGS_MODULE` | an older Railway service fails to boot | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `orgs-provider-id-check-blocks-migrate` | the conformance ERROR blocks `check`/`migrate` (deliberate) | a contract-vintage step that does not list it | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `crm-stage-seed-lost-on-commit-failure` | an `on_commit` seed failure leaves an org without stages | a report of an org without stages | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `development-workflow-intermittent-root-500` | one unreproduced 500 on `/` in E2E | a recurrence with a traceback | **not fired / recurrence unknown**: no new traceback or fresh-cache incident supplied; no runtime reproduction attempted. |
-| `core-e2e-poetry-cache-install-candidates` | Poetry "Unable to find installation candidates" | a recurrence with a fresh cache | **not fired / recurrence unknown**: no new traceback or fresh-cache incident supplied; no runtime reproduction attempted. |
-| `orgs-personal-membership-not-owner` | any membership in an `is_personal` org is treated as the user's personal org | an invitee in a personal org plus a switch back to solo mode | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `orgs-purge-unclassified-models` | the purge plan covers marker-derived tenant models; a plain `organization_id` project model survives | a project adds such a model and the CI isolation check is bypassed | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `tenant-admin-org-selector` | `TenantModelAdmin` trusts a POST/GET org UUID; superuser-only staff is a policy | a non-superuser staff account is created | **not fired / deployment unknown**: explicit selector remains unchecked for membership; documented operator-only staff policy is the premise, not a runtime authorization guard. |
-| `billing-webhook-payload-retention` | `WebhookEvent.payload` stores full Stripe customer/invoice PII; org purge declares `SKIP` | a customer erasure/retention policy covers webhook payloads | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `billing-provider-erasure` | no Stripe Customer/invoice deletion after account/org removal | a privacy policy or contract requires provider-side erasure | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `billing-refunds-disputes` | `charge.refunded`, `charge.dispute.created`, `invoice.voided` are ignored | the product adds refunds/disputes to the billing contract | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `auth-email-verification-none` | the auth module ships `ACCOUNT_EMAIL_VERIFICATION="none"` with open registration | a capability is granted on an unverified email match | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `auth-account-deletion-no-reauth` | the account-delete POST needs only session + CSRF | a threat model requires elevation for irreversible self-service deletion | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-| `notifications-pre-signature-db-read` | Webhook settings lookup precedes signature verification; mirror-present path does existence plus row lookup and may synchronize fields. | sustained unauthenticated traffic to the webhook endpoint | **not fired / traffic unknown**: source verified; corrects prior “one exists()” claim. Deliberate no throttle by convention26. |
-| `media-storage-orphans` | deleting a blog/listing media row directly leaves its object behind; the org purge now deletes declared media, but row-level cleanup has no storage path | an erasure/retention obligation covers media objects | **not fired / obligation unknown**: org purge now deletes owner prefixes with tombstone retry; direct row replacement/deletion and restore continuity remain broader lifecycle concerns. |
-| `backups-artifact-path-trust` | download/restore/purge treat a restored row's paths as authoritative | a crafted/restored DB row reaches the backup admin | **not fired / unverified externally**: source mechanism remains; no new trigger evidence supplied. |
-
+| `apply-yes-auto-confirms-destructive-remote` | `--yes` takes destructive/remote prompt defaults | automation uses `--yes` expecting only non-destructive prompts | **not fired**: behavior documented; no new incident/policy. |
+| `orgs-role-mixin-checks-request-org` | `OrgRoleMixin.dispatch` checks `resolve_request_org()` while `get_organization()` prefers the URL slug | a new path sets `request.org` on `/orgs/<slug>/` for a non-superuser | **not fired**: shipped management routes exempt; no ordinary-user setter traced. |
+| `backups-upload-restore-by-model-permission` | uploaded-dump restore needs `change_backuppolicy` + `QS_BACKUPS_ALLOW_RESTORE=true` | permission granted to non-superuser staff with restore enabled | **not fired / external**: mechanism remains; no new evidence. |
+| `single-sync-worker-vendor-calls` | one sync worker plus Stripe's default stalls requests | evidenced capacity exhaustion at the one-worker default | **not fired / runtime unknown**: default remains. |
+| `social-config-error-served-200` | DRF social payload views return 200 with `str(exc)` | a new `SocialConfigurationError` raise site | **not fired**: service catches; no current raise site. |
+| `account-deletion-hook-exception-text` | undeclared reconcile hooks flash `str(exc)` | a documented host extension point for that hook | **not fired / external**: mechanism remains. |
+| `deploy-existing-settings-module-never-corrected` | deploy keeps an existing `DJANGO_SETTINGS_MODULE` | an older Railway service fails to boot | **not fired / external**. |
+| `orgs-provider-id-check-blocks-migrate` | conformance ERROR blocks `check`/`migrate` (deliberate) | a contract-vintage step that does not list it | **not fired / external**. |
+| `crm-stage-seed-lost-on-commit-failure` | an `on_commit` seed failure leaves an org without stages | a report of an org without stages | **not fired / external**. |
+| `development-workflow-intermittent-root-500` | one unreproduced 500 on `/` in E2E | recurrence with a traceback | **not fired**: no new traceback. |
+| `core-e2e-poetry-cache-install-candidates` | Poetry “Unable to find installation candidates” | recurrence with a fresh cache | **not fired**: no new traceback. |
+| `orgs-personal-membership-not-owner` | any membership in an `is_personal` org is treated as personal | an invitee in a personal org plus a switch to solo | **not fired / external**. |
+| `orgs-purge-unclassified-models` | purge plan covers marker-derived models; a plain `organization_id` model survives | a project adds such a model and bypasses the CI isolation check | **not fired / external**. |
+| `tenant-admin-org-selector` | `TenantModelAdmin` trusts a POST/GET org UUID | a non-superuser staff account is created | **not fired / deployment unknown**. |
+| `billing-webhook-payload-retention` | `WebhookEvent.payload` stores full customer/invoice PII; org purge declares `SKIP` | an erasure/retention policy covers webhook payloads | **not fired / external**, narrowed by the anonymization path. |
+| `billing-provider-erasure` | no Stripe Customer/invoice deletion after removal | a privacy policy/contract requires provider-side erasure | **not fired / external**. |
+| `billing-refunds-disputes` | `charge.refunded`/`dispute.created`/`invoice.voided` ignored | refunds/disputes become part of the billing contract | **not fired / external**. |
+| `auth-email-verification-none` | `ACCOUNT_EMAIL_VERIFICATION="none"` with open registration | a capability is granted on an unverified email match | **not fired / external**. |
+| `auth-account-deletion-no-reauth` | deletion POST needs only session + CSRF | a threat model requires elevation for irreversible deletion | **not fired / external**. |
+| `notifications-pre-signature-db-read` | settings lookup precedes signature verification; mirror path may sync fields | sustained unauthenticated traffic to the webhook | **not fired / traffic unknown**; deliberate no-throttle convention. |
+| `media-storage-orphans` | direct media-row deletion leaves objects; org purge now deletes owner prefixes | an erasure/retention obligation covers media objects | **not fired / obligation unknown**. |
+| `backups-artifact-path-trust` | download/restore/purge trust a restored row's paths; download guarded, delete unguarded | a crafted/restored DB row reaches the backup admin | **not fired / external**. |
+| `media-sync-secrets-on-argv` | `quickscale_backups_sync_media --target-runtime-json` can carry cloud secrets on argv | a multi-user host or shared CI runner uses the command with credentials | **new watch**: fails the live actor gate today; the DR path itself is in-process. Fix: stdin/env or a file descriptor. |
+| `restore-lock-tmp-predictable` | the restore lease lives under `/tmp/quickscale-backup-restore/<hash>` and follows a predictable path | another local user on the restore host creates/replaces the lease directory or holds it busy | **new watch**: fails the live actor gate today (single-user/container default); fix with `mkdtemp`/owner checks. |
+| `script-name-path-prefix-gaps` | public-cache `_NEVER_PUBLIC_PREFIXES` uses `request.path`; SaaS post-login/signup return hardcoded `/orgs/new/` and `/`; org middleware already normalizes `path_info` | a supported `SCRIPT_NAME`/subpath deployment or a marked view under an app-area prefix | **new watch**: no supported subpath deployment was evidenced; the mechanisms are real. |
+| `kit-version-lockstep-ungated` | `version_tool.sh` updates `quickscale_ui/pyproject.toml` but not `quickscale_ui.__version__` | the next lockstep/version bump | **new watch**: both versions are currently 0.90.0; no drift today. |
 
 ## Questions that would change severity
 
-1. Are non-superuser staff granted tenant-admin or backup-policy change permission while restore is enabled? This promotes `tenant-admin-org-selector` / `backups-upload-restore-by-model-permission`; current operator-only policy is testimony, not an enforced selector check.
-2. Do any deployments use multiple restore hosts, pooling modes, or independently enforced target/restore routing? This changes operational exposure of the DR structural smells and lock assumptions; a target safeguard outside this repository must be identified.
-3. Have real erasure/media retention obligations or sustained unsigned-webhook/vendor-latency incidents begun? This can promote `media-storage-orphans`, billing-retention/provider-erasure, `notifications-pre-signature-db-read` or `single-sync-worker-vendor-calls` after workload/policy verification.
-4. Has an older Railway settings override or the root500/Poetry fresh-cache symptom recurred with logs? This settles the corresponding carried deploy/E2E watchlists.
-
-No new team answers were supplied. Historical “no delegated staff/no live uploads” statements were not treated as current verified answers; the two promoted watches were settled by current source/API reachability, not deployment testimony.
+1. Are generated/hosted logs or error trackers centralized, retained, or visible beyond the operator? This raises `kit-report-sink-unthrottled-unredacted` and `dr-backup-url-error-leaks-password` (credential/PII exposure) and may promote `media-sync-secrets-on-argv`.
+2. Is `QS_BACKUPS_DB_URL` always the same database (different role only), or can it legitimately name another database? This settles `dr-capture-verifies-wrong-database`'s severity; a supported different-DB deployment raises it.
+3. Do operators ever run `quickscale dr restore`/media sync and an org purge on the same host against the same database, and is the CLI the only restore path? This settles `purge-restore-no-mutual-exclusion` (and the same-host lease assumption).
+4. Is `SCRIPT_NAME`/subpath mounting a supported deployment cell? This settles `script-name-path-prefix-gaps` and the cache-prefix cell.
+5. Are generated projects expected to run the frontend test lane in CI, or is `pnpm test:coverage` optional? This settles `generated-vitest-collects-zero-tests`'s impact; if it is required, the severity is unchanged and the release blocker is immediate.
 
 ## Coherence hand-offs
 
-- The org selection surfaces now follow `organizations.md` and the recorded one-organization policy: the generated sidebar shows the active organization without a selector, and workspace opening uses the orgs module document route that records the session before flat content.
-- Core/developer command groups outside plan/apply/update/remove still use raw operator prompts. No new consequential divergence proven; companion coherence audit owns the consistency decision.
-- Existing companion handoffs for read-only admin computed fields, unmatched webhook policy, generated email fallback and tenant-admin default remain resolved at inspected mechanisms; operator authority and no-webhook-throttle choices retain their documented premises.
+- **`request.path` vs `path_info`:** the orgs middleware normalizes `SCRIPT_NAME` (`middleware.py:57-70`), while the kit cache helper checks `request.path.startswith(_NEVER_PUBLIC_PREFIXES)`; under a subpath the cache guard diverges from the tenant middleware's convention. Companion coherence audit owns the sibling consistency decision; the technical watch is `script-name-path-prefix-gaps`.
+- **Tenant-scope cleanup shape:** `org_scope` has the `_scope_transaction_usable`/savepoint cleanup; `org_scope_restored` and `_tenant_context` do not (F14). The technical finding fixes the behavior; the sibling divergence is noted for the coherence audit.
+- **Generated frontend test population:** the theme tests live in `src/test`, while the Vitest include and its guard assert `src/islands` (`generated-vitest-collects-zero-tests`); the generator owns the naming/population convention.
+- **UI package station membership:** `quickscale_ui` is absent from the Make/CI/version/wheel stations that its sibling packages share (tooling gaps); the architecture companion's station-inventory finding is the structural owner.
+- **Log/report redaction:** the report endpoint and forms logger use different conventions; a shared redaction policy would align them (F1; architecture `log-redaction-absent`).
 
 ## Reconciliation log
 
+Earlier v8 log entries (2026-11-03/04, audited `e885a107`) remain in git history; the resolved IDs below are the closures re-verified this pass.
 
-
-- 2026-11-03 — pass `9b337c33` (v90); prior audited SHA `1edc5293` (v90); delta `1edc5293..9b337c33`
-  is 28 commits (17 non-merge, 15 first-parent). Prior full text is in git history.
-- 2026-11-03 — **prior resolved, still resolved (fix anchors re-read):** the six fixes from the
-  prior pass — `react-shell-route-capturing-group`, `notifications-admin-recipient-count`,
-  `notifications-webhook-unmatched-event`, `generated-email-fallback-domain`,
-  `tenant-admin-default-org`, `generated-project-automation-local-only` — plus the 43 resolved IDs
-  recorded in the prior log: `billing-subscription-checkout-metadata-key-too-long`,
-  `crm-deal-owner-cross-tenant`, `media-s3-fixed-path-overwrite`, `orgs-admin-can-demote-owner`,
-  `generated-compose-called-production-runs-debug`, `generated-redis-cache-missing-client`,
-  `forms-null-optional-field-500`, `billing-webhook-status-applied-out-of-order`,
-  `billing-invoice-payment-failed-unscoped`, `billing-credit-services-missing-org-scope`,
-  `billing-debit-not-idempotent`, `billing-checkout-double-submit`,
-  `backups-restore-drops-own-artifact-row`, `backups-prune-no-keep-last`,
-  `backups-restore-not-atomic`, `backups-creation-lock-expires-live`,
-  `auth-profile-email-change-desync`, `cli-remove-accepts-path-traversal`,
-  `dockerignore-bakes-local-backups`, `cli-apply-force-never-forces`,
-  `e2e-generated-ci-contract-stale-grep`, `publish-pypi-no-skip-existing`,
-  `media-image-decode-before-dimension-cap`, `orgs-bulk-delete-leaves-zero-owners`,
-  `orgs-admin-org-delete-blocked`, `orgs-slug-new-shadows-route`,
-  `backups-validate-action-view-permission`, `backups-dump-files-world-readable`,
-  `backups-filename-second-resolution-collision`, `forms-csv-export-materializes-all-values`,
-  `forms-option-values-not-validated`, `generated-readme-examples-invalid`,
-  `billing-zero-credit-plan-webhook-loop`, `auth-deletion-logs-pii`,
-  `beta-migrate-existing-recipient-no-dirty-guard`, `notifications-message-status-aggregate-race`,
-  `forms-retention-skips-null-ip-rows`, `backups-run-under-runtime-role`,
-  `allow-bypassrls-serving-undetected`, `migrate-runs-per-replica`,
-  `templates-local-media-production`, `templates-healthcheck-liveness`,
-  `media-sync-manifest-traversal`. No regression found in the delta.
-- 2026-11-03 — `braces-build-time-advisory`: **withdrawn** (prior disposition; advisory withdrawn
-  upstream).
-- 2026-11-03 — **prior watchlist carried (trigger not fired):** `contract-content-check-unread` and
-  `apply-yes-auto-confirms-destructive-remote` are new this pass; the 23 prior items —
-  `orgs-role-mixin-checks-request-org`, `backups-upload-restore-by-model-permission`,
-  `single-sync-worker-vendor-calls`, `social-config-error-served-200`,
-  `account-deletion-hook-exception-text`, `deploy-existing-settings-module-never-corrected`,
-  `orgs-provider-id-check-blocks-migrate`, `crm-stage-seed-lost-on-commit-failure`,
-  `development-workflow-intermittent-root-500`, `core-e2e-poetry-cache-install-candidates`,
-  `orgs-contextvar-leak-on-db-error`, `orgs-personal-membership-not-owner`,
-  `orgs-purge-unclassified-models`, `tenant-admin-org-selector`,
-  `billing-webhook-payload-retention`, `billing-provider-erasure`, `billing-refunds-disputes`,
-  `auth-email-verification-none`, `auth-account-deletion-no-reauth`,
-  `notifications-pre-signature-db-read`, `media-storage-orphans`,
-  `backups-artifact-path-trust`, `social-cache-bulk-invalidation` — all carried with the trigger
-  evaluations above.
-- 2026-11-03 — `postcss-selector-parser-build-time-advisory`: **retired** (the React theme lock
-  resolves 6.1.5; the advisory was already retired in the prior pass). No new dependency hit was
-  verified this pass.
-- 2026-11-03 — `cli-headless-gap` (architectural structural smell recorded in the prior technical
-  audit): **resolved** by SA335's shared `--yes`/`--non-interactive` contract; the prior technical
-  audit's structural-smell line is removed from the current document, and the non-interactive path
-  is in the matrix and clean sweeps.
-- 2026-11-03 — **new open:** `region-drift-hint-bulk-adopts-manual-steps` (S2, VI). Reproducer and
-  fix are in the finding; the scratch recorder check recorded all 72 declared steps for one
-  `apply_contract_adoption` call and only the two `managed` steps for the mechanical path.
-- 2026-11-03 — **new watchlist:** `contract-content-check-unread` (dormant; no step declares a
-  check) and `apply-yes-auto-confirms-destructive-remote` (deliberate/documented).
-- 2026-11-03 — **fact correction:** the working-tree architectural audit's "72 steps / 124 nested
-  adoption entries" is not reproducible from `project_contract.yml`; the measured count is **72
-  steps / 135 nested entries**, matching `migration_upgrade_path.md`. The companion should correct
-  its figure on its next reconciliation.
-- 2026-11-03 — reconciliation counts: prior open **0**; prior resolved **49** (43 + the six recent
-  fixes); prior withdrawn **1**; carried watchlist **23**; prior accepted **0**; regressed **0**;
-  superseded **0**; new open **1**; new watchlist **2**; new accepted **0**; retired **0**. Total
-  open **1** (S2 1 · S3 0); watchlist **25**.
-- 2026-11-04 — `region-drift-hint-bulk-adopts-manual-steps`: **resolved**. The status/apply
-  remediation and the `--confirm-contract-adoption` help state the flag's scope and name
-  `quickscale status` as the manual-step list; the concurrent-apply retry repeats the original
-  command; both pinned tests assert it. Total open **0**; watchlist **25**.
-- 2026-11-04 — `contract-content-check-unread`: **resolved**. Adoption evaluates each manual step's
-  check before the state write, and all 55 manual steps declare one. Watchlist **24**.
-- 2026-11-04 — `media-storage-orphans`: **carried**. The org purge now deletes blog and listing
-  objects under the organization's owner prefix after the row transaction commits, and a failed
-  delete is retried through the tombstone. Row-level media deletion and restore reconciliation
-  remain uncovered; arch `media-ownership-unmodeled` stays open under the SA339 activation watch. Watchlist **24**.
-- 2026-11-04 — **structural smells resolved (SA336 c4).** Generated-project contracts record a
-  step only when its proof passes: verified manual targets and informational steps record with no
-  flag, the confirmation records only passing steps and proceeds for one invocation, and a
-  no-delta `apply` refreshes a present managed region whose body drifted or has no recorded hash.
-  The flag-based adoption and region-refresh smells are removed.
-- 2026-11-04 — `generated-contract-adoption-unverified`: **resolved** (SA336 d). The acceptance
-  probe runs the real `update` path against an existing 0.90.0-pinned project with no
-  `--confirm-contract-adoption`; it records `sa334a` from the pin, leaves the managed URLconf and
-  user-owned views unchanged, and resolves the request-only shell routes from the installed package.
-  The retired capturing pattern is the control, and an unchanged manual target still blocks a plain
-  run unrecorded. The live two-version update remains unexercised. Watchlist **24**.
-
-
-### Independent fresh pass — 2026-11-04, e885a107
-
-The previous log above is preserved verbatim. Current index contains only open/watchlist/accepted items; resolved historical IDs live here. Prior header snapshot was used only after independent enumeration.
-
-- 2026-11-04 — `region-drift-hint-bulk-adopts-manual-steps`: resolved (fix retained; current proof/hint code re-read; no regression in delta).
-- 2026-11-04 — `contract-content-check-unread`: resolved (fix retained; current proof/hint code re-read; no regression in delta).
-- 2026-11-04 — `apply-yes-auto-confirms-destructive-remote`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `orgs-role-mixin-checks-request-org`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `backups-upload-restore-by-model-permission`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `single-sync-worker-vendor-calls`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `social-config-error-served-200`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `account-deletion-hook-exception-text`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `deploy-existing-settings-module-never-corrected`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `orgs-provider-id-check-blocks-migrate`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `crm-stage-seed-lost-on-commit-failure`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `development-workflow-intermittent-root-500`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `core-e2e-poetry-cache-install-candidates`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `orgs-contextvar-leak-on-db-error`: promoted (current reachable public API/action; prior liveness gate was too narrow; source not newly introduced).
-- 2026-11-04 — `orgs-personal-membership-not-owner`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `orgs-purge-unclassified-models`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `tenant-admin-org-selector`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `billing-webhook-payload-retention`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `billing-provider-erasure`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `billing-refunds-disputes`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `auth-email-verification-none`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `auth-account-deletion-no-reauth`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `notifications-pre-signature-db-read`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `media-storage-orphans`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `backups-artifact-path-trust`: carried (trigger not evidenced fired; source/available context checked; external/runtime uncertainty retained in watchlist).
-- 2026-11-04 — `social-cache-bulk-invalidation`: promoted (current reachable public API/action; prior liveness gate was too narrow; source not newly introduced).
-- 2026-11-04 — `allow-bypassrls-serving-undetected`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `auth-deletion-logs-pii`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `auth-profile-email-change-desync`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-creation-lock-expires-live`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-dump-files-world-readable`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-filename-second-resolution-collision`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-prune-no-keep-last`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-restore-drops-own-artifact-row`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-restore-not-atomic`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-run-under-runtime-role`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `backups-validate-action-view-permission`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `beta-migrate-existing-recipient-no-dirty-guard`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `billing-checkout-double-submit`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `billing-credit-services-missing-org-scope`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `billing-debit-not-idempotent`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `billing-invoice-payment-failed-unscoped`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `billing-subscription-checkout-metadata-key-too-long`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `billing-webhook-status-applied-out-of-order`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `billing-zero-credit-plan-webhook-loop`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `braces-build-time-advisory`: withdrawn (prior upstream withdrawal retained; no new advisory asserted).
-- 2026-11-04 — `cli-apply-force-never-forces`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `cli-headless-gap`: resolved (structural hand-off closure retained; current adoption/interaction mechanism inspected).
-- 2026-11-04 — `cli-remove-accepts-path-traversal`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `crm-deal-owner-cross-tenant`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `dockerignore-bakes-local-backups`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `e2e-generated-ci-contract-stale-grep`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `forms-csv-export-materializes-all-values`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `forms-null-optional-field-500`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `forms-option-values-not-validated`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `forms-retention-skips-null-ip-rows`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `generated-compose-called-production-runs-debug`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `generated-contract-adoption-unverified`: resolved (structural hand-off closure retained; current adoption/interaction mechanism inspected).
-- 2026-11-04 — `generated-email-fallback-domain`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `generated-project-automation-local-only`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `generated-readme-examples-invalid`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `generated-redis-cache-missing-client`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `media-image-decode-before-dimension-cap`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `media-ownership-unmodeled`: carried (structural smell remains open in companion; not a resolved technical finding).
-- 2026-11-04 — `media-s3-fixed-path-overwrite`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `media-sync-manifest-traversal`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `migrate-runs-per-replica`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `notifications-admin-recipient-count`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `notifications-message-status-aggregate-race`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `notifications-webhook-unmatched-event`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `orgs-admin-can-demote-owner`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `orgs-admin-org-delete-blocked`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `orgs-bulk-delete-leaves-zero-owners`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `orgs-slug-new-shadows-route`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `postcss-selector-parser-build-time-advisory`: retired (prior patched-lock disposition retained; lock read, no current advisory claim).
-- 2026-11-04 — `publish-pypi-no-skip-existing`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `react-shell-route-capturing-group`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `templates-healthcheck-liveness`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `templates-local-media-production`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `tenant-admin-default-org`: resolved (historical fix retained at inspected current mechanism; source-only verification, no runtime test asserted).
-- 2026-11-04 — `dr-capture-records-unapplied-migrations`: new open (S2; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `dr-forward-migrate-restricted-role`: new open (S2; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `cli-remove-leaves-path-dependency`: new open (S2; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `spa-org-selection-session-stale`: new open (S2; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `dr-restore-dispatch-before-commit`: new open (S2; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `crm-list-n-plus-one`: new open (S3; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `crm-contact-timestamp-regresses`: new open (S3; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `optional-blank-form-fields`: new open (S3; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `cli-up-rejects-own-running-port`: new open (S3; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `publication-model-bounds`: new open (S3; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `publish-prepare-overwrites-recovery-backup`: new open (S3; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `social-save-update-fields-derived-state`: new open (S3; independent fresh sweep, confirmed/rechecked).
-- 2026-11-04 — `dr-password-whitespace-stripped`: new open (S3; independent fresh sweep, confirmed/rechecked).
-
-Reconciliation counts against the previous current index: prior open0; still-open0; newly resolved0 (two already-resolved IDs reverified); regressed0; withdrawn0; watchlist promoted2; watchlist carried22; new open13; retired0 current watch items; total open15. Historical resolved/withdrawn/retired dispositions above remain in the log. Concurrent source drift was rechecked and fingerprinted in snapshot-final.json before this deliverable was written.
-
-Post-delivery reconciliation: `dr-forward-migrate-restricted-role` **resolved** by SA343 — the DR snapshot restore runs its forward migration in a fresh privileged child bound to the restored target, and a role-separated PostgreSQL drill asserts the actual post-restore check runs as the restricted role. Current open **14** (S1 0 · S2 5 · S3 9 · S4 0).
-
-Post-delivery reconciliation: `dr-restore-dispatch-before-commit` **resolved** by SA344 — the backups restore dispatch registers its child with `transaction.on_commit` after the atomic claim; outer and nested-savepoint rollbacks launch no child, the outermost commit launches exactly one, and a spawn failure logs and rolls the claim back to its prior recoverable state. Disposable-PostgreSQL dispatch regressions cover the four cases with the destructive child mocked; this local ordering fix is not a durable cross-process delivery protocol. Current open **13** (S1 0 · S2 4 · S3 9 · S4 0).
-
-Post-delivery reconciliation: `cli-remove-leaves-path-dependency` **resolved** by SA346 — module removal resolves the embedded package and install path before deletion, prunes only that managed path dependency, refreshes `poetry.lock`, and restores the dependency files, config, applied state, module tree and a seeded `.env` when the lock refresh fails; realistic applied-project tests cover the prune, user-replacement preservation and rollback. Current open **12** (S1 0 · S2 3 · S3 9 · S4 0).
-
-Post-delivery reconciliation: `orgs-contextvar-leak-on-db-error` **resolved** by SA345 — `org_scope` restores the Python ContextVar in an outer `finally`, activates the tenant inside the savepoint, and restores the prior GUC after rollback or while the transaction remains usable; setup, body and cleanup failures preserve the original error, prior/None/nested contexts and a usable outer transaction, and a later no-context query stays fail-closed. Disposable-PostgreSQL regressions cover the failure paths. Current open **11** (S1 0 · S2 2 · S3 9 · S4 0).
-
-Post-delivery reconciliation: `publish-prepare-overwrites-recovery-backup` **resolved** by SA352 — `prepare_pyproject` keeps an outstanding `.backup` and refuses a current file that matches neither the backed-up original nor its prepared form, so a retried prepare preserves byte-identical recovery; `scripts/publish.sh` tracks prepared packages and restores them on failure, SIGINT/SIGTERM and normal completion, while a failed restore leaves the backup in place as recovery evidence. Repeated-prepare, failed-run and SIGTERM fixture regressions cover the paths; no package upload ran. Current open **10** (S1 0 · S2 2 · S3 8 · S4 0).
-
-Post-delivery reconciliation: `crm-list-n-plus-one` **resolved** by SA354 (a) — the CRM read mixin clones each viewset's declared queryset so its nested `select_related`/`prefetch_related` plan survives org scoping, company and stage list counts, contact-detail deal counts and deal-list owner membership are annotated in their queries, and tag names come from the scoped prefetch cache; request-path regressions assert a constant query count from 1 to 50 rows for all four lists, with tag, owner and count scoping retained. Current open **9** (S1 0 · S2 2 · S3 7 · S4 0).
-
-Post-delivery reconciliation: `optional-blank-form-fields` **resolved** by SA353 — `buildZodSchema` now lets a non-required field's seeded empty string bypass the typed, length and regex rules while those rules still run for every non-empty value, and a required number is rejected when blank; the generated form's payload keeps the empty string the API accepts. Vitest cases pin the blank optional email/URL/min-length/regex payload and the invalid non-empty controls, and a Chromium fixture against a generated project asserts the untouched optional fields reach the submit API as `""`. Current open **8** (S1 0 · S2 2 · S3 6 · S4 0).
-
-Post-delivery reconciliation: `crm-contact-timestamp-regresses` **resolved** by SA354 (b) — `ContactNote.save` now issues one conditional UPDATE that advances `last_contacted_at` only when it is unset or older than the note, so an interleaved earlier note cannot overwrite a newer interaction time; editing an existing note still leaves recency untouched, and model regressions replay A(t1) → B(t2) → delayed A plus the edit path. Current open **7** (S1 0 · S2 2 · S3 5 · S4 0).
-
-Post-delivery reconciliation: `publication-model-bounds` **resolved** by SA355 — the blog and listings publish services validate titles, tag names, featured-image alt text, locations and generated slugs against the writing model's declared `max_length` before persistence and answer shaped 400 field errors; boundary 200/201, tag 50/51 and generated-slug regressions cover the class, and duplicate-slug 409 handling is unchanged. Current open **6** (S1 0 · S2 2 · S3 4 · S4 0).
-
-Post-delivery reconciliation: `social-save-update-fields-derived-state` **resolved** by SA356 (a) — `BaseSocialItem.save` extends a caller's `update_fields` with the normalized URL and detected provider when `url` is written, and `SocialEmbed` recomputes resolution metadata from that persisted URL, so a partial save reloads with current public link/embed records; an empty `update_fields` stays a no-op and unrelated in-memory edits stay unsaved. Model regressions cover same-provider and cross-provider links, embed metadata, the consecutive-save provenance case and the no-op/negative controls. Current open **5** (S1 0 · S2 2 · S3 3 · S4 0).
-
-Post-delivery reconciliation: `spa-org-selection-session-stale` **resolved** by SA348 (c) — the generated SaaS sidebar shows the active organization without a selector or second-create action, and workspace opening is a full document navigation to the orgs module's `/orgs/<slug>/select/` route, which resolves membership, writes the active-organization session and redirects before the SPA loads; the orgs middleware suite covers first selection without a session, retained A→B selection, flat blog/listings/CRM content after each selection, non-member and unknown-slug refusal with an unchanged session, solo-mode hiding and the superuser operator path. The generated theme's Vitest suite pins the no-switcher surfaces. Current open **4** (S1 0 · S2 1 · S3 3 · S4 0).
-
-Post-delivery reconciliation: `cli-up-rejects-own-running-port` **resolved** by SA357 — `quickscale up` now inspects the running containers that publish the requested host port and proceeds when the container's Compose project label matches the Compose project the invocation will start, letting Compose restart or recreate the container; an unrelated process, a foreign Compose project, malformed Docker output or a failed bounded probe keeps the explicit port-conflict refusal, and no container or volume is removed. Registering the apply intent no longer counts as a user working-tree change during module embedding, so a first apply with modules still embeds them. Unit regressions cover the Compose-project match, the foreign/exposed/other-port negatives, malformed mixed output and probe failure; the isolated Compose fixture starts the stack, reconciles it with `up --build` and the apply startup adapter, changes a mutable module option and runs a real re-apply that reaches Docker startup while the backend holds the port, exercises a listening unrelated-socket control and preserves a foreign container and volume. Current open **3** (S1 0 · S2 1 · S3 2 · S4 0).
-
-Post-delivery reconciliation: `dr-capture-records-unapplied-migrations` **resolved** by SA342 — backup capture refuses before writing a dump while the database has an unapplied migration, so recorded migration identity describes the captured schema; `test_dr_engine_orchestration.py` covers the refusal. Current open **2** (S1 0 · S2 0 · S3 2 · S4 0).
-
-Post-delivery reconciliation: `social-cache-bulk-invalidation` **resolved** by SA356 (b) — each social admin's `delete_queryset` captures the affected organization IDs, lets Django delete the selected rows, and purges those organizations' cache partitions on commit through the same model helper the instance save/delete path uses; a real admin `delete_selected` regression warms the public payload and asserts the deleted link/embed is gone, another organization's partition stays warm, and a rolled-back bulk delete leaves both the rows and the warm entry intact. Current open **1** (S1 0 · S2 0 · S3 1 · S4 0).
-
-Post-delivery reconciliation: `dr-password-whitespace-stripped` **resolved** by SA360 — `_resolve_postgres_connection_parameters` copies `PASSWORD` into `PGPASSWORD` without stripping, so a role password whose leading or trailing characters are whitespace reaches `pg_dump` and `pg_restore` unchanged; command-builder regressions pin leading, trailing, both-side and whitespace-only values for both tools, retain the ordinary and missing-password controls, and assert a failing command's diagnostics never contain the password. Current open **0** (S1 0 · S2 0 · S3 0 · S4 0).
-
-Post-delivery reconciliation: `apply-resume-unbound-intent` **resolved** (SA347 b, architecture companion) — the technical structural-smell note that apply progress was unbound to changed intent is withdrawn; the pre-effect intent digest, changed/legacy/newer-ledger refusal, and explicit `--discard-recovery` path are recorded in the architecture audit. Current open **0** (S1 0 · S2 0 · S3 0 · S4 0).
-
-Post-delivery reconciliation: v0.90 release — no technical finding changes status; the index's open count remains **0** and the watchlist is unchanged. The env-var rename leaves every evidenced mechanism intact, and the watch row's retired `QUICKSCALE_BACKUPS_ALLOW_RESTORE` reference is corrected to `QS_BACKUPS_ALLOW_RESTORE`. Current open **0** (S1 0 · S2 0 · S3 0 · S4 0).
+- 2026-11-15 — **prior resolved, still resolved (18):** `dr-capture-records-unapplied-migrations` (`_metadata.py:249-298`), `dr-forward-migrate-restricted-role` (`adapter.py:337-389`), `dr-restore-dispatch-before-commit` (`backups/services.py:487-594`), `orgs-contextvar-leak-on-db-error` (`current_org.py:337-366`), `cli-remove-leaves-path-dependency` (`_remove_dependency.py:31-78`; `remove_command.py:497-599`), `apply-resume-unbound-intent` (`_apply_intent.py:53-114,145-161`), `spa-org-selection-session-stale` (`_view_org_management.py:377-434`; SPA retired), `cli-up-rejects-own-running-port` (`docker_utils.py:507-567`), `publish-prepare-overwrites-recovery-backup` (`prepare_publish.py:346-428`; `publish.sh:66-103`), `optional-blank-form-fields` (Zod path retired; server `services.py:516-521`), `crm-list-n-plus-one` (`crm/views.py:248-433`), `crm-contact-timestamp-regresses` (`crm/models.py:244-267`), `publication-model-bounds` (blog/listings services), `social-save-update-fields-derived-state` (`social/models.py:178-212,286-352`), `social-cache-bulk-invalidation` (`social/admin.py:45-59`), `dr-password-whitespace-stripped` (`primitives.py:298-315`), `region-drift-hint-bulk-adopts-manual-steps` (`_contract_vintage_support.py:232-260,465-500`), `contract-content-check-unread` (`adoption_checks.py:238-343`). No regression found in the delta.
+- 2026-11-15 — **earlier v8 log IDs carried without change (resolved/withdrawn/retired):** `react-shell-route-capturing-group`, `notifications-admin-recipient-count`, `notifications-webhook-unmatched-event`, `generated-email-fallback-domain`, `tenant-admin-default-org`, `generated-project-automation-local-only`, `billing-subscription-checkout-metadata-key-too-long`, `crm-deal-owner-cross-tenant`, `media-s3-fixed-path-overwrite`, `orgs-admin-can-demote-owner`, `generated-compose-called-production-runs-debug`, `generated-redis-cache-missing-client`, `forms-null-optional-field-500`, `billing-webhook-status-applied-out-of-order`, `billing-invoice-payment-failed-unscoped`, `billing-credit-services-missing-org-scope`, `billing-debit-not-idempotent`, `billing-checkout-double-submit`, `backups-restore-drops-own-artifact-row`, `backups-prune-no-keep-last`, `backups-restore-not-atomic`, `backups-creation-lock-expires-live`, `auth-profile-email-change-desync`, `cli-remove-accepts-path-traversal`, `dockerignore-bakes-local-backups`, `cli-apply-force-never-forces`, `e2e-generated-ci-contract-stale-grep`, `publish-pypi-no-skip-existing`, `media-image-decode-before-dimension-cap`, `orgs-bulk-delete-leaves-zero-owners`, `orgs-admin-org-delete-blocked`, `orgs-slug-new-shadows-route`, `backups-validate-action-view-permission`, `backups-dump-files-world-readable`, `backups-filename-second-resolution-collision`, `forms-csv-export-materializes-all-values`, `forms-option-values-not-validated`, `generated-readme-examples-invalid`, `billing-zero-credit-plan-webhook-loop`, `auth-deletion-logs-pii`, `beta-migrate-existing-recipient-no-dirty-guard`, `notifications-message-status-aggregate-race`, `forms-retention-skips-null-ip-rows`, `backups-run-under-runtime-role`, `allow-bypassrls-serving-undetected`, `migrate-runs-per-replica`, `templates-local-media-production`, `templates-healthcheck-liveness`, `media-sync-manifest-traversal`, `cli-headless-gap`, `generated-contract-adoption-unverified`, `braces-build-time-advisory` (withdrawn), `postcss-selector-parser-build-time-advisory` (retired). These remain resolved/withdrawn/retired at the current anchors; no re-open is claimed.
+- 2026-11-15 — **prior watchlist carried (22):** `apply-yes-auto-confirms-destructive-remote`, `orgs-role-mixin-checks-request-org`, `backups-upload-restore-by-model-permission`, `single-sync-worker-vendor-calls`, `social-config-error-served-200`, `account-deletion-hook-exception-text`, `deploy-existing-settings-module-never-corrected`, `orgs-provider-id-check-blocks-migrate`, `crm-stage-seed-lost-on-commit-failure`, `development-workflow-intermittent-root-500`, `core-e2e-poetry-cache-install-candidates`, `orgs-personal-membership-not-owner`, `orgs-purge-unclassified-models`, `tenant-admin-org-selector`, `billing-webhook-payload-retention`, `billing-provider-erasure`, `billing-refunds-disputes`, `auth-email-verification-none`, `auth-account-deletion-no-reauth`, `notifications-pre-signature-db-read`, `media-storage-orphans`, `backups-artifact-path-trust`. Trigger evaluations are in the table; the retired `QUICKSCALE_BACKUPS_ALLOW_RESTORE` reference is corrected to `QS_BACKUPS_ALLOW_RESTORE`. No item fired.
+- 2026-11-15 — **new open (14):** `kit-report-sink-unthrottled-unredacted` (S2), `purge-restore-no-mutual-exclusion` (S2), `dr-backup-url-error-leaks-password` (S2), `generated-vitest-collects-zero-tests` (S2), `dr-capture-verifies-wrong-database` (S3), `generated-htmx-csrf-http-only` (S3), `crm-update-full-row-clobbers-concurrent-fields` (S3), `cli-update-resume-clobbers-later-work` (S3), `listing-publish-price-range-500` (S3), `forms-submission-date-filter-500` (S3), `crm-protected-delete-500` (S3), `purge-heal-advances-completion-time` (S4), `publication-partial-save-derived-fields` (S4), `org-scope-restored-cleanup-masks-error` (S4). All passed the four §0 gates, a falsification pass, and a quote-then-recheck at the current anchors.
+- 2026-11-15 — **new watchlist (4):** `media-sync-secrets-on-argv`, `restore-lock-tmp-predictable`, `script-name-path-prefix-gaps`, `kit-version-lockstep-ungated`.
+- 2026-11-15 — **reconciliation counts:** prior open **0**; still-open **0**; newly resolved **0**; regressed **0**; withdrawn **0**; prior watchlist **22 carried**; new open **14**; new watchlist **4**; accepted **0**; retired **0**. Total open **14** (S1 0 · S2 4 · S3 7 · S4 3); watchlist **26**.
+- 2026-11-15 — **coverage basis:** delta `e885a107..ce5933b7` (333 commits; 210 non-merge; 123 merges; 1,196 files); source snapshot clean apart from the companion deliverable; a shared orientation artifact for the same snapshot was reused. The run is complete for the activated units; performance/pipeline and failure-scenario units are sampled, and their residual risk is named above.
