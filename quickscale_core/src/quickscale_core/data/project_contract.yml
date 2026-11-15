@@ -1534,3 +1534,10 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current <package>/settings/{base,local,production}.py `LOGGING` blocks: every handler's `filters` list includes `\"redaction\"`, the `redaction` filter resolves `quickscale_core.runtime.settings.RedactionFilter`, and production's `mail_admins` handler uses `quickscale_core.runtime.settings.RedactingAdminEmailHandler`. The filter and the JSON formatter remove token-shaped path segments, query strings and email addresses before a handler writes a record. Keep project-owned loggers, handlers and formatters."
       - "No other project edit is needed: the client reporter ships in the lockstep quickscale-ui dependency and sends a token-stripped path, the report endpoint applies the allowlist, entry cap and throttle, and the forms module logs submission identifiers instead of recipient addresses."
+
+  - id: sa414-generated-vitest-lane
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the generated Vitest lane's test collection"
+    adoption_steps:
+      - "Compare and optionally copy the current frontend/vitest.config.ts: the `test.include` list keeps the island globs and adds `src/test/**/*.test.{ts,tsx}`, so `pnpm test:coverage` collects the emitted `frontend/src/test/islands.test.tsx` and `frontend/src/test/kitComponents.test.tsx` instead of failing with \"No test files found\". Test-only: keep any project-specific test paths and coverage thresholds."

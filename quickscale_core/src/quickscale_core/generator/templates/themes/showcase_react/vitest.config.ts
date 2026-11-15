@@ -5,9 +5,13 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   test: {
-    // Island unit and component tests only. The Playwright specs under e2e/
+    // Island and kit component unit tests. The Playwright specs under e2e/
     // use a different test runner and must not be collected by Vitest.
-    include: ['src/islands/**/*.test.{ts,tsx}', 'src/islands/**/*.spec.{ts,tsx}'],
+    include: [
+      'src/islands/**/*.test.{ts,tsx}',
+      'src/islands/**/*.spec.{ts,tsx}',
+      'src/test/**/*.test.{ts,tsx}',
+    ],
     globals: true,
     environment: 'jsdom',
     css: true,

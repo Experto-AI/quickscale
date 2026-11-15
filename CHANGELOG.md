@@ -462,6 +462,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     throttles a flood with `429`; the generated JSON log formatter removes token, query and email
     shapes before any handler writes a record. Forms notification logs name the submission and
     form and a recipient count instead of addresses.
+  - **The generated frontend test lane collects its tests.** A fresh `showcase_react` project's
+    `pnpm test:coverage` runs the island and kit component tests under `frontend/src/test/` and
+    passes the configured per-file thresholds instead of failing with "No test files found".
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
