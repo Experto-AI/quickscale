@@ -308,7 +308,7 @@ help:
 	@echo "  make test-cov             - Tests with coverage report (aggregates backups DR-engine coverage when PostgreSQL is available)"
 	@echo "  make test-e2e             - E2E tests (needs Docker + Playwright)"
 	@echo "  make ui-snapshots-update  - Regenerate kit and generated-page PNG references in the pinned Playwright image"
-	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality)"
+	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality; SKIP_STEPS_COVERED_BY_CI_E2E=1 skips lanes ci-e2e already ran)"
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
 	@echo "  make frontend-proof       - Render showcase_react and run pnpm install/type-check/build"
@@ -1453,15 +1453,25 @@ check:
 # The generated-project proof is non-skippable: acceptance is one pass, zero
 # skips.  Each line is its own shell, so GNU Make aborts the target at the first
 # failing lane rather than reporting a late lane's success as the verdict.
+#
+# SKIP_STEPS_COVERED_BY_CI_E2E=1 skips the lanes an unscoped `make ci-e2e`
+# already ran (test-integration, typecheck, test-e2e, quality).  Use it only
+# when that ci-e2e run was green on the exact bytes being gated; any edit since
+# then voids the shortcut.
 release-gate:
 	@$(MAKE) release-check-module-seals
 	$(PYTHON) -m pytest quickscale_core/tests/test_module_migration_topology.py -q --tb=short -o addopts= --no-cov
 	$(PYTHON) -m pytest quickscale_core/tests/test_generated_project_runtime.py::TestGeneratedProjectRuntimeSmoke::test_all_module_initial_migrations_apply_from_embedded_sources -q --tb=short -o addopts= --no-cov
+ifeq ($(SKIP_STEPS_COVERED_BY_CI_E2E),1)
+	@echo "ℹ️ SKIP_STEPS_COVERED_BY_CI_E2E=1: skipping test-integration, typecheck, test-e2e and quality (valid only after a green unscoped make ci-e2e on these same bytes)"
+	@$(MAKE) ui-snapshots
+else
 	@$(MAKE) test-integration
 	@$(MAKE) typecheck
 	@$(MAKE) ui-snapshots
 	@$(MAKE) test-e2e
 	@$(MAKE) quality
+endif
 
 # Run primary local development checks with an owned PostgreSQL lifecycle.
 ci: test-ci-local-parallel

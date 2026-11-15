@@ -51,6 +51,9 @@ make test-integration MODULE=<name>
 
 # release tier: full CI parity (make ci-e2e instead when an E2E trigger applies)
 make ci
+make release-gate                                  # closeout lanes
+# after a green unscoped make ci-e2e on the same bytes, skip the lanes it already ran:
+make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1
 
 # Unit + integration tests for all packages (excludes e2e); task-tier breadth
 make test

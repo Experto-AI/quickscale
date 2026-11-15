@@ -402,3 +402,19 @@ def test_cache_dependent_flags_suppress_the_reset(flag: str) -> None:
     """`ARGS='--lf'` needs pytest's cache intact, so the reset must stand down."""
     recipe = _recipe("test-unit", f"ARGS={flag}")
     assert "rm -f quickscale_core/.pytest_cache" not in recipe
+
+
+def test_release_gate_skip_flag_drops_only_ci_e2e_covered_lanes() -> None:
+    full = _recipe("release-gate")
+    skipped = _recipe("release-gate", "SKIP_STEPS_COVERED_BY_CI_E2E=1")
+    for lane in ("test-integration", "typecheck", "test-e2e", "quality"):
+        assert f"make {lane}" in full
+        assert f"make {lane}" not in skipped
+    for kept in (
+        "release-check-module-seals",
+        "test_module_migration_topology.py",
+        "test_all_module_initial_migrations_apply_from_embedded_sources",
+        "make ui-snapshots",
+    ):
+        assert kept in full
+        assert kept in skipped
