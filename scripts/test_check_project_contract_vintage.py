@@ -2265,3 +2265,333 @@ def test_renamed_region_markers_require_manual_ownership(
 
     assert result.returncode == 1
     assert "the changed files require manual" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# SA412: per-step identity for the project declaration
+# ---------------------------------------------------------------------------
+
+_IDENTITY_STEP = (
+    "  - id: sa412-existing\n"
+    "    class: manual\n"
+    "    content_check:\n"
+    '      path: "<package>/settings/base.py"\n'
+    '      contains: "REST_FRAMEWORK"\n'
+    "    minimum: '0.90.0'\n"
+    "    title: Adopt the existing change\n"
+    "    adoption_steps:\n"
+    "      - Follow the existing adoption step.\n"
+)
+
+
+def _identity_declaration(step: str = _IDENTITY_STEP) -> str:
+    return "step_identity_since: '0.90.0'\nsteps:\n" + step
+
+
+def _identity_rewrite(step: str, contains: str) -> str:
+    return step.replace('contains: "REST_FRAMEWORK"', f'contains: "{contains}"')
+
+
+@pytest.fixture
+def identity_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration activates the identity rule (SA412)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {"README.md": "initial\n", DECLARATION: _identity_declaration()},
+    )
+    return repo, base
+
+
+@pytest.fixture
+def pre_identity_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration predates the identity rule (SA412)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {"README.md": "initial\n", DECLARATION: "steps:\n" + _IDENTITY_STEP},
+    )
+    return repo, base
+
+
+def test_declaration_only_semantic_rewrite_fails(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """Rewriting an adopted check under its old id is the SA412 defect."""
+    repo, base = identity_repository
+    commit = _commit(
+        repo,
+        "rewrite the adopted check",
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert "sa412-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_prose_only_edit_with_the_marker_passes(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A reviewed prose edit keeps its id with the explicit marker."""
+    repo, base = identity_repository
+    _commit(
+        repo,
+        "clarify the adoption prose",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    prose_only: true\n    title: Adopt the existing change clearly\n",
+                )
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_prose_only_edit_without_the_marker_fails(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A prose edit needs the explicit reviewed marker on the changed step."""
+    repo, base = identity_repository
+    _commit(
+        repo,
+        "clarify the adoption prose without the marker",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    title: Adopt the existing change clearly\n",
+                )
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "sa412-existing" in result.stderr
+    assert "prose_only marker" in result.stderr
+
+
+def test_prose_only_marker_does_not_excuse_a_semantic_rewrite(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """The marker certifies prose; changed evidence still needs a new id."""
+    repo, base = identity_repository
+    step = _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(").replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the existing change\n",
+    )
+    _commit(repo, "mark a rewritten check as prose", {DECLARATION: _identity_declaration(step)})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_reissuing_a_step_id_passes(identity_repository: tuple[Path, str]) -> None:
+    """A new id is the identity a changed step's evidence needs."""
+    repo, base = identity_repository
+    _commit(
+        repo,
+        "reissue the changed step",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace("sa412-existing", "sa412-existing-v2")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_identity_rule_is_not_retroactive(
+    pre_identity_repository: tuple[Path, str],
+) -> None:
+    """History reviewed before ``step_identity_since`` stays exempt."""
+    repo, base = pre_identity_repository
+    _commit(
+        repo,
+        "historical rewrite",
+        {DECLARATION: "steps:\n" + _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")},
+    )
+    _commit(
+        repo,
+        "activate the identity rule",
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_post_boundary_step_rewrite_fails(
+    pre_identity_repository: tuple[Path, str],
+) -> None:
+    """After the boundary lands, the same rewrite needs a new id."""
+    repo, base = pre_identity_repository
+    _commit(repo, "activate the identity rule", {DECLARATION: _identity_declaration()})
+    commit = _commit(
+        repo,
+        "rewrite after the boundary",
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_staged_semantic_rewrite_fails(identity_repository: tuple[Path, str]) -> None:
+    """The pre-commit path also refuses an id whose evidence changed."""
+    repo, _ = identity_repository
+    _stage(
+        repo,
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "sa412-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_staged_merge_identity_boundary_from_merge_head_fails(
+    pre_identity_repository: tuple[Path, str],
+) -> None:
+    """A staged merge carries the boundary when only MERGE_HEAD has it (SA412)."""
+    repo, _ = pre_identity_repository
+    feature_declaration = _identity_declaration(
+        _IDENTITY_STEP.replace(
+            "    title: Adopt the existing change\n",
+            "    title: Adopt the feature wording\n",
+        )
+    )
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(repo, "activate the identity rule", {DECLARATION: feature_declaration})
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main edits the prose before the boundary",
+        {
+            DECLARATION: "steps:\n"
+            + _IDENTITY_STEP.replace(
+                "    title: Adopt the existing change\n",
+                "    title: Adopt the main wording\n",
+            )
+        },
+    )
+    conflict = subprocess.run(
+        ["git", "merge", "feature"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / DECLARATION).write_text(
+        _identity_declaration(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")),
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "sa412-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_merge_resolution_semantic_rewrite_fails(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A merge resolution that rewrites an adopted check needs a new id."""
+    repo, base = identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature edits the prose",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    prose_only: true\n    title: Adopt the feature wording\n",
+                )
+            )
+        },
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main edits the prose",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    prose_only: true\n    title: Adopt the main wording\n",
+                )
+            )
+        },
+    )
+    conflict = subprocess.run(
+        ["git", "merge", "feature"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / DECLARATION).write_text(
+        _identity_declaration(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")),
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a rewritten adopted step")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "changed its class, check, targets, or optionality" in result.stderr

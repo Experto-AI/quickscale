@@ -350,6 +350,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
     only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
     newer interaction time.
+  - **CRM partial edits keep concurrent changes.** A contact or deal update writes only the
+    submitted fields inside one transaction with its tags, so a stale edit cannot revert a newer
+    `last_contacted_at` or a bulk stage move; deleting a stage that still holds deals answers
+    `409` instead of a server error.
   - **Publication fields are bounded before persistence.** Blog and listing publish requests
     validate titles, tag names, featured-image alt text, locations and generated slugs against
     their model-declared lengths and answer a shaped `400` field error instead of a failed
@@ -430,6 +434,26 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A fresh generated project passes its own lint.** The generated
     `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
     `showcase_react` project's Ruff run reports no import-order error.
+  - **The contract vintage gate binds each adopted step to its evidence.** A commit that changes an
+    existing generated-project step's class, content check, targets, optionality or package minimum
+    must issue a new step id, while a prose-only edit keeps its id only with an explicit
+    `prose_only` marker; steps that earlier releases rewrote in place are reissued —
+    `sa153e3-public-page-prerender-reverted-v2`, `sa219-discovery-seam-producer-v2`,
+    `sa219-foundation-enabled-flags-v2`, `sa219-module-enabled-flags-v2`,
+    `sa219-orgs-mode-setting-v2`, `sa223-billing-url-mount-v2`, `sa223-crm-forms-url-mount-v2`,
+    `sa223-orgs-url-mount-v2`, `sa223-theme-error-shape-v2`,
+    `sa223-theme-error-shape-social-v2`, `sa223-theme-error-shape-forms-v2`,
+    `sa226-org-role-back-offices-v2`, `sa235-module-shell-routes-v2`,
+    `sa258-runtime-seam-tag-v2`, `sa261-seam-module-api-paths-v2`, `sa274-crm-theme-stats-v2`,
+    `sa276-theme-seam-consumers-v2`, `sa289-theme-one-error-parser-v2`,
+    `sa289-theme-request-client-and-seam-paths-v2`, `sa320-managed-module-hooks-v2`,
+    `sa320b-theme-module-contracts-v2`, `sa333-react-theme-advisories-v2`,
+    `sa348c-session-backed-org-selection-v2`, `sa349-org-list-pagination-v2`,
+    `sa353-blank-optional-form-fields-v2`, `sa372a-env-var-rename-v2`,
+    `sa373-module-qs-settings-v2`, `sa373c-orgs-mode-setting-v2`,
+    `sa373c-sa372a-merged-theme-settings-v2`, `sa377b-strict-csp-report-only-v2`, and
+    `sa379c-generated-shell-failure-detection-v2` — so a recorded id always names the evidence the
+    project actually adopted.
   - **Client failure reports and logs are bounded and redacted.** The report endpoint accepts an
     allowlisted payload with a token-stripped path, logs a bounded entry count per request and
     throttles a flood with `429`; the generated JSON log formatter removes token, query and email

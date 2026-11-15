@@ -18,8 +18,9 @@ from typing import Any
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
+from django.utils import timezone
 
-from quickscale_modules_crm.exceptions import CrmError
+from quickscale_modules_crm.exceptions import CrmConflictError, CrmError
 from quickscale_modules_crm.models import (
     Company,
     Contact,
@@ -116,6 +117,8 @@ _DEAL_WRITE_FIELDS = frozenset(
     }
 )
 
+_TRANSITION_WRITE_FIELDS = frozenset({"stage", "probability"})
+
 _CONTACT_NOTE_WRITE_FIELDS = frozenset({"contact", "text"})
 
 _DEAL_NOTE_WRITE_FIELDS = frozenset({"deal", "text"})
@@ -153,13 +156,36 @@ def _require_org_member(*, organization: Organization, user: Any) -> None:
 
 def _apply_changes(
     *, instance: Any, allowed: frozenset[str], changes: dict[str, Any]
-) -> None:
-    """Apply a validated field mapping, refusing undeclared write fields."""
+) -> dict[str, Any]:
+    """Apply a validated field mapping, refusing undeclared write fields.
+
+    Returns only the submitted fields whose value differs from the instance's
+    loaded value.  A full update resubmits every field, including the stage or
+    probability the caller loaded before an intervening bulk move; a submitted
+    value equal to the loaded one is not a change request, so the caller can
+    persist exactly the returned subset.
+    """
     unsupported = sorted(set(changes) - allowed)
     if unsupported:
         raise CrmError(f"Unsupported field(s): {', '.join(unsupported)}.")
+    changed: dict[str, Any] = {}
     for field, value in changes.items():
+        if getattr(instance, field) != value:
+            changed[field] = value
         setattr(instance, field, value)
+    return changed
+
+
+def _save_changes(*, instance: Any, changes: dict[str, Any]) -> None:
+    """Persist only the fields this write changed, plus ``updated_at``.
+
+    Saving every column would write back values the caller loaded before a
+    concurrent write — a stale ``last_contacted_at`` after a note, or a stale
+    ``stage``/``probability`` after a bulk stage move.  ``updated_at`` is
+    explicit because ``auto_now`` fields advance only when listed in
+    ``update_fields``.
+    """
+    instance.save(update_fields=[*changes, "updated_at"])
 
 
 def tag_name_conflicts(
@@ -396,14 +422,17 @@ def update_tag(*, organization: Organization, tag: Tag, **changes: Any) -> Tag:
 def delete_record(*, organization: Organization, record: Any) -> None:
     """Delete a CRM record that belongs to *organization*.
 
-    A referenced record is refused through the module error surface instead
-    of leaking Django's protected-deletion exception to the caller.
+    A referenced record is refused through the module's declared conflict
+    error (a 409 through the shared handler) instead of leaking Django's
+    protected-deletion exception to the caller.
     """
     _require_same_org(organization=organization, instance=record, label="record")
     try:
         record.delete()
     except ProtectedError as exc:
-        raise CrmError("The record is still referenced and cannot be deleted.") from exc
+        raise CrmConflictError(
+            "The record is still referenced and cannot be deleted."
+        ) from exc
 
 
 def create_company(
@@ -467,7 +496,13 @@ def create_contact(
 def update_contact(
     *, organization: Organization, contact: Contact, **changes: Any
 ) -> Contact:
-    """Update a contact that belongs to *organization* and its related tags."""
+    """Update a contact that belongs to *organization* and its related tags.
+
+    Only submitted values that differ from the loaded row are written, and the
+    row and its tags commit together, so a stale edit cannot revert a newer
+    note's ``last_contacted_at`` or leave a saved row behind a failed tag
+    write.
+    """
     _require_same_org(organization=organization, instance=contact, label="contact")
     tags = changes.pop("tags", None)
     company = changes.get("company")
@@ -475,10 +510,15 @@ def update_contact(
         _require_same_org(organization=organization, instance=company, label="company")
     if tags is not None:
         _require_same_org_tags(organization=organization, tags=tags)
-    _apply_changes(instance=contact, allowed=_CONTACT_WRITE_FIELDS, changes=changes)
-    contact.save()
-    if tags is not None:
-        contact.tags.set(tags)
+    changed = _apply_changes(
+        instance=contact, allowed=_CONTACT_WRITE_FIELDS, changes=changes
+    )
+    with transaction.atomic():
+        _save_changes(instance=contact, changes=changed)
+        if tags is not None:
+            contact.tags.set(tags)
+    if set(changes) - set(changed):
+        contact.refresh_from_db()
     return contact
 
 
@@ -529,7 +569,16 @@ def create_deal(
 
 
 def update_deal(*, organization: Organization, deal: Deal, **changes: Any) -> Deal:
-    """Update a deal that belongs to *organization* and its related objects."""
+    """Update a deal that belongs to *organization* and its related objects.
+
+    Only submitted values that differ from the loaded row are written, so a
+    stale edit or a full update resubmitting its stale ``stage``/``probability``
+    cannot revert a bulk move.  A submitted stage or probability change is a
+    conditional update against the loaded transition: when the stored value
+    moved first, the whole write is refused with the module's 409 conflict
+    error and nothing is saved.  The row and its tags commit together, so a
+    failed tag write leaves no saved row behind.
+    """
     _require_same_org(organization=organization, instance=deal, label="deal")
     tags = changes.pop("tags", None)
     contact = changes.get("contact")
@@ -543,10 +592,35 @@ def update_deal(*, organization: Organization, deal: Deal, **changes: Any) -> De
         _require_org_member(organization=organization, user=owner)
     if tags is not None:
         _require_same_org_tags(organization=organization, tags=tags)
-    _apply_changes(instance=deal, allowed=_DEAL_WRITE_FIELDS, changes=changes)
-    deal.save()
-    if tags is not None:
-        deal.tags.set(tags)
+    expected_stage_id = getattr(deal, "stage_id")
+    expected_probability = deal.probability
+    changed = _apply_changes(instance=deal, allowed=_DEAL_WRITE_FIELDS, changes=changes)
+    transition = {
+        field: changed[field] for field in _TRANSITION_WRITE_FIELDS if field in changed
+    }
+    row_changes = {
+        field: value
+        for field, value in changed.items()
+        if field not in _TRANSITION_WRITE_FIELDS
+    }
+    with transaction.atomic():
+        if row_changes or not transition:
+            _save_changes(instance=deal, changes=row_changes)
+        if transition:
+            moved = Deal.all_objects.filter(
+                pk=deal.pk,
+                organization_id=_organization_id(deal),
+                stage_id=expected_stage_id,
+                probability=expected_probability,
+            ).update(**transition, updated_at=timezone.now())
+            if moved != 1:
+                raise CrmConflictError(
+                    "The deal changed since it was loaded; reload and retry."
+                )
+        if tags is not None:
+            deal.tags.set(tags)
+    if transition or set(changes) - set(changed):
+        deal.refresh_from_db()
     return deal
 
 
