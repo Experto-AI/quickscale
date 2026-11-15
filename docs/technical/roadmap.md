@@ -99,7 +99,6 @@ scope, sizing, write ownership and acceptance.
 | SA415 | Audit fix: kit-owned shell fragments | 1 | — | Required |
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
-| SA419 | Audit fix: listing price, forms date filter, derived fields | 2 | — | Required |
 | SA420 | Audit fix: tenant-scope cleanup keeps the original error | 2 | — | Required |
 | SA421 | Audit fix: derived tenant M2M through-table check | 2 | SA420 | Required |
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
@@ -110,7 +109,7 @@ scope, sizing, write ownership and acceptance.
 | SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | SA407, SA408 | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | SA408 | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA414, SA417, SA419, SA421, SA424, SA425, SA426 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA414, SA417, SA421, SA424, SA425, SA426 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -125,10 +124,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
-Track 2: ✓ SA418 ─► SA419 ─► SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 2: ✓ SA418 ─► ✓ SA419 ─► SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA414 (Track 1), SA419 (Track 2), SA407 (Track 3).
+Next ready work: SA414 (Track 1), SA420 (Track 2), SA407 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -142,7 +141,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA414 → SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA419 → SA420 → SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
+| 2 | SA420 → SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA407 → SA408 → SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
@@ -150,7 +149,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA414 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | SA419 | yes | — | after its gate | after review, serialized queue | — |
+| 2 | SA420 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA407 | yes | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
@@ -163,7 +162,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
-| SA419 | tech `listing-publish-price-range-500`, `forms-submission-date-filter-500`, `publication-partial-save-derived-fields` | 2-fast | 2 | — | A |
 | SA420 | tech `org-scope-restored-cleanup-masks-error` | 1 | 2 | — | A |
 | SA421 | arch `tenant-m2m-through-unprotected` (check slice) | 2-full | 2 | SA420 | A |
 | SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
@@ -430,7 +428,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA409, SA410, SA411, SA414, SA417, SA419, SA421, SA424, SA425,
+  renders. **Dependencies:** SA409, SA410, SA411, SA414, SA417, SA421, SA424, SA425,
   SA426. **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -483,22 +481,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 #### Audit fixes — module behavior and declarations (wave A)
 
 - [x] **SA418 — Save only changed CRM fields and refuse protected deletes as 409.**
-- [ ] **SA419 — Validate listing price and forms date filters; keep derived fields on partial saves. Tier 2-fast; Track 2.**
-  **Scope:** tech `listing-publish-price-range-500` (range from `max_digits`/`decimal_places`, a
-  `price` field error, defensive `DataError`), `forms-submission-date-filter-500` (`date.fromisoformat`,
-  DRF 400), `publication-partial-save-derived-fields` (extend caller `update_fields` with changed
-  slug/excerpt in `Post.save`/`Listing.save`). Context: today an out-of-range price raises a database
-  `DataError` (500). A malformed `?date=` filter raises `ValueError` (500). `save(update_fields=[...])`
-  recomputes the slug and excerpt but drops them, because they are not in `update_fields`.
-  **Files:** listings `services.py`, `models.py` and `views.py`; forms `views.py`; blog `models.py`;
-  and each module's tests. All of them live under `quickscale_modules/<m>/src/quickscale_modules_<m>/`.
-  **Acceptance:**
-  - `price=99999999999.99` and `price=-5` get a `price` field error.
-  - An invalid date gets a 400.
-  - A partial save persists the new slug.
-
-  **Dependencies:** —. **Gate:** task tier (three module suites).
-  **Why:** tech-audit findings F9, F10 and S4.
+- [x] **SA419 — Validate listing price and forms date filters; keep derived fields on partial saves.**
 - [ ] **SA420 — Keep the original error when tenant-scope cleanup fails. Tier 1; Track 2.**
   **Scope:** tech `org-scope-restored-cleanup-masks-error`. Apply the `_scope_transaction_usable`
   guard to `org_scope_restored` and `_tenant_context` cleanup, preserving and logging the original

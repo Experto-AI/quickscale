@@ -497,24 +497,42 @@ class Post(TenantModel):
 
     def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         """Auto-generate slug and excerpt if not provided"""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            if not update_fields:
+                # Django skips this save; leave the in-memory instance alone.
+                kwargs["update_fields"] = update_fields
+                super().save(*args, **kwargs)
+                return
+
         if not self.slug:
-            self.slug = slugify(self.title)
+            generated_slug = slugify(self.title)
+            if generated_slug != self.slug:
+                self.slug = generated_slug
+                if update_fields is not None:
+                    update_fields.add("slug")
 
         update_fields = prepare_publication_state(
             self,
-            kwargs.get("update_fields"),
+            update_fields,
             published_value=self.Status.PUBLISHED,
         )
-        if update_fields is not None:
-            kwargs["update_fields"] = update_fields
 
         # Auto-generate excerpt from content if not provided
         if not self.excerpt and self.content:
             # Remove markdown formatting for excerpt
             plain_text = self.content.replace("#", "").replace("*", "").replace("`", "")
-            self.excerpt = (
+            generated_excerpt = (
                 plain_text[:300] + "..." if len(plain_text) > 300 else plain_text
             )
+            if generated_excerpt != self.excerpt:
+                self.excerpt = generated_excerpt
+                if update_fields is not None:
+                    update_fields.add("excerpt")
+
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)
 

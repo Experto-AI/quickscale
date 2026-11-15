@@ -58,10 +58,7 @@ items:
   - {id: dr-capture-verifies-wrong-database, status: open, severity: S3, category: IX, title: "DR preflight checks the default DB while the dump uses the backup URL", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_metadata.py, quickscale_core/src/quickscale_core/dr_engine/_connection.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: generated-htmx-csrf-http-only, status: open, severity: S3, category: III, title: "HttpOnly CSRF cookie defeats the kit htmx fallback in production", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js, quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: cli-update-resume-clobbers-later-work, status: open, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: listing-publish-price-range-500, status: open, severity: S3, category: I, title: "Listing publish accepts an out-of-range price and answers 500", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/listings/src/quickscale_modules_listings/services.py, quickscale_modules/listings/src/quickscale_modules_listings/models.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: forms-submission-date-filter-500, status: open, severity: S3, category: I, title: "Forms submission date filters 500 on invalid dates", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_modules/forms/src/quickscale_modules_forms/views.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: purge-heal-advances-completion-time, status: open, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [purge-restore-no-mutual-exclusion], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: publication-partial-save-derived-fields, status: open, severity: S4, category: I, title: "Blog/listing partial saves leave derived fields stale", effort: Small, confidence: High, reality: host-library, anchors: [quickscale_modules/blog/src/quickscale_modules_blog/models.py, quickscale_modules/listings/src/quickscale_modules_listings/models.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: org-scope-restored-cleanup-masks-error, status: open, severity: S4, category: II, title: "Tenant cleanup after a DB error replaces the original exception", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, title: "`--yes` takes destructive prompt defaults", last_verified: 2026-11-15}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, title: "Role mixin checks request org, not URL slug", last_verified: 2026-11-15}
@@ -93,7 +90,7 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 4 · S3 5 · S4 3**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
+Open: **S1 0 · S2 4 · S3 3 · S4 2**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
@@ -104,15 +101,12 @@ Open: **S1 0 · S2 4 · S3 5 · S4 3**. Fourteen new IDs this pass; no prior ope
 | `dr-capture-verifies-wrong-database` | S3 | IX | DR preflight checks the default DB while the dump uses the backup URL | Small | High | new |
 | `generated-htmx-csrf-http-only` | S3 | III | HttpOnly CSRF cookie defeats the kit htmx fallback in production | Small | High | new |
 | `cli-update-resume-clobbers-later-work` | S3 | I | Interrupted-update resume restores over later operator work | Medium | High | new |
-| `listing-publish-price-range-500` | S3 | I | Listing publish accepts an out-of-range price and answers 500 | Small | High | new |
-| `forms-submission-date-filter-500` | S3 | I | Forms submission date filters 500 on invalid dates | Trivial | High | new |
 | `purge-heal-advances-completion-time` | S4 | I | No-op tombstone heal advances the purge completion time | Small | High | new |
-| `publication-partial-save-derived-fields` | S4 | I | Blog/listing partial saves leave derived fields stale | Small | High | new |
 | `org-scope-restored-cleanup-masks-error` | S4 | II | Tenant cleanup after a DB error replaces the original exception | Small | High | new |
 
 ## Findings
 
-Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protected-delete-500`) are resolved by SA418; their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protected-delete-500`) are resolved by SA418; their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving. Findings 9 and 10 (`listing-publish-price-range-500`, `forms-submission-date-filter-500`) and the S4 one-liner `publication-partial-save-derived-fields` are resolved by SA419; their sections are removed and the surviving numbers are unchanged.
 
 ### Finding 1: Unauthenticated report sink logs unbounded, unredacted client data
 
@@ -198,18 +192,9 @@ Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protec
 
 **ID:** `cli-update-resume-clobbers-later-work` · **S3 (High × Rare)** · I · `quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py:175-201`; `_module_update_io.py:538-567`; `_module_update.py:299-334,487-501`; `remove_command.py:617-711` · Resume restores `pyproject.toml`, `poetry.lock`, state/config, and module trees from `pre_update_head`; the dirty-path guard explicitly excludes those paths, so uncommitted operator edits are treated as the transaction's own and `git rm`/`checkout`ed away. Committed changes after the interruption are not refused unless they carry the transaction id; an unrelated commit falls through to resume. `quickscale remove` takes the advisory lock but does not check the journal, so a later update resume can restore the pre-removal baseline and undo the removal. **Failure:** interrupt an update; edit/commit a dependency; rerun update → the edit is reverted and committed as rollback. Or interrupt update, remove a module, rerun update → the module returns. **Fix:** refuse resume when any commit in `pre_update_head..HEAD` lacks the transaction id; require each restored path to match the baseline or a recorded transaction output; make `remove` refuse while a journal exists. **Effort:** Medium. **Confidence:** High. **Depends on:** none.
 
-### Finding 9: Listing publish accepts an out-of-range price and answers 500
-
-**ID:** `listing-publish-price-range-500` · **S3 (Moderate × Common)** · I/IX · `quickscale_modules/listings/src/quickscale_modules_listings/services.py:80-93,158-163`; `models.py:112-118`; `views.py:95-102` · `_parse_price` checks only finite `Decimal`; no min/max. `Listing.price` is `numeric(12,2)`. A too-large value raises a PostgreSQL numeric-overflow `DataError` (not the view's `IntegrityError` handler) → 500; a negative value is accepted and published. **Failure:** authenticated member publishes `price=99999999999.99` → 500; `price=-5` → negative listing. **Fix:** derive the `[0, 9,999,999,999.99]` range from `max_digits`/`decimal_places`, return a `price` field error, and catch `DataError` defensively; add a model check if existing rows allow it. **Effort:** Small. **Confidence:** High. **Depends on:** none.
-
-### Finding 10: Forms submission date filters 500 on invalid dates
-
-**ID:** `forms-submission-date-filter-500` · **S3 (Moderate × Common)** · I/VI · `quickscale_modules/forms/src/quickscale_modules_forms/views.py:252-258` · The `submitted_at__date__gte`/`lte` query params are passed raw to the ORM; Django raises a `ValidationError` during queryset evaluation, which DRF's handler does not translate, so the admin list answers 500. **Failure:** `GET …/submissions/?submitted_at__date__gte=not-a-date` → 500. **Fix:** parse with `date.fromisoformat`, raise DRF `ValidationError` (400), and filter with the parsed dates. **Effort:** Trivial. **Confidence:** High. **Depends on:** none.
-
 ### S4 one-liners
 
 - **`purge-heal-advances-completion-time`** · S4 · **I** · `_purge_support.py:252-272`; `dr_engine/purge_barrier.py:137-171,489-504` · A no-op tombstone heal records effects/terminal at `now`, so a backup captured after the original purge but before the heal is treated as predating a completed purge and refused. Fix: preserve the original terminal time or record heal provenance. **Effort:** Small · **Confidence:** High · **Depends on:** none.
-- **`publication-partial-save-derived-fields`** · S4 · **I** · `quickscale_modules/blog/src/quickscale_modules_blog/models.py:490-530`; `quickscale_modules/listings/src/quickscale_modules_listings/models.py:166-177` · `Post.save`/`Listing.save` regenerate slug/excerpt but do not extend a caller-supplied `update_fields`, so a host project's partial save persists stale derived values (the social sibling was fixed in SA356a). Fix: add the derived field names to `update_fields` when changed. **Effort:** Small · **Confidence:** High · **Depends on:** none.
 - **`org-scope-restored-cleanup-masks-error`** · S4 · **II/VI** · `quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py:192-217,220-282` vs `:290-370` · `org_scope_restored`/`_tenant_context` restore the DB GUC in `finally` without the `_scope_transaction_usable` guard; after a DB error marks the transaction rollback-only, the cleanup `SET LOCAL` raises and replaces the original exception. Fix: guard the cleanup and preserve/log the original. **Effort:** Small · **Confidence:** High · **Depends on:** none.
 
 ## Safeguard matrix
@@ -223,7 +208,7 @@ V = verified at the named layer; U = unverified with the missing evidence; N/A =
 | Generated auth/org pages | V allauth/session + org role/object scope | V hidden CSRF tokens; U subpath redirect cell (watch) | U external auth/provider throttles; V session rotation | V deletion/last-owner guards; V audit |
 | Generated htmx extension path | V page auth reused by fragments | F6 project-added unsafe requests; V hidden-token forms | V fragment Vary/HX handling | V response/message semantics |
 | CRM API/services | V session + role + explicit org filter | V serializers/allowlists; V JSON | V page sizes/query annotations; U gateway | V partial-update/atomic tag writes; V protected-delete 409; V bulk query updates |
-| Forms public/admin | V System org for public; V viewer/member for admin | V schema/choices/required; V CSV formula neutralization | V submit throttle/body cap; F10 date filter | V submission/value atomicity; V retention; V on_commit |
+| Forms public/admin | V System org for public; V viewer/member for admin | V schema/choices/required; V CSV formula neutralization | V submit throttle/body cap; V date filters | V submission/value atomicity; V retention; V on_commit |
 | DR capture/restore/media | V privileged role + exact confirmation | Finding 3 URL error secret; V checksums/content identity | V process timeout/host lease; Finding 2 purge exclusion | Finding 5 DB identity; V single-transaction restore; V report checksums |
 | Orgs purge | V exact ID/confirmation; V reserved-org guards | N/A transport; V provider-terminal checks | V media delete + retry; Findings 2/12 lifecycle | V journal-before-delete/tombstone; U cross-host |
 | CLI apply/update/remove | N/A remote auth; local operator | V argv/no-shell; V prompts | V subprocess deadlines; F8 journal ownership | V apply intent/staging; V removal rollback; F8 resume/remove |
@@ -235,12 +220,12 @@ Additional negative-space cells: the kit public cache correctly refuses authenti
 ## Fix order and batching
 
 - **Batch A — secrets/logging/lifecycle (land first):** `dr-backup-url-error-leaks-password` (rotate any exposed value before purging logs; redact parse errors), `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter), `purge-restore-no-mutual-exclusion` (shared lifecycle lease; re-check the barrier inside it). `dr-backup-url-error-leaks-password` and `kit-report-sink-unthrottled-unredacted` touch different files; `purge-restore-no-mutual-exclusion` touches core+orgs. The purge fix should land before relying on the purge barrier in any recovery run.
-- **Batch B — generated output:** `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`, `listing-publish-price-range-500`, `forms-submission-date-filter-500`. `generated-vitest-collects-zero-tests`/`generated-htmx-csrf-http-only` are generator/theme changes; `listing-publish-price-range-500`/`forms-submission-date-filter-500` are module-local. Keep the generated-project lane green.
+- **Batch B — generated output:** `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`. Both are generator/theme changes. Keep the generated-project lane green.
 - **Batch C — CLI:** `cli-update-resume-clobbers-later-work` (journal ownership + remove interlock). Land before the next module-set update.
 - **Batch E — DR identity/heal:** `dr-capture-verifies-wrong-database` and `purge-heal-advances-completion-time` share the metadata/barrier area; land the identity check before the heal timestamp change.
-- **Independent:** the three S4 one-liners; no cross-batch ordering constraint. No two open findings touch the same lines except the DR pair named above.
+- **Independent:** the two remaining S4 one-liners; no cross-batch ordering constraint. No two open findings touch the same lines except the DR pair named above.
 
-Batch D held the CRM pair resolved by SA418; the letter stays reserved so existing references keep resolving.
+Batch D held the CRM pair resolved by SA418; the letter stays reserved so existing references keep resolving. Batch B's module-local pair and the `publication-partial-save-derived-fields` one-liner are resolved by SA419; the letter stays reserved.
 
 ## Per-subsystem verdicts
 
@@ -248,8 +233,8 @@ Batch D held the CRM pair resolved by SA418; the letter stays reserved so existi
 - **DR/backups:** `dr-capture-verifies-wrong-database`, `purge-restore-no-mutual-exclusion`, `dr-backup-url-error-leaks-password`, `purge-heal-advances-completion-time`; capture/restore atomicity, checksums, migration identity, privileged-role preflight, media path normalization, and the purge barrier were read. The remaining capture/report/admin internals were sampled.
 - **Orgs/tenancy:** `purge-restore-no-mutual-exclusion` (shared with DR), `org-scope-restored-cleanup-masks-error`; the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:337-366`; `org_scope_restored`/`_tenant_context` are the unguarded siblings. Purge authority/journal/media tests were read as intent.
 - **CRM:** no open CRM finding at the inspected layers; the N+1, note-recency, partial-update and error-shape fixes are present.
-- **Forms:** F10; public schema validation, CSV neutralization, retention, and submission atomicity are clean at inspected anchors; the recipient log is in F1.
-- **Blog/listings:** F9, F13; the prior publication-bounds and media-cache fixes are still present; the partial-save and numeric-range siblings survive.
+- **Forms:** no open forms finding at the inspected layers; public schema validation, CSV neutralization, retention, submission atomicity and date filters are clean at inspected anchors; the recipient log is in F1.
+- **Blog/listings:** no open blog/listings finding at the inspected layers; the prior publication-bounds and media-cache fixes are still present; partial saves persist derived values and publish validates the price range.
 - **CLI/generator:** `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`, `cli-update-resume-clobbers-later-work`; apply intent, removal rollback, own-port reconciliation, and contract adoption checks were read; the resume ownership boundary and generated frontend lane are the gaps.
 - **Auth/billing/social/notifications/analytics/storage:** no new qualifying defect in the inspected delta paths; the prior watchlist items remain carried. Notification recipient/log behavior is F1; billing/social erasure and refunds remain policy-dependent watches.
 - **CI/release:** no new confirmed finding from source; zizmor leads are pending, and the package/gate inventory gaps are tooling gaps owned conceptually by the architecture companion.
@@ -284,7 +269,6 @@ Batch D held the CRM pair resolved by SA418; the letter stays reserved so existi
 - **No regression for a backup URL that names a different database.** Tie to `dr-capture-verifies-wrong-database`; a two-scratch-DB test would fail closed on the mismatch.
 - **No regression for malformed-URL redaction.** Tie to `dr-backup-url-error-leaks-password`; a synthetic password must not appear in `str(exc)`, CLI output, or the sidecar.
 - **No purge/restore concurrency drill.** Tie to `purge-restore-no-mutual-exclusion`; the current tests prove each side, not their exclusion.
-- **No invalid-date query-param test.** Tie to F10; it is cheap.
 - **The gate registry does not cover seven `scripts/check_*.py` files and pre-commit has no registry context** (architecture companion's station inventory). This pass confirms the UI-package and CSRF-gate omissions as the concrete cases; it does not re-file the structural finding.
 
 ## Watchlist and accepted trade-offs
@@ -348,3 +332,4 @@ Earlier v8 log entries (2026-11-03/04, audited `e885a107`) remain in git history
 - 2026-11-15 — **reconciliation counts:** prior open **0**; still-open **0**; newly resolved **0**; regressed **0**; withdrawn **0**; prior watchlist **22 carried**; new open **14**; new watchlist **4**; accepted **0**; retired **0**. Total open **14** (S1 0 · S2 4 · S3 7 · S4 3); watchlist **26**.
 - 2026-11-15 — **coverage basis:** delta `e885a107..ce5933b7` (333 commits; 210 non-merge; 123 merges; 1,196 files); source snapshot clean apart from the companion deliverable; a shared orientation artifact for the same snapshot was reused. The run is complete for the activated units; performance/pipeline and failure-scenario units are sampled, and their residual risk is named above.
 - 2026-11-15 — **post-delivery resolved (2):** `crm-update-full-row-clobbers-concurrent-fields` and `crm-protected-delete-500` **resolved** by SA418 — the contact and deal update services save only the submitted fields plus `updated_at` and commit the row with its tags in one transaction, so a stale edit keeps a newer `last_contacted_at` and a bulk stage/terminal move's `stage`/`probability`; `CrmConflictError` declares `409`/`crm_conflict`, and deleting a stage with deals answers that shaped conflict. Model interleaving regressions and a view regression under the composed generated settings cover both paths. Current open **12** (S1 0 · S2 4 · S3 5 · S4 3).
+- 2026-11-15 — **post-delivery resolved (3):** `listing-publish-price-range-500`, `forms-submission-date-filter-500` and `publication-partial-save-derived-fields` **resolved** by SA419 — the publish service derives the price `[0, 9999999999.99]` range from the model's `max_digits`/`decimal_places`, answers `price` validation errors for out-of-range and defensively caught `DataError` writes, and the admin submission list parses `submitted_at__date__gte`/`lte` with `date.fromisoformat` and answers a shaped `400` for a malformed date. `Post.save` and `Listing.save` extend a caller-supplied `update_fields` with the slug or excerpt they derive, and an empty `update_fields` remains a no-op. Service, API, model and view regressions cover all three paths. Current open **9** (S1 0 · S2 4 · S3 3 · S4 2).
