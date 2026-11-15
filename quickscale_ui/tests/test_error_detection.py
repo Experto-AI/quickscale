@@ -57,3 +57,11 @@ def test_script_uses_the_report_endpoint() -> None:
     assert "data-qs-report-url" in text
     assert "DEFAULT_REPORT_URL = '/csp-report/'" in text
     assert "keepalive: true" in text
+
+
+def test_script_sends_a_token_stripped_path() -> None:
+    text = source()
+    assert "path: redactedPath()" in text
+    assert "window.location.pathname" in text
+    assert "window.location.href" not in text
+    assert "MAX_PATH_LENGTH = 500" in text

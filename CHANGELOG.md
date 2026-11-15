@@ -430,6 +430,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A fresh generated project passes its own lint.** The generated
     `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
     `showcase_react` project's Ruff run reports no import-order error.
+  - **Client failure reports and logs are bounded and redacted.** The report endpoint accepts an
+    allowlisted payload with a token-stripped path, logs a bounded entry count per request and
+    throttles a flood with `429`; the generated JSON log formatter removes token, query and email
+    shapes before any handler writes a record. Forms notification logs name the submission and
+    form and a recipient count instead of addresses.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

@@ -11,6 +11,11 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import os
+from pathlib import Path
+import subprocess
+import sys
+import textwrap
 import types
 import uuid
 
@@ -32,9 +37,12 @@ class TestFacadePublicSurface:
             "KNOWN_NON_DB_COMMANDS",
             "KNOWN_PRIVILEGED_COMMANDS",
             "NON_DB_FALLBACK_DB_URL",
+            "RedactingAdminEmailHandler",
+            "RedactionFilter",
             "compose_rest_framework",
             "correlation_id_var",
             "num_proxies_for",
+            "redact_sensitive_text",
             "require_production_media_backend",
             "require_production_secret_key",
             "require_redis_cache_client",
@@ -441,6 +449,257 @@ class TestCorrelationIdContract:
             assert '"message": "message"' in rendered
         finally:
             facade.correlation_id_var.reset(token)
+
+
+class TestLogRedaction:
+    """One policy redacts token, query and email shapes at the log boundary."""
+
+    token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+
+    def test_redacts_a_reset_url_query_and_token(self) -> None:
+        text = (
+            "reset https://app.example.com/accounts/password/reset/key/"
+            f"{self.token}/?next=/invitations/{self.token}/accept/"
+        )
+        redacted = facade.redact_sensitive_text(text)
+        assert self.token not in redacted
+        assert "next=" not in redacted
+        assert "app.example.com" not in redacted
+        assert "/accounts/password/reset/key/<redacted>/" in redacted
+        assert redacted.endswith("?<redacted>")
+
+    def test_redacts_email_and_query_secret_in_one_url(self) -> None:
+        text = (
+            "https://app.example.com/reset/?email=person@example.com&token=shortsecret"
+        )
+        redacted = facade.redact_sensitive_text(text)
+        assert redacted == "/reset/?<redacted>"
+        assert "person@example.com" not in redacted
+        assert "shortsecret" not in redacted
+        assert "app.example.com" not in redacted
+
+    def test_malformed_url_is_redacted_without_an_error(self) -> None:
+        assert facade.redact_sensitive_text("see https://[ now") == "see <redacted> now"
+
+    def test_redacts_a_bare_token_path_and_query(self) -> None:
+        redacted = facade.redact_sensitive_text(
+            f"see /invitations/{self.token}/accept/?token={self.token}"
+        )
+        assert self.token not in redacted
+        assert redacted == "see /invitations/<redacted>/accept/?<redacted>"
+
+    def test_redacts_a_bare_token_path_without_a_query(self) -> None:
+        redacted = facade.redact_sensitive_text(
+            f"see /accounts/password/reset/key/{self.token}/ now"
+        )
+        assert self.token not in redacted
+        assert redacted == "see /accounts/password/reset/key/<redacted>/ now"
+
+    def test_redacts_email_addresses(self) -> None:
+        assert facade.redact_sensitive_text("mail person@example.com now") == (
+            "mail <email> now"
+        )
+
+    def test_leaves_ordinary_fields_alone(self) -> None:
+        message = "submission #12 for form 'Contact' from 127.0.0.1"
+        assert facade.redact_sensitive_text(message) == message
+
+    def test_is_idempotent(self) -> None:
+        once = facade.redact_sensitive_text(
+            f"https://host/{self.token}/?x=1 person@example.com"
+        )
+        assert facade.redact_sensitive_text(once) == once
+
+    def test_filter_rewrites_the_record_message_and_args(self) -> None:
+        record = logging.LogRecord(
+            "test",
+            logging.WARNING,
+            __file__,
+            1,
+            "invitation %s for %s",
+            (f"/invitations/{self.token}/accept/", "person@example.com"),
+            None,
+        )
+        assert facade.RedactionFilter().filter(record) is True
+        assert self.token not in record.getMessage()
+        assert "person@example.com" not in record.getMessage()
+        assert record.args == ()
+
+    def test_json_formatter_redacts_message_and_traceback(self) -> None:
+        try:
+            raise ValueError(f"bad reset /invitations/{self.token}/accept/")
+        except ValueError:
+            exc_info = sys.exc_info()
+        record = logging.LogRecord(
+            "test",
+            logging.ERROR,
+            __file__,
+            1,
+            f"invitation /invitations/{self.token}/accept/ for person@example.com",
+            (),
+            exc_info,
+        )
+        rendered = facade.JsonFormatter().format(record)
+        assert self.token not in rendered
+        assert "person@example.com" not in rendered
+        assert "<redacted>" in rendered
+        assert "<email>" in rendered
+
+
+class TestAdminEmailRedaction:
+    """The error-mail handler redacts the subject, body and HTML it sends."""
+
+    token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+
+    def _handler_with_capture(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[facade.RedactingAdminEmailHandler, dict[str, object]]:
+        captured: dict[str, object] = {}
+
+        def fake_send_mail(self, subject, message, *args, **kwargs):
+            captured["subject"] = subject
+            captured["message"] = message
+            captured["html"] = kwargs.get("html_message")
+
+        monkeypatch.setattr(facade.AdminEmailHandler, "send_mail", fake_send_mail)
+        return object.__new__(facade.RedactingAdminEmailHandler), captured
+
+    def test_send_mail_redacts_each_part(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        handler, captured = self._handler_with_capture(monkeypatch)
+        handler.send_mail(
+            f"error /reset/key/{self.token}/",
+            (
+                "body person@example.com https://app.example.com/reset/"
+                "?token=shortsecret"
+            ),
+            fail_silently=True,
+            html_message=f"<p>{self.token} person@example.com</p>",
+        )
+        rendered = " ".join(str(value) for value in captured.values())
+        assert self.token not in rendered
+        assert "shortsecret" not in rendered
+        assert "person@example.com" not in rendered
+        assert "app.example.com" not in rendered
+
+    def test_emit_sanitizes_the_request_before_the_reporter(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: dict[str, object] = {}
+
+        def fake_emit(self, record):
+            seen["GET"] = dict(record.request.GET)
+            seen["POST"] = dict(record.request.POST)
+            seen["QUERY_STRING"] = record.request.META["QUERY_STRING"]
+            seen["path_info"] = record.request.path_info
+
+        monkeypatch.setattr(facade.AdminEmailHandler, "emit", fake_emit)
+        handler = object.__new__(facade.RedactingAdminEmailHandler)
+        request = types.SimpleNamespace(
+            GET={"token": "shortsecret"},
+            POST={"email": "person@example.com"},
+            META={
+                "QUERY_STRING": "token=shortsecret",
+                "PATH_INFO": f"/reset/key/{self.token}/",
+                "HTTP_REFERER": "https://app.example.com/?token=shortsecret",
+            },
+            COOKIES={},
+            FILES={},
+            path="/",
+            path_info=f"/reset/key/{self.token}/",
+        )
+        record = logging.LogRecord(
+            "django.request", logging.ERROR, __file__, 1, "error", (), None
+        )
+        record.request = request
+        handler.emit(record)
+
+        assert seen["GET"] == {"token": "<redacted>"}
+        assert seen["POST"] == {"email": "<redacted>"}
+        assert seen["QUERY_STRING"] == "<redacted>"
+        assert self.token not in str(seen["path_info"])
+        assert record.request is request
+
+    def test_emit_sends_redacted_mail_end_to_end(self) -> None:
+        """The real handler and reporter emit no secret in text or HTML mail."""
+        root = Path(__file__).parents[2]
+        script = textwrap.dedent(
+            """
+                import logging
+                import types
+
+                from django.conf import settings
+
+                settings.configure(
+                    DEBUG=False,
+                    SECRET_KEY="test-secret",
+                    ALLOWED_HOSTS=["testserver"],
+                    ADMINS=[("Admin", "admin@example.com")],
+                    DEFAULT_FROM_EMAIL="root@example.com",
+                    SERVER_EMAIL="root@example.com",
+                    EMAIL_BACKEND=(
+                        "django.core.mail.backends.locmem.EmailBackend"
+                    ),
+                )
+
+                import django
+
+                django.setup()
+
+                from django.core import mail
+                from django.test import RequestFactory
+
+                from quickscale_core.runtime.settings import (
+                    JsonFormatter,
+                    RedactingAdminEmailHandler,
+                    RedactionFilter,
+                )
+
+                handler = RedactingAdminEmailHandler()
+                handler.include_html = True
+                handler.addFilter(RedactionFilter())
+                handler.setFormatter(JsonFormatter())
+                request = RequestFactory().get("/reset/?token=shortsecret")
+                request.resolver_match = types.SimpleNamespace(
+                    _func_path="tests.view"
+                )
+                token = "__TOKEN__"
+                record = logging.LogRecord(
+                    "django.request",
+                    logging.ERROR,
+                    "test",
+                    1,
+                    f"error /reset/key/{token}/ for person@example.com",
+                    (),
+                    None,
+                )
+                record.request = request
+                handler.handle(record)
+
+                assert len(mail.outbox) == 1, mail.outbox
+                body = mail.outbox[0].body
+                html = mail.outbox[0].alternatives[0][0]
+                for text in (body, html):
+                    assert "shortsecret" not in text, text
+                    assert token not in text, text
+                    assert "person@example.com" not in text, text
+                """
+        ).replace("__TOKEN__", self.token)
+        env = dict(os.environ)
+        env.pop("DJANGO_SETTINGS_MODULE", None)
+        core_src = str(root / "quickscale_core" / "src")
+        env["PYTHONPATH"] = os.pathsep.join(
+            [core_src, env.get("PYTHONPATH", "")]
+        ).rstrip(os.pathsep)
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
 
 
 class TestSecretKeyGuard:

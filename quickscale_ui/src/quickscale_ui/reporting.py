@@ -5,18 +5,35 @@ unhandled rejections, CSP violations and htmx failures here.  Browsers also
 send their own CSP reports in the legacy ``application/csp-report`` or the
 Reporting API ``application/reports+json`` format.
 
-The view validates and size-limits the payload, records each report on the
-``quickscale_ui.reporting`` logger and returns ``204``.  It stores nothing;
-a project connects that logger to its error tracker.  Reports arrive from a
-browser without a CSRF token, so the view is exempt from CSRF protection.
+The view applies one reporting policy:
+
+* the kit's JSON report accepts only its allowlisted fields, and the legacy
+  CSP and Reporting API bodies are reduced to their allowlisted fields;
+* every text field is bounded, and URL-bearing fields keep only a
+  token-stripped path: the scheme, host, query string and every token-shaped
+  path segment are removed, and email addresses become ``<email>``;
+* one request logs at most ``MAX_REPORTS_PER_REQUEST`` entries plus one
+  summary line for the remainder;
+* a cache-backed per-user (per-IP when anonymous) throttle answers ``429``
+  after ``REPORT_RATE_LIMIT`` requests in ``REPORT_RATE_WINDOW_SECONDS``.
+
+Reports arrive from a browser without a CSRF token, so the view is exempt from
+CSRF protection.  The view stores nothing; a project connects the
+``quickscale_ui.reporting`` logger to its error tracker, and the generated
+project's JSON log formatter applies the same token/query/email redaction.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
+import time
 from typing import Any, Final, cast
+from urllib.parse import urlsplit
 
+from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import RequestDataTooBig
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
 from django.views.decorators.csrf import csrf_exempt
@@ -24,12 +41,91 @@ from django.views.decorators.http import require_POST
 
 LOGGER_NAME: Final[str] = "quickscale_ui.reporting"
 MAX_REPORT_BYTES: Final[int] = 64 * 1024
+MAX_REPORTS_PER_REQUEST: Final[int] = 10
+MAX_KIND_LENGTH: Final[int] = 64
+MAX_PATH_LENGTH: Final[int] = 500
+MAX_MESSAGE_LENGTH: Final[int] = 1000
+MAX_SOURCE_LENGTH: Final[int] = 500
+MAX_STACK_LENGTH: Final[int] = 4000
+MAX_TARGET_LENGTH: Final[int] = 500
+MAX_USER_AGENT_LENGTH: Final[int] = 255
+MAX_POLICY_LENGTH: Final[int] = 1000
+REPORT_RATE_LIMIT: Final[int] = 60
+REPORT_RATE_WINDOW_SECONDS: Final[int] = 60
+REDACTED: Final[str] = "<redacted>"
+REDACTED_EMAIL: Final[str] = "<email>"
 
 KIT_CONTENT_TYPE: Final[str] = "application/json"
 CSP_REPORT_CONTENT_TYPE: Final[str] = "application/csp-report"
 REPORTING_API_CONTENT_TYPE: Final[str] = "application/reports+json"
 _ACCEPTED_CONTENT_TYPES: Final[frozenset[str]] = frozenset(
     {KIT_CONTENT_TYPE, CSP_REPORT_CONTENT_TYPE, REPORTING_API_CONTENT_TYPE}
+)
+
+# The kit reporter sends exactly these fields.  An unknown field is refused so
+# a caller cannot smuggle an unbounded or unclassified value into the logs.
+_KIT_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "kind",
+        "path",
+        "message",
+        "source",
+        "line",
+        "column",
+        "stack",
+        "status",
+        "target",
+        "userAgent",
+    }
+)
+_KIT_INT_FIELDS: Final[tuple[str, ...]] = ("line", "column", "status")
+
+# The legacy CSP report and the Reporting API are browser-owned schemas that
+# gain fields over time, so unknown fields are dropped rather than refused.
+_CSP_TEXT_FIELDS: Final[tuple[str, ...]] = (
+    "document-uri",
+    "referrer",
+    "violated-directive",
+    "effective-directive",
+    "blocked-uri",
+    "script-sample",
+    "source-file",
+    "disposition",
+    "original-policy",
+)
+_CSP_URL_FIELDS: Final[frozenset[str]] = frozenset(
+    {"document-uri", "referrer", "blocked-uri", "source-file"}
+)
+_CSP_INT_FIELDS: Final[tuple[str, ...]] = (
+    "status-code",
+    "line-number",
+    "column-number",
+)
+_REPORTING_BODY_TEXT_FIELDS: Final[tuple[str, ...]] = (
+    "blockedURL",
+    "documentURL",
+    "referrer",
+    "sourceFile",
+    "effectiveDirective",
+    "violatedDirective",
+    "disposition",
+    "sample",
+)
+_REPORTING_BODY_URL_FIELDS: Final[frozenset[str]] = frozenset(
+    {"blockedURL", "documentURL", "referrer", "sourceFile"}
+)
+_REPORTING_BODY_INT_FIELDS: Final[tuple[str, ...]] = (
+    "lineNumber",
+    "columnNumber",
+    "statusCode",
+)
+
+_EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_TOKEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9_~\-]{20,}")
+_URL_PATTERN = re.compile(r"https?://[^\s<>\"']+")
+_PATH_CHARS = r"[A-Za-z0-9_.~%\-@+]"
+_PATH_PATTERN = re.compile(
+    rf"(?<![\w])/{_PATH_CHARS}*(?:/{_PATH_CHARS}*)*(?:\?[^\s<>\"']*)?"
 )
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -39,6 +135,9 @@ logger = logging.getLogger(LOGGER_NAME)
 @require_POST
 def csp_report(request: HttpRequest) -> HttpResponse:
     """Record one browser failure report and answer with no content."""
+    if _is_throttled(request):
+        return _throttled()
+
     length = request.META.get("CONTENT_LENGTH")
     if length:
         try:
@@ -74,9 +173,14 @@ def csp_report(request: HttpRequest) -> HttpResponse:
             "The report body does not match its content type."
         )
 
-    for report in reports:
+    for report in reports[:MAX_REPORTS_PER_REQUEST]:
         logger.warning(
             "QuickScale client failure: %r", report, extra={"qs_report": report}
+        )
+    dropped = len(reports) - MAX_REPORTS_PER_REQUEST
+    if dropped > 0:
+        logger.warning(
+            "QuickScale client failure: %d additional reports dropped", dropped
         )
     response = HttpResponse(status=204)
     response["Cache-Control"] = "no-store"
@@ -84,13 +188,13 @@ def csp_report(request: HttpRequest) -> HttpResponse:
 
 
 def _normalize(content_type: str, payload: Any) -> list[dict[str, Any]] | None:
-    """Return the reports in a supported payload, or ``None`` when malformed."""
+    """Return the sanitized reports in a supported payload, or ``None``."""
     if content_type == CSP_REPORT_CONTENT_TYPE:
         if not isinstance(payload, dict) or not isinstance(
             payload.get("csp-report"), dict
         ):
             return None
-        return [cast(dict[str, Any], payload["csp-report"])]
+        return [_sanitize_csp_report(cast(dict[str, Any], payload["csp-report"]))]
     if content_type == REPORTING_API_CONTENT_TYPE:
         if not isinstance(payload, list) or not payload:
             return None
@@ -98,11 +202,201 @@ def _normalize(content_type: str, payload: Any) -> list[dict[str, Any]] | None:
         for entry in payload:
             if not isinstance(entry, dict) or not isinstance(entry.get("body"), dict):
                 return None
-            reports.append(entry)
+            reports.append(_sanitize_reporting_entry(cast(dict[str, Any], entry)))
         return reports
     if not isinstance(payload, dict) or not isinstance(payload.get("kind"), str):
         return None
-    return [payload]
+    if set(payload) - _KIT_FIELDS:
+        return None
+    return [_sanitize_kit_report(cast(dict[str, Any], payload))]
+
+
+def _sanitize_kit_report(report: dict[str, Any]) -> dict[str, Any]:
+    sanitized: dict[str, Any] = {
+        "kind": _redact_text(report.get("kind"), MAX_KIND_LENGTH),
+        "path": _redact_path(report.get("path")),
+        "message": _redact_text(report.get("message"), MAX_MESSAGE_LENGTH),
+        "source": _redact_url(report.get("source"), MAX_SOURCE_LENGTH),
+        "stack": _redact_text(report.get("stack"), MAX_STACK_LENGTH),
+        "target": _redact_url(report.get("target"), MAX_TARGET_LENGTH),
+        "userAgent": _redact_text(report.get("userAgent"), MAX_USER_AGENT_LENGTH),
+    }
+    for field_name in _KIT_INT_FIELDS:
+        sanitized[field_name] = _bounded_int(report.get(field_name))
+    return sanitized
+
+
+def _sanitize_csp_report(report: dict[str, Any]) -> dict[str, Any]:
+    sanitized: dict[str, Any] = {}
+    for field_name in _CSP_TEXT_FIELDS:
+        if field_name not in report:
+            continue
+        limit = (
+            MAX_POLICY_LENGTH if field_name == "original-policy" else MAX_SOURCE_LENGTH
+        )
+        sanitizer = _redact_url if field_name in _CSP_URL_FIELDS else _redact_text
+        sanitized[field_name] = sanitizer(report[field_name], limit)
+    for field_name in _CSP_INT_FIELDS:
+        if field_name in report:
+            sanitized[field_name] = _bounded_int(report[field_name])
+    return sanitized
+
+
+def _sanitize_reporting_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    sanitized_body: dict[str, Any] = {}
+    body = cast(dict[str, Any], entry["body"])
+    for field_name in _REPORTING_BODY_TEXT_FIELDS:
+        if field_name not in body:
+            continue
+        sanitizer = (
+            _redact_url if field_name in _REPORTING_BODY_URL_FIELDS else _redact_text
+        )
+        sanitized_body[field_name] = sanitizer(body[field_name], MAX_SOURCE_LENGTH)
+    for field_name in _REPORTING_BODY_INT_FIELDS:
+        if field_name in body:
+            sanitized_body[field_name] = _bounded_int(body[field_name])
+    sanitized: dict[str, Any] = {
+        "type": _redact_text(entry.get("type"), MAX_KIND_LENGTH),
+        "body": sanitized_body,
+    }
+    if "url" in entry:
+        sanitized["url"] = _redact_url(entry["url"], MAX_SOURCE_LENGTH)
+    return sanitized
+
+
+def _bounded(value: Any, limit: int) -> str:
+    if value is None:
+        return ""
+    return str(value)[:limit]
+
+
+def _bounded_int(value: Any) -> int:
+    if isinstance(value, bool):
+        return 0
+    try:
+        number = int(value)
+    except OverflowError, TypeError, ValueError:
+        return 0
+    return max(0, min(number, 2**31 - 1))
+
+
+def _is_token_segment(segment: str) -> bool:
+    """Return whether one path segment looks like a bearer/confirmation token."""
+    return (
+        _TOKEN_SEGMENT_PATTERN.fullmatch(segment) is not None
+        and any(character.isdigit() for character in segment)
+        and any(character.isalpha() for character in segment)
+    )
+
+
+def _redact_path_segment(segment: str) -> str:
+    if _is_token_segment(segment):
+        return REDACTED
+    redacted = _EMAIL_PATTERN.sub(REDACTED_EMAIL, segment)
+    return _TOKEN_SEGMENT_PATTERN.sub(
+        lambda match: REDACTED if _is_token_segment(match.group(0)) else match.group(0),
+        redacted,
+    )
+
+
+def _redact_path(value: Any) -> str:
+    """Return a token-stripped path with no scheme, host, query or fragment."""
+    text = _bounded(value, MAX_PATH_LENGTH)
+    if "://" in text:
+        try:
+            text = urlsplit(text).path
+        except ValueError:
+            return REDACTED
+    text = text.split("?", 1)[0].split("#", 1)[0]
+    return "/".join(_redact_path_segment(segment) for segment in text.split("/"))
+
+
+def _redact_bare_path(match: re.Match[str]) -> str:
+    value = match.group(0)
+    path, separator, query = value.partition("?")
+    redacted_path = _redact_path(path)
+    if separator and query:
+        return f"{redacted_path}?{REDACTED}"
+    return redacted_path if redacted_path != path else value
+
+
+def _redact_url(value: Any, limit: int) -> str:
+    """Reduce a URL-bearing field to its token-stripped path and query marker."""
+    text = _bounded(value, limit)
+    if "://" in text:
+        try:
+            url = urlsplit(text)
+        except ValueError:
+            return REDACTED
+        query = f"?{REDACTED}" if url.query else ""
+        return f"{_redact_path(url.path)}{query}"[:limit]
+    if text.startswith("/"):
+        path, _, query = text.partition("?")
+        return (f"{_redact_path(path)}?{REDACTED}" if query else _redact_path(path))[
+            :limit
+        ]
+    return _redact_text(text, limit)
+
+
+def _redact_text(value: Any, limit: int) -> str:
+    """Bound free-form text and redact URLs, paths, emails and token shapes."""
+    text = _bounded(value, limit)
+    text = _URL_PATTERN.sub(lambda match: _redact_url(match.group(0), limit), text)
+    text = _PATH_PATTERN.sub(_redact_bare_path, text)
+    text = _EMAIL_PATTERN.sub(REDACTED_EMAIL, text)
+    text = _TOKEN_SEGMENT_PATTERN.sub(
+        lambda match: REDACTED if _is_token_segment(match.group(0)) else match.group(0),
+        text,
+    )
+    return text[:limit]
+
+
+def _is_throttled(request: HttpRequest) -> bool:
+    key = _throttle_key(request, time.time())
+    if cache.add(key, 1, timeout=REPORT_RATE_WINDOW_SECONDS * 2):
+        return False
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        # The key expired between ``add`` and ``incr``; open a fresh window.
+        cache.add(key, 1, timeout=REPORT_RATE_WINDOW_SECONDS * 2)
+        return False
+    return count > REPORT_RATE_LIMIT
+
+
+def _throttle_key(request: HttpRequest, now: float) -> str:
+    """Return a fixed-window key; the window index rotates without a TTL reset."""
+    window = int(now // REPORT_RATE_WINDOW_SECONDS)
+    return f"quickscale_ui.reporting:{_client_identity(request)}:{window}"
+
+
+def _client_identity(request: HttpRequest) -> str:
+    user = getattr(request, "user", None)
+    if user is not None and getattr(user, "is_authenticated", False):
+        return f"user:{user.pk}"
+    return f"ip:{_client_ip(request)}"
+
+
+def _client_ip(request: HttpRequest) -> str:
+    """Resolve the client IP the same way the generated identity seam does."""
+    try:
+        use_forwarded = bool(getattr(settings, "USE_X_FORWARDED_FOR", False))
+        proxy_count = int(getattr(settings, "TRUSTED_PROXY_COUNT", 0) or 0)
+    except TypeError, ValueError:
+        use_forwarded, proxy_count = False, 0
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    if use_forwarded and proxy_count > 0 and forwarded:
+        hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+        if len(hops) >= proxy_count:
+            return hops[-proxy_count]
+    return str(request.META.get("REMOTE_ADDR") or "unknown")
+
+
+def _throttled() -> HttpResponse:
+    response = HttpResponse("Too many client reports.", status=429)
+    response["Retry-After"] = str(REPORT_RATE_WINDOW_SECONDS)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 def _too_large() -> HttpResponse:

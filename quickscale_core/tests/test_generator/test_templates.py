@@ -1243,7 +1243,27 @@ class TestProductionReadyFeatures:
         output = template.render(test_context)
         assert "CorrelationIdFilter" in output
         assert '"()": CorrelationIdFilter' in output
-        assert '"filters": ["correlation_id"]' in output
+        assert '"filters": ["correlation_id", "redaction"]' in output
+
+    def test_log_redaction_filter_is_wired(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Every generated environment applies the shared redaction filter."""
+        for template_name in (
+            "project_name/settings/base.py.j2",
+            "project_name/settings/local.py.j2",
+            "project_name/settings/production.py.j2",
+        ):
+            output = _render_template(jinja_env, template_name, test_context)
+            assert "quickscale_core.runtime.settings.RedactionFilter" in output
+            assert '"redaction"' in output
+
+        production = _render_template(
+            jinja_env, "project_name/settings/production.py.j2", test_context
+        )
+        assert "quickscale_core.runtime.settings.RedactingAdminEmailHandler" in (
+            production
+        )
 
     def test_correlation_contract_imported_from_facade(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -1264,7 +1284,7 @@ class TestProductionReadyFeatures:
         template = jinja_env.get_template("project_name/settings/base.py.j2")
         output = template.render(test_context)
         assert '"django.server"' in output
-        assert '"filters": ["correlation_id"]' in output
+        assert '"filters": ["correlation_id", "redaction"]' in output
 
     def test_correlation_id_middleware(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -1287,7 +1307,7 @@ class TestProductionReadyFeatures:
         assert '"()": JsonFormatter' in output
         assert '"()": CorrelationIdFilter' in output
         assert '"formatter": "json"' in output
-        assert '"filters": ["correlation_id"]' in output
+        assert '"filters": ["correlation_id", "redaction"]' in output
         assert '"django.server"' in output
 
     def test_production_logging_json_formatter(
@@ -1299,7 +1319,7 @@ class TestProductionReadyFeatures:
         assert '"()": JsonFormatter' in output
         assert '"()": CorrelationIdFilter' in output
         assert '"formatter": "json"' in output
-        assert '"filters": ["correlation_id"]' in output
+        assert '"filters": ["correlation_id", "redaction"]' in output
         assert '"django.server"' in output
 
     def test_production_security_settings(

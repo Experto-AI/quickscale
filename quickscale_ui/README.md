@@ -280,7 +280,8 @@ every page. It reports uncaught errors, unhandled rejections, `securitypolicyvio
 and htmx `responseError`/`sendError` failures to the project's report endpoint, shows the
 visible "Something went wrong, reload the page and try again." alert on htmx failures, gives
 islands a visible mount-failure state and sets `data-qs-ready` on `<html>` once the handlers are
-installed, so a synthetic check can alert on a page that never becomes ready.
+installed, so a synthetic check can alert on a page that never becomes ready. Each report carries
+a token-stripped path, never the full URL.
 
 Mount the report view and point the document at it:
 
@@ -295,10 +296,14 @@ path("", include("quickscale_ui.urls")),
 
 The endpoint accepts the kit's JSON reports, the legacy CSP `application/csp-report` format and
 the Reporting API `application/reports+json` format, rejects the wrong method, content type,
-shape or an oversized body, and logs each report to the `quickscale_ui.reporting` logger;
-connect that logger to the project's error tracker. A `report-to` directive in `SECURE_CSP`
-also needs the project's `Reporting-Endpoints` header (for example `qs-csp="/csp-report/"`);
-the legacy `report-uri` directive needs no extra header.
+shape, an unknown kit field or an oversized body, and logs each report to the
+`quickscale_ui.reporting` logger; connect that logger to the project's error tracker. Reports
+carry an allowlisted payload with bounded text and a token-stripped path — never the full URL,
+query string or an email address — one request logs at most ten entries, and a cache-backed
+per-IP (or per-user) throttle answers `429` past 60 reports a minute. The generated project's
+JSON log formatter applies the same token and email redaction to every record. A `report-to`
+directive in `SECURE_CSP` also needs the project's `Reporting-Endpoints` header (for example
+`qs-csp="/csp-report/"`); the legacy `report-uri` directive needs no extra header.
 
 Islands call `islandFailed(element, error)` from their mount helper when mounting throws; the
 element gets `data-state="error"` and a visible kit alert. htmx failures replace the page with

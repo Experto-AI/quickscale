@@ -97,7 +97,7 @@ scope, sizing, write ownership and acceptance.
 | SA414 | Audit fix: generated Vitest lane collects its tests | 1 | — | Required |
 | SA426 | Audit fix: derive the closed-ticket and count pins | 1 | — | Required |
 | SA425 | Audit fix: derive gate package roots; kit version lockstep | 1 | — | Required |
-| SA415 | Audit fix: kit-owned shell fragments | 1 | SA412, SA413 | Required |
+| SA415 | Audit fix: kit-owned shell fragments | 1 | SA412 | Required |
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
 | SA418 | Audit fix: CRM partial saves and protected-delete refusal | 2 | — | Required |
@@ -107,11 +107,10 @@ scope, sizing, write ownership and acceptance.
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
-| SA413 | Audit fix: log redaction policy and bounded report sink | 3 | — | Required |
 | SA407 | Audit fix: DR URL redaction and backup database identity | 3 | — | Required |
 | SA408 | Audit fix: shared purge/restore lifecycle lease | 3 | — | Required |
 | SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | SA407, SA408 | Required |
-| SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | SA408, SA413 | Required |
+| SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | SA408 | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
 | SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA414, SA417, SA418, SA419, SA421, SA424, SA425, SA426 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
@@ -129,9 +128,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave A (audit fixes)                                         M5
 Track 1: SA412 ─► SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
 Track 2: SA418 ─► SA419 ─► SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
-Track 3: SA413 ─► SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ──────────┘
-Cross-track: SA415 waits on SA413 (Track 3).
-Next ready work: SA412 (Track 1), SA418 (Track 2), SA413 (Track 3).
+Track 3: SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
+Cross-track: none.
+Next ready work: SA412 (Track 1), SA418 (Track 2), SA407 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -144,17 +143,17 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA412 → SA414 → SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | SA415 ← SA413 | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 1 | SA412 → SA414 → SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA418 → SA419 → SA420 → SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
-| 3 | SA413 → SA407 → SA408 → SA409 → SA410 → SA411 | — | SA415, SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, `quickscale_ui` reporting and caching helpers |
+| 3 | SA407 → SA408 → SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA412 | yes | — | after its gate | after review, serialized queue | SA415 waits on SA413 |
+| 1 | SA412 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA418 | yes | — | after its gate | after review, serialized queue | — |
-| 3 | SA413 | yes | — | after its gate | after review, serialized queue | — |
+| 3 | SA407 | yes | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -164,7 +163,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA414 | tech `generated-vitest-collects-zero-tests` | 2-full | 1 | — | A |
 | SA426 | arch `process-ledgers-hand-synced` | 2-fast | 1 | — | A |
 | SA425 | arch `package-roster-hand-enumerated`; tech tooling gaps (UI stations, version lockstep) | 2-full | 1 | — | A |
-| SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | SA412, SA413 | A |
+| SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | SA412 | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
 | SA418 | tech `crm-update-full-row-clobbers-concurrent-fields`, `crm-protected-delete-500` | 2-fast | 2 | — | A |
@@ -174,11 +173,10 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
-| SA413 | arch `log-redaction-absent`; tech `kit-report-sink-unthrottled-unredacted` | 2-full | 3 | — | A |
 | SA407 | tech `dr-backup-url-error-leaks-password`, `dr-capture-verifies-wrong-database` | 2-full | 3 | — | A |
 | SA408 | tech `purge-restore-no-mutual-exclusion` | 2-full | 3 | — | A |
 | SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | SA407, SA408 | A |
-| SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | SA408, SA413 | A |
+| SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | SA408 | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
@@ -188,12 +186,12 @@ the page shell and adoption step, so they run as SA415 → SA416 → SA417; `ten
 (one-way schema change on frozen history) keeps only its derived check now (SA421) and defers the
 database protection to the migration release; `media-ownership-unmodeled` takes its contained
 option 1 (SA410) and leaves production replay to the SA339 watch. `kit-report-sink-unthrottled-unredacted`
-and `log-redaction-absent` are one policy and one Tier 2-full task (SA413).
+and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, delivered).
 
-**Parallelism.** Wave A runs on three tracks at once; the only cross-track edge is SA415 ← SA413
-(shared generated `settings/base.py.j2` and `quickscale_ui`). Same-track edges serialize shared files:
+**Parallelism.** Wave A runs on three tracks at once; the cross-track edge SA415 ← SA413
+(shared generated `settings/base.py.j2` and `quickscale_ui`) is cleared by SA413's delivery. Same-track edges serialize shared files:
 SA409/SA410 share purge files with SA408; SA409 lands after SA407's identity check (tech batch E);
-SA410 shares generated production settings with SA413; SA415–SA417 share the kit shell fragment;
+SA410's generated production settings change no longer overlaps in-flight work; SA415–SA417 share the kit shell fragment;
 SA424 edits manifests and the `url_prefixes` docstring after SA422/SA423. SA400 joins every wave-A
 sink; M5 is then one serial chain, each step consuming the green commit of the one before it. These
 are the complete task dependencies.
@@ -202,7 +200,7 @@ are the complete task dependencies.
 
 - Track 1 owns: theme base templates, theme `e2e/`, `ci.yml.j2`, kit templatetags and `quickscale_ui/settings.py`, the contract vintage gate, Make/CI lane roots; M4/M5 closeouts.
 - Track 2 owns: `quickscale_ui/tests/snapshots/`, the snapshot-update command and pinned image; every `module.yml` and the extension-surfaces check (rule 52); `quickscale_core/runtime/extensions.py`; the notifications module; `module-extension.md`.
-- Track 3 owns: generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, `quickscale_ui/reporting.py` and the caching helper.
+- Track 3 owns: generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -284,7 +282,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   SA412 gate) adopts it in existing projects, preserving user edits. **Files:** kit templatetags,
   `quickscale_ui/settings.py`, theme `base.html.j2`, generated `settings/base.py.j2`,
   `project_contract.yml`. **Acceptance:** a fresh project renders through the fragments; a missing
-  kit import fails at startup; an adopted existing project matches. **Dependencies:** SA412, SA413.
+  kit import fails at startup; an adopted existing project matches. **Dependencies:** SA412.
   **Gate:** task tier plus the generated-project lane and vintage gate. why → sites adopt once
 - [ ] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
   **Scope:** tech `generated-htmx-csrf-http-only`. Keep `CSRF_COOKIE_HTTPONLY`; `qs_shell_head`
@@ -430,16 +428,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 
 #### Audit fixes — logging, DR, purge and CLI (wave A)
 
-- [ ] **SA413 — Redact logs and bound the client-report sink. Tier 2-full; Track 3.**
-  **Scope:** arch `log-redaction-absent` and tech `kit-report-sink-unthrottled-unredacted` as one
-  policy (Decisions locked). Report-field allowlist with bounded message/source/stack and a
-  token-stripped path; per-request entry cap; per-IP/user throttle; a shared redaction filter for
-  token and email shapes in the generated JSON formatter; forms logs submission/form identifiers, not
-  recipients. Keep the deliberate CSRF exemption. **Files:** `quickscale_ui/reporting.py`,
-  `qs-errors.js`, forms `_email.py`, generated `settings/base.py.j2` / `production.py.j2`, tests.
-  **Acceptance:** a many-entry post logs a bounded count; a reset/invitation URL and a recipient
-  address never reach captured logs; throttling answers 429; unknown fields are rejected.
-  **Dependencies:** —. **Gate:** task tier plus the generated-project lane and kit browser lane. why → tech F1, arch F3
+- [x] **SA413 — Redact logs and bound the client-report sink.**
 - [ ] **SA407 — Redact DR URL errors and verify the backup database identity. Tier 2-full; Track 3.**
   **Scope:** tech `dr-backup-url-error-leaks-password` and `dr-capture-verifies-wrong-database`
   (share `_connection.py`). Never interpolate the URL or psycopg2 text; report the variable name and
@@ -471,7 +460,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   Railway guidance names the volume. **Files:** `dr_engine/purge_authority.py`, the journal lock, a
   system check, generated `production.py.j2`, `railway-operations.md`. **Acceptance:** purge refuses in
   a container without a declared journal; capture after a dropped journal refuses, naming the lost
-  history. **Dependencies:** SA408, SA413 (generated production settings). **Gate:** task tier plus the
+  history. **Dependencies:** SA408. **Gate:** task tier plus the
   generated-project lane. why → arch F5
 - [ ] **SA411 — Refuse unsafe update resume; `remove` refuses an open journal. Tier 2-full; Track 3.**
   **Scope:** tech `cli-update-resume-clobbers-later-work` (batch C). Resume refuses when any commit in

@@ -205,7 +205,10 @@ HTML is the page".
   error handler reports and shows "Something went wrong, reload", islands show a visible error
   state on mount failure, and kit JS sets `data-qs-ready` on `<html>`. Fresh generated projects
   load the kit script as a module on every page, mount the kit's `/csp-report/` view, prove both
-  with the browser checks, and keep the report-only policy in development.
+  with the browser checks, and keep the report-only policy in development. Reports carry an
+  allowlisted payload with a token-stripped path, the endpoint logs a bounded entry count behind a
+  per-IP throttle, and the generated JSON log formatter redacts token and email shapes before any
+  handler writes them.
 - ❌ A silent no-op on an htmx error.
 - ✅ htmx responses use the `quickscale_ui` helpers on `django-htmx`: `HX-Redirect` after a
   completing submit; fragments for inline actions; messages out-of-band into `#qs-messages` via

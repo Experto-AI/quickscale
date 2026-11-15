@@ -28,7 +28,6 @@ SCRIPT = (
     / "qs-errors.js"
 )
 ORIGIN = "http://testserver"
-PAGE_URL = f"{ORIGIN}/page/"
 REPORT_URL = f"{ORIGIN}/csp-report/"
 TEST_CSP = (
     "default-src 'self'; "
@@ -48,9 +47,10 @@ def browser():
 
 
 def new_page(
-    browser, body: str = "", csp: str | None = None
+    browser, body: str = "", csp: str | None = None, path: str = "/page/"
 ) -> tuple[Page, list[dict]]:
     """Serve the test page from a real origin and capture report posts."""
+    page_url = f"{ORIGIN}{path}"
     page = browser.new_page()
     captured: list[dict] = []
     html = (
@@ -68,7 +68,7 @@ def new_page(
             captured.append(json.loads(request.post_data or "{}"))
             route.fulfill(status=204)
             return
-        if request.method == "GET" and request.url == PAGE_URL:
+        if request.method == "GET" and request.url == page_url:
             route.fulfill(
                 status=200,
                 content_type="text/html",
@@ -79,7 +79,7 @@ def new_page(
         route.fulfill(status=404)
 
     page.route(f"{ORIGIN}/**", handle)
-    page.goto(PAGE_URL)
+    page.goto(page_url)
     return page, captured
 
 
@@ -125,7 +125,22 @@ def test_uncaught_error_is_reported(browser) -> None:
         report = wait_for_reports(page, captured)[0]
         assert report["kind"] == "javascript-error"
         assert "boom" in report["message"]
-        assert report["url"] == PAGE_URL
+        assert report["path"] == "/page/"
+        assert "url" not in report
+    finally:
+        page.close()
+
+
+def test_report_carries_a_token_stripped_path(browser) -> None:
+    token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+    page, captured = new_page(browser, path=f"/reset/key/{token}/?next=x")
+    try:
+        load_script(page)
+        page.evaluate("() => { setTimeout(() => { throw new Error('boom'); }, 0); }")
+        report = wait_for_reports(page, captured)[0]
+        assert report["path"] == "/reset/key/<redacted>/"
+        assert "url" not in report
+        assert token not in json.dumps(report)
     finally:
         page.close()
 

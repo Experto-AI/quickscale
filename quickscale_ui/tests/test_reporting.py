@@ -7,11 +7,21 @@ import logging
 from typing import Any
 
 import pytest
-from django.test import Client
+from django.core.cache import cache
+from django.test import Client, RequestFactory
 
 from quickscale_ui import reporting
 
 REPORT_URL = "/csp-report/"
+TOKEN = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+EMAIL = "person@example.com"
+
+
+@pytest.fixture(autouse=True)
+def clear_reporting_cache() -> None:
+    cache.clear()
+    yield
+    cache.clear()
 
 
 @pytest.fixture
@@ -35,6 +45,23 @@ def records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [record for record in caplog.records if record.name == reporting.LOGGER_NAME]
 
 
+def expected_kit(**overrides: Any) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "kind": "",
+        "path": "",
+        "message": "",
+        "source": "",
+        "line": 0,
+        "column": 0,
+        "stack": "",
+        "status": 0,
+        "target": "",
+        "userAgent": "",
+    }
+    report.update(overrides)
+    return report
+
+
 def test_kit_report_is_recorded(
     client: Client, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -46,13 +73,93 @@ def test_kit_report_is_recorded(
     assert response["Cache-Control"] == "no-store"
     captured = records(caplog)
     assert captured
-    assert getattr(captured[-1], "qs_report") == payload
+    assert getattr(captured[-1], "qs_report") == expected_kit(
+        kind="javascript-error", message="boom", line=7
+    )
 
 
-def test_legacy_csp_report_is_unwrapped(
+def test_kit_report_normalizes_every_allowlisted_field(
     client: Client, caplog: pytest.LogCaptureFixture
 ) -> None:
-    report = {"violated-directive": "script-src 'self'", "blocked-uri": "inline"}
+    payload = {
+        "kind": "island-mount",
+        "path": "/dashboard/",
+        "message": "mount failed",
+        "source": "/static/app.js",
+        "line": 12,
+        "column": 4,
+        "stack": "Error: mount failed",
+        "status": 0,
+        "target": "qs-demo",
+        "userAgent": "Mozilla/5.0",
+    }
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, payload)
+    assert response.status_code == 204
+    assert getattr(records(caplog)[-1], "qs_report") == expected_kit(**payload)
+
+
+def test_kit_report_rejects_an_unknown_field(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    payload = {"kind": "javascript-error", EMAIL: TOKEN, "note": "unclassified"}
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, payload)
+    assert response.status_code == 400
+    assert records(caplog) == []
+
+
+def test_kit_report_strips_urls_and_redacts_tokens_and_emails(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    payload = {
+        "kind": "javascript-error",
+        "path": f"https://app.example.com/accounts/password/reset/key/{TOKEN}/?next=x",
+        "message": (
+            "failed at https://app.example.com/invitations/"
+            f"{TOKEN}/accept/?token=shortsecret for {EMAIL}"
+        ),
+        "source": f"https://app.example.com/static/app.js?token={TOKEN}",
+        "stack": f"Error: reset {TOKEN} for {EMAIL}",
+        "target": f"/invitations/{TOKEN}/accept/",
+        "userAgent": "Mozilla/5.0",
+    }
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, payload)
+    assert response.status_code == 204
+    report = getattr(records(caplog)[-1], "qs_report")
+    assert report["path"] == "/accounts/password/reset/key/<redacted>/"
+    assert TOKEN not in json.dumps(report)
+    assert "shortsecret" not in json.dumps(report)
+    assert EMAIL not in json.dumps(report)
+    assert "app.example.com" not in json.dumps(report)
+    assert report["source"] == "/static/app.js?<redacted>"
+    assert report["target"] == "/invitations/<redacted>/accept/"
+    assert "<email>" in report["message"]
+    assert "<redacted>" in report["stack"]
+
+
+def test_kit_report_bounds_long_text(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    payload = {"kind": "javascript-error", "message": "x" * 5000}
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, payload)
+    assert response.status_code == 204
+    assert len(getattr(records(caplog)[-1], "qs_report")["message"]) == (
+        reporting.MAX_MESSAGE_LENGTH
+    )
+
+
+def test_legacy_csp_report_is_sanitized(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    report = {
+        "violated-directive": "script-src 'self'",
+        "blocked-uri": f"/invitations/{TOKEN}/accept/",
+        "document-uri": f"https://app.example.com/page/?token={TOKEN}",
+        "unknown-field": "dropped",
+    }
     with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
         response = post(
             client,
@@ -60,13 +167,27 @@ def test_legacy_csp_report_is_unwrapped(
             content_type="application/csp-report",
         )
     assert response.status_code == 204
-    assert getattr(records(caplog)[-1], "qs_report") == report
+    captured = getattr(records(caplog)[-1], "qs_report")
+    assert captured == {
+        "violated-directive": "script-src 'self'",
+        "blocked-uri": "/invitations/<redacted>/accept/",
+        "document-uri": "/page/?<redacted>",
+    }
+    assert TOKEN not in json.dumps(captured)
 
 
-def test_reporting_api_payload_is_recorded(
+def test_reporting_api_payload_is_sanitized(
     client: Client, caplog: pytest.LogCaptureFixture
 ) -> None:
-    entry = {"type": "csp-violation", "body": {"blockedURL": "inline"}}
+    entry = {
+        "type": "csp-violation",
+        "url": f"https://app.example.com/page/?token={TOKEN}",
+        "body": {
+            "blockedURL": f"https://cdn.example.com/{TOKEN}.png",
+            "lineNumber": 3,
+            "unknown": "dropped",
+        },
+    }
     with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
         response = post(
             client,
@@ -74,7 +195,106 @@ def test_reporting_api_payload_is_recorded(
             content_type="application/reports+json",
         )
     assert response.status_code == 204
-    assert getattr(records(caplog)[-1], "qs_report") == entry
+    captured = getattr(records(caplog)[-1], "qs_report")
+    assert captured == {
+        "type": "csp-violation",
+        "url": "/page/?<redacted>",
+        "body": {
+            "blockedURL": "/<redacted>.png",
+            "lineNumber": 3,
+        },
+    }
+    assert TOKEN not in json.dumps(captured)
+
+
+def test_reporting_api_entry_cap_bounds_the_logged_entries(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    entries = [
+        {"type": "csp-violation", "body": {"blockedURL": "inline"}} for _ in range(25)
+    ]
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(
+            client,
+            entries,
+            content_type="application/reports+json",
+        )
+    assert response.status_code == 204
+    captured = records(caplog)
+    assert len(captured) == reporting.MAX_REPORTS_PER_REQUEST + 1
+    assert captured[-1].getMessage() == (
+        "QuickScale client failure: 15 additional reports dropped"
+    )
+
+
+def test_a_new_throttle_window_starts_a_fresh_count(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = {"now": 1_000.0}
+    monkeypatch.setattr(reporting.time, "time", lambda: clock["now"])
+    payload = {"kind": "javascript-error"}
+    for _ in range(reporting.REPORT_RATE_LIMIT):
+        assert post(client, payload).status_code == 204
+    assert post(client, payload).status_code == 429
+
+    clock["now"] += reporting.REPORT_RATE_WINDOW_SECONDS
+    assert post(client, payload).status_code == 204
+
+
+def test_the_throttle_key_rotates_each_window() -> None:
+    request = RequestFactory().post(REPORT_URL)
+    request.META["REMOTE_ADDR"] = "127.0.0.1"
+    first = reporting._throttle_key(request, 0.0)
+    second = reporting._throttle_key(
+        request, float(reporting.REPORT_RATE_WINDOW_SECONDS)
+    )
+    assert first != second
+
+
+def test_a_malformed_url_does_not_break_the_endpoint(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    payload = {"kind": "javascript-error", "source": "https://["}
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, payload)
+    assert response.status_code == 204
+    assert getattr(records(caplog)[-1], "qs_report")["source"] == "<redacted>"
+
+
+def test_an_out_of_range_number_is_bounded(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    response = post(client, {"kind": "javascript-error", "line": 1e309})
+    assert response.status_code == 204
+    assert getattr(records(caplog)[-1], "qs_report")["line"] == 0
+
+
+def test_the_report_rate_limit_answers_429(client: Client) -> None:
+    payload = {"kind": "javascript-error"}
+    for _ in range(reporting.REPORT_RATE_LIMIT):
+        assert post(client, payload).status_code == 204
+    throttled = post(client, payload)
+    assert throttled.status_code == 429
+    assert throttled["Retry-After"] == str(reporting.REPORT_RATE_WINDOW_SECONDS)
+    assert throttled["Cache-Control"] == "no-store"
+
+
+def test_the_throttle_keys_each_forwarded_client_separately(
+    client: Client, settings: Any
+) -> None:
+    settings.USE_X_FORWARDED_FOR = True
+    settings.TRUSTED_PROXY_COUNT = 1
+    payload = {"kind": "javascript-error"}
+    for _ in range(reporting.REPORT_RATE_LIMIT):
+        assert post(client, payload).status_code == 204
+    assert post(client, payload).status_code == 429
+    other = client.post(
+        REPORT_URL,
+        data=json.dumps(payload),
+        content_type="application/json",
+        HTTP_X_FORWARDED_FOR="203.0.113.9",
+    )
+    assert other.status_code == 204
 
 
 def test_get_is_rejected(client: Client) -> None:

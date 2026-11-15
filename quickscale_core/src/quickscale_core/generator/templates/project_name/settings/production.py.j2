@@ -312,6 +312,9 @@ LOGGING = {
         "correlation_id": {
             "()": CorrelationIdFilter,  # noqa: F405
         },
+        "redaction": {
+            "()": "quickscale_core.runtime.settings.RedactionFilter",
+        },
         "require_debug_false": {
             "()": "django.utils.log.RequireDebugFalse",
         },
@@ -320,12 +323,12 @@ LOGGING = {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "json",
-            "filters": ["correlation_id"],
+            "filters": ["correlation_id", "redaction"],
         },
         "mail_admins": {
             "level": "ERROR",
-            "class": "django.utils.log.AdminEmailHandler",
-            "filters": ["require_debug_false"],
+            "class": "quickscale_core.runtime.settings.RedactingAdminEmailHandler",
+            "filters": ["require_debug_false", "redaction"],
             "formatter": "json",
         },
     },

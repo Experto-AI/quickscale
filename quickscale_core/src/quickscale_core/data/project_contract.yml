@@ -1508,3 +1508,19 @@ steps:
     adoption_steps:
       - "Compare and optionally copy the current tests/test_public_caching.py: the generated pytest suite keeps its acceptance checks, and its import block now groups the `quickscale_ui` import with the Django third-party imports so a fresh project passes its own Ruff check. Test-only: a project that already customizes its tests keeps its own suite."
       - "No project edit is needed for the extension check: `quickscale_core.runtime.check_extensions` accepts the same `app_configs` keyword the runner and Django pass, and its unused protocol parameter is now named `_app_configs`; behavior is unchanged."
+
+  - id: sa413-log-redaction
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/base.py"
+          contains: '"redaction": {'
+        - path: "{package}/settings/local.py"
+          contains: '"redaction": {'
+        - path: "{package}/settings/production.py"
+          contains: '"redaction": {'
+    minimum: "0.90.0"
+    title: "Adopt the shared log redaction policy in generated settings"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/{base,local,production}.py `LOGGING` blocks: every handler's `filters` list includes `\"redaction\"`, the `redaction` filter resolves `quickscale_core.runtime.settings.RedactionFilter`, and production's `mail_admins` handler uses `quickscale_core.runtime.settings.RedactingAdminEmailHandler`. The filter and the JSON formatter remove token-shaped path segments, query strings and email addresses before a handler writes a record. Keep project-owned loggers, handlers and formatters."
+      - "No other project edit is needed: the client reporter ships in the lockstep quickscale-ui dependency and sends a token-stripped path, the report endpoint applies the allowlist, entry cap and throttle, and the forms module logs submission identifiers instead of recipient addresses."

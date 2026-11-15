@@ -7,7 +7,9 @@
  * errors, gives islands a mount-failure state, and marks <html
  * data-qs-ready> once the handlers are installed. The report endpoint is the
  * `quickscale_ui.reporting.csp_report` view; `data-qs-report-url` on <html>
- * overrides the default `/csp-report/` path.
+ * overrides the default `/csp-report/` path. Reports carry a token-stripped
+ * path, never the full URL: the query string, fragment and every
+ * token-shaped path segment are removed before the payload leaves the page.
  */
 
 export const QS_ERROR_MESSAGE =
@@ -16,6 +18,9 @@ export const QS_ERROR_MESSAGE =
 const REPORT_URL_ATTRIBUTE = 'data-qs-report-url';
 const DEFAULT_REPORT_URL = '/csp-report/';
 const MAX_STACK_LENGTH = 4000;
+const MAX_PATH_LENGTH = 500;
+const TOKEN_SEGMENT = /^[A-Za-z0-9_~-]{20,}$/;
+const EMAIL_ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 let installed = false;
 
@@ -29,13 +34,35 @@ export function reportUrl() {
   return configured || DEFAULT_REPORT_URL;
 }
 
+function redactPathSegment(segment) {
+  if (
+    TOKEN_SEGMENT.test(segment)
+    && /\d/.test(segment)
+    && /[A-Za-z]/.test(segment)
+  ) {
+    return '<redacted>';
+  }
+  return segment.replace(EMAIL_ADDRESS, '<email>');
+}
+
+export function redactedPath() {
+  if (typeof window === 'undefined' || !window.location) {
+    return '';
+  }
+  return (window.location.pathname || '')
+    .split('/')
+    .map(redactPathSegment)
+    .join('/')
+    .slice(0, MAX_PATH_LENGTH);
+}
+
 export function reportFailure(kind, details = {}) {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
     return;
   }
   const payload = {
     kind,
-    url: window.location.href,
+    path: redactedPath(),
     message: String(details.message || ''),
     source: String(details.source || ''),
     line: Number(details.line || 0),
@@ -208,6 +235,7 @@ export function installErrorDetection() {
 if (typeof window !== 'undefined') {
   window.QuickScale = window.QuickScale || {};
   window.QuickScale.errorMessage = QS_ERROR_MESSAGE;
+  window.QuickScale.redactedPath = redactedPath;
   window.QuickScale.reportFailure = reportFailure;
   window.QuickScale.showFailure = showFailure;
   window.QuickScale.islandFailed = islandFailed;

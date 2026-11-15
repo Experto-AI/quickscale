@@ -82,7 +82,8 @@
       "sa377c": "Regenerated 2026-11-12 \u2014 SA377 (c) enforces the generated project's Content Security Policy: <package>/settings/base.py defines SECURE_CSP with a bounded frame-src for the social gallery's YouTube and TikTok embeds, and <package>/settings/local.py keeps the same policy report-only under DEBUG for the Vite dev server's inline hot-reload preamble. 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/local.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa401a": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains blocking public-page performance budgets: tests/test_performance_budgets.py checks the P15 asset allowlist and per-page SQL query caps, and skips a module page the project does not route (SA401 slice a). 1 new path in all three variants: tests/test_performance_budgets.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa402": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains the public-caching acceptance checks: tests/test_public_caching.py requests the cache-safe public pages with QS_PUBLIC_CACHING on and off, checks the anonymous public header and the absence of Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header; testproject/settings/base.py gains the off-by-default QS_PUBLIC_CACHING setting. 1 new path and 1 re-hashed path in all three variants. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa401b": "Regenerated 2026-11-14 \u2014 the generated workflow gains a warning-only Lighthouse lane over the theme's step-5 public pages, three runs per URL, with the CLI pinned in the step and the reports uploaded as an artifact; the generated frontend emits frontend/e2e/lighthouse-pages.mjs and frontend/e2e/lighthouserc.cjs (SA401 slice b). 2 fixture hashes updated per variant: .github/workflows/ci.yml and frontend/e2e/lighthouserc.cjs; 3 new paths in all three variants: frontend/e2e/lighthouse-pages.mjs, frontend/e2e/lighthouserc.cjs and frontend/e2e/lighthouse-ttfb.cjs. All unrelated paths, hashes, and modes remain authoritative."
+      "sa401b": "Regenerated 2026-11-14 \u2014 the generated workflow gains a warning-only Lighthouse lane over the theme's step-5 public pages, three runs per URL, with the CLI pinned in the step and the reports uploaded as an artifact; the generated frontend emits frontend/e2e/lighthouse-pages.mjs and frontend/e2e/lighthouserc.cjs (SA401 slice b). 2 fixture hashes updated per variant: .github/workflows/ci.yml and frontend/e2e/lighthouserc.cjs; 3 new paths in all three variants: frontend/e2e/lighthouse-pages.mjs, frontend/e2e/lighthouserc.cjs and frontend/e2e/lighthouse-ttfb.cjs. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa413-log-redaction": "Regenerated 2026-11-15 \u2014 generated settings wire the shared log redaction filter in base/local/production and production's mail_admins handler uses the redacting error-mail handler (SA413). testproject/settings/{base,local,production}.py hashes updated in all three variants. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -440,11 +441,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "5ee0d801d639c23a4cc05fa181781d0c56c52e1319caefd02ced0b77734dc0a4"
+      "sha256": "fadc9ef1c816d2b1f971249920de4348af14e85f32c78afa2b44552284fd9695"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "c457d2c6e7c560ab43623dcb04bfc744e62de4f07d9638462450d593897cd529"
+      "sha256": "0394c8ba9adb040420205a9f1171c5638d01bb1cb2e25308aab0f4727ec5fe60"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -452,7 +453,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "ab8cf3d898445f5128c4244da1bd27e33bb657b29bffd8741c7a172d2db1aac0"
+      "sha256": "291d3188768b1dba9c3105c957ade2d1222bc9d05877e8717616a44102fd1eae"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -794,11 +795,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "5ee0d801d639c23a4cc05fa181781d0c56c52e1319caefd02ced0b77734dc0a4"
+      "sha256": "fadc9ef1c816d2b1f971249920de4348af14e85f32c78afa2b44552284fd9695"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "c457d2c6e7c560ab43623dcb04bfc744e62de4f07d9638462450d593897cd529"
+      "sha256": "0394c8ba9adb040420205a9f1171c5638d01bb1cb2e25308aab0f4727ec5fe60"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -806,7 +807,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "ab8cf3d898445f5128c4244da1bd27e33bb657b29bffd8741c7a172d2db1aac0"
+      "sha256": "291d3188768b1dba9c3105c957ade2d1222bc9d05877e8717616a44102fd1eae"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -1152,11 +1153,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "5ee0d801d639c23a4cc05fa181781d0c56c52e1319caefd02ced0b77734dc0a4"
+      "sha256": "fadc9ef1c816d2b1f971249920de4348af14e85f32c78afa2b44552284fd9695"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "c457d2c6e7c560ab43623dcb04bfc744e62de4f07d9638462450d593897cd529"
+      "sha256": "0394c8ba9adb040420205a9f1171c5638d01bb1cb2e25308aab0f4727ec5fe60"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1164,7 +1165,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "ab8cf3d898445f5128c4244da1bd27e33bb657b29bffd8741c7a172d2db1aac0"
+      "sha256": "291d3188768b1dba9c3105c957ade2d1222bc9d05877e8717616a44102fd1eae"
     },
     "testproject/urls.py": {
       "mode": "644",

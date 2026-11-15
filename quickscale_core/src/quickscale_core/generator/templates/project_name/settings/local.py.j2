@@ -213,12 +213,15 @@ LOGGING = {
         "correlation_id": {
             "()": CorrelationIdFilter,  # noqa: F405
         },
+        "redaction": {
+            "()": "quickscale_core.runtime.settings.RedactionFilter",
+        },
     },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "json",
-            "filters": ["correlation_id"],
+            "filters": ["correlation_id", "redaction"],
         },
     },
     "root": {

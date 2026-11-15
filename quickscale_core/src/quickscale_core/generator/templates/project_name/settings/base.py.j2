@@ -120,9 +120,10 @@ QS_PUBLIC_CACHING = False
 
 # ── Structured logging and correlation ID support ────────────────────
 #
-# ``CorrelationIdFilter``, ``JsonFormatter``, and
+# ``CorrelationIdFilter``, ``JsonFormatter``, ``RedactionFilter``, and
 # ``CorrelationIdMiddleware`` come from the QuickScale runtime settings facade
-# and share its correlation context variable.
+# and share its correlation context variable and one redaction policy: token
+# shapes, query strings and email addresses never reach a log handler.
 
 # Application definition
 
@@ -360,12 +361,15 @@ LOGGING = {
         "correlation_id": {
             "()": CorrelationIdFilter,
         },
+        "redaction": {
+            "()": "quickscale_core.runtime.settings.RedactionFilter",
+        },
     },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "json",
-            "filters": ["correlation_id"],
+            "filters": ["correlation_id", "redaction"],
         },
         "file": {
             "class": "logging.handlers.RotatingFileHandler",
@@ -373,7 +377,7 @@ LOGGING = {
             "maxBytes": 1024 * 1024 * 10,  # 10 MB
             "backupCount": 5,
             "formatter": "json",
-            "filters": ["correlation_id"],
+            "filters": ["correlation_id", "redaction"],
         },
     },
     "root": {
