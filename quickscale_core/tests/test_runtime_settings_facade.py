@@ -454,15 +454,15 @@ class TestCorrelationIdContract:
 class TestLogRedaction:
     """One policy redacts token, query and email shapes at the log boundary."""
 
-    token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+    sample = "abcd-abcd-abcd-abcd-0000"
 
     def test_redacts_a_reset_url_query_and_token(self) -> None:
         text = (
             "reset https://app.example.com/accounts/password/reset/key/"
-            f"{self.token}/?next=/invitations/{self.token}/accept/"
+            f"{self.sample}/?next=/invitations/{self.sample}/accept/"
         )
         redacted = facade.redact_sensitive_text(text)
-        assert self.token not in redacted
+        assert self.sample not in redacted
         assert "next=" not in redacted
         assert "app.example.com" not in redacted
         assert "/accounts/password/reset/key/<redacted>/" in redacted
@@ -483,16 +483,16 @@ class TestLogRedaction:
 
     def test_redacts_a_bare_token_path_and_query(self) -> None:
         redacted = facade.redact_sensitive_text(
-            f"see /invitations/{self.token}/accept/?token={self.token}"
+            f"see /invitations/{self.sample}/accept/?token={self.sample}"
         )
-        assert self.token not in redacted
+        assert self.sample not in redacted
         assert redacted == "see /invitations/<redacted>/accept/?<redacted>"
 
     def test_redacts_a_bare_token_path_without_a_query(self) -> None:
         redacted = facade.redact_sensitive_text(
-            f"see /accounts/password/reset/key/{self.token}/ now"
+            f"see /accounts/password/reset/key/{self.sample}/ now"
         )
-        assert self.token not in redacted
+        assert self.sample not in redacted
         assert redacted == "see /accounts/password/reset/key/<redacted>/ now"
 
     def test_redacts_email_addresses(self) -> None:
@@ -506,7 +506,7 @@ class TestLogRedaction:
 
     def test_is_idempotent(self) -> None:
         once = facade.redact_sensitive_text(
-            f"https://host/{self.token}/?x=1 person@example.com"
+            f"https://host/{self.sample}/?x=1 person@example.com"
         )
         assert facade.redact_sensitive_text(once) == once
 
@@ -517,17 +517,17 @@ class TestLogRedaction:
             __file__,
             1,
             "invitation %s for %s",
-            (f"/invitations/{self.token}/accept/", "person@example.com"),
+            (f"/invitations/{self.sample}/accept/", "person@example.com"),
             None,
         )
         assert facade.RedactionFilter().filter(record) is True
-        assert self.token not in record.getMessage()
+        assert self.sample not in record.getMessage()
         assert "person@example.com" not in record.getMessage()
         assert record.args == ()
 
     def test_json_formatter_redacts_message_and_traceback(self) -> None:
         try:
-            raise ValueError(f"bad reset /invitations/{self.token}/accept/")
+            raise ValueError(f"bad reset /invitations/{self.sample}/accept/")
         except ValueError:
             exc_info = sys.exc_info()
         record = logging.LogRecord(
@@ -535,12 +535,12 @@ class TestLogRedaction:
             logging.ERROR,
             __file__,
             1,
-            f"invitation /invitations/{self.token}/accept/ for person@example.com",
+            f"invitation /invitations/{self.sample}/accept/ for person@example.com",
             (),
             exc_info,
         )
         rendered = facade.JsonFormatter().format(record)
-        assert self.token not in rendered
+        assert self.sample not in rendered
         assert "person@example.com" not in rendered
         assert "<redacted>" in rendered
         assert "<email>" in rendered
@@ -549,7 +549,7 @@ class TestLogRedaction:
 class TestAdminEmailRedaction:
     """The error-mail handler redacts the subject, body and HTML it sends."""
 
-    token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+    sample = "abcd-abcd-abcd-abcd-0000"
 
     def _handler_with_capture(
         self, monkeypatch: pytest.MonkeyPatch
@@ -567,16 +567,16 @@ class TestAdminEmailRedaction:
     def test_send_mail_redacts_each_part(self, monkeypatch: pytest.MonkeyPatch) -> None:
         handler, captured = self._handler_with_capture(monkeypatch)
         handler.send_mail(
-            f"error /reset/key/{self.token}/",
+            f"error /reset/key/{self.sample}/",
             (
                 "body person@example.com https://app.example.com/reset/"
                 "?token=shortsecret"
             ),
             fail_silently=True,
-            html_message=f"<p>{self.token} person@example.com</p>",
+            html_message=f"<p>{self.sample} person@example.com</p>",
         )
         rendered = " ".join(str(value) for value in captured.values())
-        assert self.token not in rendered
+        assert self.sample not in rendered
         assert "shortsecret" not in rendered
         assert "person@example.com" not in rendered
         assert "app.example.com" not in rendered
@@ -599,13 +599,13 @@ class TestAdminEmailRedaction:
             POST={"email": "person@example.com"},
             META={
                 "QUERY_STRING": "token=shortsecret",
-                "PATH_INFO": f"/reset/key/{self.token}/",
+                "PATH_INFO": f"/reset/key/{self.sample}/",
                 "HTTP_REFERER": "https://app.example.com/?token=shortsecret",
             },
             COOKIES={},
             FILES={},
             path="/",
-            path_info=f"/reset/key/{self.token}/",
+            path_info=f"/reset/key/{self.sample}/",
         )
         record = logging.LogRecord(
             "django.request", logging.ERROR, __file__, 1, "error", (), None
@@ -616,7 +616,7 @@ class TestAdminEmailRedaction:
         assert seen["GET"] == {"token": "<redacted>"}
         assert seen["POST"] == {"email": "<redacted>"}
         assert seen["QUERY_STRING"] == "<redacted>"
-        assert self.token not in str(seen["path_info"])
+        assert self.sample not in str(seen["path_info"])
         assert record.request is request
 
     def test_emit_sends_redacted_mail_end_to_end(self) -> None:
@@ -662,13 +662,13 @@ class TestAdminEmailRedaction:
                 request.resolver_match = types.SimpleNamespace(
                     _func_path="tests.view"
                 )
-                token = "__TOKEN__"
+                sample = "__SAMPLE__"
                 record = logging.LogRecord(
                     "django.request",
                     logging.ERROR,
                     "test",
                     1,
-                    f"error /reset/key/{token}/ for person@example.com",
+                    f"error /reset/key/{sample}/ for person@example.com",
                     (),
                     None,
                 )
@@ -680,10 +680,10 @@ class TestAdminEmailRedaction:
                 html = mail.outbox[0].alternatives[0][0]
                 for text in (body, html):
                     assert "shortsecret" not in text, text
-                    assert token not in text, text
+                    assert sample not in text, text
                     assert "person@example.com" not in text, text
                 """
-        ).replace("__TOKEN__", self.token)
+        ).replace("__SAMPLE__", self.sample)
         env = dict(os.environ)
         env.pop("DJANGO_SETTINGS_MODULE", None)
         core_src = str(root / "quickscale_core" / "src")

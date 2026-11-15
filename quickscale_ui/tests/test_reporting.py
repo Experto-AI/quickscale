@@ -13,7 +13,7 @@ from django.test import Client, RequestFactory
 from quickscale_ui import reporting
 
 REPORT_URL = "/csp-report/"
-TOKEN = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+SAMPLE = "abcd-abcd-abcd-abcd-0000"
 EMAIL = "person@example.com"
 
 
@@ -102,7 +102,7 @@ def test_kit_report_normalizes_every_allowlisted_field(
 def test_kit_report_rejects_an_unknown_field(
     client: Client, caplog: pytest.LogCaptureFixture
 ) -> None:
-    payload = {"kind": "javascript-error", EMAIL: TOKEN, "note": "unclassified"}
+    payload = {"kind": "javascript-error", EMAIL: SAMPLE, "note": "unclassified"}
     with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
         response = post(client, payload)
     assert response.status_code == 400
@@ -114,14 +114,14 @@ def test_kit_report_strips_urls_and_redacts_tokens_and_emails(
 ) -> None:
     payload = {
         "kind": "javascript-error",
-        "path": f"https://app.example.com/accounts/password/reset/key/{TOKEN}/?next=x",
+        "path": f"https://app.example.com/accounts/password/reset/key/{SAMPLE}/?next=x",
         "message": (
             "failed at https://app.example.com/invitations/"
-            f"{TOKEN}/accept/?token=shortsecret for {EMAIL}"
+            f"{SAMPLE}/accept/?token=shortsecret for {EMAIL}"
         ),
-        "source": f"https://app.example.com/static/app.js?token={TOKEN}",
-        "stack": f"Error: reset {TOKEN} for {EMAIL}",
-        "target": f"/invitations/{TOKEN}/accept/",
+        "source": f"https://app.example.com/static/app.js?token={SAMPLE}",
+        "stack": f"Error: reset {SAMPLE} for {EMAIL}",
+        "target": f"/invitations/{SAMPLE}/accept/",
         "userAgent": "Mozilla/5.0",
     }
     with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
@@ -129,7 +129,7 @@ def test_kit_report_strips_urls_and_redacts_tokens_and_emails(
     assert response.status_code == 204
     report = getattr(records(caplog)[-1], "qs_report")
     assert report["path"] == "/accounts/password/reset/key/<redacted>/"
-    assert TOKEN not in json.dumps(report)
+    assert SAMPLE not in json.dumps(report)
     assert "shortsecret" not in json.dumps(report)
     assert EMAIL not in json.dumps(report)
     assert "app.example.com" not in json.dumps(report)
@@ -156,8 +156,8 @@ def test_legacy_csp_report_is_sanitized(
 ) -> None:
     report = {
         "violated-directive": "script-src 'self'",
-        "blocked-uri": f"/invitations/{TOKEN}/accept/",
-        "document-uri": f"https://app.example.com/page/?token={TOKEN}",
+        "blocked-uri": f"/invitations/{SAMPLE}/accept/",
+        "document-uri": f"https://app.example.com/page/?token={SAMPLE}",
         "unknown-field": "dropped",
     }
     with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
@@ -173,7 +173,7 @@ def test_legacy_csp_report_is_sanitized(
         "blocked-uri": "/invitations/<redacted>/accept/",
         "document-uri": "/page/?<redacted>",
     }
-    assert TOKEN not in json.dumps(captured)
+    assert SAMPLE not in json.dumps(captured)
 
 
 def test_reporting_api_payload_is_sanitized(
@@ -181,9 +181,9 @@ def test_reporting_api_payload_is_sanitized(
 ) -> None:
     entry = {
         "type": "csp-violation",
-        "url": f"https://app.example.com/page/?token={TOKEN}",
+        "url": f"https://app.example.com/page/?token={SAMPLE}",
         "body": {
-            "blockedURL": f"https://cdn.example.com/{TOKEN}.png",
+            "blockedURL": f"https://cdn.example.com/{SAMPLE}.png",
             "lineNumber": 3,
             "unknown": "dropped",
         },
@@ -204,7 +204,7 @@ def test_reporting_api_payload_is_sanitized(
             "lineNumber": 3,
         },
     }
-    assert TOKEN not in json.dumps(captured)
+    assert SAMPLE not in json.dumps(captured)
 
 
 def test_reporting_api_entry_cap_bounds_the_logged_entries(

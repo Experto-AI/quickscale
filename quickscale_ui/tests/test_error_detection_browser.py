@@ -132,15 +132,15 @@ def test_uncaught_error_is_reported(browser) -> None:
 
 
 def test_report_carries_a_token_stripped_path(browser) -> None:
-    token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
-    page, captured = new_page(browser, path=f"/reset/key/{token}/?next=x")
+    sample = "abcd-abcd-abcd-abcd-0000"
+    page, captured = new_page(browser, path=f"/reset/key/{sample}/?next=x")
     try:
         load_script(page)
         page.evaluate("() => { setTimeout(() => { throw new Error('boom'); }, 0); }")
         report = wait_for_reports(page, captured)[0]
         assert report["path"] == "/reset/key/<redacted>/"
         assert "url" not in report
-        assert token not in json.dumps(report)
+        assert sample not in json.dumps(report)
     finally:
         page.close()
 
