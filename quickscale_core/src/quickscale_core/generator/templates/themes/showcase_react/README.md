@@ -20,7 +20,7 @@ the dormant analytics module those pages load.
 - **Vite** for the stylesheet and static module build
 - **TypeScript** for the frontend modules
 - **React 19 and QuickScale UI React components** for islands only (step 12 adds islands)
-- **Vitest** for island tests
+- **Vitest** for island and kit component tests
 - **Playwright** for browser checks
 - **PostHog** for dormant analytics
 
@@ -55,10 +55,10 @@ The dormant analytics module only initializes when `VITE_POSTHOG_KEY` contains a
 project key. Leave it unset for the default no-op starter behavior.
 
 ```bash
-# Run island tests
+# Run island and kit component tests
 pnpm test
 
-# Run island tests with coverage
+# Run island and kit component tests with coverage
 pnpm test:coverage
 
 # Browser E2E against the Django stack at http://127.0.0.1:8000

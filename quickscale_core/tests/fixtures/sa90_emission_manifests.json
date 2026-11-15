@@ -140,7 +140,8 @@
     "sa382c": "Regenerated 2026-11-12 \u2014 SA382 (c2) adds the filtered listings public URL state, the generated widget runtime and the listings Back/gallery Playwright checks: templates/base.html loads the Django-shipped htmx build, the theme's assets/alpine.js entry and the kit's qs-htmx.js, qs-ui.js and qs-boot.js modules; testproject/settings/base.py installs django_htmx so its static build is served; frontend/vite.config.ts emits the new src/alpine.ts entry that exposes the CSP Alpine build; frontend/e2e/public-pages.ts lists /listings/?status=published with the listings empty state; frontend/e2e/public-pages.spec.ts observes the htmx filter response and URL push, checks Back returns the full page (the history-restore request answers with the full document) and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern; frontend/package.json adds the test-only @axe-core/playwright dev dependency with frontend/pnpm-lock.yaml refreshed. 5 fixture hashes and 1 new path updated per variant. All unrelated paths, hashes, and modes remain authoritative.",
     "sa390": "Regenerated 2026-11-13 \u2014 SA390 retires the React SPA: the theme emits the Django-rendered dashboard/profile/settings templates and base shell, keeps only the stylesheet, Alpine and analytics entries under frontend/src, and removes the React shell, pages, components, hooks, stores, tests, seam files and index.html. The managed seam files are no longer emitted. All three variants were regenerated; paths and hashes outside the theme are unchanged.",
     "sa392b": "Regenerated 2026-11-14 \u2014 SA392 (b) replaces the generated shell's SPA theme-store fallback with the kit's fixed pre-paint bootstrap, adds the header theme toggle, and narrows script-src to the one kit hash. 3 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa394": "Regenerated 2026-11-14 \u2014 the full quality gate found the generated public-caching test's import block out of Ruff's isort order; tests/test_public_caching.py now groups the quickscale_ui import with the Django third-party imports. 1 fixture hash updated per variant: tests/test_public_caching.py. All unrelated paths, hashes, and modes remain authoritative."
+    "sa394": "Regenerated 2026-11-14 \u2014 the full quality gate found the generated public-caching test's import block out of Ruff's isort order; tests/test_public_caching.py now groups the quickscale_ui import with the Django third-party imports. 1 fixture hash updated per variant: tests/test_public_caching.py. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa414": "Regenerated 2026-11-15 \u2014 SA414 makes the generated Vitest lane collect its tests: frontend/vitest.config.ts adds src/test/**/*.test.{ts,tsx} to the include so the emitted island and kit component tests run, and the generated-project lane runs pnpm test:coverage requiring at least one collected test. 1 fixture hash updated per variant: frontend/vitest.config.ts. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -353,7 +354,7 @@
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
-      "sha256": "d54c3eb5f18803128976e14005d7993ba6ee16b7db873c90ba9195f4e6c53f49"
+      "sha256": "6fe35571bbc31964ec9dacd120fde9c1d2dcc6d105f45b26690f9a77868a410f"
     },
     "manage.py": {
       "mode": "755",
@@ -707,7 +708,7 @@
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
-      "sha256": "d54c3eb5f18803128976e14005d7993ba6ee16b7db873c90ba9195f4e6c53f49"
+      "sha256": "6fe35571bbc31964ec9dacd120fde9c1d2dcc6d105f45b26690f9a77868a410f"
     },
     "manage.py": {
       "mode": "755",
@@ -1065,7 +1066,7 @@
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
-      "sha256": "d54c3eb5f18803128976e14005d7993ba6ee16b7db873c90ba9195f4e6c53f49"
+      "sha256": "6fe35571bbc31964ec9dacd120fde9c1d2dcc6d105f45b26690f9a77868a410f"
     },
     "manage.py": {
       "mode": "755",
