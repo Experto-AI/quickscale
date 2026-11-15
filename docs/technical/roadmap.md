@@ -93,7 +93,6 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA414 | Audit fix: generated Vitest lane collects its tests | 1 | — | Required |
 | SA426 | Audit fix: derive the closed-ticket and count pins | 1 | — | Required |
 | SA425 | Audit fix: derive gate package roots; kit version lockstep | 1 | — | Required |
 | SA415 | Audit fix: kit-owned shell fragments | 1 | — | Required |
@@ -109,7 +108,7 @@ scope, sizing, write ownership and acceptance.
 | SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | SA408 | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | SA408 | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA414, SA417, SA419, SA421, SA424, SA425, SA426 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA419, SA421, SA424, SA425, SA426 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -123,11 +122,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave A (audit fixes)                                         M5
-Track 1: SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
+Track 1: ✓ SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► SA419 ─► SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA414 (Track 1), SA419 (Track 2), SA408 (Track 3).
+Next ready work: SA426 (Track 1), SA419 (Track 2), SA408 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -140,7 +139,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA414 → SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 1 | SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA419 → SA420 → SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA408 → SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
@@ -148,7 +147,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA414 | yes | — | after its gate | after review, serialized queue | — |
+| 1 | SA426 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA419 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA408 | yes | — | after its gate | after review, serialized queue | — |
 
@@ -156,7 +155,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA414 | tech `generated-vitest-collects-zero-tests` | 2-full | 1 | — | A |
 | SA426 | arch `process-ledgers-hand-synced` | 2-fast | 1 | — | A |
 | SA425 | arch `package-roster-hand-enumerated`; tech tooling gaps (UI stations, version lockstep) | 2-full | 1 | — | A |
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
@@ -258,24 +256,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 #### Audit fixes — kit shell, generated frontend, gates (wave A)
 
 - [x] **SA412 — Gate per-step contract identity. Tier 2-full; Track 1.**
-- [ ] **SA414 — Make the generated Vitest lane collect its tests. Tier 2-full; Track 1.**
-  **Context:** the theme's `vitest.config.ts` `include` pattern misses `src/test/`, so the generated
-  frontend lane collects zero tests. The coverage thresholds then pass or fail without testing
-  anything. `kitComponents.test.tsx` imports `@/components/kit`, which SA390 retired.
-  **Scope:** tech `generated-vitest-collects-zero-tests`.
-  1. Include `src/test/**/*.test.{ts,tsx}`, or move the island test.
-  2. Delete `kitComponents.test.tsx` if it only covers retired components. Otherwise repair it.
-  3. Fix the guard test in `test_react_theme_integration.py` that pins the old layout.
-  4. Add a generated-project check that at least one test is collected and that
-     `pnpm test:coverage` is green at the configured thresholds.
-
-  **Files:** under `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/`:
-  `vitest.config.ts` and `src/test/*`. Also `quickscale_core/tests/test_react_theme_integration.py`,
-  and the generated Make/CI templates only if needed.
-  **Acceptance:** a fresh project's `pnpm test:coverage` collects ≥1 test and is green.
-  **Dependencies:** —. **Sizing:** small, but the pnpm/generated-project integration needs
-  discovery. **Gate:** task tier plus the generated-project lane.
-  **Why:** generated CI must pass as rendered.
+- [x] **SA414 — Make the generated Vitest lane collect its tests. Tier 2-full; Track 1.**
 - [ ] **SA426 — Derive the closed-ticket and count pins. Tier 2-fast; Track 1.**
   **Context:** `RETAINED_CLOSED_TICKETS` in `test_roadmap_consistency.py` repeats every `[x]` ticket
   the test already parses, so each closeout edits it and merges conflict on it. Three tests also pin
@@ -429,7 +410,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA409, SA410, SA411, SA414, SA417, SA419, SA421, SA424, SA425,
+  renders. **Dependencies:** SA409, SA410, SA411, SA417, SA419, SA421, SA424, SA425,
   SA426. **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**

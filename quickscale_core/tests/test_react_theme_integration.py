@@ -8,6 +8,8 @@ These tests pin the generated surface and keep the SPA from returning.
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -18,6 +20,34 @@ from quickscale_core.generator import ProjectGenerator
 from quickscale_core.generator.runtime_pins import POSTGRES_VERSION
 from quickscale_core.runtime.seam import seam_module_flags, seam_modules
 from quickscale_core.runtime.seo import build_seo
+
+
+def _run_frontend_command(
+    command: list[str], *, cwd: Path, timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run one generated-frontend command in its own directory."""
+    return subprocess.run(
+        command,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _is_node_network_failure(output: str) -> bool:
+    """Detect common package-registry network failures."""
+    lowered = output.lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "eai_again",
+            "econnrefused",
+            "enotfound",
+            "err_pnpm_meta_fetch_fail",
+            "etimedout",
+        )
+    )
 
 
 @pytest.mark.integration
@@ -468,7 +498,7 @@ class TestStarterThemeTestingSetup:
     """Test the generated testing infrastructure."""
 
     def test_vitest_configured(self, tmp_path):
-        """Vitest is configured for island tests."""
+        """Vitest collects both the island and kit component tests."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_vitest_test"
         generator.generate("react_vitest_test", output_path)
@@ -482,7 +512,46 @@ class TestStarterThemeTestingSetup:
 
         vitest_config = (output_path / "frontend" / "vitest.config.ts").read_text()
         assert "src/islands/**/*.test" in vitest_config
+        assert "src/test/**/*.test" in vitest_config
         assert "src/test/setup.ts" not in vitest_config
+
+        test_dir = output_path / "frontend" / "src" / "test"
+        assert sorted(path.name for path in test_dir.glob("*.test.tsx")) == [
+            "islands.test.tsx",
+            "kitComponents.test.tsx",
+        ]
+
+    def test_generated_vitest_lane_collects_and_runs_tests(self, tmp_path, monkeypatch):
+        """A fresh project's coverage lane collects at least one test and passes."""
+        if shutil.which("node") is None or shutil.which("pnpm") is None:
+            pytest.skip("the generated frontend lane needs Node.js and pnpm")
+
+        monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_vitest_lane_test"
+        output_path = tmp_path / project_name
+        generator.generate(project_name, output_path)
+
+        frontend = output_path / "frontend"
+        installed = _run_frontend_command(
+            ["pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+            cwd=frontend,
+            timeout=900,
+        )
+        install_output = f"{installed.stdout}\n{installed.stderr}"
+        if installed.returncode != 0 and _is_node_network_failure(install_output):
+            pytest.skip("the npm registry is unreachable in this environment")
+        assert installed.returncode == 0, install_output
+
+        coverage = _run_frontend_command(
+            ["pnpm", "test:coverage"], cwd=frontend, timeout=300
+        )
+        coverage_output = f"{coverage.stdout}\n{coverage.stderr}"
+        assert coverage.returncode == 0, coverage_output
+        assert "No test files found" not in coverage_output, coverage_output
+        collected = re.search(r"Tests\s+(\d+) passed", coverage_output)
+        assert collected is not None, coverage_output
+        assert int(collected.group(1)) >= 1, coverage_output
 
     def test_playwright_configured(self, tmp_path):
         """Playwright is configured for browser checks."""
