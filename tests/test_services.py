@@ -18,7 +18,7 @@ from django.db import connection, transaction
 from django.test import override_settings
 
 from quickscale_modules_crm import services
-from quickscale_modules_crm.exceptions import CrmError
+from quickscale_modules_crm.exceptions import CrmConflictError, CrmError
 from quickscale_modules_crm.models import Company, Contact, Deal, Stage, Tag
 from quickscale_modules_crm.services import (
     DEFAULT_STAGE_BLUEPRINT,
@@ -466,15 +466,18 @@ class TestCRMServiceWrites:
             services.delete_record(organization=org_b, record=kept_tag)
 
     def test_delete_record_refuses_a_protected_reference(self, org_a) -> None:
+        """A protected delete raises the declared 409 conflict class."""
         with org_scope(org_a):
             company = _company(org_a)
             contact = _contact(org_a, company)
             stage = _stage(org_a)
             deal = _deal(org_a, contact, stage)
 
-            with pytest.raises(CrmError, match="still referenced"):
+            with pytest.raises(CrmConflictError, match="still referenced") as refused:
                 services.delete_record(organization=org_a, record=stage)
 
+            assert refused.value.status_code == 409
+            assert refused.value.default_code == "crm_conflict"
             assert Deal.all_objects.filter(pk=deal.pk).exists()
             assert Stage.all_objects.filter(pk=stage.pk).exists()
 
@@ -540,6 +543,63 @@ class TestCRMServiceWrites:
 
             assert updated.title == "CTO"
             assert list(updated.tags.all()) == [replacement_tag]
+
+    def test_stale_contact_edit_keeps_a_newer_note_timestamp(
+        self, org_a, org_a_admin
+    ) -> None:
+        """A stale phone edit writes only that field, never an older recency."""
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            assert contact.last_contacted_at is None
+
+            services.create_contact_note(
+                organization=org_a,
+                contact=contact,
+                text="Followed up",
+                created_by=org_a_admin,
+            )
+            newer = Contact.all_objects.get(pk=contact.pk).last_contacted_at
+            assert newer is not None
+            assert contact.last_contacted_at is None
+
+            updated = services.update_contact(
+                organization=org_a,
+                contact=contact,
+                phone="+1-555-0100",
+                last_contacted_at=contact.last_contacted_at,
+            )
+
+            stored = Contact.all_objects.get(pk=contact.pk)
+            assert stored.phone == "+1-555-0100"
+            assert stored.last_contacted_at == newer
+            assert updated.last_contacted_at == newer
+
+    def test_failed_tag_write_leaves_the_contact_row_unchanged(self, org_a) -> None:
+        """The row and tags commit together, so a failed tag write saves no row."""
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            tag = services.create_tag(organization=org_a, name="Hot")
+            manager_class = Contact.tags.related_manager_cls
+
+            with (
+                mock.patch.object(
+                    manager_class,
+                    "set",
+                    side_effect=RuntimeError("tag write failed"),
+                ),
+                pytest.raises(RuntimeError, match="tag write failed"),
+            ):
+                services.update_contact(
+                    organization=org_a,
+                    contact=contact,
+                    title="CTO",
+                    tags=[tag],
+                )
+
+            stored = Contact.all_objects.get(pk=contact.pk)
+            assert stored.title == ""
 
     def test_create_contact_note_sets_author_and_advances_recency(
         self, org_a, org_a_admin
@@ -644,6 +704,66 @@ class TestCRMServiceWrites:
             assert updated.stage == next_stage
             assert updated.probability == 90
             assert list(updated.tags.all()) == [tag]
+
+    def test_stale_deal_edit_keeps_a_bulk_stage_move(self, org_a) -> None:
+        """A stale title edit does not write back the pre-move stage."""
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            moved_to = _stage(org_a, name="Negotiation", order=2)
+            deal = _deal(org_a, contact, stage)
+
+            assert (
+                services.update_deal_stages(
+                    organization=org_a,
+                    deal_ids=[deal.pk],
+                    stage=moved_to,
+                )
+                == 1
+            )
+            assert Deal.all_objects.get(pk=deal.pk).stage == moved_to
+
+            updated = services.update_deal(
+                organization=org_a,
+                deal=deal,
+                title="Renamed",
+                stage=stage,
+                probability=50,
+            )
+
+            stored = Deal.all_objects.get(pk=deal.pk)
+            assert stored.title == "Renamed"
+            assert stored.stage == moved_to
+            assert updated.stage == moved_to
+
+    def test_failed_tag_write_leaves_the_deal_row_unchanged(self, org_a) -> None:
+        """The row and tags commit together, so a failed tag write saves no row."""
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            stage = _stage(org_a)
+            deal = _deal(org_a, contact, stage)
+            tag = services.create_tag(organization=org_a, name="Hot")
+            manager_class = Deal.tags.related_manager_cls
+
+            with (
+                mock.patch.object(
+                    manager_class,
+                    "set",
+                    side_effect=RuntimeError("tag write failed"),
+                ),
+                pytest.raises(RuntimeError, match="tag write failed"),
+            ):
+                services.update_deal(
+                    organization=org_a,
+                    deal=deal,
+                    title="Renamed",
+                    tags=[tag],
+                )
+
+            stored = Deal.all_objects.get(pk=deal.pk)
+            assert stored.title == "Deal"
 
     def test_create_deal_note_sets_author(self, org_a, org_a_admin) -> None:
         with org_scope(org_a):
@@ -1012,6 +1132,83 @@ class TestCRMBulkDealServices:
             deal.refresh_from_db()
             assert deal.stage == won_stage
             assert deal.probability == 100
+
+    def test_stale_deal_edit_keeps_a_terminal_move(self, org_a) -> None:
+        """A stale title edit keeps the terminal stage and its probability."""
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            open_stage = _stage(org_a)
+            won_stage = Stage.objects.create(
+                name="Deal Signed",
+                order=9,
+                terminal_semantic=Stage.TerminalSemantic.WON,
+                organization=org_a,
+            )
+            deal = _deal(org_a, contact, open_stage)
+
+            assert (
+                services.mark_deals_won(
+                    organization=org_a,
+                    deal_ids=[deal.pk],
+                )
+                == 1
+            )
+
+            updated = services.update_deal(
+                organization=org_a,
+                deal=deal,
+                title="Renamed",
+                stage=open_stage,
+                probability=50,
+            )
+
+            stored = Deal.all_objects.get(pk=deal.pk)
+            assert stored.title == "Renamed"
+            assert stored.stage == won_stage
+            assert stored.probability == 100
+            assert updated.stage == won_stage
+            assert updated.probability == 100
+
+    def test_changed_transition_after_a_bulk_move_is_a_conflict(self, org_a) -> None:
+        """A stage/probability edit refuses when the stored transition moved."""
+        with org_scope(org_a):
+            company = _company(org_a)
+            contact = _contact(org_a, company)
+            open_stage = _stage(org_a)
+            next_stage = _stage(org_a, name="Negotiation", order=2)
+            won_stage = Stage.objects.create(
+                name="Deal Signed",
+                order=9,
+                terminal_semantic=Stage.TerminalSemantic.WON,
+                organization=org_a,
+            )
+            deal = _deal(org_a, contact, open_stage)
+
+            assert (
+                services.mark_deals_won(
+                    organization=org_a,
+                    deal_ids=[deal.pk],
+                )
+                == 1
+            )
+
+            with pytest.raises(
+                CrmConflictError, match="changed since it was loaded"
+            ) as refused:
+                services.update_deal(
+                    organization=org_a,
+                    deal=deal,
+                    title="Renamed",
+                    stage=next_stage,
+                    probability=90,
+                )
+
+            assert refused.value.status_code == 409
+            stored = Deal.all_objects.get(pk=deal.pk)
+            assert stored.title == "Deal"
+            assert stored.stage == won_stage
+            assert stored.probability == 100
 
     def test_mark_deals_lost_uses_the_same_org_terminal_stage(self, org_a) -> None:
         with org_scope(org_a):
