@@ -1473,7 +1473,7 @@ def test_facade_shaped_donor_with_legacy_env_names_is_refused(tmp_path: Path) ->
 
     assert report.status != "ready"
     assert any(
-        "retired environment names" in blocker and "sa372a-env-var-rename" in blocker
+        "retired environment names" in blocker and "sa372a-env-var-rename-v2" in blocker
         for blocker in report.blockers
     ), report.blockers
 

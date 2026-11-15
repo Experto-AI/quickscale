@@ -460,7 +460,7 @@ def test_sa373_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:
     step = next(
         step
         for step in load_project_contract_vintage().steps
-        if step.id == "sa373-module-qs-settings"
+        if step.id == "sa373-module-qs-settings-v2"
     )
     (tmp_path / "templates" / "social").mkdir(parents=True)
     (tmp_path / "templates" / "base.html").write_text(
@@ -758,7 +758,7 @@ def test_sa372a_adoption_requires_the_renamed_consumers(tmp_path: Path) -> None:
 
     declaration = load_project_contract_vintage()
     step = next(
-        step for step in declaration.steps if step.id == "sa372a-env-var-rename"
+        step for step in declaration.steps if step.id == "sa372a-env-var-rename-v2"
     )
 
     _write_sa372a_targets(tmp_path)

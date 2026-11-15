@@ -56,7 +56,11 @@ add its adoption step there under a new step id in the same commit; a private ru
 internal refactor and stays outside the rule. The runtime watch applies from the commit that
 introduces the declaration's `runtime_watch_since` boundary onward, so historical runtime changes
 in a release range stay exempt. A module manifest's `contract_vintage` step whose
-text changes needs a new id in the same manifest. A new id must be unused by every other
+text changes needs a new id in the same manifest. An existing project step's class, content/hash
+check (including every target and its optionality), or package minimum is its evidence: changing
+one under the same id must reissue the step, while a prose-only edit keeps its id only with an
+explicit `prose_only: true` marker. That identity rule applies from the declaration's
+`step_identity_since` boundary onward. A new id must be unused by every other
 declaration; adopted ids share one namespace in applied state. `make check-project-contract-vintage`
 fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps
 and the module declarations before mutation; `apply` and `update` record every step they can prove

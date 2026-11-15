@@ -120,7 +120,7 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 | Release/gate membership | registry-derived Make/CI/publish | gated, closed | 25 → 26 |
 | Closed-ticket acknowledgement | `RETAINED_CLOSED_TICKETS` hand set | gated pin, open-world | 165 → 223 (Finding 7) |
 | Service-layer writes | convention: view ORM writes ~25 → 0; 12/12 `services.py` with `__all__` | convention, followed | **New, sound** |
-| Adopted step identity | vintage gate: some new ID per commit; module manifests enforce per-step identity | gated per commit, not per step | SA390 rewrote 31 adopted checks under old IDs (Finding 1) |
+| Adopted step identity | vintage gate: per-step semantic digest (class, check, targets, optionality, package minimum) with an explicit `prose_only` marker; module manifests enforce per-step identity | gated per step | SA412 reissued the 31 checks SA390 rewrote under old IDs (Finding 1, resolved) |
 | Logging/reporting redaction | correlation-id filter only; no scrubber | absent | Unauthenticated report sink and forms recipient log (Finding 3) |
 | Tenant M2M relation rows | hand exclusion `EXCLUDED_REVIEWED`; writers validate same-org | convention | 3 through tables outside RLS (Finding 6) |
 
@@ -128,7 +128,7 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 
 | Rank | ID | Title | Horizon | Conf. | Size | Reversibility |
 |---|---|---|---|---|---|---|
-| 1 | `contract-step-identity-unbound` | Adopted step IDs do not identify their evidence | now | High | M | one-way door |
+| 1 | `contract-step-identity-unbound` | Adopted step IDs do not identify their evidence — resolved by SA412 (retained for the SA427 re-audit) | now | High | M | one-way door |
 | 2 | `kit-runtime-in-user-owned-files` | Kit wiring is frozen into user-owned files | now | High | M | two-way door |
 | 3 | `log-redaction-absent` | No redaction at the reporting/logging boundary | now | High | M | two-way door |
 | 4 | `package-roster-hand-enumerated` | Gates hand-list package roots | now | High | S | two-way door |
@@ -136,10 +136,10 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 | 6 | `tenant-m2m-through-unprotected` | Tenant M2M through tables are unscoped | 6–18 months | High | L | one-way door |
 | 7 | `process-ledgers-hand-synced` | Every ticket edits shared hand ledgers | now | Medium | S | two-way door |
 
-Ranks 1 and 2 tie at 9 with equal confidence, compounding and horizon; the ID breaks the tie. Ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
+Rank 1 is resolved by SA412 and retained for the SA427 re-audit; rank 2 is the highest open finding at 9. Ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
 
 Problem statements:
-1. A contract edit can rewrite an adopted step's check under its old ID; the vintage gate only requires some new ID per commit, while module manifests already enforce per-step identity.
+1. A contract edit can rewrite an adopted step's check under its old ID; the vintage gate only requires some new ID per commit, while module manifests already enforce per-step identity. Resolved by SA412; see Finding 1.
 2. The kit's executable shell wiring and the copies of its text and CSP hash live in files the project owns, so kit changes reach existing projects only by hand.
 3. The unauthenticated client-report sink logs full token-bearing URLs and arbitrary fields, and the forms queue path logs recipient addresses; no structural redaction exists.
 4. Each gate and lane names the package roots it covers, so a new distribution ships outside lint, type, unit, security and version gates.
@@ -167,7 +167,7 @@ continuation:
     - {id: frontend-interaction-a11y, state: sampled, runs_sampled: 1, last_basis: ce5933b7aeed799ebd6537a134d9c277a1c4f6dc,
        note: "kit partial semantics and keyboard/focus behavior not reviewed; Playwright failure checks read only"}
 items:
-  - {id: contract-step-identity-unbound, status: open, rank: 1, title: "Adopted step IDs do not identify their evidence", lenses: [V, VII, XV, XIX], horizon: now, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [scripts/check_project_contract_vintage.py, scripts/_vintage_classes.py, scripts/_vintage_manifest.py, quickscale_core/src/quickscale_core/data/project_contract.yml], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: contract-step-identity-unbound, status: resolved, rank: 1, title: "Adopted step IDs do not identify their evidence", lenses: [V, VII, XV, XIX], horizon: now, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [scripts/check_project_contract_vintage.py, scripts/_vintage_classes.py, scripts/_vintage_manifest.py, quickscale_core/src/quickscale_core/data/project_contract.yml], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: kit-runtime-in-user-owned-files, status: open, rank: 2, title: "Kit wiring is frozen into user-owned files", lenses: [III, V, VII, XIX], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2, quickscale_ui/src/quickscale_ui/theme.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: log-redaction-absent, status: open, rank: 3, title: "No redaction at the reporting/logging boundary", lenses: [VI, XI, XVIII], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_modules/forms/src/quickscale_modules_forms/_email.py, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: package-roster-hand-enumerated, status: open, rank: 4, title: "Gates hand-list package roots", lenses: [XIII, XV], horizon: now, confidence: High, size: S, reversibility: two-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [Makefile, scripts/_security_gates_bandit.py, scripts/check_csrf_exempt_gate.py, scripts/version_tool.sh, quickscale_cli/src/quickscale_cli/commands/check_command.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
@@ -221,7 +221,7 @@ items:
 
 ### Finding 1: Adopted step IDs do not identify their evidence
 
-**ID:** `contract-step-identity-unbound` · **Status:** open (new; from the merged parallel pass, spot-verified by the main agent)
+**ID:** `contract-step-identity-unbound` · **Status:** resolved (SA412; new in this pass, from the merged parallel pass and spot-verified by the main agent)
 
 **Rank rationale:** High blast radius (3) × High likelihood (3) = **9**, Steep. It crosses the generated-project upgrade contract and is already firing: SA390 changed 31 adopted steps' checks under their existing IDs while adding one new ID. Every project's recorded adoption is a claim the gate cannot revalidate. Confidence High: the gate and its counts were read and reproduced in a scratch clone.
 
@@ -257,6 +257,8 @@ items:
 3. **Status-only audit (S–M).** Keep the per-commit rule and add a `status` report of rewritten adopted checks with a manual review. Contained, but the guarantee remains operator-owned.
 
 **Recommendation:** Option 1 fits the existing manifest identity precedent and the project's fail-hard posture. **Size:** M (gate plus project-step bodies and tests). **Reversibility:** **one-way door** once projects record reissued IDs; verify the SA390 range and a fresh project before closing. **Guard:** the vintage gate fails on any semantic change to an existing step without a new ID; a discovery test runs a synthetic declaration-only rewrite. **Acceptance check:** source replay of `1638d66a^..1638d66a` shows the rewritten IDs (or a deliberate reissue), a synthetic declaration-only check rewrite fails, and a fresh project records only live IDs. **First step:** compute and compare a semantic body digest for existing steps in `_contract_change_violation`, before adding the escape marker.
+
+**Resolution (SA412, 2026-11-15):** the gate now compares a semantic digest — class, content check with every target and its optionality, and a package step's minimum pin — for every existing step on an ordinary commit, a merge resolution, and the staged index; a changed evidence body keeps its id only when the step is reissued, and a prose edit keeps it only with the step's explicit `prose_only: true` reviewed marker. The rule is bounded by `step_identity_since`, so history reviewed under the earlier rules stays exempt. Replaying `1638d66a^..1638d66a` with the digest proved the 31 existing steps SA390 rewrote in place (28 `optional` flags, two rewritten checks, and three removed targets); each is reissued with a `-v2` id in the current declaration, so a fresh project records the live ids and an adopting project re-verifies the evidence its recorded id names. Tests pin a synthetic declaration-only rewrite failing, a marker-carrying prose edit passing, the pre-boundary exemption, the staged and merge-resolution paths, and the reissued-id set. This closes the finding; the SA427 re-audit remains the independent verification.
 
 ### Finding 2: Kit wiring is frozen into user-owned files
 
@@ -726,3 +728,4 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-15 — prior red flags: none; none now. Prior questions: no operator answers supplied; carried in revised form.
 - 2026-11-15 — evidence correction: contract counts at `e885a107` are 72/135 (55/13/2/2), not 75/138 (55/13/2/5).
 - 2026-11-15 — reconciliation counts (merged): **1 still-open / 0 resolved / 0 regressed / 6 new**; 4 parallel-pass IDs superseded; 1 accepted carried; 16 prior watchlist carried + 24 new; 1 retired; 0 red flags. Ranked total: **7** (the cap).
+- 2026-11-15 — `contract-step-identity-unbound`: **resolved** (SA412). The vintage gate now compares each existing step's semantic digest (class, content check with targets and optionality, package minimum) on ordinary commits, merge resolutions and the staged index; a changed evidence body needs a new id, a prose edit needs the explicit `prose_only: true` marker, and the rule applies from `step_identity_since` so earlier history stays exempt. The `1638d66a^..1638d66a` replay proved 31 silently rewritten steps (28 `optional` flips, two rewritten checks, three removed targets), all reissued with `-v2` ids; synthetic declaration-only rewrite, marker, boundary, staged, merge and reissued-id tests pin the behavior. Independent verification remains with SA427. Ranked total: **6 open** plus one resolved retained for the re-audit.

@@ -3752,6 +3752,46 @@ class TestLoadProjectContractVintage:
             "sa404-extension-helper": "0.90.0",
         }
 
+    def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:
+        """A fresh project records the reissued ids, never the superseded ones (SA412)."""
+        reissued = {
+            "sa153e3-public-page-prerender-reverted",
+            "sa219-discovery-seam-producer",
+            "sa219-foundation-enabled-flags",
+            "sa219-module-enabled-flags",
+            "sa219-orgs-mode-setting",
+            "sa223-billing-url-mount",
+            "sa223-crm-forms-url-mount",
+            "sa223-orgs-url-mount",
+            "sa223-theme-error-shape",
+            "sa223-theme-error-shape-forms",
+            "sa223-theme-error-shape-social",
+            "sa226-org-role-back-offices",
+            "sa235-module-shell-routes",
+            "sa258-runtime-seam-tag",
+            "sa261-seam-module-api-paths",
+            "sa274-crm-theme-stats",
+            "sa276-theme-seam-consumers",
+            "sa289-theme-one-error-parser",
+            "sa289-theme-request-client-and-seam-paths",
+            "sa320-managed-module-hooks",
+            "sa320b-theme-module-contracts",
+            "sa333-react-theme-advisories",
+            "sa348c-session-backed-org-selection",
+            "sa349-org-list-pagination",
+            "sa353-blank-optional-form-fields",
+            "sa372a-env-var-rename",
+            "sa373-module-qs-settings",
+            "sa373c-orgs-mode-setting",
+            "sa373c-sa372a-merged-theme-settings",
+            "sa377b-strict-csp-report-only",
+            "sa379c-generated-shell-failure-detection",
+        }
+        step_ids = {step.id for step in load_project_contract_vintage().steps}
+
+        assert reissued.isdisjoint(step_ids)
+        assert {f"{step_id}-v2" for step_id in reissued} <= step_ids
+
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
         """A missing declaration file fails hard."""
         with pytest.raises(ManifestError, match="Unable to read"):

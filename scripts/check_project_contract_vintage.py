@@ -53,6 +53,17 @@ installed lockstep pin proves that release and nothing about a project file.
 The rule applies from ``step_classes_since`` onward, so historical commits
 reviewed under the id-only rule stay exempt.
 
+SA412 binds each existing step id to the evidence it certifies.  A commit that
+changes an adopted step's semantic body — class, content/hash check and its
+targets, optionality, or a package step's minimum pin — must give the changed
+step a new id; the same id under changed evidence would let a project that
+already recorded it pass work it never did.  A prose-only edit (title,
+adoption steps, or minimum) stays on the same id only when the step carries
+the explicit ``prose_only: true`` reviewed marker.  The rule applies from
+``step_identity_since`` onward, so history reviewed under the earlier rules
+stays exempt, and it is checked on ordinary commits, merge resolutions, and
+the staged index.
+
 The rule applies from the commit that introduces the declaration onward: the
 introduction is a monotonic baseline, so a commit that predates it is exempt
 (historical template changes do not block a release pull request) and deleting
@@ -80,15 +91,16 @@ Exit codes:
     2 - Git or input failure; the gate fails closed
 """
 
-# The implementation lives in private ``_vintage_*`` siblings (SA267):
+# The implementation lives in private ``_vintage_*`` siblings (SA267, SA412):
 # ``_vintage_git`` (git plumbing, ref selection, and ancestry),
 # ``_vintage_emission`` (the emission mapping, watched-template, and runtime
-# derivations), ``_vintage_manifest`` (manifest vintages, declaration ids, the
-# identity rules, and the report), and ``_vintage_staged`` (the staged-index
-# walkers).  This module owns the violation walkers, the
-# staged-index walkers, the report, and the CLI, and re-exports the pre-split
-# surface for unchanged import paths, so a test's seam is the sibling that
-# defines the name (decisions.md, Split-Facade Seams).
+# derivations), ``_vintage_identity`` (the per-step identity digests, boundary,
+# and violations), ``_vintage_manifest`` (manifest vintages, declaration ids,
+# the manifest identity rules, and the report), ``_vintage_merge`` (the
+# merge-resolution walkers), and ``_vintage_staged`` (the staged-index
+# walkers).  This module owns the CLI and the ordinary-commit walker, and
+# re-exports the pre-split surface for unchanged import paths, so a test's
+# seam is the sibling that defines the name (decisions.md, Split-Facade Seams).
 
 # ruff: noqa: E402 — the sys.path bootstrap must precede the sibling imports.
 
@@ -228,9 +240,6 @@ from _vintage_git import (
     _is_ancestor as _is_ancestor,
 )
 from _vintage_git import (
-    _merge_resolution_paths as _merge_resolution_paths,
-)
-from _vintage_git import (
     _parents as _parents,
 )
 from _vintage_git import (
@@ -253,6 +262,12 @@ from _vintage_git import (
 )
 from _vintage_git import (
     _tree_entry_exists as _tree_entry_exists,
+)
+from _vintage_identity import (
+    _ordinary_commit_identity_violations as _ordinary_commit_identity_violations,
+)
+from _vintage_identity import (
+    _step_identity_introduction as _step_identity_introduction,
 )
 from _vintage_manifest import (
     _DECLARATION_IDS_AT as _DECLARATION_IDS_AT,
@@ -345,21 +360,6 @@ from _vintage_manifest import (
     _manifest_vintage_at as _manifest_vintage_at,
 )
 from _vintage_manifest import (
-    _merge_combined_id_violations as _merge_combined_id_violations,
-)
-from _vintage_manifest import (
-    _merge_declaration_id_collision as _merge_declaration_id_collision,
-)
-from _vintage_manifest import (
-    _merge_declares_new_step as _merge_declares_new_step,
-)
-from _vintage_manifest import (
-    _merge_manifest_violation as _merge_manifest_violation,
-)
-from _vintage_manifest import (
-    _merge_new_declaration_step_ids as _merge_new_declaration_step_ids,
-)
-from _vintage_manifest import (
     _merged_tree_declared_ids as _merged_tree_declared_ids,
 )
 from _vintage_manifest import (
@@ -388,6 +388,9 @@ from _vintage_manifest import (
 )
 from _vintage_manifest import (
     _tree_declared_module_ids_at as _tree_declared_module_ids_at,
+)
+from _vintage_merge import (
+    _merge_commit_violations as _merge_commit_violations,
 )
 from _vintage_staged import (
     _staged_manifest_violation as _staged_manifest_violation,
@@ -421,171 +424,6 @@ __all__ = [
     "ZERO_SHA_RE",
     "main",
 ]
-
-
-def _merge_contract_paths(
-    commit: str,
-    parents: tuple[str, ...],
-    runtime_watched: bool,
-) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], bool]:
-    """Return resolution paths, template/runtime contract paths, and mapping flag."""
-    # A merge resolution can introduce contract bytes that no
-    # non-merge commit carries; inherited changes are not resolutions.
-    resolution_paths = _merge_resolution_paths(commit)
-    template_candidates = any(path.startswith(TEMPLATE_ROOT) for path in resolution_paths)
-    template_paths = _template_contract_paths(
-        resolution_paths,
-        emitted_before=lambda path: any(
-            path in _revision_emitted_sources(parent) for parent in parents
-        ),
-        emitted_after=lambda path: path in _revision_emitted_sources(commit),
-        checked_out_fallback=template_candidates
-        and not _revision_mappings_available((*parents, commit)),
-    )
-    mapping_changed = bool(_generator_paths(resolution_paths)) and (
-        _revision_emission_mapping_changed(commit)
-    )
-    runtime_paths = (
-        _runtime_contract_paths_between(resolution_paths, before=parents, after=commit)
-        if runtime_watched
-        else ()
-    )
-    return resolution_paths, template_paths, runtime_paths, mapping_changed
-
-
-def _merge_contract_violation(
-    commit: str,
-    parents: tuple[str, ...],
-    resolution_paths: tuple[str, ...],
-    contract_paths: tuple[str, ...],
-    mapping_changed: bool,
-    pre_baseline: bool,
-) -> Violation | None:
-    """Return the missing-adoption-step violation for one merge resolution."""
-    if pre_baseline or not (contract_paths or mapping_changed):
-        return None
-    if _merge_declares_new_step(commit, parents):
-        return None
-    subject = _git("show", "-s", "--format=%s", commit).strip()
-    return Violation(
-        commit,
-        subject,
-        contract_paths or _generator_paths(resolution_paths),
-        reason="merge resolution with no new adoption step id",
-    )
-
-
-def _merge_collision_violation(
-    commit: str,
-    parents: tuple[str, ...],
-    resolution_paths: tuple[str, ...],
-    pre_baseline: bool,
-) -> Violation | None:
-    """Return the id-collision violation for one merge resolution."""
-    if pre_baseline or DECLARATION_PATH not in resolution_paths:
-        return None
-    if not _merge_declaration_id_collision(commit, parents):
-        return None
-    subject = _git("show", "-s", "--format=%s", commit).strip()
-    return Violation(
-        commit,
-        subject,
-        (DECLARATION_PATH,),
-        reason="step id collides with another declaration",
-    )
-
-
-def _merge_manifest_violations(
-    commit: str,
-    parents: tuple[str, ...],
-    resolution_paths: tuple[str, ...],
-    pre_baseline: bool,
-) -> list[Violation]:
-    """Return manifest-identity violations among a merge's resolution paths."""
-    if pre_baseline:
-        return []
-    violations: list[Violation] = []
-    for path in resolution_paths:
-        if _is_module_manifest_path(path):
-            violation = _merge_manifest_violation(commit, path, parents)
-            if violation is not None:
-                violations.append(violation)
-    return violations
-
-
-def _merge_step_class_violations(
-    commit: str,
-    parents: tuple[str, ...],
-    resolution_paths: tuple[str, ...],
-    template_paths: tuple[str, ...],
-    runtime_paths: tuple[str, ...],
-    mapping_changed: bool,
-    step_classes_checked: bool,
-) -> list[Violation]:
-    """Return step-class violations for one merge resolution."""
-    if not step_classes_checked or DECLARATION_PATH not in resolution_paths:
-        return []
-    return _step_class_violations(
-        commit=commit,
-        subject=_git("show", "-s", "--format=%s", commit).strip(),
-        steps=_declared_step_bodies_at(commit),
-        new_ids=_merge_new_declaration_step_ids(commit, parents),
-        template_paths=template_paths,
-        runtime_paths=runtime_paths,
-        mapping_changed=mapping_changed,
-        revisions=(*parents, commit),
-        region_confined=region_changes_confined(
-            template_paths,
-            revisions=(*parents, commit),
-            before_text=lambda path: tuple(_file_at_commit(parent, path) for parent in parents),
-            after_text=lambda path: _file_at_commit(commit, path),
-        ),
-    )
-
-
-def _merge_commit_violations(
-    commit: str,
-    parents: tuple[str, ...],
-    pre_baseline: bool,
-    runtime_watched: bool,
-    step_classes_checked: bool,
-) -> list[Violation]:
-    """Violations for one merge commit, against every parent."""
-    resolution_paths, template_paths, runtime_paths, mapping_changed = _merge_contract_paths(
-        commit, parents, runtime_watched
-    )
-    contract_paths = template_paths + runtime_paths
-    violations: list[Violation] = []
-    contract_violation = _merge_contract_violation(
-        commit,
-        parents,
-        resolution_paths,
-        contract_paths,
-        mapping_changed,
-        pre_baseline,
-    )
-    if contract_violation is not None:
-        violations.append(contract_violation)
-    if not pre_baseline:
-        violations.extend(_merge_combined_id_violations(commit, parents))
-    collision_violation = _merge_collision_violation(
-        commit, parents, resolution_paths, pre_baseline
-    )
-    if collision_violation is not None:
-        violations.append(collision_violation)
-    violations.extend(_merge_manifest_violations(commit, parents, resolution_paths, pre_baseline))
-    violations.extend(
-        _merge_step_class_violations(
-            commit,
-            parents,
-            resolution_paths,
-            template_paths,
-            runtime_paths,
-            mapping_changed,
-            step_classes_checked,
-        )
-    )
-    return violations
 
 
 def _contract_change_violation(
@@ -655,10 +493,14 @@ def _ordinary_commit_violations(
     pre_baseline: bool,
     runtime_watched: bool,
     step_classes_checked: bool,
+    step_identity_checked: bool,
 ) -> list[Violation]:
     """Violations for one non-merge commit, against its first parent."""
     violations: list[Violation] = []
     paths = _commit_paths(commit)
+    violations.extend(
+        _ordinary_commit_identity_violations(commit, parent, paths, step_identity_checked)
+    )
     template_candidates = any(path.startswith(TEMPLATE_ROOT) for path in paths)
     template_paths = _template_contract_paths(
         paths,
@@ -723,6 +565,7 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
     baseline = _introduction_commit(head)
     runtime_baseline = _runtime_watch_introduction(head)
     class_baseline = _step_class_introduction(head)
+    identity_baseline = _step_identity_introduction(head)
     violations: list[Violation] = []
     for commit in commits:
         pre_baseline = baseline is None or _is_ancestor(commit, baseline)
@@ -732,11 +575,19 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
         step_classes_checked = class_baseline is not None and not _is_ancestor(
             commit, class_baseline
         )
+        step_identity_checked = identity_baseline is not None and not _is_ancestor(
+            commit, identity_baseline
+        )
         parents = _parents(commit)
         if len(parents) > 1:
             violations.extend(
                 _merge_commit_violations(
-                    commit, parents, pre_baseline, runtime_watched, step_classes_checked
+                    commit,
+                    parents,
+                    pre_baseline,
+                    runtime_watched,
+                    step_classes_checked,
+                    step_identity_checked,
                 )
             )
         else:
@@ -748,6 +599,7 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
                     pre_baseline,
                     runtime_watched,
                     step_classes_checked,
+                    step_identity_checked,
                 )
             )
     return tuple(violations)
