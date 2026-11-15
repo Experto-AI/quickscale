@@ -387,6 +387,34 @@ class TestPublishListingApi:
             "price": ["Must be a number or numeric string"]
         }
 
+    @pytest.mark.parametrize("price", ["-5", "99999999999.99"])
+    def test_publish_listing_api_out_of_range_price_returns_400(
+        self,
+        client,
+        staff_user,
+        price,
+    ):
+        """A price outside the decimal column's range is a field error, not a 500."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps(
+                {
+                    "title": "API Listing",
+                    "description": "Listing description",
+                    "price": price,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "price": ["Must be between 0 and 9999999999.99"]
+        }
+        assert not Listing.all_objects.exists()
+
     def test_publish_listing_api_title_at_model_bound_creates_published_listing(
         self,
         client,

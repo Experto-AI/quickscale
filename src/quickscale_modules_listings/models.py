@@ -165,12 +165,25 @@ class AbstractListing(TenantModel):
 
     def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         """Auto-generate slug and set published_at on status change"""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            if not update_fields:
+                # Django skips this save; leave the in-memory instance alone.
+                kwargs["update_fields"] = update_fields
+                super().save(*args, **kwargs)
+                return
+
         if not self.slug:
-            self.slug = slugify(self.title)
+            generated_slug = slugify(self.title)
+            if generated_slug != self.slug:
+                self.slug = generated_slug
+                if update_fields is not None:
+                    update_fields.add("slug")
 
         update_fields = prepare_publication_state(
             self,
-            kwargs.get("update_fields"),
+            update_fields,
             published_value=self.Status.PUBLISHED,
         )
         if update_fields is not None:
