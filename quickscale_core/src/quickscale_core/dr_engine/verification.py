@@ -10,9 +10,24 @@ module, or any future consumer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from quickscale_core.dr_engine.primitives import BackupConfigurationError
+from quickscale_core.dr_engine.primitives import _redact_database_connection_urls
+
+
+def _redact_connection_urls(value: Any) -> Any:
+    """Return *value* with database connection URLs redacted in its strings."""
+    if isinstance(value, str):
+        return _redact_database_connection_urls(value)
+    if isinstance(value, dict):
+        return {key: _redact_connection_urls(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_connection_urls(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_connection_urls(item) for item in value)
+    return value
+
 
 # ---------------------------------------------------------------------------
 # Verification payload assembly
@@ -52,7 +67,7 @@ def _build_verification_payload(
         "payload": payload,
     }
 
-    return {
+    document = {
         "manifest_version": 1,
         "captured_at": captured_at,
         "snapshot_id": snapshot_id,
@@ -72,6 +87,10 @@ def _build_verification_payload(
             "reason": rollback_pin_reason,
         },
     }
+    # A report can quote an exception from any layer. The sidecar is persisted
+    # and uploadable, so one credential URL anywhere in the document is scrubbed
+    # before it reaches disk.
+    return cast(dict[str, Any], _redact_connection_urls(document))
 
 
 _DEFAULT_VERIFICATION_NOTES: str = (

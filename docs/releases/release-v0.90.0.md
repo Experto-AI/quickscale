@@ -87,7 +87,9 @@ environment variable from the per-environment list in the Railway guide.
   written before this change remain readable.
 - **Backup capture refuses an unapplied schema.** A capture stops before writing a dump while the
   database has an unapplied migration, so the recorded migration identity always describes the
-  captured schema; a fully migrated capture is unchanged.
+  captured schema; a fully migrated capture is unchanged. The privileged backup URL must also name
+  the same database as the running project, and a malformed backup URL reports only its variable and
+  parse-error class, never the URL or its credentials.
 - **An interrupted apply resumes only for the same intent.** `quickscale apply` binds the desired
   configuration and invocation options before the first step and refuses a changed, legacy or
   newer-format recovery before embedding; `--discard-recovery` starts a reviewed fresh apply and

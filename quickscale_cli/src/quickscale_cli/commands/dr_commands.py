@@ -291,14 +291,14 @@ def _execute_selected_surfaces(
         except click.ClickException as exc:
             execute_payload[surface_name] = {
                 "status": "failed",
-                "error": str(exc),
+                "error": _primitives._redact_database_connection_urls(str(exc)),
                 "error_type": exc.__class__.__name__,
             }
             surface_failure = True
         except Exception as exc:
             execute_payload[surface_name] = {
                 "status": "failed",
-                "error": str(exc),
+                "error": _primitives._redact_database_connection_urls(str(exc)),
                 "error_type": exc.__class__.__name__,
             }
             surface_failure = True

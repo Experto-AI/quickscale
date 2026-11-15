@@ -62,16 +62,16 @@ from quickscale_modules_backups.services import (
 
 
 def _set_postgresql_default_connection(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the default connection look like a PostgreSQL runtime for service tests."""
+    """Make the default connection look like a PostgreSQL runtime for service tests.
+
+    The database name stays the suite's configured name: the capture preflight
+    compares it with ``QS_BACKUPS_DB_URL``, so renaming it here would make the
+    suite's own privileged URL look like a different database.
+    """
     monkeypatch.setitem(
         connections["default"].settings_dict,
         "ENGINE",
         "django.db.backends.postgresql",
-    )
-    monkeypatch.setitem(
-        connections["default"].settings_dict,
-        "NAME",
-        "quickscale_test",
     )
 
 

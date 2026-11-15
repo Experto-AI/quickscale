@@ -285,6 +285,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A capture refuses unapplied migrations.** Backup capture stops before writing a dump while
     the database has an unapplied migration, so the recorded migration identity always describes
     the captured schema; a fully migrated capture is unchanged.
+  - **A backup URL cannot target another database.** Capture refuses a privileged backup URL that
+    names a different database than the running project, or reaches it through a different host or
+    port unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy alias; a malformed backup URL
+    reports its variable and parse-error class without echoing the URL or its credentials.
   - **Forward restore migrates under the privileged role.** A DR snapshot restore runs its forward
     migration in a fresh privileged command bound to the restored target, so a backup behind the
     installed modules applies its schema while the serving connection stays restricted.

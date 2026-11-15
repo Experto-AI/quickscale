@@ -1751,6 +1751,34 @@ def test_call_adapter_pipes_json_via_stdin_not_argv() -> None:
     assert payload["db_url"] == "postgres://user:pass@host/db"
 
 
+def test_call_adapter_redacts_database_urls_from_failure_output() -> None:
+    """A failing adapter must not echo a database URL or its password."""
+    with (
+        patch(
+            "quickscale_cli.utils.project_manager.get_backend_container_name",
+            return_value="backend",
+        ),
+        patch("subprocess.run") as mock_run,
+    ):
+        mock_run.return_value = Mock(
+            returncode=1,
+            stdout="",
+            stderr=(
+                "CommandError: DR adapter 'capture_snapshot' failed: "
+                "QS_BACKUPS_DB_URL is not a valid PostgreSQL connection URL: "
+                "postgresql://backup:s3cr3t-cli@db/app"
+            ),
+        )
+
+        with pytest.raises(click.ClickException) as failure:
+            _dr_adapter._call_adapter("capture_snapshot")
+
+    message = str(failure.value)
+    assert "s3cr3t-cli" not in message
+    assert "postgresql://" not in message
+    assert "<redacted-database-url>" in message
+
+
 def test_fetch_railway_runtime_variables_unparsable_text_becomes_click_exception() -> (
     None
 ):

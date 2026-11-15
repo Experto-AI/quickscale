@@ -438,3 +438,75 @@ def test_sync_backup_snapshot_media_falls_back_to_live_media_for_a_legacy_snapsh
 
     assert result["source"] == "live"
     assert (target_media_root / "blog" / "hero.png").read_bytes() == b"image-bytes"
+
+
+def test_capture_refuses_a_backup_url_naming_a_second_database(
+    django_user_model: type[Any],
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The capture preflight and the dump must read the same database."""
+    import os
+    from urllib.parse import urlsplit, urlunsplit
+    from uuid import uuid4
+
+    import psycopg2
+
+    second_database = f"qs_backup_second_{uuid4().hex}"
+    original_backup_url = os.environ.get("QS_BACKUPS_DB_URL", "").strip()
+    if original_backup_url:
+        parsed = urlsplit(original_backup_url)
+        admin_connection = psycopg2.connect(
+            urlunsplit((parsed.scheme, parsed.netloc, "/postgres", parsed.query, ""))
+        )
+        second_database_url = urlunsplit(
+            (parsed.scheme, parsed.netloc, f"/{second_database}", parsed.query, "")
+        )
+    else:
+        database_settings = settings.DATABASES["default"]
+        admin_connection = psycopg2.connect(
+            dbname="postgres",
+            user=database_settings["USER"],
+            password=database_settings["PASSWORD"],
+            host=database_settings["HOST"],
+            port=database_settings["PORT"],
+        )
+        second_database_url = (
+            "postgresql://{user}:{password}@{host}:{port}/{database}".format(
+                user=database_settings["USER"],
+                password=database_settings["PASSWORD"],
+                host=database_settings["HOST"],
+                port=database_settings["PORT"],
+                database=second_database,
+            )
+        )
+    admin_connection.autocommit = True
+    try:
+        with admin_connection.cursor() as cursor:
+            cursor.execute(f'CREATE DATABASE "{second_database}"')
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", second_database_url)
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        superuser = django_user_model.objects.create_superuser(
+            username="backup-second-database",
+            email="second-database@example.com",
+            password="password123",
+        )
+
+        with pytest.raises(
+            BackupError,
+            match=f"names database '{second_database}'",
+        ):
+            create_backup(initiated_by=superuser, trigger="manual")
+
+        assert not list(local_backup_settings.rglob("*.dump"))
+    finally:
+        with admin_connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (second_database,),
+            )
+            cursor.execute(f'DROP DATABASE IF EXISTS "{second_database}"')
+        admin_connection.close()
