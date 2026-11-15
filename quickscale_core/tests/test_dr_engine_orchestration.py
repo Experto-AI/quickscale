@@ -22,6 +22,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
+from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.primitives import (
     BackupConfigurationError,
     BackupError,
@@ -396,7 +397,10 @@ class TestMetadataOrchestration:
             None,
         )
         dump.assert_called_once_with(tmp_path / "backup.json")
-        preflight.assert_called_once_with(operation="backup creation")
+        preflight.assert_called_once_with(
+            operation="backup creation",
+            backup_connection=None,
+        )
 
     @pytest.mark.parametrize(
         ("overrides", "message"),
@@ -494,6 +498,123 @@ class TestCaptureMigrationPreflight:
             executor.loader.graph.leaf_nodes.return_value
         )
 
+    def test_backup_url_naming_another_database_refuses_capture(self) -> None:
+        default_settings = {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": "app",
+            "HOST": "db",
+            "PORT": "5432",
+        }
+        backup_connection = ResolvedBackupConnection(
+            {
+                **default_settings,
+                "NAME": "second_scratch",
+                "USER": "backup_role",
+            },
+            "postgresql://backup_role:s3cr3t@db/second_scratch",
+            "QS_BACKUPS_DB_URL",
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata.django.db",
+                SimpleNamespace(
+                    connections={
+                        "default": SimpleNamespace(settings_dict=default_settings)
+                    }
+                ),
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._pending_migration_labels"
+            ) as pending,
+        ):
+            with pytest.raises(
+                BackupConfigurationError,
+                match="names database 'second_scratch'.*names 'app'",
+            ):
+                _metadata._ensure_capture_migrations_applied(
+                    operation="backup creation",
+                    backup_connection=backup_connection,
+                )
+
+        pending.assert_not_called()
+
+    def test_same_database_with_a_privileged_role_is_allowed(self) -> None:
+        default_settings = {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": "app",
+            "HOST": "db",
+            "PORT": "5432",
+        }
+        backup_connection = ResolvedBackupConnection(
+            {
+                **default_settings,
+                "USER": "backup_role",
+                "PASSWORD": "s3cr3t",
+            },
+            "postgresql://backup_role:s3cr3t@db/app",
+            "QS_BACKUPS_DB_URL",
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata.django.db",
+                SimpleNamespace(
+                    connections={
+                        "default": SimpleNamespace(settings_dict=default_settings)
+                    }
+                ),
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._pending_migration_labels",
+                return_value=[],
+            ),
+        ):
+            _metadata._ensure_capture_migrations_applied(
+                operation="backup creation",
+                backup_connection=backup_connection,
+            )
+
+    def test_dump_passes_the_resolved_connection_to_the_preflight(
+        self, tmp_path: Path
+    ) -> None:
+        backup_connection = ResolvedBackupConnection(
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "app",
+                "HOST": "db",
+                "PORT": "5432",
+            },
+            "postgresql://backup_role:s3cr3t@db/app",
+            "QS_BACKUPS_DB_URL",
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata._ensure_capture_migrations_applied"
+            ) as preflight,
+            patch(
+                "quickscale_core.dr_engine._metadata._require_postgresql_18_contract",
+                return_value=("18.0", 18, "18.0", 18),
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._paths.build_backup_filename",
+                return_value="dump.dump",
+            ),
+            patch("quickscale_core.dr_engine.primitives._dump_postgresql_database"),
+            patch("quickscale_core.dr_engine.primitives._ensure_private_file"),
+        ):
+            _metadata._create_database_dump(
+                "django.db.backends.postgresql",
+                _policy(),
+                shell_runner=None,
+                now=_NOW,
+                database_directory=tmp_path,
+                backup_connection=backup_connection,
+            )
+
+        preflight.assert_called_once_with(
+            operation="backup creation",
+            backup_connection=backup_connection,
+        )
+
     def test_pending_migrations_refuse_before_the_dump(self, tmp_path: Path) -> None:
         with (
             patch(
@@ -513,7 +634,10 @@ class TestCaptureMigrationPreflight:
                     database_directory=tmp_path,
                 )
 
-        preflight.assert_called_once_with(operation="backup creation")
+        preflight.assert_called_once_with(
+            operation="backup creation",
+            backup_connection=None,
+        )
         dump.assert_not_called()
 
     def test_resume_reusing_an_unidentified_dump_is_refused(

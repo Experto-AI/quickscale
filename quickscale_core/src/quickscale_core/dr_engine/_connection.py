@@ -46,6 +46,7 @@ _RETIRED_BACKUP_DB_URL_ENV_VARS = (
     "QS_BACKUP_DATABASE_URL",
 )
 _DB_URL_ENV_VAR = "DATABASE_URL"
+_ALLOW_DB_HOST_ALIAS_ENV_VAR = "QS_BACKUPS_ALLOW_DB_HOST_ALIAS"
 
 #: The URL parameters that become Django connection ``OPTIONS``.  The one
 #: translation table in ``primitives`` owns the libpq environment variable each
@@ -113,6 +114,91 @@ def _resolve_backup_connection(
     return ResolvedBackupConnection(dict(default_settings), None, "default")
 
 
+def _parse_error_reason(exc: BaseException) -> str:
+    """Describe a libpq parse failure without repeating its message.
+
+    libpq quotes the offending URL fragment in its parse errors, so the raw
+    message can contain the whole URL and its password.  Known error shapes map
+    to one fixed phrase; an unknown shape keeps only the exception class so the
+    diagnostic stays useful without echoing operator-supplied text.
+    """
+    message = str(exc).lower()
+    if "percent" in message:
+        return "invalid percent-encoded token"
+    if "matching" in message and "ipv6" in message:
+        return "unmatched IPv6 host bracket"
+    if "key/value separator" in message:
+        return "missing query-parameter separator"
+    if 'missing "="' in message:
+        return "missing parameter separator"
+    if "query parameter" in message:
+        return "invalid query parameter"
+    return "parse error"
+
+
+def _database_port(value: Any) -> str:
+    """Return a comparable PostgreSQL port, defaulting an absent one to 5432."""
+    text = str(value or "").strip()
+    return text or "5432"
+
+
+def _ensure_backup_connection_matches_default_database(
+    connection: ResolvedBackupConnection,
+    default_settings: Mapping[str, Any],
+    *,
+    operation: str,
+) -> None:
+    """Refuse a backup connection that names a different database target.
+
+    The capture preflight reads Django's default connection, while the dump and
+    restore child processes use the resolved privileged connection.  The two
+    must name the same database or the artifact records one database's applied
+    migrations as the schema of another.  A different database name always
+    refuses.  A different host or port refuses unless the operator opts in with
+    ``QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`` for a documented proxy alias; the
+    database name must still match.
+    """
+    if connection.url is None:
+        return
+    if (
+        _primitives._database_engine_family(
+            str(connection.settings.get("ENGINE") or "")
+        )
+        != "postgresql"
+    ):
+        return
+
+    default_name = str(default_settings.get("NAME") or "").strip()
+    resolved_name = str(connection.settings.get("NAME") or "").strip()
+    if resolved_name != default_name:
+        raise _primitives.BackupConfigurationError(
+            f"Backup {operation} refused: {connection.source} names database "
+            f"'{resolved_name}', but the default connection names "
+            f"'{default_name}'. The migration preflight and the dump must read "
+            "the same database."
+        )
+
+    if _read_configuration_value(_ALLOW_DB_HOST_ALIAS_ENV_VAR) == "1":
+        return
+
+    default_host = str(default_settings.get("HOST") or "").strip().lower()
+    resolved_host = str(connection.settings.get("HOST") or "").strip().lower()
+    default_port = _database_port(default_settings.get("PORT"))
+    resolved_port = _database_port(connection.settings.get("PORT"))
+    if resolved_host == default_host and resolved_port == default_port:
+        return
+
+    raise _primitives.BackupConfigurationError(
+        f"Backup {operation} refused: {connection.source} names database "
+        f"'{resolved_name}' at {resolved_host or 'a local socket'}:"
+        f"{resolved_port}, but the default connection uses "
+        f"{default_host or 'a local socket'}:{default_port}. Set "
+        f"{_ALLOW_DB_HOST_ALIAS_ENV_VAR}=1 only when the backup host and port "
+        "are documented proxy aliases of the default database; the database "
+        "name must still match."
+    )
+
+
 def _postgresql_settings_from_url(
     database_url: str,
     *,
@@ -137,8 +223,9 @@ def _postgresql_settings_from_url(
         parameters = parse_dsn(database_url)
     except (ProgrammingError, ValueError) as exc:
         raise _primitives.BackupConfigurationError(
-            f"{environment_variable} is not a valid PostgreSQL connection URL: {exc}"
-        ) from exc
+            f"{environment_variable} is not a valid PostgreSQL connection URL "
+            f"({type(exc).__name__}: {_parse_error_reason(exc)})."
+        ) from None
 
     unsupported = sorted(set(parameters) - _URL_PARAMETERS)
     if unsupported:
@@ -295,10 +382,12 @@ def _open_connection(connection: ResolvedBackupConnection) -> Iterator[Any]:
     try:
         database_connection = psycopg2.connect(connection.url)
     except psycopg2.Error as exc:
+        sqlstate = f", SQLSTATE {exc.pgcode}" if exc.pgcode else ""
         raise _primitives.BackupConfigurationError(
             f"Unable to open the privileged backup connection from "
-            f"{connection.source}: {exc}"
-        ) from exc
+            f"{connection.source} (psycopg2 {type(exc).__name__}{sqlstate}); "
+            "check the host, port, database name and role."
+        ) from None
 
     try:
         with database_connection.cursor() as cursor:

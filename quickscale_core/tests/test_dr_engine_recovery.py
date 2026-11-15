@@ -1099,6 +1099,69 @@ class TestBuildVerificationPayload:
         assert payload["rollback_pin"]["expires_at"] == "2026-06-23T12:00:00+00:00"
         assert payload["rollback_pin"]["reason"] == "deployment window"
 
+    def test_redacts_database_urls_from_the_recorded_payload(self) -> None:
+        payload = _build_verification_payload(
+            snapshot_id="snap-redacted",
+            project_slug="myapp",
+            source_environment="local",
+            captured_at="2026-06-22T10:00:00+00:00",
+            status="failed",
+            updated_at="2026-06-22T12:00:00+00:00",
+            full_backup_contract={"status": "incomplete"},
+            existing_reports=[],
+            existing_notes="",
+            rollback_pin_active=False,
+            rollback_pin_expires_at=None,
+            rollback_pin_reason="",
+            route="local-to-railway-develop",
+            phase="execute",
+            payload={
+                "database": {
+                    "status": "failed",
+                    "error": (
+                        "could not parse postgresql://backup:s3cr3t-sidecar@db/app"
+                    ),
+                },
+                "media": {"status": "skipped"},
+            },
+        )
+
+        recorded = payload["reports"][0]["payload"]["database"]["error"]
+        assert "s3cr3t-sidecar" not in recorded
+        assert "postgresql://" not in recorded
+        assert "<redacted-database-url>" in recorded
+        assert payload["reports"][0]["payload"]["media"] == {"status": "skipped"}
+
+    def test_redacts_database_urls_carried_in_existing_reports(self) -> None:
+        existing_report = {
+            "route": "previous-route",
+            "phase": "execute",
+            "payload": {
+                "error": "connect failed for postgresql://backup:s3cr3t-old@db/app"
+            },
+        }
+        payload = _build_verification_payload(
+            snapshot_id="snap-redacted-existing",
+            project_slug="myapp",
+            source_environment="local",
+            captured_at="2026-06-22T10:00:00+00:00",
+            status="failed",
+            updated_at="2026-06-22T12:00:00+00:00",
+            full_backup_contract={"status": "incomplete"},
+            existing_reports=[existing_report],
+            existing_notes="",
+            rollback_pin_active=False,
+            rollback_pin_expires_at=None,
+            rollback_pin_reason="",
+            route="local-to-railway-develop",
+            phase="execute",
+            payload={},
+        )
+
+        recorded = payload["reports"][0]["payload"]["error"]
+        assert "s3cr3t-old" not in recorded
+        assert "postgresql://" not in recorded
+
     def test_preserves_captured_at_from_existing_payload(self) -> None:
         payload = _build_verification_payload(
             snapshot_id="snap-preserve-captured",

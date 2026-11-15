@@ -246,17 +246,29 @@ def _pending_migration_labels(connection: Any) -> list[str]:
     ]
 
 
-def _ensure_capture_migrations_applied(*, operation: str) -> None:
+def _ensure_capture_migrations_applied(
+    *,
+    operation: str,
+    backup_connection: _connection.ResolvedBackupConnection | None = None,
+) -> None:
     """Refuse a capture while the project's database has unapplied migrations.
 
     Artifact metadata records the content identity of every installed
     migration file, so a dump taken before ``migrate`` would claim a schema it
-    never captured.  The check reads the running project's default database;
-    the privileged backup URL selects the role for the dump, not a different
-    database.  Any failure to prove the state refuses the capture rather than
-    recording a weaker identity.
+    never captured.  The check reads the running project's default database.
+    A PostgreSQL dump uses the resolved privileged connection instead, so that
+    connection must name the same database before the preflight is meaningful;
+    a different database name, host or port refuses the capture unless a
+    documented proxy alias is declared.  Any failure to prove the state refuses
+    the capture rather than recording a weaker identity.
     """
     connection = django.db.connections["default"]
+    if backup_connection is not None:
+        _connection._ensure_backup_connection_matches_default_database(
+            backup_connection,
+            connection.settings_dict,
+            operation=operation,
+        )
     try:
         pending = _pending_migration_labels(connection)
     except Exception as exc:  # noqa: BLE001 - fail closed when state cannot be proven
@@ -295,7 +307,18 @@ def _create_database_dump(
     preflight runs immediately before the dump, so no dump file or artifact
     can carry an installed migration identity its schema never applied.
     """
-    _ensure_capture_migrations_applied(operation=operation)
+    preflight_connection = backup_connection
+    if preflight_connection is None and "postgresql" in engine:
+        # Resolve here so the preflight can prove it reads the database the
+        # dump will. The PostgreSQL branch below resolves again only when the
+        # caller supplied no connection and still owns the privilege check.
+        preflight_connection = _connection._resolve_backup_connection(
+            django.db.connections["default"].settings_dict
+        )
+    _ensure_capture_migrations_applied(
+        operation=operation,
+        backup_connection=preflight_connection,
+    )
 
     database_server_version: str | None = None
     database_server_major: int | None = None

@@ -319,12 +319,34 @@ def _configure_production_environment(
     monkeypatch: pytest.MonkeyPatch,
     scratch: dict[str, str],
 ) -> None:
-    """Set both production URLs; no dedicated backup URL, so DATABASE_URL wins."""
+    """Set both production URLs; no dedicated backup URL, so DATABASE_URL wins.
+
+    The scratch database stands in for the project database in these drill
+    tests, so the default connection's identity is pointed at it: the capture
+    preflight compares the privileged URL with that identity and must see the
+    same database it would dump.
+    """
+    parameters = _connection_parameters()
     monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
     monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
     monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
     monkeypatch.setenv("DATABASE_URL", scratch["privileged_url"])
     monkeypatch.setenv("QS_RUNTIME_DB_URL", scratch["runtime_url"])
+    monkeypatch.setitem(
+        connections["default"].settings_dict,
+        "NAME",
+        scratch["database"],
+    )
+    monkeypatch.setitem(
+        connections["default"].settings_dict,
+        "HOST",
+        parameters["host"],
+    )
+    monkeypatch.setitem(
+        connections["default"].settings_dict,
+        "PORT",
+        parameters["port"],
+    )
 
 
 def test_runtime_role_cannot_dump_a_force_rls_table(

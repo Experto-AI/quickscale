@@ -63,6 +63,25 @@ class BackupConfigurationError(BackupError):
     """Raised when backup policy settings are invalid for the requested operation."""
 
 
+_DATABASE_CONNECTION_URL_PATTERN = re.compile(
+    r"\b(?:postgresql|postgres)(?:\+[A-Za-z0-9.]+)?://[^\s\"'<>]+",
+    re.IGNORECASE,
+)
+
+
+def _redact_database_connection_urls(text: str) -> str:
+    """Replace every database connection URL in free-form *text*.
+
+    DR error text and verification sidecars can carry an exception message
+    from any layer.  A PostgreSQL URL in that text names a role and may carry
+    its password, so the DR surface replaces the whole URL rather than trying
+    to strip the userinfo.  The parser's own diagnostics never reach output;
+    this is the defense-in-depth pass for messages the DR engine does not
+    format itself.
+    """
+    return _DATABASE_CONNECTION_URL_PATTERN.sub("<redacted-database-url>", text)
+
+
 # ---------------------------------------------------------------------------
 # Protocols
 # ---------------------------------------------------------------------------

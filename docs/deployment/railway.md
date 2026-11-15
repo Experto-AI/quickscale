@@ -251,6 +251,9 @@ defaults; a project that configured its own ``*_env_var`` names reads the config
   `FileSystemStorage` uploads by default because a redeploy replaces the container and loses them.
   Configure the storage module with S3-compatible object storage instead of setting this flag on a
   production service.
+- `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` - Set to `1` only when `QS_BACKUPS_DB_URL` reaches the same
+  database through a proxy host or port alias. Backup capture otherwise refuses a backup URL whose
+  host or port differs from the default connection, and always refuses a different database name.
 
 ## Railway Multi-Service Architecture
 

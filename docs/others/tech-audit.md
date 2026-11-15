@@ -51,10 +51,8 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: ce5933b7}
     - {id: failure-scenarios, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "paper traces; runtime interleavings unverified"}
 items:
-  - {id: kit-report-sink-unthrottled-unredacted, status: open, severity: S2, category: III, title: "Unauthenticated report sink logs unbounded, unredacted client data", effort: Medium, confidence: High, reality: generated-application, anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2], depends_on: [], chain: [dr-backup-url-error-leaks-password], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: kit-report-sink-unthrottled-unredacted, status: open, severity: S2, category: III, title: "Unauthenticated report sink logs unbounded, unredacted client data", effort: Medium, confidence: High, reality: generated-application, anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: purge-restore-no-mutual-exclusion, status: open, severity: S2, category: II, title: "Purge and restore/media sync share no exclusion", effort: Medium, confidence: Medium, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_core/src/quickscale_core/dr_engine/_media.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py], depends_on: [], chain: [purge-heal-advances-completion-time], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: dr-backup-url-error-leaks-password, status: open, severity: S2, category: III, title: "Malformed backup URL echoes the DB password into output and sidecars", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_connection.py, quickscale_cli/src/quickscale_cli/commands/dr_commands.py], depends_on: [], chain: [kit-report-sink-unthrottled-unredacted], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: dr-capture-verifies-wrong-database, status: open, severity: S3, category: IX, title: "DR preflight checks the default DB while the dump uses the backup URL", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_metadata.py, quickscale_core/src/quickscale_core/dr_engine/_connection.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: generated-htmx-csrf-http-only, status: open, severity: S3, category: III, title: "HttpOnly CSRF cookie defeats the kit htmx fallback in production", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js, quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: cli-update-resume-clobbers-later-work, status: open, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: purge-heal-advances-completion-time, status: open, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [purge-restore-no-mutual-exclusion], first_seen: 2026-11-15, last_verified: 2026-11-15}
@@ -89,14 +87,12 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 3 · S3 3 · S4 2**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
+Open: **S1 0 · S2 2 · S3 2 · S4 2**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `kit-report-sink-unthrottled-unredacted` | S2 | III | Unauthenticated report sink logs unbounded, unredacted client data | Medium | High | new |
 | `purge-restore-no-mutual-exclusion` | S2 | II | Purge and restore/media sync share no exclusion | Medium | Medium | new |
-| `dr-backup-url-error-leaks-password` | S2 | III | Malformed backup URL echoes the DB password into output and sidecars | Small | High | new |
-| `dr-capture-verifies-wrong-database` | S3 | IX | DR preflight checks the default DB while the dump uses the backup URL | Small | High | new |
 | `generated-htmx-csrf-http-only` | S3 | III | HttpOnly CSRF cookie defeats the kit htmx fallback in production | Small | High | new |
 | `cli-update-resume-clobbers-later-work` | S3 | I | Interrupted-update resume restores over later operator work | Medium | High | new |
 | `purge-heal-advances-completion-time` | S4 | I | No-op tombstone heal advances the purge completion time | Small | High | new |
@@ -105,6 +101,8 @@ Open: **S1 0 · S2 3 · S3 3 · S4 2**. Fourteen new IDs this pass; no prior ope
 ## Findings
 
 Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protected-delete-500`) are resolved by SA418; finding 4 (`generated-vitest-collects-zero-tests`) is resolved by SA414; findings 9 and 10 (`listing-publish-price-range-500`, `forms-submission-date-filter-500`) and the S4 one-liner `publication-partial-save-derived-fields` are resolved by SA419. Their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving; number 4 stays reserved for the SA427 re-audit.
+
+Findings 3 and 5 (`dr-backup-url-error-leaks-password`, `dr-capture-verifies-wrong-database`) are resolved by SA407; their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving.
 
 ### Finding 1: Unauthenticated report sink logs unbounded, unredacted client data
 
@@ -142,28 +140,6 @@ Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protec
 - **Detection signal:** a tombstone/journal says “purged” while org rows/media reappear after a restore; restore and purge timestamps overlap.
 - **Deliberate?** No; the preflight was added to prevent exactly this, but it is point-in-time. Age: purge barrier introduced in SA339 (2026-11).
 
-### Finding 3: Malformed backup URL echoes the DB password into output and sidecars
-
-**ID:** `dr-backup-url-error-leaks-password` · **Status:** open
-
-- **Severity:** S2 · Critical impact (a privileged DB credential is exposed) × Rare reachability (a malformed `QS_BACKUPS_DB_URL` with an unmatched bracket or bad percent escape) · generated-application/operator reality · violates the “never quote secret material” and secret-handling rules. No credential was used or printed.
-- **Category:** III · **Confidence:** High: the parse path was read and `parse_dsn` was exercised on synthetic malformed URLs; the DR error capture and sidecar path were read.
-- **Location:** `quickscale_core/src/quickscale_core/dr_engine/_connection.py:136-141`; `quickscale_cli/src/quickscale_cli/commands/dr_commands.py:292-303`; `_dr_adapter.py:93-108`.
-- **Defect:** `_postgresql_settings_from_url` interpolates psycopg2's `parse_dsn` exception into the user-facing `BackupConfigurationError`; libpq's message contains the whole URI for an unmatched IPv6 bracket and the password fragment for an invalid percent escape. The DR surface loop stores `str(exc)` in its payload, which is written to the verification sidecar (and can be uploaded).
-- **Failure scenario:** held in the private companion.
-- **Evidence:** held in the private companion.
-- **Refutation:** held in the private companion. The URL is operator-supplied, but sidecar/log persistence widens the audience; no redaction layer exists; the error can remain useful without the URL.
-- **Fix:** never interpolate the raw URL or psycopg2 text; parse and redact userinfo before formatting, or emit a generic “not a valid PostgreSQL connection URL” with the env-var name and parse position/class. Add a regression asserting the synthetic password is absent from the exception, CLI output, and sidecar. **Effort:** Small.
-- **Fix files:** `_connection.py`, the sidecar/report writer, tests. **Depends on:** none.
-- **Verification:** malformed synthetic URLs with a placeholder password produce diagnostics that name the variable but contain neither the password nor the full URL.
-- **Fix risk:** less diagnostic detail; keep the parse error class and position. Do not add the URL back through `extra` fields.
-- **Detection signal:** grep logs/sidecars for `postgresql://` or a userinfo `@`; DR failure payload contains a URL.
-- **Deliberate?** No. Age: resolver and error formatting are long-standing; the sidecar persistence is new in the DR work.
-
-### Finding 5: DR preflight checks the default DB while the dump uses the backup URL
-
-**ID:** `dr-capture-verifies-wrong-database` · **S3 (High × Rare)** · IX · `quickscale_core/src/quickscale_core/dr_engine/_metadata.py:249-267,298,318`; `_connection.py:82-112,150`; `_capture.py:606-614` · The preflight reads `connections["default"]`, while `_resolve_backup_connection` may select `QS_BACKUPS_DB_URL` or `DATABASE_URL` with a different `dbname`; the resolver parses that `dbname`, the dump uses that connection, and the artifact records its `database_name`, but restore compatibility never compares the name. A backup of a different database is labeled with the default database's applied-migration state; a later restore can accept incompatible schema. **Failure:** point `QS_BACKUPS_DB_URL` at a second scratch DB with a pending migration while the default is migrated, capture, then restore the artifact — the preflight and compatibility pass. **Fix:** compare the resolved NAME/HOST/PORT to the default settings and fail closed, or run the migration preflight on the resolved connection; allow an explicit documented exception for proxy aliases. **Effort:** Small. **Confidence:** High on code, Medium on deployment. **Depends on:** none.
-
 ### Finding 6: HttpOnly CSRF cookie defeats the kit htmx fallback in production
 
 **ID:** `generated-htmx-csrf-http-only` · **S3 (Moderate × Common)** · III · `project_name/settings/production.py.j2:94`; `themes/showcase_react/templates/base.html.j2:1-83`; `quickscale_ui/static/quickscale_ui/js/qs-csrf.js:44-49`; `quickscale_ui/tests/test_browser_csrf.py:158-191` · Production sets `CSRF_COOKIE_HTTPONLY=True`; the generated base renders no `meta[name="csrf-token"]`; `getCsrfToken` falls back to `document.cookie`, which cannot read HttpOnly. A project-added unsafe htmx request outside a form gets no `X-CSRFToken` and is rejected 403 in production while working in development. The kit test only exercises the `?meta=1` path; the prior clean sweep's meta-token premise was removed with `templates/index.html.j2` in SA390. Shipped module forms carry hidden `{% csrf_token %}` inputs, so this hits the documented extension path, not every page. **Fix:** render a token meta on authenticated/non-public-cacheable pages, or expose a token endpoint, or keep the cookie readable where public caching is off; add a browser test using the generated base with HttpOnly. **Effort:** Small/Medium. **Confidence:** High. **Depends on:** none.
@@ -189,7 +165,7 @@ V = verified at the named layer; U = unverified with the missing evidence; N/A =
 | Generated htmx extension path | V page auth reused by fragments | F6 project-added unsafe requests; V hidden-token forms | V fragment Vary/HX handling | V response/message semantics |
 | CRM API/services | V session + role + explicit org filter | V serializers/allowlists; V JSON | V page sizes/query annotations; U gateway | V partial-update/atomic tag writes; V protected-delete 409; V bulk query updates |
 | Forms public/admin | V System org for public; V viewer/member for admin | V schema/choices/required; V CSV formula neutralization | V submit throttle/body cap; V date filters | V submission/value atomicity; V retention; V on_commit |
-| DR capture/restore/media | V privileged role + exact confirmation | Finding 3 URL error secret; V checksums/content identity | V process timeout/host lease; Finding 2 purge exclusion | Finding 5 DB identity; V single-transaction restore; V report checksums |
+| DR capture/restore/media | V privileged role + exact confirmation | V URL/credential redaction; V checksums/content identity | V process timeout/host lease; Finding 2 purge exclusion | V DB identity; V single-transaction restore; V report checksums |
 | Orgs purge | V exact ID/confirmation; V reserved-org guards | N/A transport; V provider-terminal checks | V media delete + retry; Findings 2/12 lifecycle | V journal-before-delete/tombstone; U cross-host |
 | CLI apply/update/remove | N/A remote auth; local operator | V argv/no-shell; V prompts | V subprocess deadlines; F8 journal ownership | V apply intent/staging; V removal rollback; F8 resume/remove |
 | Generated contract / UI package | N/A | U step-identity binding (arch); V `QS_*` refusal | V generated frontend lane collects and passes coverage; U UI vintage watch | V content/pin checks; U UI adoption step |
@@ -199,18 +175,19 @@ Additional negative-space cells: the kit public cache correctly refuses authenti
 
 ## Fix order and batching
 
-- **Batch A — secrets/logging/lifecycle (land first):** `dr-backup-url-error-leaks-password` (rotate any exposed value before purging logs; redact parse errors), `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter), `purge-restore-no-mutual-exclusion` (shared lifecycle lease; re-check the barrier inside it). `dr-backup-url-error-leaks-password` and `kit-report-sink-unthrottled-unredacted` touch different files; `purge-restore-no-mutual-exclusion` touches core+orgs. The purge fix should land before relying on the purge barrier in any recovery run.
+- **Batch A — secrets/logging/lifecycle (land first):** `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter), `purge-restore-no-mutual-exclusion` (shared lifecycle lease; re-check the barrier inside it). They touch different files; `purge-restore-no-mutual-exclusion` touches core+orgs. The purge fix should land before relying on the purge barrier in any recovery run.
 - **Batch B — generated output:** `generated-htmx-csrf-http-only`. It is a generator/theme change. Keep the generated-project lane green.
 - **Batch C — CLI:** `cli-update-resume-clobbers-later-work` (journal ownership + remove interlock). Land before the next module-set update.
-- **Batch E — DR identity/heal:** `dr-capture-verifies-wrong-database` and `purge-heal-advances-completion-time` share the metadata/barrier area; land the identity check before the heal timestamp change.
+- **Batch E — DR identity/heal:** `purge-heal-advances-completion-time` touches the metadata/barrier area; the identity check it followed has landed (SA407).
 - **Independent:** the two remaining S4 one-liners; no cross-batch ordering constraint. No two open findings touch the same lines except the DR pair named above.
 
 Batch D held the CRM pair resolved by SA418; Batch B held the generated frontend lane resolved by SA414 and its module-local pair plus the `publication-partial-save-derived-fields` one-liner resolved by SA419; the letters stay reserved so existing references keep resolving.
+Batch A's `dr-backup-url-error-leaks-password` and Batch E's `dr-capture-verifies-wrong-database` are resolved by SA407; the letters stay reserved so existing references keep resolving.
 
 ## Per-subsystem verdicts
 
 - **Kit/UI (`quickscale_ui`):** `kit-report-sink-unthrottled-unredacted`, `generated-htmx-csrf-http-only`; the public-cache helper, htmx middleware, extension resolver, template escaping, cache tests, and the generated frontend lane were read and are clean for the tested cells. The UI package is outside several quality stations (tooling gaps).
-- **DR/backups:** `dr-capture-verifies-wrong-database`, `purge-restore-no-mutual-exclusion`, `dr-backup-url-error-leaks-password`, `purge-heal-advances-completion-time`; capture/restore atomicity, checksums, migration identity, privileged-role preflight, media path normalization, and the purge barrier were read. The remaining capture/report/admin internals were sampled.
+- **DR/backups:** `purge-restore-no-mutual-exclusion`, `purge-heal-advances-completion-time`; capture/restore atomicity, checksums, migration identity, privileged-role preflight, URL/credential redaction, database-identity verification, media path normalization, and the purge barrier were read. The remaining capture/report/admin internals were sampled.
 - **Orgs/tenancy:** `purge-restore-no-mutual-exclusion` (shared with DR), `org-scope-restored-cleanup-masks-error`; the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:337-366`; `org_scope_restored`/`_tenant_context` are the unguarded siblings. Purge authority/journal/media tests were read as intent.
 - **CRM:** no open CRM finding at the inspected layers; the N+1, note-recency, partial-update and error-shape fixes are present.
 - **Forms:** no open forms finding at the inspected layers; public schema validation, CSV neutralization, retention, submission atomicity and date filters are clean at inspected anchors; the recipient log is in F1.
@@ -245,8 +222,6 @@ Batch D held the CRM pair resolved by SA418; Batch B held the generated frontend
 
 - **`quickscale_ui` is outside the default lint/typecheck/unit/coverage sections, generated CI lanes, the CSRF-exempt AST gate, and the Bandit roots.** Tie to `kit-report-sink-unthrottled-unredacted`/`generated-htmx-csrf-http-only`: the new `@csrf_exempt` view sits outside the checks that would have caught it. Add the package to the derived package/section inventory and the scanner roots.
 - **`version_tool.sh` updates/checks the UI `pyproject.toml` but not `quickscale_ui.__version__`.** Tie to `kit-version-lockstep-ungated`; add a lockstep version assertion.
-- **No regression for a backup URL that names a different database.** Tie to `dr-capture-verifies-wrong-database`; a two-scratch-DB test would fail closed on the mismatch.
-- **No regression for malformed-URL redaction.** Tie to `dr-backup-url-error-leaks-password`; a synthetic password must not appear in `str(exc)`, CLI output, or the sidecar.
 - **No purge/restore concurrency drill.** Tie to `purge-restore-no-mutual-exclusion`; the current tests prove each side, not their exclusion.
 - **The gate registry does not cover seven `scripts/check_*.py` files and pre-commit has no registry context** (architecture companion's station inventory). This pass confirms the UI-package and CSRF-gate omissions as the concrete cases; it does not re-file the structural finding.
 
@@ -285,8 +260,8 @@ No team-accepted current items. The 22 prior IDs are carried with their triggers
 
 ## Questions that would change severity
 
-1. Are generated/hosted logs or error trackers centralized, retained, or visible beyond the operator? This raises `kit-report-sink-unthrottled-unredacted` and `dr-backup-url-error-leaks-password` (credential/PII exposure) and may promote `media-sync-secrets-on-argv`.
-2. Is `QS_BACKUPS_DB_URL` always the same database (different role only), or can it legitimately name another database? This settles `dr-capture-verifies-wrong-database`'s severity; a supported different-DB deployment raises it.
+1. Are generated/hosted logs or error trackers centralized, retained, or visible beyond the operator? This raises `kit-report-sink-unthrottled-unredacted` (credential/PII exposure) and may promote `media-sync-secrets-on-argv`.
+2. (Answered for 0.90.) `QS_BACKUPS_DB_URL` must name the default database; a different host or port requires `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`. A future supported different-database deployment would need a new decision and would reopen `dr-capture-verifies-wrong-database`.
 3. Do operators ever run `quickscale dr restore`/media sync and an org purge on the same host against the same database, and is the CLI the only restore path? This settles `purge-restore-no-mutual-exclusion` (and the same-host lease assumption).
 4. Is `SCRIPT_NAME`/subpath mounting a supported deployment cell? This settles `script-name-path-prefix-gaps` and the cache-prefix cell.
 
@@ -312,3 +287,4 @@ Earlier v8 log entries (2026-11-03/04, audited `e885a107`) remain in git history
 - 2026-11-15 — **post-delivery resolved (2):** `crm-update-full-row-clobbers-concurrent-fields` and `crm-protected-delete-500` **resolved** by SA418 — the contact and deal update services save only the submitted fields plus `updated_at` and commit the row with its tags in one transaction, so a stale edit keeps a newer `last_contacted_at` and a bulk stage/terminal move's `stage`/`probability`; `CrmConflictError` declares `409`/`crm_conflict`, and deleting a stage with deals answers that shaped conflict. Model interleaving regressions and a view regression under the composed generated settings cover both paths. Current open **12** (S1 0 · S2 4 · S3 5 · S4 3).
 - 2026-11-15 — **post-delivery resolved (1):** `generated-vitest-collects-zero-tests` **resolved** by SA414 — the generated `vitest.config.ts` includes `src/test/**/*.test.{ts,tsx}` alongside the island globs, so a fresh project collects and runs its island and kit component tests; the guard test pins both emitted test files and the include, and a generated-project regression renders a project and runs `pnpm install --frozen-lockfile` plus `pnpm test:coverage`, requiring a zero exit and at least one collected test. The rendered coverage lane passes its per-file thresholds; a project with no Node toolchain skips the regression rather than masking the config. The emitted theme change is declared as the informational contract step `sa414-generated-vitest-lane`, so an existing project records the config update without a manual flag. Current open **11** (S1 0 · S2 3 · S3 5 · S4 3).
 - 2026-11-15 — **post-delivery resolved (3):** `listing-publish-price-range-500`, `forms-submission-date-filter-500` and `publication-partial-save-derived-fields` **resolved** by SA419 — the publish service derives the price `[0, 9999999999.99]` range from the model's `max_digits`/`decimal_places`, answers `price` validation errors for out-of-range and defensively caught `DataError` writes, and the admin submission list parses `submitted_at__date__gte`/`lte` with `date.fromisoformat` and answers a shaped `400` for a malformed date. `Post.save` and `Listing.save` extend a caller-supplied `update_fields` with the slug or excerpt they derive when their source field is in the same write set, and an empty `update_fields` remains a no-op. Service, API, model and view regressions cover all three paths. Current open **8** (S1 0 · S2 3 · S3 3 · S4 2).
+- 2026-11-15 — **post-delivery resolved (2):** `dr-backup-url-error-leaks-password` and `dr-capture-verifies-wrong-database` **resolved** by SA407 — a malformed backup URL now reports only the variable name and parse-error class/reason, never the URL or its credentials, and the CLI and verification sidecar replace any database URL in free-form errors; capture compares the resolved connection's NAME/HOST/PORT to the default connection and refuses a different database, with `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` as the explicit proxy host/port exception. Synthetic-password tests cover the exception, CLI output and sidecar; a two-scratch-database integration test covers the refusal. Current open **6** (S1 0 · S2 2 · S3 2 · S4 2).
