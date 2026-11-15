@@ -496,7 +496,7 @@ class Post(TenantModel):
         return self.title
 
     def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        """Auto-generate slug and excerpt if not provided"""
+        """Auto-generate slug and excerpt when their source is in this save."""
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             update_fields = set(update_fields)
@@ -506,7 +506,9 @@ class Post(TenantModel):
                 super().save(*args, **kwargs)
                 return
 
-        if not self.slug:
+        if not self.slug and (
+            update_fields is None or "title" in update_fields or "slug" in update_fields
+        ):
             generated_slug = slugify(self.title)
             if generated_slug != self.slug:
                 self.slug = generated_slug
@@ -520,7 +522,15 @@ class Post(TenantModel):
         )
 
         # Auto-generate excerpt from content if not provided
-        if not self.excerpt and self.content:
+        if (
+            not self.excerpt
+            and self.content
+            and (
+                update_fields is None
+                or "content" in update_fields
+                or "excerpt" in update_fields
+            )
+        ):
             # Remove markdown formatting for excerpt
             plain_text = self.content.replace("#", "").replace("*", "").replace("`", "")
             generated_excerpt = (

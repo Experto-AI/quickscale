@@ -445,6 +445,51 @@ class TestPost:
 
         assert post.excerpt == "Rewritten content"
 
+    def test_title_only_partial_save_keeps_an_unsaved_excerpt(
+        self, author_user, org, blog_org_scope
+    ):
+        """A partial save does not persist an excerpt derived from unsaved content."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Title Only",
+                author=author_user,
+                content="Original content",
+                organization=org,
+            )
+        post.title = "Renamed Title"
+        post.content = "Private unsaved draft"
+        post.excerpt = ""
+
+        with blog_org_scope(org):
+            post.save(update_fields=["title"])
+            post.refresh_from_db()
+
+        assert post.title == "Renamed Title"
+        assert post.content == "Original content"
+        assert post.excerpt == "Original content"
+
+    def test_non_slug_partial_save_keeps_an_unsaved_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A partial save does not publish a slug derived from an unsaved title."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Original Title",
+                author=author_user,
+                content="Content",
+                organization=org,
+            )
+        post.title = "Unsaved Title"
+        post.slug = ""
+
+        with blog_org_scope(org):
+            post.save(update_fields=["status"])
+            post.refresh_from_db()
+
+        assert post.title == "Original Title"
+        assert post.slug == "original-title"
+        assert post.slug_history == []
+
     def test_post_empty_update_fields_remains_a_noop(
         self, author_user, org, blog_org_scope
     ):
