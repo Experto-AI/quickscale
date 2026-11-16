@@ -98,8 +98,7 @@ scope, sizing, write ownership and acceptance.
 | SA415 | Audit fix: kit-owned shell fragments | 1 | — | Required |
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
-| SA420 | Audit fix: tenant-scope cleanup keeps the original error | 2 | — | Required |
-| SA421 | Audit fix: derived tenant M2M through-table check | 2 | SA420 | Required |
+| SA421 | Audit fix: derived tenant M2M through-table check | 2 | — | Required |
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
@@ -122,10 +121,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA426 (Track 1), SA420 (Track 2), SA408 (Track 3).
+Next ready work: SA426 (Track 1), SA421 (Track 2), SA408 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -139,7 +138,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA420 → SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
+| 2 | SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA408 → SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
@@ -147,7 +146,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA426 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | SA420 | yes | — | after its gate | after review, serialized queue | — |
+| 2 | SA421 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA408 | yes | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
@@ -159,8 +158,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
-| SA420 | tech `org-scope-restored-cleanup-masks-error` | 1 | 2 | — | A |
-| SA421 | arch `tenant-m2m-through-unprotected` (check slice) | 2-full | 2 | SA420 | A |
+| SA421 | arch `tenant-m2m-through-unprotected` (check slice) | 2-full | 2 | — | A |
 | SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
@@ -462,16 +460,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 
 - [x] **SA418 — Save only changed CRM fields and refuse protected deletes as 409.**
 - [x] **SA419 — Validate listing price and forms date filters; keep derived fields on partial saves.**
-- [ ] **SA420 — Keep the original error when tenant-scope cleanup fails. Tier 1; Track 2.**
-  **Scope:** tech `org-scope-restored-cleanup-masks-error`. Apply the `_scope_transaction_usable`
-  guard to `org_scope_restored` and `_tenant_context` cleanup, preserving and logging the original
-  exception, as `org_scope` already does. Context: after a database error the transaction is
-  aborted. The cleanup step that resets the tenant setting then fails too, and its
-  `InFailedSqlTransaction` replaces the real error.
-  **Files:** `quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py` and its tests.
-  **Acceptance:** a database error inside either context surfaces unchanged, and the cleanup failure
-  is logged. **Dependencies:** —. **Gate:** task tier (orgs PostgreSQL integration).
-  **Why:** tech-audit finding S4.
+- [x] **SA420 — Keep the original error when tenant-scope cleanup fails.**
 - [ ] **SA421 — Derive the tenant M2M through-table classification. Tier 2-full; Track 2.**
   **Scope:** arch `tenant-m2m-through-unprotected`, check slice only (Decisions locked). Derive every
   auto-created through table between tenant models from the endpoints instead of the
@@ -486,7 +475,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   - A synthetic new tenant M2M fails the check.
   - The three known tables pass with their deferral reason.
 
-  **Dependencies:** SA420 (same orgs tenancy area). **Gate:** task tier (orgs conformance).
+  **Dependencies:** —. **Gate:** task tier (orgs conformance).
   **Why:** stop the pattern from growing before the migration release fixes it.
 - [ ] **SA422 — Declare the orgs kit dependency and name real template answers. Tier 2-fast; Track 2.**
   **Scope:** coherence `orgs-ui-kit-dependency` and `notifications-template-extension-answer`, gaps

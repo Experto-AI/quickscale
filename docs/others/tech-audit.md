@@ -56,7 +56,6 @@ items:
   - {id: generated-htmx-csrf-http-only, status: open, severity: S3, category: III, title: "HttpOnly CSRF cookie defeats the kit htmx fallback in production", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js, quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: cli-update-resume-clobbers-later-work, status: open, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: purge-heal-advances-completion-time, status: open, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [purge-restore-no-mutual-exclusion], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: org-scope-restored-cleanup-masks-error, status: open, severity: S4, category: II, title: "Tenant cleanup after a DB error replaces the original exception", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, title: "`--yes` takes destructive prompt defaults", last_verified: 2026-11-15}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, title: "Role mixin checks request org, not URL slug", last_verified: 2026-11-15}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, title: "Upload restore needs model permission plus env gate", last_verified: 2026-11-15}
@@ -87,7 +86,7 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 2 · S3 2 · S4 2**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
+Open: **S1 0 · S2 2 · S3 2 · S4 1**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
@@ -96,13 +95,14 @@ Open: **S1 0 · S2 2 · S3 2 · S4 2**. Fourteen new IDs this pass; no prior ope
 | `generated-htmx-csrf-http-only` | S3 | III | HttpOnly CSRF cookie defeats the kit htmx fallback in production | Small | High | new |
 | `cli-update-resume-clobbers-later-work` | S3 | I | Interrupted-update resume restores over later operator work | Medium | High | new |
 | `purge-heal-advances-completion-time` | S4 | I | No-op tombstone heal advances the purge completion time | Small | High | new |
-| `org-scope-restored-cleanup-masks-error` | S4 | II | Tenant cleanup after a DB error replaces the original exception | Small | High | new |
 
 ## Findings
 
 Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protected-delete-500`) are resolved by SA418; finding 4 (`generated-vitest-collects-zero-tests`) is resolved by SA414; findings 9 and 10 (`listing-publish-price-range-500`, `forms-submission-date-filter-500`) and the S4 one-liner `publication-partial-save-derived-fields` are resolved by SA419. Their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving; number 4 stays reserved for the SA427 re-audit.
 
 Findings 3 and 5 (`dr-backup-url-error-leaks-password`, `dr-capture-verifies-wrong-database`) are resolved by SA407; their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+
+The S4 one-liner `org-scope-restored-cleanup-masks-error` is resolved by SA420; its section is removed and the surviving numbers are unchanged.
 
 ### Finding 1: Unauthenticated report sink logs unbounded, unredacted client data
 
@@ -151,7 +151,6 @@ Findings 3 and 5 (`dr-backup-url-error-leaks-password`, `dr-capture-verifies-wro
 ### S4 one-liners
 
 - **`purge-heal-advances-completion-time`** · S4 · **I** · `_purge_support.py:252-272`; `dr_engine/purge_barrier.py:137-171,489-504` · A no-op tombstone heal records effects/terminal at `now`, so a backup captured after the original purge but before the heal is treated as predating a completed purge and refused. Fix: preserve the original terminal time or record heal provenance. **Effort:** Small · **Confidence:** High · **Depends on:** none.
-- **`org-scope-restored-cleanup-masks-error`** · S4 · **II/VI** · `quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py:192-217,220-282` vs `:290-370` · `org_scope_restored`/`_tenant_context` restore the DB GUC in `finally` without the `_scope_transaction_usable` guard; after a DB error marks the transaction rollback-only, the cleanup `SET LOCAL` raises and replaces the original exception. Fix: guard the cleanup and preserve/log the original. **Effort:** Small · **Confidence:** High · **Depends on:** none.
 
 ## Safeguard matrix
 
@@ -179,7 +178,7 @@ Additional negative-space cells: the kit public cache correctly refuses authenti
 - **Batch B — generated output:** `generated-htmx-csrf-http-only`. It is a generator/theme change. Keep the generated-project lane green.
 - **Batch C — CLI:** `cli-update-resume-clobbers-later-work` (journal ownership + remove interlock). Land before the next module-set update.
 - **Batch E — DR identity/heal:** `purge-heal-advances-completion-time` touches the metadata/barrier area; the identity check it followed has landed (SA407).
-- **Independent:** the two remaining S4 one-liners; no cross-batch ordering constraint. No two open findings touch the same lines except the DR pair named above.
+- **Independent:** the remaining S4 one-liner; no cross-batch ordering constraint. No two open findings touch the same lines except the DR pair named above.
 
 Batch D held the CRM pair resolved by SA418; Batch B held the generated frontend lane resolved by SA414 and its module-local pair plus the `publication-partial-save-derived-fields` one-liner resolved by SA419; the letters stay reserved so existing references keep resolving.
 Batch A's `dr-backup-url-error-leaks-password` and Batch E's `dr-capture-verifies-wrong-database` are resolved by SA407; the letters stay reserved so existing references keep resolving.
@@ -188,7 +187,7 @@ Batch A's `dr-backup-url-error-leaks-password` and Batch E's `dr-capture-verifie
 
 - **Kit/UI (`quickscale_ui`):** `kit-report-sink-unthrottled-unredacted`, `generated-htmx-csrf-http-only`; the public-cache helper, htmx middleware, extension resolver, template escaping, cache tests, and the generated frontend lane were read and are clean for the tested cells. The UI package is outside several quality stations (tooling gaps).
 - **DR/backups:** `purge-restore-no-mutual-exclusion`, `purge-heal-advances-completion-time`; capture/restore atomicity, checksums, migration identity, privileged-role preflight, URL/credential redaction, database-identity verification, media path normalization, and the purge barrier were read. The remaining capture/report/admin internals were sampled.
-- **Orgs/tenancy:** `purge-restore-no-mutual-exclusion` (shared with DR), `org-scope-restored-cleanup-masks-error`; the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:337-366`; `org_scope_restored`/`_tenant_context` are the unguarded siblings. Purge authority/journal/media tests were read as intent.
+- **Orgs/tenancy:** `purge-restore-no-mutual-exclusion` (shared with DR); the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:371-438`, and `org_scope_restored`/`_tenant_context` now guard their cleanup the same way so a database error stays the exception that surfaces. Purge authority/journal/media tests were read as intent.
 - **CRM:** no open CRM finding at the inspected layers; the N+1, note-recency, partial-update and error-shape fixes are present.
 - **Forms:** no open forms finding at the inspected layers; public schema validation, CSV neutralization, retention, submission atomicity and date filters are clean at inspected anchors; the recipient log is in F1.
 - **Blog/listings:** no open blog/listings finding at the inspected layers; the prior publication-bounds and media-cache fixes are still present; partial saves persist derived values and publish validates the price range.
@@ -268,7 +267,7 @@ No team-accepted current items. The 22 prior IDs are carried with their triggers
 ## Coherence hand-offs
 
 - **`request.path` vs `path_info`:** the orgs middleware normalizes `SCRIPT_NAME` (`middleware.py:57-70`), while the kit cache helper checks `request.path.startswith(_NEVER_PUBLIC_PREFIXES)`; under a subpath the cache guard diverges from the tenant middleware's convention. Companion coherence audit owns the sibling consistency decision; the technical watch is `script-name-path-prefix-gaps`.
-- **Tenant-scope cleanup shape:** `org_scope` has the `_scope_transaction_usable`/savepoint cleanup; `org_scope_restored` and `_tenant_context` do not (F14). The technical finding fixes the behavior; the sibling divergence is noted for the coherence audit.
+- **Tenant-scope cleanup shape:** `org_scope` restores the GUC through its savepoint-protected cleanup; `org_scope_restored` and `_tenant_context` retain caller-managed transaction boundaries but now apply the same `_scope_transaction_usable` guard and log a skipped or failed cleanup, so the original error is preserved (SA420). The remaining savepoint distinction is intentional.
 - **Generated frontend test population:** the theme tests live in `src/test`, while the Vitest include and its guard asserted `src/islands` (`generated-vitest-collects-zero-tests`); SA414 aligned the include, the guard, and the generated-project lane, and the generator owns the naming/population convention.
 - **UI package station membership:** `quickscale_ui` is absent from the Make/CI/version/wheel stations that its sibling packages share (tooling gaps); the architecture companion's station-inventory finding is the structural owner.
 - **Log/report redaction:** the report endpoint and forms logger use different conventions; a shared redaction policy would align them (F1; architecture `log-redaction-absent`).
@@ -288,3 +287,4 @@ Earlier v8 log entries (2026-11-03/04, audited `e885a107`) remain in git history
 - 2026-11-15 — **post-delivery resolved (1):** `generated-vitest-collects-zero-tests` **resolved** by SA414 — the generated `vitest.config.ts` includes `src/test/**/*.test.{ts,tsx}` alongside the island globs, so a fresh project collects and runs its island and kit component tests; the guard test pins both emitted test files and the include, and a generated-project regression renders a project and runs `pnpm install --frozen-lockfile` plus `pnpm test:coverage`, requiring a zero exit and at least one collected test. The rendered coverage lane passes its per-file thresholds; a project with no Node toolchain skips the regression rather than masking the config. The emitted theme change is declared as the informational contract step `sa414-generated-vitest-lane`, so an existing project records the config update without a manual flag. Current open **11** (S1 0 · S2 3 · S3 5 · S4 3).
 - 2026-11-15 — **post-delivery resolved (3):** `listing-publish-price-range-500`, `forms-submission-date-filter-500` and `publication-partial-save-derived-fields` **resolved** by SA419 — the publish service derives the price `[0, 9999999999.99]` range from the model's `max_digits`/`decimal_places`, answers `price` validation errors for out-of-range and defensively caught `DataError` writes, and the admin submission list parses `submitted_at__date__gte`/`lte` with `date.fromisoformat` and answers a shaped `400` for a malformed date. `Post.save` and `Listing.save` extend a caller-supplied `update_fields` with the slug or excerpt they derive when their source field is in the same write set, and an empty `update_fields` remains a no-op. Service, API, model and view regressions cover all three paths. Current open **8** (S1 0 · S2 3 · S3 3 · S4 2).
 - 2026-11-15 — **post-delivery resolved (2):** `dr-backup-url-error-leaks-password` and `dr-capture-verifies-wrong-database` **resolved** by SA407 — a malformed backup URL now reports only the variable name and parse-error class/reason, never the URL or its credentials, and the CLI and verification sidecar replace any database URL in free-form errors; capture compares the resolved connection's NAME/HOST/PORT to the default connection and refuses a different database, with `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` as the explicit proxy host/port exception. Synthetic-password tests cover the exception, CLI output and sidecar; a two-scratch-database integration test covers the refusal. Current open **6** (S1 0 · S2 2 · S3 2 · S4 2).
+- 2026-11-16 — **post-delivery resolved (1):** `org-scope-restored-cleanup-masks-error` **resolved** by SA420 — `org_scope_restored` and `_tenant_context` restore the tenant GUC only while the live transaction can accept SQL, and a skipped or failed cleanup is logged so a database error surfaces unchanged; the fail-closed `_tenant_context(None)` branch is covered too. Orgs integration regressions cover both scopes. Current open **5** (S1 0 · S2 2 · S3 2 · S4 1).

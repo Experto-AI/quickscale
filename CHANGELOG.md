@@ -301,9 +301,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     rolls back starts no restore; the claim is still persisted immediately, the outermost commit
     launches exactly one child, and a spawn failure is logged and rolls the claim back to its prior
     recoverable state.
-  - **Tenant scope cleanup keeps the prior context.** `org_scope()` restores the prior organization
-    ContextVar and PostgreSQL tenant setting when setup, body, or cleanup fails, and a later
-    no-context query fails closed instead of retaining the departed organization.
+  - **Tenant scope cleanup keeps the prior context.** `org_scope()`, `org_scope_restored()` and
+    `tenant_context()` restore the prior organization ContextVar and PostgreSQL tenant setting when
+    setup, body, or cleanup fails; a later no-context query fails closed instead of retaining the
+    departed organization, and a cleanup that cannot run after a database error is logged rather
+    than replacing the original error.
   - **Apply recovery records its desired intent.** The recovery ledger can carry a canonical,
     nonsecret digest of the desired configuration and execution choices, keeps it across
     checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale
