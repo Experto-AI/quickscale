@@ -761,7 +761,7 @@ class TestRestoreLeaseAndMediaWarnings:
         stack.enter_context(persist_patch)
         return stack
 
-    def test_execute_restore_holds_the_restore_lock_for_the_run(
+    def test_execute_restore_holds_the_lifecycle_lease_for_the_run(
         self, tmp_path: Path
     ) -> None:
         source, lock_directory = self._locked_source(tmp_path)
@@ -771,7 +771,7 @@ class TestRestoreLeaseAndMediaWarnings:
 
         def persist_side_effect(*_args: Any, **_kwargs: Any) -> tuple[()]:
             observed_lock_states.append(
-                (lock_directory / ".quickscale-backup-restore.lock").exists()
+                (lock_directory / ".quickscale-lifecycle.lock").exists()
             )
             return ()
 
@@ -791,16 +791,62 @@ class TestRestoreLeaseAndMediaWarnings:
 
         assert executed.executed is True
         assert observed_lock_states == [True]
-        assert not (lock_directory / ".quickscale-backup-restore.lock").exists()
+        assert not (lock_directory / ".quickscale-lifecycle.lock").exists()
 
-    def test_execute_restore_refuses_while_another_restore_holds_the_lock(
+    def test_execute_restore_rechecks_the_purge_barrier_inside_the_lease(
+        self, tmp_path: Path
+    ) -> None:
+        from unittest.mock import patch
+
+        source, lock_directory = self._locked_source(tmp_path)
+        snapshot = _snapshot(local_root_path=str(tmp_path / "snapshots" / "snap-1"))
+        result = RestoreResult(executed=True, dry_run=False, message="done")
+        calls: list[str] = []
+
+        def barrier(*, recovery_point: Any, operation: str, **_kwargs: Any) -> None:
+            calls.append(operation)
+            if len(calls) == 2:
+                raise BackupRestoreBlocked(
+                    "Restore blocked because a purge completed after the preflight."
+                )
+
+        with (
+            self._patched_environment(
+                restore_snapshot=snapshot,
+                result=result,
+                tmp_path=lock_directory,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._purge_barrier"
+                "._require_restore_purge_barrier",
+                side_effect=barrier,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source"
+            ) as execute,
+        ):
+            with pytest.raises(BackupRestoreBlocked, match="after the preflight"):
+                _restore._execute_restore_for_resolved_source(
+                    source,
+                    confirmation="trusted.dump",
+                    dry_run=False,
+                    allow_production=False,
+                    shell_runner=None,
+                )
+
+        assert calls == ["Restore", "Restore"]
+        execute.assert_not_called()
+        assert not (lock_directory / ".quickscale-lifecycle.lock").exists()
+
+    def test_execute_restore_refuses_while_another_lifecycle_operation_holds_the_lease(
         self, tmp_path: Path
     ) -> None:
         from quickscale_core.dr_engine._lock import (
             BackupLockError,
             _acquire_backup_lock,
             _release_backup_lock,
-            _RESTORE_LOCK_FILENAME,
+            _LIFECYCLE_LOCK_FILENAME,
         )
 
         source, lock_directory = self._locked_source(tmp_path)
@@ -808,7 +854,7 @@ class TestRestoreLeaseAndMediaWarnings:
         result = RestoreResult(executed=True, dry_run=False, message="done")
         lock_path = _acquire_backup_lock(
             lock_directory,
-            lock_filename=_RESTORE_LOCK_FILENAME,
+            lock_filename=_LIFECYCLE_LOCK_FILENAME,
         )
         try:
             with self._patched_environment(
@@ -816,7 +862,9 @@ class TestRestoreLeaseAndMediaWarnings:
                 result=result,
                 tmp_path=lock_directory,
             ):
-                with pytest.raises(BackupLockError, match="backup restore is already"):
+                with pytest.raises(
+                    BackupLockError, match="purge, restore or media sync is already"
+                ):
                     _restore._execute_restore_for_resolved_source(
                         source,
                         confirmation="trusted.dump",
@@ -909,7 +957,7 @@ class TestRestoreLeaseAndMediaWarnings:
         ]
         assert "blog/hero.png" in executed.warnings[0].message
 
-    def test_dry_run_validates_media_without_taking_the_restore_lock(
+    def test_dry_run_validates_media_without_taking_the_lifecycle_lease(
         self, tmp_path: Path
     ) -> None:
         snapshot_root = tmp_path / "snapshots" / "snap-1"
@@ -939,7 +987,7 @@ class TestRestoreLeaseAndMediaWarnings:
             )
 
         assert [warning.code for warning in executed.warnings] == ["media_not_captured"]
-        assert not (lock_directory / ".quickscale-backup-restore.lock").exists()
+        assert not (lock_directory / ".quickscale-lifecycle.lock").exists()
 
 
 class TestRestoreLockDirectory:
@@ -968,7 +1016,7 @@ class TestRestoreLockDirectory:
             restore_module._resolve_restore_lock_directory(serving_role)
         )
 
-    def test_privileged_url_target_drives_the_lock_identity(
+    def test_resolver_uses_the_supplied_connection_settings(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from quickscale_core.dr_engine import _restore as restore_module
@@ -1039,7 +1087,7 @@ class TestRestoreLockDirectory:
 
         assert first != second
 
-    def test_wrapper_lease_follows_the_privileged_target(
+    def test_wrapper_lease_follows_the_serving_database(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextlib import contextmanager
@@ -1100,7 +1148,7 @@ class TestRestoreLockDirectory:
                     return_value=result,
                 ),
                 patch(
-                    "quickscale_core.dr_engine._lock._restore_advisory_lock",
+                    "quickscale_core.dr_engine._lock.lifecycle_lease",
                     fake_restore_lock,
                 ),
             ):
@@ -1116,13 +1164,21 @@ class TestRestoreLockDirectory:
         run_with_serving_host("serving-one.internal")
         run_with_serving_host("serving-two.internal")
 
-        assert observed[0] == observed[1]
+        assert observed[0] != observed[1]
         assert observed[0].name == restore_module._restore_lock_identity(
             {
                 "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
+                "HOST": "serving-one.internal",
                 "PORT": "5432",
-                "NAME": "app",
+                "NAME": "serving",
+            }
+        )
+        assert observed[1].name == restore_module._restore_lock_identity(
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "HOST": "serving-two.internal",
+                "PORT": "5432",
+                "NAME": "serving",
             }
         )
 

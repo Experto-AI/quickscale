@@ -101,9 +101,8 @@ scope, sizing, write ownership and acceptance.
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
-| SA408 | Audit fix: shared purge/restore lifecycle lease | 3 | — | Required |
-| SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | SA408 | Required |
-| SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | SA408 | Required |
+| SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | — | Required |
+| SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
 | SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA421, SA424, SA425 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
@@ -121,9 +120,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
-Track 3: ✓ SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
+Track 3: ✓ SA407 ─► ✓ SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA425 (Track 1), SA421 (Track 2), SA408 (Track 3).
+Next ready work: SA425 (Track 1), SA421 (Track 2), SA409 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -138,7 +137,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
-| 3 | SA408 → SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
+| 3 | SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
@@ -146,7 +145,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA425 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA421 | yes | — | after its gate | after review, serialized queue | — |
-| 3 | SA408 | yes | — | after its gate | after review, serialized queue | — |
+| 3 | SA409 | yes | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -160,9 +159,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
-| SA408 | tech `purge-restore-no-mutual-exclusion` | 2-full | 3 | — | A |
-| SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | SA408 | A |
-| SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | SA408 | A |
+| SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | — | A |
+| SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
@@ -176,9 +174,9 @@ and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, deli
 
 **Parallelism.** Wave A runs on three tracks at once; the cross-track edge SA415 ← SA413
 (shared generated `settings/base.py.j2` and `quickscale_ui`) is cleared by SA413's delivery. Same-track edges serialize shared files:
-SA409/SA410 share purge files with SA408; SA409 lands after SA408 (SA407's identity check has
-landed, tech batch E); SA410's generated production settings change no longer overlaps in-flight
-work; SA415–SA417 share the kit shell fragment;
+SA408's delivery clears the purge/restore file edge, so SA409 and SA410 are both ready and the
+track queue keeps their order; SA410's generated production settings change no longer overlaps
+in-flight work; SA415–SA417 share the kit shell fragment;
 SA424 edits manifests and the `url_prefixes` docstring after SA422/SA423. SA400 joins every wave-A
 sink; M5 is then one serial chain, each step consuming the green commit of the one before it. These
 are the complete task dependencies.
@@ -524,23 +522,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 
 - [x] **SA413 — Redact logs and bound the client-report sink.**
 - [x] **SA407 — Redact DR URL errors and verify the backup database identity.**
-- [ ] **SA408 — Share one lifecycle lease between purge, restore and media sync. Tier 2-full; Track 3.**
-  **Scope:** tech `purge-restore-no-mutual-exclusion`. One cross-process lease (under `BASE_DIR` or a
-  PostgreSQL advisory lock) held for the whole operation by purge, restore and media sync; re-check
-  the purge barrier after acquiring; reuse the stale-lease handling; document that they wait on each
-  other. Additive and fail-closed; the risk stop rule applies. Context: today a restore can load a
-  backup that still contains an organization a concurrent purge has just erased, which brings purged
-  data back.
-  **Files:**
-  - under `quickscale_core/src/quickscale_core/dr_engine/`: `_lock.py`, `_restore.py` and `_media.py`
-  - under `quickscale_modules/orgs/src/quickscale_modules_orgs/`:
-    `management/commands/quickscale_orgs_purge_organization.py` and `_purge_support.py`
-  - a disposable-PostgreSQL drill test
-
-  **Acceptance:** the drill pauses a restore between preflight and load and starts a purge. It ends
-  with the org absent or the restore refused, never both.
-  **Dependencies:** —. **Gate:** task tier (DR and orgs integration).
-  **Why:** tech-audit finding F2.
+- [x] **SA408 — Share one lifecycle lease between purge, restore and media sync.**
 - [ ] **SA409 — Keep the purge completion time on a no-op heal. Tier 1; Track 3.**
   **Scope:** tech `purge-heal-advances-completion-time`. A no-op tombstone heal preserves the original
   terminal time and records heal provenance. Context: re-running purge on an already-purged org
@@ -548,7 +530,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   between the real purge and the heal.
   **Files:** orgs `_purge_support.py`, `quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py`
   and tests. **Acceptance:** a backup captured between the purge and the heal is accepted.
-  **Dependencies:** SA408 (shared file; SA407's identity check has landed). **Gate:** task tier.
+  **Dependencies:** — (the shared purge/restore lifecycle area landed with SA408). **Gate:** task tier.
   **Why:** tech-audit finding S4.
 - [ ] **SA410 — Refuse ephemeral purge-journal locations. Tier 2-full; Track 3.**
   **Scope:** arch `media-ownership-unmodeled`, option 1 only; production replay stays in the SA339
@@ -568,7 +550,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   - Purge refuses in a container without a declared journal.
   - Capture after a dropped journal refuses, naming the lost history.
 
-  **Dependencies:** SA408.
+  **Dependencies:** —.
   **Gate:** task tier plus the generated-project lane.
   **Why:** arch-audit finding F5.
 - [ ] **SA411 — Refuse unsafe update resume; `remove` refuses an open journal. Tier 2-full; Track 3.**

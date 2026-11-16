@@ -278,6 +278,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     only when no recovery point is retained, so a lost store stays a refusal. The refusal names the
     affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations, and
     no replay executes.
+  - **Purge and recovery operations exclude each other.** The organization purge, a database
+    restore and media sync take one project lifecycle lease for the whole operation, and restore
+    and media sync re-run the purge-authority preflight after acquiring it, so a completed erasure
+    is not resurrected by an overlapping recovery point; a refused operation reports that another lifecycle operation is running and asks the operator to wait.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`

@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection
 from django.test import override_settings
 from django.utils import timezone
 
@@ -31,6 +32,11 @@ from quickscale_core.purge_authority import (
     PurgeIntent,
     get_purge_authority,
     get_purge_authority_directory,
+)
+from quickscale_core.runtime import (
+    BackupLockError,
+    lifecycle_lease,
+    lifecycle_lease_directory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -237,6 +243,103 @@ def test_media_sync_refuses_before_target_resolution_or_copy(
 
     resolve.assert_not_called()
     copier.assert_not_called()
+
+
+def test_media_sync_rechecks_the_barrier_after_taking_the_lease(
+    tmp_path: Path,
+) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    calls: list[str] = []
+
+    def barrier(
+        *,
+        recovery_point: object,
+        operation: str,
+        **_kwargs: object,
+    ) -> None:
+        calls.append(operation)
+        if len(calls) == 2:
+            raise BackupRestoreBlocked("Media sync refused after a purge completed.")
+
+    with override_settings(BASE_DIR=tmp_path):
+        with (
+            patch(
+                "quickscale_core.dr_engine._media._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._sidecar._load_snapshot_sidecar_payload",
+                return_value=manifest,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._purge_barrier"
+                "._require_restore_purge_barrier",
+                side_effect=barrier,
+            ),
+            patch("quickscale_core.dr_engine._media._resolve_media_runtime") as resolve,
+            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
+        ):
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="after a purge completed",
+            ):
+                _media.sync_backup_snapshot_media(
+                    "snap-purge-barrier",
+                    dry_run=False,
+                    target_runtime_settings={},
+                )
+
+    assert calls == ["Media sync", "Media sync"]
+    resolve.assert_not_called()
+    copier.assert_not_called()
+
+
+def test_media_sync_holds_the_lease_during_copy(tmp_path: Path) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    observed: list[Path] = []
+
+    def copy_while_leased(**_kwargs: object) -> bool:
+        directory = lifecycle_lease_directory(tmp_path, connection.settings_dict)
+        observed.append(directory)
+        with pytest.raises(BackupLockError, match="already in progress"):
+            with lifecycle_lease(directory):
+                pass  # pragma: no cover - a held lease must refuse this
+        return True
+
+    with override_settings(BASE_DIR=tmp_path):
+        with (
+            patch(
+                "quickscale_core.dr_engine._media._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._sidecar._load_snapshot_sidecar_payload",
+                return_value=manifest,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._resolve_media_runtime",
+                side_effect=[_local_runtime(tmp_path), _local_runtime(tmp_path)],
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._copy_media_item",
+                side_effect=copy_while_leased,
+            ) as copier,
+        ):
+            result = _media.sync_backup_snapshot_media(
+                "snap-purge-barrier",
+                dry_run=False,
+                target_runtime_settings={},
+            )
+
+    assert result["status"] == "completed"
+    copier.assert_called_once()
+    assert not (observed[0] / ".quickscale-lifecycle.lock").exists()
+    with lifecycle_lease(observed[0]):
+        pass
 
 
 def test_media_sync_proceeds_without_purge_history(tmp_path: Path) -> None:
