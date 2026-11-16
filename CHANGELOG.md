@@ -469,6 +469,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The generated frontend test lane collects its tests.** A fresh `showcase_react` project's
     `pnpm test:coverage` runs the island and kit component tests under `frontend/src/test/` and
     passes the configured per-file thresholds instead of failing with "No test files found".
+  - **Gate tests derive their ledgers.** Closing a roadmap ticket no longer edits a test pin or a
+    count literal: the roadmap consistency test reads closed tickets from the roadmap itself, and
+    the generated-project and module-wiring suites count each module's declared Django settings
+    from its `module.yml`, so adding a setting needs no count edit.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
