@@ -93,7 +93,6 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA426 | Audit fix: derive the closed-ticket and count pins | 1 | — | Required |
 | SA425 | Audit fix: derive gate package roots; kit version lockstep | 1 | — | Required |
 | SA415 | Audit fix: kit-owned shell fragments | 1 | — | Required |
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
@@ -106,7 +105,7 @@ scope, sizing, write ownership and acceptance.
 | SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | SA408 | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | SA408 | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA421, SA424, SA425, SA426 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA421, SA424, SA425 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -120,11 +119,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave A (audit fixes)                                         M5
-Track 1: ✓ SA414 ─► SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
+Track 1: ✓ SA414 ─► ✓ SA426 ─► SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA426 (Track 1), SA421 (Track 2), SA408 (Track 3).
+Next ready work: SA425 (Track 1), SA421 (Track 2), SA408 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -137,7 +136,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA426 → SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 1 | SA425 → SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA408 → SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
@@ -145,7 +144,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA426 | yes | — | after its gate | after review, serialized queue | — |
+| 1 | SA425 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA421 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA408 | yes | — | after its gate | after review, serialized queue | — |
 
@@ -153,7 +152,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA426 | arch `process-ledgers-hand-synced` | 2-fast | 1 | — | A |
 | SA425 | arch `package-roster-hand-enumerated`; tech tooling gaps (UI stations, version lockstep) | 2-full | 1 | — | A |
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
@@ -253,29 +251,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA412 — Gate per-step contract identity. Tier 2-full; Track 1.**
 - [x] **SA414 — Make the generated Vitest lane collect its tests. Tier 2-full; Track 1.**
-- [ ] **SA426 — Derive the closed-ticket and count pins. Tier 2-fast; Track 1.**
-  **Context:** `RETAINED_CLOSED_TICKETS` in `test_roadmap_consistency.py` repeats every `[x]` ticket
-  the test already parses, so each closeout edits it and merges conflict on it. Three tests also pin
-  the module-settings count as the literal `96`.
-  **Scope:** arch `process-ledgers-hand-synced`, option 1.
-  - Drop `RETAINED_CLOSED_TICKETS`, or derive it from the parsed checked set. Keep any check that a
-    ticket closed earlier is not silently deleted, deriving it from the CHANGELOG if needed.
-  - Replace each `== 96` with a sum computed from the shipped `module.yml` settings declarations.
-  - Keep every structural check (tables, IDs, DAG, synthetic invalid shapes).
-
-  **Files:**
-  - `quickscale_core/tests/test_roadmap_consistency.py`
-  - `quickscale_core/tests/test_generated_project_runtime.py` (two `== 96` sites, around L1440 and
-    L2976)
-  - `quickscale_cli/tests/test_module_wiring_manager_manifest.py` (around L529)
-
-  **Acceptance:**
-  - Closing a ticket changes only its checkbox and one CHANGELOG line.
-  - Adding a module setting needs no count edit.
-  - The synthetic-roadmap tests still reject invalid shapes.
-
-  **Dependencies:** —. **Gate:** task tier.
-  **Why:** this removes a merge cost from every later task.
+- [x] **SA426 — Derive the closed-ticket and count pins. Tier 2-fast; Track 1.**
 - [ ] **SA425 — Derive gate package roots and gate the kit version. Tier 2-full; Track 1.**
   **Context:** each gate hard-codes its own list of package roots, and `quickscale_ui` (the kit) is
   missing from several. As a result, kit code skips Bandit, the CSRF-exempt gate, coverage, the
@@ -406,8 +382,8 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA409, SA410, SA411, SA417, SA421, SA424, SA425,
-  SA426. **Gate:** release tier.
+  renders. **Dependencies:** SA409, SA410, SA411, SA417, SA421, SA424, SA425.
+  **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
   **Scope:** the human launches the three audit prompts on the SA400-green commit; no AI session

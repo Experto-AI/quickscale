@@ -38,6 +38,7 @@ from typing import Any, Iterator, cast
 from urllib.parse import quote_plus, urlsplit
 
 import pytest
+import yaml
 
 from quickscale_core.generator.runtime_database import (
     QS_RUNTIME_DB_DEFAULT_PASSWORD,
@@ -1400,6 +1401,25 @@ def _restricted_postgres_database(
             admin_connection.close()
 
 
+def _declared_setting_total(manifest_path: Path) -> int:
+    """Count the Django settings a shipped module.yml declares for its options."""
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    assert isinstance(manifest, dict), f"Manifest is not a mapping: {manifest_path}"
+    config = manifest.get("config")
+    assert isinstance(config, dict), (
+        f"Manifest config is not a mapping: {manifest_path}"
+    )
+    mutable = config.get("mutable") or {}
+    assert isinstance(mutable, dict), (
+        f"Manifest mutable options are not a mapping: {manifest_path}"
+    )
+    return sum(
+        1
+        for option in mutable.values()
+        if isinstance(option, dict) and isinstance(option.get("django_setting"), str)
+    )
+
+
 def _source_module_inventory(embedded_root: Path) -> dict[str, Any]:
     """Bind embedded manifest defaults, mappings, and source migration shape."""
     from quickscale_core.contracts.module_discovery import (
@@ -1437,7 +1457,9 @@ def _source_module_inventory(embedded_root: Path) -> dict[str, Any]:
             for option_name, setting_name in mapping.items()
         }
     assert set(options) == set(names), "Module options do not cover authoritative names"
-    assert sum(len(settings) for settings in expected_settings.values()) == 96
+    assert sum(len(settings) for settings in expected_settings.values()) == sum(
+        _declared_setting_total(embedded_root / name / "module.yml") for name in names
+    ), "Settings inventory diverged from the shipped module.yml declarations"
 
     model_modules: set[str] = set()
     service_modules: set[str] = set()
@@ -2971,10 +2993,12 @@ class TestGeneratedProjectRuntimeSmoke:
             }
             assert runtime_model_modules == model_modules
             assert runtime["manifest_settings"] == expected_settings
-            assert (
-                sum(len(settings) for settings in runtime["manifest_settings"].values())
-                == 96
-            )
+            assert sum(
+                len(settings) for settings in runtime["manifest_settings"].values()
+            ) == sum(
+                _declared_setting_total(project_path / "modules" / name / "module.yml")
+                for name in names
+            ), "Runtime settings diverged from the shipped module.yml declarations"
             runtime_settings = [
                 value
                 for settings in runtime["manifest_settings"].values()
