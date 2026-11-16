@@ -204,16 +204,26 @@ def org_scope_restored() -> Iterator[None]:
     This is the seam modules use for their own write scopes; it keeps the
     GUC, priming-memo, and vendor details on the module that owns them.  For
     a scope that also opens the transaction, use :func:`org_scope`.
+
+    Cleanup is failure-safe: the Python ContextVar is restored in an outer
+    ``finally``, and the database GUC is restored only while the live
+    transaction can accept SQL.  When the scope's body raises, a skipped or
+    failed cleanup is logged and the original exception is preserved.
     """
     prior = get_current_org_id()
     try:
-        yield
+        try:
+            yield
+        except BaseException:
+            set_current_org_id(prior)
+            _restore_tenant_context_after_error(prior)
+            raise
+        else:
+            set_current_org_id(prior)
+            if _scope_transaction_usable():
+                _restore_current_org_id(prior)
     finally:
         set_current_org_id(prior)
-        from django.db import connection
-
-        if connection.vendor == "postgresql" and connection.in_atomic_block:
-            _restore_current_org_id(prior)
 
 
 @contextlib.contextmanager
@@ -239,6 +249,11 @@ def _tenant_context(org_id: uuid.UUID | None) -> Iterator[None]:
     so that nested ``_tenant_context()`` use never leaves the DB
     ``app.current_org_id`` desynchronized from the Python-level scope.
 
+    Cleanup is failure-safe: the Python ContextVar is restored in an outer
+    ``finally``, and database state is restored only while the live
+    transaction can accept SQL.  When the scope's body raises, a skipped or
+    failed cleanup is logged and the original exception is preserved.
+
     Examples
     --------
     Inside an admin view with explicit transaction management::
@@ -255,31 +270,47 @@ def _tenant_context(org_id: uuid.UUID | None) -> Iterator[None]:
     """
     prior = get_current_org_id()
     if org_id is None:
-        set_current_org_id(None)
         try:
-            reset_db_current_org_id()
-            yield
+            try:
+                set_current_org_id(None)
+                reset_db_current_org_id()
+                yield
+            except BaseException:
+                set_current_org_id(prior)
+                _restore_tenant_context_after_error(prior, fail_closed_scope=True)
+                raise
+            else:
+                set_current_org_id(prior)
+                # Restore the DB GUC so nested _tenant_context() stays in sync.
+                if _scope_transaction_usable():
+                    if prior is None:
+                        reset_db_current_org_id()
+                    else:
+                        set_db_current_org_id(prior)
         finally:
             set_current_org_id(prior)
-            # Restore the DB GUC so nested _tenant_context() stays in sync.
-            if prior is None:
-                reset_db_current_org_id()
-            else:
-                set_db_current_org_id(prior)
         return
 
     set_current_org_id(org_id)
     try:
-        set_db_current_org_id(org_id)
-        yield
+        try:
+            set_db_current_org_id(org_id)
+            yield
+        except BaseException:
+            set_current_org_id(prior)
+            _restore_tenant_context_after_error(prior)
+            raise
+        else:
+            set_current_org_id(prior)
+            # Restore the DB GUC so nested _tenant_context() stays in sync.
+            # Use SET LOCAL with DEFAULT when prior was None so we reset the
+            # transaction-scoped GUC without affecting the session default
+            # (regression: RESET is session-scoped and can
+            # interact unexpectedly with connection-level state).
+            if _scope_transaction_usable():
+                _restore_current_org_id(prior)
     finally:
         set_current_org_id(prior)
-        # Restore the DB GUC so nested _tenant_context() stays in sync.
-        # Use SET LOCAL with DEFAULT when prior was None so we reset the
-        # transaction-scoped GUC without affecting the session default
-        # (regression: RESET is session-scoped and can
-        # interact unexpectedly with connection-level state).
-        _restore_current_org_id(prior)
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +328,43 @@ def _scope_transaction_usable() -> bool:
         and not connection.needs_rollback
         and not connection.closed_in_transaction
     )
+
+
+def _restore_tenant_context_after_error(
+    prior: uuid.UUID | None,
+    *,
+    fail_closed_scope: bool = False,
+) -> None:
+    """Restore the tenant GUC after a scope error without replacing that error.
+
+    The cleanup SQL runs only while the live transaction can accept it.  A
+    skipped or failed cleanup is logged: the rollback clears the
+    transaction-scoped GUC anyway, and the caller's original exception must
+    be the one that surfaces.
+
+    ``fail_closed_scope`` keeps :func:`_tenant_context`'s ``org_id=None``
+    branch on the same ``RESET``/restore primitive it uses on a normal exit.
+    """
+    if not _scope_transaction_usable():
+        logger.warning(
+            "Tenant context database cleanup skipped after an org scope error "
+            "because the transaction is no longer usable; the original error "
+            "is preserved."
+        )
+        return
+    try:
+        if fail_closed_scope:
+            if prior is None:
+                reset_db_current_org_id()
+            else:
+                set_db_current_org_id(prior)
+        else:
+            _restore_current_org_id(prior)
+    except Exception:
+        logger.warning(
+            "Tenant context database restore failed after an org scope "
+            "error; the original error is preserved."
+        )
 
 
 @contextlib.contextmanager

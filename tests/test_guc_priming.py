@@ -36,6 +36,7 @@ fresh PostgreSQL session where the GUC is again in the ``NULL`` state.
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 import pytest
@@ -47,6 +48,7 @@ from quickscale_modules_orgs.current_org import (
     get_current_org_id,
     install_priming_wrapper,
     org_scope,
+    org_scope_restored,
     reset_current_org_id,
     set_current_org_id,
 )
@@ -980,3 +982,214 @@ def test_org_scope_cleanup_error_still_restores_context(monkeypatch) -> None:
             pass
 
     assert get_current_org_id() is None
+
+
+# ---------------------------------------------------------------------------
+# org_scope_restored / tenant_context cleanup lifecycle
+# ---------------------------------------------------------------------------
+# org_scope() already guards its cleanup; the request-scoped org_scope_restored()
+# and _tenant_context() scopes restore the GUC in a finally too.  They must
+# preserve the error that aborted the transaction and log a skipped or failed
+# cleanup instead of raising InFailedSqlTransaction over it.
+
+
+@pytest.mark.django_db(transaction=True)
+def test_org_scope_restored_restores_prior_database_context() -> None:
+    """A completed restored scope puts back the prior ContextVar and GUC."""
+    from quickscale_modules_orgs.models import Organization
+
+    reset_current_org_id()
+    org = Organization.objects.create(name="Restored Success", slug="restored-success")
+    prior = uuid.uuid4()
+    set_current_org_id(prior)
+    try:
+        with transaction.atomic():
+            with org_scope_restored():
+                set_current_org_id(org.pk)
+                assert _current_org_guc() == str(org.pk)
+
+            assert get_current_org_id() == prior
+            assert _raw_current_org_guc() == str(prior)
+    finally:
+        reset_current_org_id()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_org_scope_restored_database_error_preserves_error(caplog) -> None:
+    """A database error surfaces unchanged and the failed cleanup is logged."""
+    from django.db import DataError
+
+    from quickscale_modules_orgs.models import Organization
+
+    reset_current_org_id()
+    org = Organization.objects.create(name="Restored Failure", slug="restored-failure")
+    prior = uuid.uuid4()
+    set_current_org_id(prior)
+    try:
+        with caplog.at_level(
+            logging.WARNING, logger="quickscale_modules_orgs.current_org"
+        ):
+            with pytest.raises(DataError):
+                with transaction.atomic():
+                    with org_scope_restored():
+                        set_current_org_id(org.pk)
+                        with connection.cursor() as cursor:
+                            cursor.execute("SELECT 1 / 0")
+
+        assert get_current_org_id() == prior
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            assert cursor.fetchone() == (1,)
+    finally:
+        reset_current_org_id()
+
+    assert any(
+        "original error is preserved" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_org_scope_restored_cleanup_error_preserves_body_error(
+    monkeypatch, caplog
+) -> None:
+    """A failed cleanup is logged and the body error still surfaces."""
+    from quickscale_modules_orgs import current_org
+    from quickscale_modules_orgs.models import Organization
+
+    reset_current_org_id()
+    Organization.objects.create(name="Restored Cleanup", slug="restored-cleanup")
+    prior = uuid.uuid4()
+    set_current_org_id(prior)
+
+    def _fail_restore(_prior: uuid.UUID | None) -> None:
+        raise RuntimeError("tenant GUC cleanup failed")
+
+    monkeypatch.setattr(current_org, "_restore_current_org_id", _fail_restore)
+    try:
+        with caplog.at_level(
+            logging.WARNING, logger="quickscale_modules_orgs.current_org"
+        ):
+            with pytest.raises(RuntimeError, match="body failed"):
+                with transaction.atomic():
+                    with org_scope_restored():
+                        set_current_org_id(uuid.uuid4())
+                        raise RuntimeError("body failed")
+
+        assert get_current_org_id() == prior
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            assert cursor.fetchone() == (1,)
+    finally:
+        reset_current_org_id()
+
+    assert any(
+        "original error is preserved" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_tenant_context_database_error_preserves_error(caplog) -> None:
+    """A database error inside _tenant_context surfaces unchanged."""
+    from django.db import DataError
+
+    from quickscale_modules_orgs.current_org import _tenant_context
+    from quickscale_modules_orgs.models import Organization
+
+    reset_current_org_id()
+    org = Organization.objects.create(name="Tenant Failure", slug="tenant-failure")
+    prior = uuid.uuid4()
+    set_current_org_id(prior)
+    try:
+        with caplog.at_level(
+            logging.WARNING, logger="quickscale_modules_orgs.current_org"
+        ):
+            with pytest.raises(DataError):
+                with transaction.atomic():
+                    with _tenant_context(org.pk):
+                        with connection.cursor() as cursor:
+                            cursor.execute("SELECT 1 / 0")
+
+        assert get_current_org_id() == prior
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            assert cursor.fetchone() == (1,)
+    finally:
+        reset_current_org_id()
+
+    assert any(
+        "original error is preserved" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_tenant_context_none_database_error_preserves_error(caplog) -> None:
+    """A database error in the fail-closed scope surfaces unchanged."""
+    from django.db import DataError
+
+    from quickscale_modules_orgs.current_org import _tenant_context
+
+    reset_current_org_id()
+    prior = uuid.uuid4()
+    set_current_org_id(prior)
+    try:
+        with caplog.at_level(
+            logging.WARNING, logger="quickscale_modules_orgs.current_org"
+        ):
+            with pytest.raises(DataError):
+                with transaction.atomic():
+                    with _tenant_context(None):
+                        with connection.cursor() as cursor:
+                            cursor.execute("SELECT 1 / 0")
+
+        assert get_current_org_id() == prior
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            assert cursor.fetchone() == (1,)
+    finally:
+        reset_current_org_id()
+
+    assert any(
+        "original error is preserved" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_tenant_context_cleanup_error_preserves_body_error(monkeypatch, caplog) -> None:
+    """A failed _tenant_context cleanup is logged and the body error surfaces."""
+    from quickscale_modules_orgs import current_org
+    from quickscale_modules_orgs.current_org import _tenant_context
+    from quickscale_modules_orgs.models import Organization
+
+    reset_current_org_id()
+    org = Organization.objects.create(name="Tenant Cleanup", slug="tenant-cleanup")
+    prior = uuid.uuid4()
+    set_current_org_id(prior)
+
+    def _fail_restore(_prior: uuid.UUID | None) -> None:
+        raise RuntimeError("tenant GUC cleanup failed")
+
+    monkeypatch.setattr(current_org, "_restore_current_org_id", _fail_restore)
+    try:
+        with caplog.at_level(
+            logging.WARNING, logger="quickscale_modules_orgs.current_org"
+        ):
+            with pytest.raises(RuntimeError, match="body failed"):
+                with transaction.atomic():
+                    with _tenant_context(org.pk):
+                        raise RuntimeError("body failed")
+
+        assert get_current_org_id() == prior
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            assert cursor.fetchone() == (1,)
+    finally:
+        reset_current_org_id()
+
+    assert any(
+        "original error is preserved" in record.getMessage()
+        for record in caplog.records
+    )
