@@ -93,9 +93,11 @@ selection route) require the `viewer` role; member, settings, and invitation man
 
 `tenancy.py` publishes the migration and runtime helpers tenant modules use:
 `tenant_org_fk()`, `apply_force_rls()`, `revert_force_rls()`, `refresh_force_rls_policies()`,
-and `get_tenant_models()`. The module also installs the always-on RLS boot guard through its
-`checks.py`; the shipped-module parity registry `TENANT_TABLE_REGISTRY` is test-owned
-(Module Conventions rule 34).
+`get_tenant_models()`, and `get_tenant_m2m_through_models()`. The module also installs the
+always-on RLS boot guard through its `checks.py`; a tenant-to-tenant ManyToMany through table is
+derived from its endpoints rather than a hand exclusion, and `tenant_m2m_through_gaps()` is the
+reviewed-deferral filter behind the tenant-table conformance gate. The shipped-module parity
+registry `TENANT_TABLE_REGISTRY` is test-owned (Module Conventions rule 34).
 
 ### Current organization
 

@@ -22,6 +22,7 @@ defined here.
 from __future__ import annotations
 
 import re as re
+from collections.abc import Iterable
 from enum import Enum as Enum, auto as auto
 from typing import Any
 
@@ -358,6 +359,89 @@ def _is_implicit_m2m_through(model: type[models.Model]) -> bool:
     )
 
 
+#: Reason recorded for an auto-created ManyToMany through table whose two
+#: endpoints are tenant models.  Such a table carries no ``organization``
+#: column and no FORCE-RLS policy; the explicit org-scoped through model or
+#: same-org constraint is deferred to the migration release.
+TENANT_M2M_DEFERRAL_REASON: str = (
+    "Auto-created ManyToMany through table between tenant models — known "
+    "unprotected; it carries no organization column or FORCE-RLS policy, and "
+    "the organization-scoped through model or same-org constraint is deferred "
+    "to the migration release."
+)
+
+
+def get_tenant_m2m_through_models(
+    source_models: Iterable[type[models.Model]] | None = None,
+) -> list[type[models.Model]]:
+    """Return every implicit through model that relates two tenant models.
+
+    The relation is derived from each declaring model's
+    ``ManyToManyField`` endpoints rather than from a hand-maintained list: a
+    through table is returned only when it is auto-created and both endpoints
+    are tenant models.  A through table between a tenant model and a
+    non-tenant endpoint (for example ``auth.User.groups``) is not a
+    tenant-to-tenant relation and stays out of the result.
+
+    Args:
+        source_models: The declaring models to inspect.  Defaults to every
+            installed model; a test may pass a synthetic model set to prove
+            that a new relation is detected without installing an app.
+
+    Returns:
+        Auto-created through model classes between two tenant models, sorted
+        by ``(app_label, model_name)``.
+    """
+    from django.apps import apps
+
+    candidates = (
+        list(source_models) if source_models is not None else list(apps.get_models())
+    )
+    found: dict[int, type[models.Model]] = {}
+    for candidate in candidates:
+        meta = candidate._meta
+        if meta.abstract or meta.proxy or not is_tenant_model(candidate):
+            continue
+        for field in meta.many_to_many:
+            through = field.remote_field.through
+            if through is None or not _is_implicit_m2m_through(through):
+                continue
+            if not is_tenant_model(field.remote_field.model):
+                continue
+            found[id(through)] = through
+    return sorted(
+        found.values(), key=lambda model: (model._meta.app_label, model.__name__)
+    )
+
+
+def tenant_m2m_through_gaps(
+    known_unprotected: Iterable[tuple[str, str]],
+    source_models: Iterable[type[models.Model]] | None = None,
+) -> list[type[models.Model]]:
+    """Return derived tenant-to-tenant through models not in the known set.
+
+    ``known_unprotected`` names the reviewed deferrals — ``(app_label,
+    model_name)`` pairs recorded by the tenant-table conformance registry.
+    A derived through table absent from that set is an unreviewed
+    tenant-to-tenant relation and fails the conformance gate, so a new M2M
+    cannot join the pattern silently.
+
+    Args:
+        known_unprotected: Reviewed ``(app_label, model_name)`` deferrals.
+        source_models: The declaring models to inspect; defaults to the
+            installed models.
+
+    Returns:
+        Derived through model classes that are not recorded deferrals.
+    """
+    known = set(known_unprotected)
+    return [
+        through
+        for through in get_tenant_m2m_through_models(source_models)
+        if (through._meta.app_label, through.__name__) not in known
+    ]
+
+
 def _get_m2m_through_classification(model: type[models.Model]) -> bool:
     """Check if an implicit M2M through model is classifiable via its relations.
 
@@ -390,6 +474,11 @@ def is_classified_in_registry(model: type[models.Model]) -> bool:
     shipped-module parity registry lives in test code and is never consulted
     for runtime classification.
 
+    Classification does not imply database protection: a through table
+    between two tenant models is classified (accounted for) while
+    :func:`get_tenant_m2m_through_models` reports its known-unprotected
+    status.
+
     Args:
         model: A Django ``Model`` subclass.
 
@@ -411,7 +500,10 @@ def get_unclassified_concrete_models() -> list[type[models.Model]]:
     of this runtime decision.
     Auto-created implicit ManyToMany through models whose source and
     target models are both classified are considered classified via
-    relation inference (Option A).
+    relation inference (Option A).  A through table between tenant models
+    is therefore accounted for here, while
+    :func:`get_tenant_m2m_through_models` and the conformance gate bound that
+    known-unprotected pattern and reject a new one.
 
     Returns:
         A list of unclassified model classes.
@@ -431,9 +523,12 @@ def get_unclassified_concrete_models() -> list[type[models.Model]]:
 #
 # A model's status is determined as follows:
 #   1. ``tenant_excluded`` marker → ``EXCLUDED_REVIEWED``
-#   2. Auto-created implicit M2M through model → ``EXCLUDED_REVIEWED``
-#   3. ``TenantModel`` subclass → ``ENROLLED``
-#   4. Otherwise → not included in the marker-driven overview.
+#   2. Auto-created implicit M2M through model between tenant models →
+#      ``PENDING_REMEDIATION`` (known unprotected; no organization column or
+#      FORCE-RLS policy until the migration release)
+#   3. Other auto-created implicit M2M through model → ``EXCLUDED_REVIEWED``
+#   4. ``TenantModel`` subclass → ``ENROLLED``
+#   5. Otherwise → not included in the marker-driven overview.
 #
 # The derived overview uses ``_is_classified_by_marker_only`` — a marker-only
 # classification path that consults no registry oracle.  This ensures the
@@ -460,6 +555,12 @@ def _get_m2m_through_classification_marker_only(
     auto-created through tables like ``quickscale_auth.User_groups``
     (project-owned ``User`` with ``tenant_excluded`` → contrib ``Group``)
     are classifiable by the marker-only path without a registry lookup.
+
+    Classification is separate from database protection: a through table
+    between two tenant models is accounted for here (so the default-deny
+    check does not flag it), while :func:`get_tenant_m2m_through_models`
+    derives it from the relation endpoints and the conformance gate rejects
+    a new one that is not a reviewed deferral.
 
     Args:
         model: A Django ``Model`` subclass (expected to be an implicit
@@ -529,7 +630,12 @@ def get_derived_registry_overview() -> list[TenantTableEntry]:
     marker-based infrastructure:
 
     * :func:`has_tenant_excluded_marker` for explicit exclusion markers.
-    * :func:`_is_implicit_m2m_through` for auto-created M2M through tables.
+    * :func:`get_tenant_m2m_through_models` for auto-created through tables
+      between tenant models, reported as ``PENDING_REMEDIATION`` with
+      :data:`TENANT_M2M_DEFERRAL_REASON` because they carry no organization
+      column or FORCE-RLS policy.
+    * :func:`_is_implicit_m2m_through` for other auto-created M2M through
+      tables.
     * :func:`is_tenant_model` for ENROLLED detection via ``TenantModel``
       inheritance.
 
@@ -544,6 +650,7 @@ def get_derived_registry_overview() -> list[TenantTableEntry]:
         ``(status, app_label, model_name)``.
     """
     result: list[TenantTableEntry] = []
+    tenant_m2m_through = set(get_tenant_m2m_through_models())
     for model in get_concrete_project_models():
         if not _is_classified_by_marker_only(model):
             continue
@@ -559,6 +666,15 @@ def get_derived_registry_overview() -> list[TenantTableEntry]:
                     model_name=model_name,
                     status=TenantTableStatus.EXCLUDED_REVIEWED,
                     reason=reason,
+                )
+            )
+        elif model in tenant_m2m_through:
+            result.append(
+                TenantTableEntry(
+                    app_label=app_label,
+                    model_name=model_name,
+                    status=TenantTableStatus.PENDING_REMEDIATION,
+                    reason=TENANT_M2M_DEFERRAL_REASON,
                 )
             )
         elif _is_implicit_m2m_through(model):

@@ -37,6 +37,10 @@ The checks:
 8. ``check_tenant_reference_equality`` — warns when a foreign key
    between tenant models has no composite ``(fk, organization_id)`` constraint
    and no recorded ``tenant_reference_exemptions`` entry.
+9. ``check_tenant_m2m_through_tables`` — warns when an auto-created ManyToMany
+   through table relates two tenant models and therefore carries no
+   ``organization`` column or FORCE-RLS policy; the tenant-table conformance
+   gate records reviewed deferrals and fails a new one.
 
 Module Conventions rule 28: the AST helpers that compare live constants and
 follow a boundary implementation's entry path live in ``_checks_structure``
@@ -45,9 +49,9 @@ declaration (pinned by ``quickscale_core.tests.test_privileged_command_contract`
 the RLS boot guard's ``os.environ`` reads (rule 35), and the
 ``_boundary_implementations`` patch seam stay on this module.
 
-The isolation, classification, personal-data, and tenant-reference equality
-checks use the same marker-based discovery as the management command.  They
-emit ``WARNING`` level messages so they do not block startup in development or
+The isolation, classification, personal-data, tenant-reference equality and
+through-table checks use the same marker-based discovery as the management
+command.  They emit ``WARNING`` level messages so they do not block startup in development or
 pre-migration states.  Use the management command for a pass/fail exit code in
 CI.  They stay registered through ``@register`` rather than the eager runner:
 ``check_tenant_isolation`` and ``check_tenant_reference_equality`` read live
@@ -113,6 +117,7 @@ from quickscale_modules_orgs.removal import (
 from quickscale_modules_orgs.tenancy import (
     _is_implicit_m2m_through,
     check_tenant_model_isolation,
+    get_tenant_m2m_through_models,
     get_tenant_models,
     get_unclassified_concrete_models,
     has_organization_id_field as has_organization_id_field,
@@ -371,6 +376,58 @@ def check_model_classification(_app_configs: object = None, **kwargs: object) ->
         )
 
     return messages
+
+
+# ---------------------------------------------------------------------------
+# Tenant-to-tenant ManyToMany through-table check
+# ---------------------------------------------------------------------------
+
+
+@register("quickscale_orgs")
+def check_tenant_m2m_through_tables(
+    _app_configs: object = None, **kwargs: object
+) -> list:
+    """Warn about auto-created ManyToMany through tables between tenant models.
+
+    The relation set is derived from each declaring model's
+    ``ManyToManyField`` endpoints, so a project-owned or new through table is
+    covered without editing vendored module source.  Every such table carries
+    no ``organization`` column and no FORCE-RLS policy; the tenant-table
+    conformance gate records the reviewed deferrals and fails a new one, while
+    this warning keeps the known-unprotected pattern visible in ``manage.py
+    check`` output.
+
+    Returns:
+        A list of ``Warning`` instances, one per derived tenant-to-tenant
+        through table.
+    """
+    try:
+        through_models = get_tenant_m2m_through_models()
+    except Exception as exc:
+        return [
+            Warning(
+                f"Failed to derive tenant-to-tenant ManyToMany through tables: {exc}",
+                hint="Ensure Django apps are fully loaded before this check runs.",
+                id="quickscale_orgs.W008",
+            )
+        ]
+
+    hint = (
+        "Create an explicit through model carrying organization_id with "
+        "FORCE RLS and a composite foreign key, or record the known-unprotected "
+        "deferral in the tenant-table conformance registry until the migration "
+        "release protects it; a new through table fails that gate."
+    )
+    return [
+        Warning(
+            f"Auto-created ManyToMany through table "
+            f"{model._meta.app_label}.{model.__name__} relates tenant models "
+            "but carries no organization column or FORCE-RLS policy.",
+            hint=hint,
+            id="quickscale_orgs.W008",
+        )
+        for model in through_models
+    ]
 
 
 # ---------------------------------------------------------------------------

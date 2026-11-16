@@ -9,12 +9,34 @@ other module's tables.
 because the marker-derived
 :func:`~quickscale_modules_orgs.tenancy.get_derived_registry_overview` builds
 them at runtime. The conformance tests in this directory keep this literal in
-step with the installed shipped models.
+step with the installed shipped models. Auto-created ManyToMany through
+tables between tenant models are recorded as ``PENDING_REMEDIATION`` with the
+shared deferral reason, and ``KNOWN_UNPROTECTED_TENANT_M2M`` pins the three
+reviewed deferrals the derived conformance gate accepts.
 """
 
 from __future__ import annotations
 
-from quickscale_modules_orgs.tenancy import TenantTableEntry, TenantTableStatus
+from quickscale_modules_orgs.tenancy import (
+    TENANT_M2M_DEFERRAL_REASON,
+    TenantTableEntry,
+    TenantTableStatus,
+)
+
+#: The reviewed tenant-to-tenant ManyToMany through-table deferrals.
+#:
+#: These auto-created tables relate two tenant models but carry no
+#: ``organization`` column, FORCE-RLS policy or same-org constraint.  The
+#: conformance gate derives the tenant-to-tenant set from the relation
+#: endpoints and fails any table outside this reviewed set; the database
+#: protection is deferred to the migration release.
+KNOWN_UNPROTECTED_TENANT_M2M: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("quickscale_crm", "Contact_tags"),
+        ("quickscale_crm", "Deal_tags"),
+        ("quickscale_blog", "Post_tags"),
+    }
+)
 
 # ---------------------------------------------------------------------------
 # Central tenant-table registry — test-owned parity oracle
@@ -233,24 +255,27 @@ TENANT_TABLE_REGISTRY: list[TenantTableEntry] = [
         status=TenantTableStatus.EXCLUDED_REVIEWED,
         reason="User-profile extension linked to auth.User, not tenant-scoped.",
     ),
-    # -- Auto-created ManyToMany through tables --
+    # -- Auto-created ManyToMany through tables between tenant models --
+    # Derived from the relation endpoints by the conformance gate; these
+    # three are the reviewed known-unprotected deferrals until the migration
+    # release adds the organization scope or a same-org constraint.
     TenantTableEntry(
         app_label="quickscale_crm",
         model_name="Contact_tags",
-        status=TenantTableStatus.EXCLUDED_REVIEWED,
-        reason="Auto-created ManyToMany through table — no tenant-scoped data.",
+        status=TenantTableStatus.PENDING_REMEDIATION,
+        reason=TENANT_M2M_DEFERRAL_REASON,
     ),
     TenantTableEntry(
         app_label="quickscale_crm",
         model_name="Deal_tags",
-        status=TenantTableStatus.EXCLUDED_REVIEWED,
-        reason="Auto-created ManyToMany through table — no tenant-scoped data.",
+        status=TenantTableStatus.PENDING_REMEDIATION,
+        reason=TENANT_M2M_DEFERRAL_REASON,
     ),
     TenantTableEntry(
         app_label="quickscale_blog",
         model_name="Post_tags",
-        status=TenantTableStatus.EXCLUDED_REVIEWED,
-        reason="Auto-created ManyToMany through table — no tenant-scoped data.",
+        status=TenantTableStatus.PENDING_REMEDIATION,
+        reason=TENANT_M2M_DEFERRAL_REASON,
     ),
     # -- Auth (system-wide user model, not tenant-scoped) --
     TenantTableEntry(
