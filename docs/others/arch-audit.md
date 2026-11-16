@@ -122,7 +122,7 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 | Service-layer writes | convention: view ORM writes ~25 → 0; 12/12 `services.py` with `__all__` | convention, followed | **New, sound** |
 | Adopted step identity | vintage gate: per-step semantic digest (class, check, targets, optionality, package minimum) with an explicit `prose_only` marker; module manifests enforce per-step identity | gated per step | SA412 reissued the 31 checks SA390 rewrote under old IDs (Finding 1, resolved) |
 | Logging/reporting redaction | correlation-id filter only; no scrubber | absent | Unauthenticated report sink and forms recipient log (Finding 3) |
-| Tenant M2M relation rows | hand exclusion `EXCLUDED_REVIEWED`; writers validate same-org | convention | 3 through tables outside RLS (Finding 6) |
+| Tenant M2M relation rows | derived endpoint classification; reviewed deferrals; writers validate same-org | convention + conformance gate | 3 through tables still outside RLS (Finding 6) |
 
 ## Summary table
 
@@ -434,19 +434,19 @@ items:
 
 **Horizon & trigger:** **6–18 months**; a new tenant M2M relation, a project-owned tenant model with an M2M, or a writer that adds a foreign tag/object directly. **Confidence:** High (classification and tests read); impact mitigated by shipped writers. **Context dependence:** wrong-for-now when tenant M2M/project-owned models are used; generated application.
 
-**Problem:** Three implicit tenant-to-tenant ManyToMany through tables are excluded from the tenant-table contract as “no tenant-scoped data,” so the relation rows have no organization column, FORCE RLS, or composite equality.
+**Problem:** Three implicit tenant-to-tenant ManyToMany through tables are recorded as known-unprotected `PENDING_REMEDIATION` deferrals (SA421), so the relation rows have no organization column, FORCE RLS, or composite equality.
 
 **Evidence:**
 
-- `quickscale_modules/orgs/src/quickscale_modules_orgs/tenancy.py:445–493,564–573` classifies auto-created through tables as `EXCLUDED_REVIEWED` with the reason “Auto-created ManyToMany through table — no tenant-scoped data.”
-- `quickscale_modules/orgs/tests/_tenant_table_registry.py:236–254` pins `crm.Contact_tags`, `crm.Deal_tags`, and `blog.Post_tags` as excluded; the conformance test requires every concrete model to be classified, so a new through table must repeat the same exclusion.
+- `quickscale_modules/orgs/src/quickscale_modules_orgs/tenancy.py` derives auto-created through tables whose two endpoints are tenant models and reports them as `PENDING_REMEDIATION` with a shared deferral reason; other auto-created through tables remain `EXCLUDED_REVIEWED`.
+- `quickscale_modules/orgs/tests/_tenant_table_registry.py` pins `crm.Contact_tags`, `crm.Deal_tags`, and `blog.Post_tags` as the reviewed `PENDING_REMEDIATION` deferrals; `test_tenant_table_conformance.py` derives the tenant-to-tenant set from the endpoints, requires it to equal that reviewed set, and fails a new through table (SA421).
 - `quickscale_modules/blog/src/quickscale_modules_blog/models.py:474` and `quickscale_modules/crm/src/quickscale_modules_crm/models.py:105,198` define the M2M fields. Migrations create plain through tables with only the two FKs and no org column/constraint.
 - `quickscale_modules/crm/tests/test_services.py:877–898` deliberately adds `own_tag` and `foreign_tag` in one call and then expects reads under the current org to filter the foreign tag. The row exists.
 - `quickscale_modules/orgs/src/quickscale_modules_orgs/_tenancy_references.py:155–189` derives composite equality from `ForeignKey` fields only; `checks.py:432–481` W007 cannot see M2M through relations. `docs/technical/decisions.md:726` requires every tenant-owned child/detail table to denormalize `organization_id` and use direct FORCE-RLS.
 
-**Counter-evidence:** The through row carries only two FK identifiers; every shipped writer validates same-org (CRM services/serializers/admin, blog services/admin); endpoint RLS/tenant managers hide foreign relations on normal reads; the exclusion is deliberate and documented, and the conformance test asserts it. The risk is an integrity/existence-oracle/cascade path, not a straightforward read leak. The declared child-table rule can be argued not to cover an association table; that is the ambiguity the finding asks to settle.
+**Counter-evidence:** The through row carries only two FK identifiers; every shipped writer validates same-org (CRM services/serializers/admin, blog services/admin); endpoint RLS/tenant managers hide foreign relations on normal reads; the deferral is deliberate and documented, and the derived conformance gate bounds it (SA421). The risk is an integrity/existence-oracle/cascade path, not a straightforward read leak. The declared child-table rule can be argued not to cover an association table; that is the ambiguity the finding asks to settle.
 
-**Why it compounds:** Growth variable = tenant-to-tenant M2M relations. Each new relation adds the same unprotected table and must repeat the boilerplate exclusion; a project-owned M2M inherits the pattern. Purge/delete ordering and composite-FK guarantees do not see the through rows.
+**Why it compounds:** Growth variable = tenant-to-tenant M2M relations. Each new relation adds another unprotected table; the derived gate now fails a new one until it is protected or explicitly reviewed, so the pattern cannot grow silently. Purge/delete ordering and composite-FK guarantees do not see the through rows.
 
 **Detection signal:** A through row whose endpoint `organization_id`s differ; a new tenant M2M through table in the registry; a cross-org cascade/protect or a foreign relation surviving purge. A metadata check can derive all implicit through tables between tenant models and flag any without org scope.
 
@@ -454,7 +454,7 @@ items:
 
 **Correct shape:** Every tenant-to-tenant relation table either carries the organization scope (explicit through model with `organization_id`, composite FKs, RLS) or is protected by an enforced same-org constraint/trigger; the classification derives from the relation endpoints, not a hand exclusion.
 
-**Do-nothing cost:** Cross-org through rows can accumulate; purge and cascade behavior can cross tenants; each new M2M requires the same exclusion and a reviewer to notice. The isolation claim (“22 enrolled models + marker-derived project models”) is weaker than the documented child-table rule.
+**Do-nothing cost:** Cross-org through rows can accumulate; purge and cascade behavior can cross tenants; a new M2M is now detected by the derived gate, but the database invariant stays absent until the migration release. The isolation claim (“22 enrolled models + marker-derived project models”) is weaker than the documented child-table rule.
 
 **Options:**
 
@@ -463,6 +463,8 @@ items:
 3. **Remove tenant M2M fields (S–M).** Model the relation through an explicit tenant-owned entity if the product can accept the shape; avoids the generic mechanism.
 
 **Recommendation:** Option 1 if the relation is durable domain data; Option 2 if schema churn is the larger risk. Either way, derive the through-table classification from the endpoints instead of an exclusion. **Size:** L. **Reversibility:** **one-way door** (schema/data migration on frozen history; append, never rewrite). **Guard:** a conformance test that every implicit or explicit tenant-to-tenant relation is org-scoped or constraint-protected; a cross-org insert fails at the database. **Acceptance check:** source/migration shows the through tables protected; an isolated cross-org add is refused; normal same-org writes and reads still work. **First step:** decide explicit through model vs trigger, then add one derived check that lists all tenant M2M through tables.
+
+**Check slice (SA421, 2026-11-16):** the derived classification landed without a schema change. `tenancy.py` derives every auto-created ManyToMany through table between tenant models from its `ManyToManyField` endpoints, reports those tables as `PENDING_REMEDIATION` with a shared deferral reason instead of the old blanket `EXCLUDED_REVIEWED`, and exposes the derived gap set. The conformance gate pins the three reviewed deferrals and fails a new tenant M2M; the `quickscale_orgs.W008` system check lists each derived table. That closes the detection half only: the tables still carry no organization column, FORCE-RLS policy or same-org constraint, so the finding remains open for the migration release.
 
 ### Finding 7: Every ticket edits shared hand ledgers
 
@@ -732,3 +734,4 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-15 — reconciliation counts (merged): **1 still-open / 0 resolved / 0 regressed / 6 new**; 4 parallel-pass IDs superseded; 1 accepted carried; 16 prior watchlist carried + 24 new; 1 retired; 0 red flags. Ranked total: **7** (the cap).
 - 2026-11-15 — `contract-step-identity-unbound`: **resolved** (SA412). The vintage gate now compares each existing step's semantic digest (class, content check with targets and optionality, package minimum) on ordinary commits, merge resolutions and the staged index; a changed evidence body needs a new id, a prose edit needs the explicit `prose_only: true` marker, and the rule applies from `step_identity_since` so earlier history stays exempt. The `1638d66a^..1638d66a` replay proved 31 silently rewritten steps (28 `optional` flips, two rewritten checks, three removed targets), all reissued with `-v2` ids; synthetic declaration-only rewrite, marker, boundary, staged, merge and reissued-id tests pin the behavior. Independent verification remains with SA427. Ranked total: **6 open** plus one resolved retained for the re-audit.
 - 2026-11-16 — `process-ledgers-hand-synced`: **resolved** (SA426). `RETAINED_CLOSED_TICKETS` is removed and the closed set derives from the roadmap's checked entries; the three `== 96` module-setting pins derive from each shipped `module.yml`'s mutable settings declarations. Structural schedule/DAG/ID checks and the synthetic controls remain; a closing ticket adds no test-pin or count-literal edit and records one CHANGELOG line. Ranked total: **5 open** plus two resolved retained for the re-audit.
+- 2026-11-16 — `tenant-m2m-through-unprotected`: **check slice landed** (SA421). Auto-created ManyToMany through tables between tenant models are derived from their relation endpoints and reported as `PENDING_REMEDIATION`; the conformance gate pins `crm.Contact_tags`, `crm.Deal_tags` and `blog.Post_tags` as the reviewed deferrals and fails a new tenant M2M, and `quickscale_orgs.W008` lists the derived tables. Database protection stays deferred to the migration release, so the finding remains open. Ranked total: **5 open** plus two resolved retained for the re-audit.
