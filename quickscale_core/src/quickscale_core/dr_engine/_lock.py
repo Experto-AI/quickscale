@@ -1,23 +1,26 @@
 """Lock management for DR backup operations.
 
-Cross-process filesystem locking to prevent overlapping backup runs.  Also
-carries the :class:`StagedAdminRestoreUpload` dataclass used by the admin
-restore flow.
+Cross-process filesystem locking to prevent overlapping backup runs and to
+serialize the purge/restore/media-sync lifecycle.  Also carries the
+:class:`StagedAdminRestoreUpload` dataclass used by the admin restore flow.
 """
 
 from __future__ import annotations
 
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import secrets
+import tempfile
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 from quickscale_core.dr_engine.primitives import (
     BackupError,
@@ -30,13 +33,14 @@ from quickscale_core.dr_engine.primitives import (
 # ---------------------------------------------------------------------------
 
 _LOCK_FILENAME = ".quickscale-backup-create.lock"
-_RESTORE_LOCK_FILENAME = ".quickscale-backup-restore.lock"
+_LIFECYCLE_LOCK_FILENAME = ".quickscale-lifecycle.lock"
 _LOCK_TIMEOUT_SECONDS = 300
 _CREATE_LOCK_BUSY_MESSAGE = (
     "A backup operation is already in progress. Wait for it to finish first."
 )
-_RESTORE_LOCK_BUSY_MESSAGE = (
-    "A backup restore is already in progress. Wait for it to finish first."
+_LIFECYCLE_LOCK_BUSY_MESSAGE = (
+    "A purge, restore or media sync is already in progress. "
+    "Wait for it to finish first."
 )
 _BackupLockOwnerKey = tuple[int, int, Path]
 _BackupLockOwnership = tuple[tuple[int, int], str, int]
@@ -80,23 +84,64 @@ def _backup_creation_lock(
         _release_backup_lock(lock_path)
 
 
+def _lifecycle_lock_identity(connection_settings: Mapping[str, Any]) -> str:
+    """Return one stable lifecycle identity for the target database.
+
+    The identity is deliberately independent of the connection's role: the
+    serving connection, the privileged backup connection and the purge command
+    resolve the same lease for the same database.
+    """
+    identity = "\x1f".join(
+        (
+            str(connection_settings.get("ENGINE") or "").strip().lower(),
+            str(connection_settings.get("HOST") or "").strip().lower(),
+            str(connection_settings.get("PORT") or "").strip() or "5432",
+            str(connection_settings.get("NAME") or "").strip(),
+        )
+    )
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+
+
+def lifecycle_lease_directory(
+    base_dir: str | Path | None,
+    connection_settings: Mapping[str, Any],
+) -> Path:
+    """Resolve the shared purge/restore/media-sync lease directory.
+
+    A configured project keeps the lease under its private state area beside
+    the durable purge-authority journal, so the purge command, restore and
+    media sync resolve one path on the host.  An unconfigured process (a unit
+    harness with no Django settings) keeps the historical host temporary
+    directory so the lock remains exercisable without a project state area.
+    """
+    base_text = str(base_dir or "").strip()
+    root = (
+        Path(base_text) / ".quickscale" / "backups" / "lifecycle"
+        if base_text
+        else Path(tempfile.gettempdir()) / "quickscale-backup-restore"
+    )
+    return root / _lifecycle_lock_identity(connection_settings)
+
+
 @contextmanager
-def _restore_advisory_lock(
-    local_directory: Path,
+def lifecycle_lease(
+    lock_directory: Path,
     *,
     now: datetime | None = None,
 ) -> Iterator[None]:
-    """Serialize restore execution across processes for one database target.
+    """Serialize a purge, restore or media sync across processes.
 
-    The lease is a separate file from the backup-create lock; it serializes
-    concurrent restores, while a capture and a restore remain independent
-    operations.
+    The purge command, restore and media sync all take this one lease for the
+    whole operation; a second operation is refused with a message to wait
+    rather than mutating the database or media while the first runs.  The
+    helper reuses the backup lock's exclusive-create, ownership and stale-lease
+    handling, so a crashed owner's lease is cleared after the lock timeout.
     """
     lock_path = _acquire_backup_lock(
-        local_directory,
+        lock_directory,
         now=now,
-        lock_filename=_RESTORE_LOCK_FILENAME,
-        busy_message=_RESTORE_LOCK_BUSY_MESSAGE,
+        lock_filename=_LIFECYCLE_LOCK_FILENAME,
+        busy_message=_LIFECYCLE_LOCK_BUSY_MESSAGE,
     )
     try:
         yield
@@ -327,6 +372,8 @@ __all__ = [
     "_backup_creation_lock",
     "_cleanup_local_backup_file",
     "_clear_stale_backup_lock",
+    "_lifecycle_lock_identity",
     "_release_backup_lock",
-    "_restore_advisory_lock",
+    "lifecycle_lease",
+    "lifecycle_lease_directory",
 ]
