@@ -165,7 +165,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 **Tier 3 splits.** Three findings are Tier 3 as written and were split, never relabeled:
 `kit-runtime-in-user-owned-files` + `generated-htmx-csrf-http-only` + `view-as-banner-coverage` share
 the page shell and adoption step, so they run as SA415 → SA416 → SA417; `tenant-m2m-through-unprotected`
-(one-way schema change on frozen history) keeps only its derived check now (SA421) and defers the
+(one-way schema change on frozen history) landed its derived check as SA421 and defers the
 database protection to the migration release; `media-ownership-unmodeled` takes its contained
 option 1 (SA410) and leaves production replay to the SA339 watch. `kit-report-sink-unthrottled-unredacted`
 and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, delivered).
