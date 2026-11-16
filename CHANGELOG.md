@@ -306,6 +306,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     setup, body, or cleanup fails; a later no-context query fails closed instead of retaining the
     departed organization, and a cleanup that cannot run after a database error is logged rather
     than replacing the original error.
+  - **Tenant many-to-many through tables are derived and gated.** The tenant-table conformance
+    gate derives every auto-created ManyToMany through table between tenant models from its
+    relation endpoints, records the three existing tables as reviewed deferrals until the
+    migration release adds organization scope or a same-org constraint, and fails a new one;
+    `quickscale_orgs.W008` lists each derived table.
   - **Apply recovery records its desired intent.** The recovery ledger can carry a canonical,
     nonsecret digest of the desired configuration and execution choices, keeps it across
     checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale

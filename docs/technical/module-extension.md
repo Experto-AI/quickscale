@@ -169,6 +169,11 @@ or through a module's abstract base), while an explicit reason string on
 `tenant_excluded` wins over any inherited signal. A `TenantManager` on a model
 that does not inherit `TenantModel` fails startup through orgs' system check
 ([module_conventions.md](module_conventions.md#module-conventions) rule 13).
+An implicit ManyToMany between two tenant models is recognized from its
+endpoints as a deferred gap: the conformance gate accepts a tenant-to-tenant
+through table only while it is a reviewed deferral, and fails a new one until
+the relation carries an organization-scoped through model or a same-org
+constraint.
 
 For example, a project-owned model extending the listings abstract base needs
 no manager declarations — the base owns the contract:
