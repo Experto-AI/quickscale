@@ -174,8 +174,9 @@ and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, deli
 
 **Parallelism.** Wave A runs on three tracks at once; the cross-track edge SA415 ← SA413
 (shared generated `settings/base.py.j2` and `quickscale_ui`) is cleared by SA413's delivery. Same-track edges serialize shared files:
-the landed SA408 lease is shared by SA409/SA410's purge files; the queue serializes SA409 and
-SA410; SA410's generated production settings change no longer overlaps in-flight work; SA415–SA417 share the kit shell fragment;
+SA408's delivery clears the purge/restore file edge, so SA409 and SA410 are both ready and the
+track queue keeps their order; SA410's generated production settings change no longer overlaps
+in-flight work; SA415–SA417 share the kit shell fragment;
 SA424 edits manifests and the `url_prefixes` docstring after SA422/SA423. SA400 joins every wave-A
 sink; M5 is then one serial chain, each step consuming the green commit of the one before it. These
 are the complete task dependencies.
