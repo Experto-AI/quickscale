@@ -15,21 +15,27 @@ own (Module Conventions rule 17) and stays inside the file-length contract
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management.base import CommandError
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.utils import timezone
 
 from quickscale_core.runtime import (
+    BackupError,
     PurgeAuthorityError,
     PurgeAuthorityPort,
     PurgeIntent,
     get_purge_authority,
+    lifecycle_lease,
+    lifecycle_lease_directory,
 )
 from quickscale_modules_orgs._current_org_priming import reset_current_org_id
 from quickscale_modules_orgs._purge_plan import (
@@ -164,19 +170,73 @@ class _PurgeSupportMixin:
     # Durable purge intent
     # ------------------------------------------------------------------
 
-    def _durable_purge_authority(self) -> PurgeAuthorityPort:
-        """Return the project's module-neutral purge-authority port."""
+    def _base_dir(self) -> Path:
+        """Return the configured project state root."""
         try:
             base_dir = settings.BASE_DIR
         except AttributeError as exc:
             raise CommandError(
-                "BASE_DIR must be configured to record the durable purge intent."
+                "BASE_DIR must be configured to record the durable purge intent "
+                "and take the shared lifecycle lease."
             ) from exc
+        if base_dir is None or not str(base_dir).strip():
+            raise CommandError(
+                "BASE_DIR must be configured to record the durable purge intent "
+                "and take the shared lifecycle lease."
+            )
+        return Path(base_dir)
+
+    def _durable_purge_authority(self) -> PurgeAuthorityPort:
+        """Return the project's module-neutral purge-authority port."""
         try:
-            return get_purge_authority(base_dir)
+            return get_purge_authority(self._base_dir())
         except PurgeAuthorityError as exc:
             raise CommandError(
                 f"Cannot resolve the durable purge-authority directory: {exc}"
+            ) from exc
+
+    @contextmanager
+    def _lifecycle_lease(self) -> Iterator[None]:
+        """Hold the purge/restore/media-sync lease shared across the project.
+
+        The lease excludes a concurrent restore or media sync, so a recovery
+        point cannot overwrite the rows this purge erases.  A second operation
+        is refused with the shared busy message and the operator is told to
+        wait, rather than the purge mutating while the other operation runs.
+        Acquisition and release failures keep the command's ``CommandError``
+        boundary; a post-completion release failure reports the completed
+        purge instead of pretending the purge was refused.
+        """
+        lease_directory = lifecycle_lease_directory(
+            self._base_dir(),
+            connection.settings_dict,
+        )
+        lease = lifecycle_lease(lease_directory)
+        try:
+            lease.__enter__()
+        except (BackupError, OSError) as exc:
+            raise CommandError(f"The organization purge was refused: {exc}") from exc
+        try:
+            yield
+        except BaseException as body_error:
+            try:
+                lease.__exit__(
+                    type(body_error),
+                    body_error,
+                    body_error.__traceback__,
+                )
+            except (BackupError, OSError) as release_error:
+                body_error.add_note(
+                    f"The lifecycle lease could not be released: {release_error}"
+                )
+            raise
+        try:
+            lease.__exit__(None, None, None)
+        except (BackupError, OSError) as exc:
+            raise CommandError(
+                "The organization purge completed, but its lifecycle lease "
+                f"could not be released: {exc}. The lease clears after the "
+                "stale timeout."
             ) from exc
 
     def _record_purge_intent(
