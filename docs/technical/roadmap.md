@@ -96,15 +96,13 @@ scope, sizing, write ownership and acceptance.
 | SA415 | Audit fix: kit-owned shell fragments | 1 | — | Required |
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
-| SA421 | Audit fix: derived tenant M2M through-table check | 2 | — | Required |
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
-| SA408 | Audit fix: shared purge/restore lifecycle lease | 3 | — | Required |
-| SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | SA408 | Required |
-| SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | SA408 | Required |
+| SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | — | Required |
+| SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA421, SA424 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA424 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -119,10 +117,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
-Track 3: ✓ SA407 ─► SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 3: ✓ SA407 ─► ✓ SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA415 (Track 1), SA421 (Track 2), SA408 (Track 3).
+Next ready work: SA415 (Track 1), SA422 (Track 2), SA409 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -136,16 +134,16 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA421 → SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
-| 3 | SA408 → SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
+| 2 | SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
+| 3 | SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA415 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | SA421 | yes | — | after its gate | after review, serialized queue | — |
-| 3 | SA408 | yes | — | after its gate | after review, serialized queue | — |
+| 2 | SA422 | yes | — | after its gate | after review, serialized queue | — |
+| 3 | SA409 | yes | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -154,29 +152,27 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
-| SA421 | arch `tenant-m2m-through-unprotected` (check slice) | 2-full | 2 | — | A |
 | SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
-| SA408 | tech `purge-restore-no-mutual-exclusion` | 2-full | 3 | — | A |
-| SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | SA408 | A |
-| SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | SA408 | A |
+| SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | — | A |
+| SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
 **Tier 3 splits.** Three findings are Tier 3 as written and were split, never relabeled:
 `kit-runtime-in-user-owned-files` + `generated-htmx-csrf-http-only` + `view-as-banner-coverage` share
 the page shell and adoption step, so they run as SA415 → SA416 → SA417; `tenant-m2m-through-unprotected`
-(one-way schema change on frozen history) keeps only its derived check now (SA421) and defers the
+(one-way schema change on frozen history) landed its derived check as SA421 and defers the
 database protection to the migration release; `media-ownership-unmodeled` takes its contained
 option 1 (SA410) and leaves production replay to the SA339 watch. `kit-report-sink-unthrottled-unredacted`
 and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, delivered).
 
 **Parallelism.** Wave A runs on three tracks at once; the cross-track edge SA415 ← SA413
 (shared generated `settings/base.py.j2` and `quickscale_ui`) is cleared by SA413's delivery. Same-track edges serialize shared files:
-SA409/SA410 share purge files with SA408; SA409 lands after SA408 (SA407's identity check has
-landed, tech batch E); SA410's generated production settings change no longer overlaps in-flight
-work; SA415–SA417 share the kit shell fragment;
+SA408's delivery clears the purge/restore file edge, so SA409 and SA410 are both ready and the
+track queue keeps their order; SA410's generated production settings change no longer overlaps
+in-flight work; SA415–SA417 share the kit shell fragment;
 SA424 edits manifests and the `url_prefixes` docstring after SA422/SA423. SA400 joins every wave-A
 sink; M5 is then one serial chain, each step consuming the green commit of the one before it. These
 are the complete task dependencies.
@@ -352,7 +348,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA409, SA410, SA411, SA417, SA421, SA424.
+  renders. **Dependencies:** SA409, SA410, SA411, SA417, SA424.
   **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -407,22 +403,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA418 — Save only changed CRM fields and refuse protected deletes as 409.**
 - [x] **SA419 — Validate listing price and forms date filters; keep derived fields on partial saves.**
 - [x] **SA420 — Keep the original error when tenant-scope cleanup fails.**
-- [ ] **SA421 — Derive the tenant M2M through-table classification. Tier 2-full; Track 2.**
-  **Scope:** arch `tenant-m2m-through-unprotected`, check slice only (Decisions locked). Derive every
-  auto-created through table between tenant models from the endpoints instead of the
-  `EXCLUDED_REVIEWED` hand entries; the three existing tables (`crm.Contact_tags`, `crm.Deal_tags`,
-  `blog.Post_tags`) are listed as known-unprotected pending the migration release; a new one fails.
-  No schema change. Context: an auto-created M2M through table has no `organization` column and no
-  RLS policy, so it bypasses tenant isolation. Today such tables are excluded by hand.
-  **Files:** under `quickscale_modules/orgs/`: `src/quickscale_modules_orgs/tenancy.py`,
-  `src/quickscale_modules_orgs/checks.py`, `tests/_tenant_table_registry.py`, and
-  `tests/test_tenant_table_conformance.py`.
-  **Acceptance:**
-  - A synthetic new tenant M2M fails the check.
-  - The three known tables pass with their deferral reason.
-
-  **Dependencies:** —. **Gate:** task tier (orgs conformance).
-  **Why:** stop the pattern from growing before the migration release fixes it.
+- [x] **SA421 — Derive the tenant M2M through-table classification.**
 - [ ] **SA422 — Declare the orgs kit dependency and name real template answers. Tier 2-fast; Track 2.**
   **Scope:** coherence `orgs-ui-kit-dependency` and `notifications-template-extension-answer`, gaps
   43 and 46. Add `quickscale-ui` to orgs `module.yml` and `pyproject.toml`; rule 39 scans module
@@ -494,23 +475,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 
 - [x] **SA413 — Redact logs and bound the client-report sink.**
 - [x] **SA407 — Redact DR URL errors and verify the backup database identity.**
-- [ ] **SA408 — Share one lifecycle lease between purge, restore and media sync. Tier 2-full; Track 3.**
-  **Scope:** tech `purge-restore-no-mutual-exclusion`. One cross-process lease (under `BASE_DIR` or a
-  PostgreSQL advisory lock) held for the whole operation by purge, restore and media sync; re-check
-  the purge barrier after acquiring; reuse the stale-lease handling; document that they wait on each
-  other. Additive and fail-closed; the risk stop rule applies. Context: today a restore can load a
-  backup that still contains an organization a concurrent purge has just erased, which brings purged
-  data back.
-  **Files:**
-  - under `quickscale_core/src/quickscale_core/dr_engine/`: `_lock.py`, `_restore.py` and `_media.py`
-  - under `quickscale_modules/orgs/src/quickscale_modules_orgs/`:
-    `management/commands/quickscale_orgs_purge_organization.py` and `_purge_support.py`
-  - a disposable-PostgreSQL drill test
-
-  **Acceptance:** the drill pauses a restore between preflight and load and starts a purge. It ends
-  with the org absent or the restore refused, never both.
-  **Dependencies:** —. **Gate:** task tier (DR and orgs integration).
-  **Why:** tech-audit finding F2.
+- [x] **SA408 — Share one lifecycle lease between purge, restore and media sync.**
 - [ ] **SA409 — Keep the purge completion time on a no-op heal. Tier 1; Track 3.**
   **Scope:** tech `purge-heal-advances-completion-time`. A no-op tombstone heal preserves the original
   terminal time and records heal provenance. Context: re-running purge on an already-purged org
@@ -518,7 +483,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   between the real purge and the heal.
   **Files:** orgs `_purge_support.py`, `quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py`
   and tests. **Acceptance:** a backup captured between the purge and the heal is accepted.
-  **Dependencies:** SA408 (shared file; SA407's identity check has landed). **Gate:** task tier.
+  **Dependencies:** — (the shared purge/restore lifecycle area landed with SA408). **Gate:** task tier.
   **Why:** tech-audit finding S4.
 - [ ] **SA410 — Refuse ephemeral purge-journal locations. Tier 2-full; Track 3.**
   **Scope:** arch `media-ownership-unmodeled`, option 1 only; production replay stays in the SA339
@@ -538,7 +503,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   - Purge refuses in a container without a declared journal.
   - Capture after a dropped journal refuses, naming the lost history.
 
-  **Dependencies:** SA408.
+  **Dependencies:** —.
   **Gate:** task tier plus the generated-project lane.
   **Why:** arch-audit finding F5.
 - [ ] **SA411 — Refuse unsafe update resume; `remove` refuses an open journal. Tier 2-full; Track 3.**
@@ -604,7 +569,7 @@ every data-migration slice names a backup-based rollback and downstream parity c
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
-| Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`, after SA421) | 2 | The migration release (MIG re-freeze) or a new tenant M2M a project needs. Then pick explicit org-scoped through models with RLS or a same-org trigger, as appended migrations or inside the re-freeze; Tier 2-full per module after the decision. |
+| Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; check slice SA421 landed) | 2 | The migration release (MIG re-freeze) or a new tenant M2M a project needs. Then pick explicit org-scoped through models with RLS or a same-org trigger, as appended migrations or inside the re-freeze; Tier 2-full per module after the decision. |
 | SA339 production activation (arch `media-ownership-unmodeled`) | 1–3 | First real upload/erasure requiring restore-surviving purge authority. First establish legacy history and retention authority, media identity, fail-closed coverage of every restore entry and a tested recovery path; then decompose into Tier 1/2 tasks or keep out of scope. Until then, refuse recovery that cannot prove recorded purges survive. |
 
 **Audit-side watches** (not scheduled until their triggers fire): the

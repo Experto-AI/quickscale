@@ -278,6 +278,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     only when no recovery point is retained, so a lost store stays a refusal. The refusal names the
     affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations, and
     no replay executes.
+  - **Purge and recovery operations exclude each other.** The organization purge, a database
+    restore and media sync take one project lifecycle lease for the whole operation, and restore
+    and media sync re-run the purge-authority preflight after acquiring it, so a completed erasure
+    is not resurrected by an overlapping recovery point; a refused operation reports that another lifecycle operation is running and asks the operator to wait.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`
@@ -306,6 +310,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     setup, body, or cleanup fails; a later no-context query fails closed instead of retaining the
     departed organization, and a cleanup that cannot run after a database error is logged rather
     than replacing the original error.
+  - **Tenant many-to-many through tables are derived and gated.** The tenant-table conformance
+    gate derives every auto-created ManyToMany through table between tenant models from its
+    relation endpoints, records the three existing tables as reviewed deferrals until the
+    migration release adds organization scope or a same-org constraint, and fails a new one;
+    `quickscale_orgs.W008` lists each derived table.
   - **Apply recovery records its desired intent.** The recovery ledger can carry a canonical,
     nonsecret digest of the desired configuration and execution choices, keeps it across
     checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale

@@ -25,10 +25,12 @@ class TenantTableStatus(Enum):
     #: contract — e.g. control-plane models, abstract bases, or
     #: system-wide lookup tables.
     EXCLUDED_REVIEWED = auto()
-    #: Known violation: child/detail table that lacks a direct
-    #: ``organization_id`` column and FORCE-RLS policy. Tracked here
-    #: with equality-footprint metadata until a later phase lands
-    #: the schema migration.
+    #: Known violation: a table that lacks a direct ``organization_id``
+    #: column and FORCE-RLS policy and is recorded until a later phase
+    #: lands the schema migration.  A child/detail entry may track its
+    #: equality footprint; an auto-created ManyToMany through table between
+    #: tenant models carries no parent metadata because its two relation
+    #: endpoints own the rows.
     PENDING_REMEDIATION = auto()
 
 
@@ -40,11 +42,12 @@ class TenantTableEntry:
         model_name: Short model name (e.g. ``Contact``).
         status: Lifecycle status in the registry.
         reason: Human-readable justification for the status.
-        parent_app_label: For ``PENDING_REMEDIATION`` entries, the
-            app label of the direct parent model for equality-contract
-            verification.
-        parent_model_name: For ``PENDING_REMEDIATION`` entries, the
-            model name of the direct parent.
+        parent_app_label: For child/detail ``PENDING_REMEDIATION`` entries,
+            the app label of the direct parent model for equality-contract
+            verification; ``None`` for a through-table deferral.
+        parent_model_name: For child/detail ``PENDING_REMEDIATION`` entries,
+            the model name of the direct parent; ``None`` for a through-table
+            deferral.
         policy_name: PostgreSQL RLS policy name for ``ENROLLED`` tables.
             Required for ``ENROLLED`` entries; unused for other statuses.
     """

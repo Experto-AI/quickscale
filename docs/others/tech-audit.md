@@ -52,10 +52,9 @@ continuation:
     - {id: failure-scenarios, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "paper traces; runtime interleavings unverified"}
 items:
   - {id: kit-report-sink-unthrottled-unredacted, status: open, severity: S2, category: III, title: "Unauthenticated report sink logs unbounded, unredacted client data", effort: Medium, confidence: High, reality: generated-application, anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: purge-restore-no-mutual-exclusion, status: open, severity: S2, category: II, title: "Purge and restore/media sync share no exclusion", effort: Medium, confidence: Medium, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_core/src/quickscale_core/dr_engine/_media.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py], depends_on: [], chain: [purge-heal-advances-completion-time], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: generated-htmx-csrf-http-only, status: open, severity: S3, category: III, title: "HttpOnly CSRF cookie defeats the kit htmx fallback in production", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js, quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: cli-update-resume-clobbers-later-work, status: open, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: purge-heal-advances-completion-time, status: open, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [purge-restore-no-mutual-exclusion], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: purge-heal-advances-completion-time, status: open, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, title: "`--yes` takes destructive prompt defaults", last_verified: 2026-11-15}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, title: "Role mixin checks request org, not URL slug", last_verified: 2026-11-15}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, title: "Upload restore needs model permission plus env gate", last_verified: 2026-11-15}
@@ -79,19 +78,18 @@ items:
   - {id: media-storage-orphans, status: watchlist, title: "Direct media-row deletion leaves objects behind", last_verified: 2026-11-15}
   - {id: backups-artifact-path-trust, status: watchlist, title: "Download/restore/purge trust a restored row's paths", last_verified: 2026-11-15}
   - {id: media-sync-secrets-on-argv, status: watchlist, title: "Media-sync command accepts target secrets on argv", last_verified: 2026-11-15}
-  - {id: restore-lock-tmp-predictable, status: watchlist, title: "Restore lease lives under a predictable /tmp path", last_verified: 2026-11-15}
+  - {id: restore-lock-tmp-predictable, status: watchlist, title: "Unconfigured-process lifecycle lease keeps the predictable host-temp path", last_verified: 2026-11-16}
   - {id: script-name-path-prefix-gaps, status: watchlist, title: "Subpath deployment breaks hardcoded redirects/cache-prefix checks", last_verified: 2026-11-15}
   - {id: kit-version-lockstep-ungated, status: resolved, title: "UI `__version__` is not updated or checked", last_verified: 2026-11-16}
 ```
 
 ## Summary table
 
-Open: **S1 0 · S2 2 · S3 2 · S4 1**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
+Open: **S1 0 · S2 1 · S3 2 · S4 1**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `kit-report-sink-unthrottled-unredacted` | S2 | III | Unauthenticated report sink logs unbounded, unredacted client data | Medium | High | new |
-| `purge-restore-no-mutual-exclusion` | S2 | II | Purge and restore/media sync share no exclusion | Medium | Medium | new |
 | `generated-htmx-csrf-http-only` | S3 | III | HttpOnly CSRF cookie defeats the kit htmx fallback in production | Small | High | new |
 | `cli-update-resume-clobbers-later-work` | S3 | I | Interrupted-update resume restores over later operator work | Medium | High | new |
 | `purge-heal-advances-completion-time` | S4 | I | No-op tombstone heal advances the purge completion time | Small | High | new |
@@ -101,6 +99,8 @@ Open: **S1 0 · S2 2 · S3 2 · S4 1**. Fourteen new IDs this pass; no prior ope
 Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protected-delete-500`) are resolved by SA418; finding 4 (`generated-vitest-collects-zero-tests`) is resolved by SA414; findings 9 and 10 (`listing-publish-price-range-500`, `forms-submission-date-filter-500`) and the S4 one-liner `publication-partial-save-derived-fields` are resolved by SA419. Their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving; number 4 stays reserved for the SA427 re-audit.
 
 Findings 3 and 5 (`dr-backup-url-error-leaks-password`, `dr-capture-verifies-wrong-database`) are resolved by SA407; their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+
+Finding 2 (`purge-restore-no-mutual-exclusion`) is resolved by SA408; its section is removed and the surviving numbers are unchanged so existing cross-references keep resolving.
 
 The S4 one-liner `org-scope-restored-cleanup-masks-error` is resolved by SA420; its section is removed and the surviving numbers are unchanged.
 
@@ -121,24 +121,6 @@ The S4 one-liner `org-scope-restored-cleanup-masks-error` is resolved by SA420; 
 - **Fix risk:** dropping URL/stack detail reduces debugging; keep a redacted path. A shared redaction filter must not strip normal fields. Coordinate with the companion architecture finding `log-redaction-absent` to avoid two policies.
 - **Detection signal:** `/csp-report/` request volume and WARNING records per request; token patterns or email addresses in logs; rotated-file growth.
 - **Deliberate?** CSRF exemption is deliberate and sound; no throttle/redaction justification found. The endpoint is recent (SA379, `ccd78d0b`, 2026-11-12).
-
-### Finding 2: Purge and restore/media sync share no exclusion
-
-**ID:** `purge-restore-no-mutual-exclusion` · **Status:** open
-
-- **Severity:** S2 · Critical impact (a completed erasure is resurrected in the database/media) × Rare reachability (two deliberate operator operations overlap) · generated-application reality · violates the declared “purged org stays absent or recovery refuses before usable” guarantee. One unverified precondition: the restore and purge are run on the same host against the same database; named in §8.13.
-- **Category:** II · **Confidence:** Medium: the call order, the missing shared participant, and the journal/tombstone behavior were read; the runtime interleaving was not executed.
-- **Location:** `quickscale_core/src/quickscale_core/dr_engine/_restore.py:305-316,372-374`; `_media.py:673-679`; `quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py:139-149,252-272`; `quickscale_orgs_purge_organization.py:346-348,485-487`; `_lock.py:84-101`.
-- **Defect:** restore and media sync run the purge-authority preflight before acquiring the host-local restore lease, and the purge command takes no shared lease. A purge that commits after the preflight and before/during the restore is overwritten by the recovery point; the durable journal and tombstone record a completed purge while the rows/media return.
-- **Failure scenario:** held in the private companion.
-- **Evidence:** held in the private companion.
-- **Refutation:** held in the private companion. The barrier is fail-closed for a purge completed before it runs; the lease serializes only restores; re-running the barrier inside the lease does not cover a purge that starts during the restore.
-- **Fix:** introduce one shared cross-process lifecycle lease (under `BASE_DIR`, or a database advisory lock) acquired for the whole operation by purge, restore, and media sync; re-check the barrier after acquiring; document that purge and restore wait on each other. **Effort:** Medium.
-- **Fix files:** a core lock helper, `_restore.py`, `_media.py`, the orgs purge command, and a disposable-PostgreSQL drill. **Depends on:** none.
-- **Verification:** a drill pauses the restore between preflight and load, starts a purge, and asserts one side waits/refuses; the final state is either the org absent or the restore refused, never both success.
-- **Fix risk:** longer purge/restore latency; stale lease after a crash (reuse the existing stale handling); cross-host restores need a DB-level lease or an explicit same-host restriction.
-- **Detection signal:** a tombstone/journal says “purged” while org rows/media reappear after a restore; restore and purge timestamps overlap.
-- **Deliberate?** No; the preflight was added to prevent exactly this, but it is point-in-time. Age: purge barrier introduced in SA339 (2026-11).
 
 ### Finding 6: HttpOnly CSRF cookie defeats the kit htmx fallback in production
 
@@ -164,8 +146,8 @@ V = verified at the named layer; U = unverified with the missing evidence; N/A =
 | Generated htmx extension path | V page auth reused by fragments | F6 project-added unsafe requests; V hidden-token forms | V fragment Vary/HX handling | V response/message semantics |
 | CRM API/services | V session + role + explicit org filter | V serializers/allowlists; V JSON | V page sizes/query annotations; U gateway | V partial-update/atomic tag writes; V protected-delete 409; V bulk query updates |
 | Forms public/admin | V System org for public; V viewer/member for admin | V schema/choices/required; V CSV formula neutralization | V submit throttle/body cap; V date filters | V submission/value atomicity; V retention; V on_commit |
-| DR capture/restore/media | V privileged role + exact confirmation | V URL/credential redaction; V checksums/content identity | V process timeout/host lease; Finding 2 purge exclusion | V DB identity; V single-transaction restore; V report checksums |
-| Orgs purge | V exact ID/confirmation; V reserved-org guards | N/A transport; V provider-terminal checks | V media delete + retry; Findings 2/12 lifecycle | V journal-before-delete/tombstone; U cross-host |
+| DR capture/restore/media | V privileged role + exact confirmation | V URL/credential redaction; V checksums/content identity | V process timeout and shared lifecycle lease | V DB identity; V single-transaction restore; V report checksums |
+| Orgs purge | V exact ID/confirmation; V reserved-org guards | N/A transport; V provider-terminal checks | V media delete + retry; V shared lifecycle lease; watch 12 lifecycle | V journal-before-delete/tombstone; U cross-host |
 | CLI apply/update/remove | N/A remote auth; local operator | V argv/no-shell; V prompts | V subprocess deadlines; F8 journal ownership | V apply intent/staging; V removal rollback; F8 resume/remove |
 | Generated contract / UI package | N/A | U step-identity binding (arch); V `QS_*` refusal | V generated frontend lane collects and passes coverage; U UI vintage watch | V content/pin checks; U UI adoption step |
 | CI / publish | V SHA-pinned actions/OIDC | V no untrusted interpolation in inspected steps | U zizmor cache-poisoning/artipacked pending | V same-run build→artifact→publish; V scanner gates |
@@ -174,7 +156,7 @@ Additional negative-space cells: the kit public cache correctly refuses authenti
 
 ## Fix order and batching
 
-- **Batch A — secrets/logging/lifecycle (land first):** `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter), `purge-restore-no-mutual-exclusion` (shared lifecycle lease; re-check the barrier inside it). They touch different files; `purge-restore-no-mutual-exclusion` touches core+orgs. The purge fix should land before relying on the purge barrier in any recovery run.
+- **Batch A — secrets/logging/lifecycle (land first):** `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter). The lifecycle lease of `purge-restore-no-mutual-exclusion` has landed (SA408), so the purge barrier is safe to rely on in a recovery run.
 - **Batch B — generated output:** `generated-htmx-csrf-http-only`. It is a generator/theme change. Keep the generated-project lane green.
 - **Batch C — CLI:** `cli-update-resume-clobbers-later-work` (journal ownership + remove interlock). Land before the next module-set update.
 - **Batch E — DR identity/heal:** `purge-heal-advances-completion-time` touches the metadata/barrier area; the identity check it followed has landed (SA407).
@@ -186,8 +168,8 @@ Batch A's `dr-backup-url-error-leaks-password` and Batch E's `dr-capture-verifie
 ## Per-subsystem verdicts
 
 - **Kit/UI (`quickscale_ui`):** `kit-report-sink-unthrottled-unredacted`, `generated-htmx-csrf-http-only`; the public-cache helper, htmx middleware, extension resolver, template escaping, cache tests, and the generated frontend lane were read and are clean for the tested cells. The UI package is outside several quality stations (tooling gaps).
-- **DR/backups:** `purge-restore-no-mutual-exclusion`, `purge-heal-advances-completion-time`; capture/restore atomicity, checksums, migration identity, privileged-role preflight, URL/credential redaction, database-identity verification, media path normalization, and the purge barrier were read. The remaining capture/report/admin internals were sampled.
-- **Orgs/tenancy:** `purge-restore-no-mutual-exclusion` (shared with DR); the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:371-438`, and `org_scope_restored`/`_tenant_context` now guard their cleanup the same way so a database error stays the exception that surfaces. Purge authority/journal/media tests were read as intent.
+- **DR/backups:** `purge-heal-advances-completion-time`; capture/restore atomicity, checksums, migration identity, privileged-role preflight, URL/credential redaction, database-identity verification, media path normalization, and the purge barrier were read; the shared purge/restore/media-sync lease has landed (SA408). The remaining capture/report/admin internals were sampled.
+- **Orgs/tenancy:** the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:371-438`, and `org_scope_restored`/`_tenant_context` now guard their cleanup the same way so a database error stays the exception that surfaces (SA420). Purge authority/journal/media tests were read as intent, and the purge now takes the shared lifecycle lease (SA408).
 - **CRM:** no open CRM finding at the inspected layers; the N+1, note-recency, partial-update and error-shape fixes are present.
 - **Forms:** no open forms finding at the inspected layers; public schema validation, CSV neutralization, retention, submission atomicity and date filters are clean at inspected anchors; the recipient log is in F1.
 - **Blog/listings:** no open blog/listings finding at the inspected layers; the prior publication-bounds and media-cache fixes are still present; partial saves persist derived values and publish validates the price range.
@@ -221,7 +203,6 @@ Batch A's `dr-backup-url-error-leaks-password` and Batch E's `dr-capture-verifie
 
 - **Resolved by SA425: `quickscale_ui` now joins the default lint/typecheck/unit/coverage sections, the local and hosted CI lanes, the CSRF-exempt AST gate, and the Bandit roots.** The one workspace-package roster in `scripts/gate_registry.json` derives every root, and the kit's CSP-report exemption is recorded by name.
 - **Resolved by SA425: `version_tool.sh` updates and checks the UI `pyproject.toml` and `quickscale_ui.__version__`.** The lockstep assertion is part of `version_tool.sh check` and the roster test suite.
-- **No purge/restore concurrency drill.** Tie to `purge-restore-no-mutual-exclusion`; the current tests prove each side, not their exclusion.
 - **The gate registry does not cover seven `scripts/check_*.py` files and pre-commit has no registry context** (architecture companion's station inventory). This pass confirms the UI-package and CSRF-gate omissions as the concrete cases; it does not re-file the structural finding.
 
 ## Watchlist and accepted trade-offs
@@ -253,7 +234,7 @@ No team-accepted current items. The 22 prior IDs are carried with their triggers
 | `media-storage-orphans` | direct media-row deletion leaves objects; org purge now deletes owner prefixes | an erasure/retention obligation covers media objects | **not fired / obligation unknown**. |
 | `backups-artifact-path-trust` | download/restore/purge trust a restored row's paths; download guarded, delete unguarded | a crafted/restored DB row reaches the backup admin | **not fired / external**. |
 | `media-sync-secrets-on-argv` | `quickscale_backups_sync_media --target-runtime-json` can carry cloud secrets on argv | a multi-user host or shared CI runner uses the command with credentials | **new watch**: fails the live actor gate today; the DR path itself is in-process. Fix: stdin/env or a file descriptor. |
-| `restore-lock-tmp-predictable` | the restore lease lives under `/tmp/quickscale-backup-restore/<hash>` and follows a predictable path | another local user on the restore host creates/replaces the lease directory or holds it busy | **new watch**: fails the live actor gate today (single-user/container default); fix with `mkdtemp`/owner checks. |
+| `restore-lock-tmp-predictable` | a configured project keeps its lifecycle lease under the private `.quickscale/backups/lifecycle/` state area; only an unconfigured process with no project state area keeps the predictable `/tmp/quickscale-backup-restore/<hash>` path | a supported deployment runs a restore or purge without Django settings or a project state area | **narrowed by SA408**: the deployed paths no longer use the host-temp directory; the remaining fallback is a unit-harness convenience, and the purge preflight refuses a configured project without `BASE_DIR`. |
 | `script-name-path-prefix-gaps` | public-cache `_NEVER_PUBLIC_PREFIXES` uses `request.path`; SaaS post-login/signup return hardcoded `/orgs/new/` and `/`; org middleware already normalizes `path_info` | a supported `SCRIPT_NAME`/subpath deployment or a marked view under an app-area prefix | **new watch**: no supported subpath deployment was evidenced; the mechanisms are real. |
 | `kit-version-lockstep-ungated` | `version_tool.sh` updates `quickscale_ui/pyproject.toml` but not `quickscale_ui.__version__` | — | **resolved by SA425**: the version tool and the roster test assert both surfaces. |
 
@@ -261,7 +242,7 @@ No team-accepted current items. The 22 prior IDs are carried with their triggers
 
 1. Are generated/hosted logs or error trackers centralized, retained, or visible beyond the operator? This raises `kit-report-sink-unthrottled-unredacted` (credential/PII exposure) and may promote `media-sync-secrets-on-argv`.
 2. (Answered for 0.90.) `QS_BACKUPS_DB_URL` must name the default database; a different host or port requires `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`. A future supported different-database deployment would need a new decision and would reopen `dr-capture-verifies-wrong-database`.
-3. Do operators ever run `quickscale dr restore`/media sync and an org purge on the same host against the same database, and is the CLI the only restore path? This settles `purge-restore-no-mutual-exclusion` (and the same-host lease assumption).
+3. (Answered for 0.90.) Operators can run `quickscale dr restore`/media sync and an org purge on the same host against the same database; the shared project lifecycle lease excludes them (SA408). Cross-host coordination remains outside the supported path.
 4. Is `SCRIPT_NAME`/subpath mounting a supported deployment cell? This settles `script-name-path-prefix-gaps` and the cache-prefix cell.
 
 ## Coherence hand-offs
@@ -289,3 +270,4 @@ Earlier v8 log entries (2026-11-03/04, audited `e885a107`) remain in git history
 - 2026-11-15 — **post-delivery resolved (3):** `listing-publish-price-range-500`, `forms-submission-date-filter-500` and `publication-partial-save-derived-fields` **resolved** by SA419 — the publish service derives the price `[0, 9999999999.99]` range from the model's `max_digits`/`decimal_places`, answers `price` validation errors for out-of-range and defensively caught `DataError` writes, and the admin submission list parses `submitted_at__date__gte`/`lte` with `date.fromisoformat` and answers a shaped `400` for a malformed date. `Post.save` and `Listing.save` extend a caller-supplied `update_fields` with the slug or excerpt they derive when their source field is in the same write set, and an empty `update_fields` remains a no-op. Service, API, model and view regressions cover all three paths. Current open **8** (S1 0 · S2 3 · S3 3 · S4 2).
 - 2026-11-15 — **post-delivery resolved (2):** `dr-backup-url-error-leaks-password` and `dr-capture-verifies-wrong-database` **resolved** by SA407 — a malformed backup URL now reports only the variable name and parse-error class/reason, never the URL or its credentials, and the CLI and verification sidecar replace any database URL in free-form errors; capture compares the resolved connection's NAME/HOST/PORT to the default connection and refuses a different database, with `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` as the explicit proxy host/port exception. Synthetic-password tests cover the exception, CLI output and sidecar; a two-scratch-database integration test covers the refusal. Current open **6** (S1 0 · S2 2 · S3 2 · S4 2).
 - 2026-11-16 — **post-delivery resolved (1):** `org-scope-restored-cleanup-masks-error` **resolved** by SA420 — `org_scope_restored` and `_tenant_context` restore the tenant GUC only while the live transaction can accept SQL, and a skipped or failed cleanup is logged so a database error surfaces unchanged; the fail-closed `_tenant_context(None)` branch is covered too. Orgs integration regressions cover both scopes. Current open **5** (S1 0 · S2 2 · S3 2 · S4 1).
+- 2026-11-16 — **post-delivery resolved (1):** `purge-restore-no-mutual-exclusion` **resolved** by SA408 — the organization purge, database restore and media sync take one project lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for the whole operation; restore and media sync re-run the purge-authority preflight after acquiring it, so a purge that completes between the first preflight and the load refuses the restore. The existing stale-lease handling is reused, so a crashed owner's lease clears after the lock timeout; a refused operation reports that another lifecycle operation is running and asks the operator to wait. A disposable-PostgreSQL drill pauses a restore before its lease, runs a real purge, and asserts the restore is refused with the organization still absent; unit coverage asserts the lease file is present during the restore metadata write and that a competing lease is refused while media is being copied. The lease lives in the project's private state area for a configured project; the historical host-temporary path remains only for an unconfigured process, so `restore-lock-tmp-predictable` stays a watch. Current open **4** (S1 0 · S2 1 · S3 2 · S4 1).

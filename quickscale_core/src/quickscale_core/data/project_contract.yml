@@ -1541,3 +1541,11 @@ steps:
     title: "Adopt the generated Vitest lane's test collection"
     adoption_steps:
       - "Compare and optionally copy the current frontend/vitest.config.ts: the `test.include` list keeps the island globs and adds `src/test/**/*.test.{ts,tsx}`, so `pnpm test:coverage` collects the emitted `frontend/src/test/islands.test.tsx` and `frontend/src/test/kitComponents.test.tsx` instead of failing with \"No test files found\". Test-only: keep any project-specific test paths and coverage thresholds."
+
+  - id: sa408-lifecycle-lease
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the shared purge/restore/media-sync lifecycle lease"
+    adoption_steps:
+      - "Update the QuickScale dependency and the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded): the organization purge, a database restore and media sync take one project lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for the whole operation, and restore and media sync re-run the purge-authority preflight after acquiring it, so a purge that completes during a recovery cannot be overwritten. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag, and the same update refreshes the embedded orgs module. No project-side file edit is needed; the lease directory is created under `BASE_DIR` on first use."

@@ -195,6 +195,8 @@ class TestRuntimeAllExport:
             "STORAGE_SECRET_ACCESS_KEY_ENV_VAR_OPTION",
             "STRIPE_API_VERSION",
             "StagedAdminRestoreUpload",
+            "lifecycle_lease",
+            "lifecycle_lease_directory",
             "_cleanup_admin_restore_upload_directory",
             "_get_authoritative_snapshot_for_artifact",
             "_resolve_admin_uploaded_restore_artifact",
