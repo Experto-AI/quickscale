@@ -472,65 +472,68 @@ class TestBackupCreationLockExhausted:
 
 
 # ---------------------------------------------------------------------------
-# _restore_advisory_lock
+# lifecycle_lease
 # ---------------------------------------------------------------------------
 
 
-class TestRestoreAdvisoryLock:
+class TestLifecycleLease:
     def test_acquire_and_release_uses_a_separate_lock_file(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine._lock import _restore_advisory_lock
+        from quickscale_core.dr_engine._lock import lifecycle_lease
 
-        restore_lock = tmp_path / ".quickscale-backup-restore.lock"
+        lifecycle_lock = tmp_path / ".quickscale-lifecycle.lock"
         create_lock = tmp_path / ".quickscale-backup-create.lock"
 
-        with _restore_advisory_lock(tmp_path):
-            assert restore_lock.exists()
+        with lifecycle_lease(tmp_path):
+            assert lifecycle_lock.exists()
             assert not create_lock.exists()
-            data = json.loads(restore_lock.read_text())
+            data = json.loads(lifecycle_lock.read_text())
             assert data["pid"] == os.getpid()
 
-        assert not restore_lock.exists()
+        assert not lifecycle_lock.exists()
 
-    def test_create_and_restore_locks_do_not_block_each_other(
+    def test_create_and_lifecycle_locks_do_not_block_each_other(
         self, tmp_path: Path
     ) -> None:
         from quickscale_core.dr_engine._lock import (
             _backup_creation_lock,
-            _restore_advisory_lock,
+            lifecycle_lease,
         )
 
         with _backup_creation_lock(tmp_path):
-            with _restore_advisory_lock(tmp_path):
+            with lifecycle_lease(tmp_path):
                 assert (tmp_path / ".quickscale-backup-create.lock").exists()
-                assert (tmp_path / ".quickscale-backup-restore.lock").exists()
+                assert (tmp_path / ".quickscale-lifecycle.lock").exists()
 
-    def test_live_restore_lock_reports_restore_busy(self, tmp_path: Path) -> None:
+    def test_live_lifecycle_lock_reports_operation_busy(self, tmp_path: Path) -> None:
         from quickscale_core.dr_engine._lock import (
+            _LIFECYCLE_LOCK_FILENAME,
             _acquire_backup_lock,
             _release_backup_lock,
-            _restore_advisory_lock,
-            _RESTORE_LOCK_FILENAME,
+            lifecycle_lease,
         )
 
         lock_path = _acquire_backup_lock(
             tmp_path,
-            lock_filename=_RESTORE_LOCK_FILENAME,
+            lock_filename=_LIFECYCLE_LOCK_FILENAME,
         )
         try:
-            with pytest.raises(BackupLockError, match="backup restore is already"):
-                with _restore_advisory_lock(tmp_path):
+            with pytest.raises(
+                BackupLockError,
+                match="purge, restore or media sync is already",
+            ):
+                with lifecycle_lease(tmp_path):
                     pass  # pragma: no cover
         finally:
             _release_backup_lock(lock_path)
 
-    def test_killed_holder_releases_the_restore_lease(self, tmp_path: Path) -> None:
+    def test_killed_holder_releases_the_lifecycle_lease(self, tmp_path: Path) -> None:
         from datetime import timedelta
 
-        from quickscale_core.dr_engine._lock import _restore_advisory_lock
+        from quickscale_core.dr_engine._lock import lifecycle_lease
 
-        lock_path = tmp_path / ".quickscale-backup-restore.lock"
+        lock_path = tmp_path / ".quickscale-lifecycle.lock"
         lock_path.write_text("{}")
         old_mtime = time.time() - 1
         os.utime(lock_path, (old_mtime, old_mtime))
@@ -538,6 +541,77 @@ class TestRestoreAdvisoryLock:
         # A released flock is the liveness oracle; the mtime grace keeps a
         # just-created lock from being stolen before its owner flocks it.
         stale_now = datetime.now(timezone.utc) + timedelta(seconds=400)
-        with _restore_advisory_lock(tmp_path, now=stale_now):
+        with lifecycle_lease(tmp_path, now=stale_now):
             assert lock_path.exists()
         assert not lock_path.exists()
+
+
+class TestLifecycleLeaseDirectory:
+    def test_configured_project_uses_its_private_state_area(
+        self, tmp_path: Path
+    ) -> None:
+        from quickscale_core.dr_engine._lock import lifecycle_lease_directory
+
+        directory = lifecycle_lease_directory(
+            tmp_path,
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "HOST": "db.internal",
+                "PORT": "5432",
+                "NAME": "app",
+            },
+        )
+
+        assert directory.parent == tmp_path / ".quickscale" / "backups" / "lifecycle"
+        assert directory.parent.parent == tmp_path / ".quickscale" / "backups"
+        assert len(directory.name) == 16
+
+    def test_role_differences_share_the_lifecycle_identity(self) -> None:
+        from quickscale_core.dr_engine._lock import lifecycle_lease_directory
+
+        serving_role = {
+            "ENGINE": "django.db.backends.postgresql",
+            "HOST": "db.internal",
+            "PORT": "5432",
+            "NAME": "app",
+            "USER": "serving_role",
+        }
+        backup_role = {
+            "ENGINE": "django.db.backends.postgresql",
+            "HOST": "db.internal",
+            "PORT": "5432",
+            "NAME": "app",
+            "USER": "backup_role",
+        }
+
+        assert lifecycle_lease_directory(
+            "/srv/project", serving_role
+        ) == lifecycle_lease_directory("/srv/project", backup_role)
+
+    def test_a_different_target_database_uses_a_different_lease(self) -> None:
+        from quickscale_core.dr_engine._lock import lifecycle_lease_directory
+
+        base = {
+            "ENGINE": "django.db.backends.postgresql",
+            "HOST": "db.internal",
+            "PORT": "5432",
+        }
+
+        assert lifecycle_lease_directory(
+            "/srv/project", {**base, "NAME": "app_one"}
+        ) != lifecycle_lease_directory("/srv/project", {**base, "NAME": "app_two"})
+
+    def test_unconfigured_process_keeps_the_host_temporary_directory(self) -> None:
+        from quickscale_core.dr_engine._lock import lifecycle_lease_directory
+
+        directory = lifecycle_lease_directory(
+            None,
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "HOST": "db.internal",
+                "PORT": "5432",
+                "NAME": "app",
+            },
+        )
+
+        assert "quickscale-backup-restore" in str(directory)

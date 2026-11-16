@@ -33,6 +33,8 @@ from quickscale_core.dr_engine._lock import (
     StagedAdminRestoreUpload as StagedAdminRestoreUpload,
     _cleanup_local_backup_file as _cleanup_local_backup_file,
     _release_backup_lock as _release_backup_lock,
+    lifecycle_lease as lifecycle_lease,
+    lifecycle_lease_directory as lifecycle_lease_directory,
 )
 from quickscale_core.dr_engine._sidecar import (
     _build_env_var_manifest as _build_env_var_manifest,

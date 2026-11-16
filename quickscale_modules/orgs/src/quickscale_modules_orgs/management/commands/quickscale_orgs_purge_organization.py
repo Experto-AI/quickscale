@@ -25,6 +25,9 @@ Contract rules enforced by this command:
   deleted and marked terminal only after the deferred file effects succeed, and
   a caller-owned outer transaction or disabled autocommit is refused before any
   provider or destructive work.
+* A destructive purge holds the shared project lifecycle lease for its whole
+  operation, so it excludes a concurrent database restore or media sync; a
+  refused purge reports that another lifecycle operation is running and asks the operator to wait.
 * Every installed module's declared organization media is deleted after the
   row transaction commits; a failed object delete fails the command and a
   re-run retries it through the tombstone path.
@@ -254,8 +257,8 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator = RemovalCoordinator(RemovalBoundary.PURGE)
         self._require_dischargeable_obligations(coordinator)
         self._guard_provider_reconciliation_target(org_id)
-        with self._provider_mutation_lock(org_id):
-            if dry_run:
+        if dry_run:
+            with self._provider_mutation_lock(org_id):
                 provider_expired_checkouts = self._reconcile_provider_states(
                     org_id,
                     persist=False,
@@ -265,8 +268,12 @@ class Command(_PurgeSupportMixin, BaseCommand):
                     coordinator=coordinator,
                     provider_expired_checkouts=provider_expired_checkouts,
                 )
-            self._reconcile_provider_states(org_id, persist=True)
-            return self._purge_by_uuid(org_id, coordinator=coordinator, confirm=confirm)
+        with self._lifecycle_lease():
+            with self._provider_mutation_lock(org_id):
+                self._reconcile_provider_states(org_id, persist=True)
+                return self._purge_by_uuid(
+                    org_id, coordinator=coordinator, confirm=confirm
+                )
 
     # ------------------------------------------------------------------
     # Dry run by UUID

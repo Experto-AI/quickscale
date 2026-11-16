@@ -55,20 +55,24 @@ import shutil
 import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._remote as _remote
 import django
+import django.core.exceptions as _django_exceptions
 import django.utils.timezone as _django_timezone
 
 
 def _restore_lock_identity(connection_settings: Mapping[str, Any]) -> str:
     """Return one stable exclusion identity for the target database."""
-    identity = "\x1f".join(
-        (
-            str(connection_settings.get("ENGINE") or "").strip().lower(),
-            str(connection_settings.get("HOST") or "").strip().lower(),
-            str(connection_settings.get("PORT") or "").strip() or "5432",
-            str(connection_settings.get("NAME") or "").strip(),
-        )
-    )
-    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    return _lock._lifecycle_lock_identity(connection_settings)
+
+
+def _configured_base_dir() -> Path | None:
+    """Return the project state root, or ``None`` for an unconfigured process."""
+    try:
+        base_dir = getattr(_conf.settings, "BASE_DIR", None)
+    except _django_exceptions.ImproperlyConfigured:
+        return None
+    if base_dir is None or not str(base_dir).strip():
+        return None
+    return Path(base_dir)
 
 
 def _resolve_restore_lock_directory(
@@ -76,20 +80,20 @@ def _resolve_restore_lock_directory(
 ) -> Path:
     """Resolve the database-scoped directory that holds the restore lease.
 
-    The identity comes from the target database connection, never from the
-    backup source: an artifact-backed and a file-backed restore of the same
-    database must contend even when the artifact lives in another backup
-    directory or the local policy moved.
+    The identity comes from the project's target database connection, never
+    from the backup source or the privileged restore role: an artifact-backed
+    and a file-backed restore, and the org purge command, must contend for the
+    same database even when the privileged URL uses a documented host alias or
+    the artifact lives in another backup directory.
     """
     resolved_settings = (
         connection_settings
         if connection_settings is not None
         else django.db.connections["default"].settings_dict
     )
-    return (
-        Path(_tempfile.gettempdir())
-        / "quickscale-backup-restore"
-        / _restore_lock_identity(resolved_settings)
+    return _lock.lifecycle_lease_directory(
+        _configured_base_dir(),
+        resolved_settings,
     )
 
 
@@ -369,9 +373,18 @@ def _execute_restore_for_resolved_source(
     if dry_run:
         result = _run()
     else:
-        lock_directory = _resolve_restore_lock_directory(backup_connection.settings)
-        _primitives._ensure_private_directory(lock_directory)
-        with _lock._restore_advisory_lock(lock_directory):
+        # The lease follows the project's serving database, not the privileged
+        # restore role: the org purge takes the same lease from its default
+        # connection, and SA407 allows the privileged URL to use a documented
+        # host alias for that same database.
+        lock_directory = _resolve_restore_lock_directory(default_connection_settings)
+        with _lock.lifecycle_lease(lock_directory):
+            # A purge that completed after the first preflight must not be
+            # overwritten by this restore's recovery point.
+            _purge_barrier._require_restore_purge_barrier(
+                recovery_point=resolved_recovery_point,
+                operation="Restore",
+            )
             result = _run()
 
     if media_warnings:

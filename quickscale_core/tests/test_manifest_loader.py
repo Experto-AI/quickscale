@@ -3750,6 +3750,7 @@ class TestLoadProjectContractVintage:
             "sa339c1-restore-purge-preflight": "0.90.0",
             "sa380a-seo-context-builder": "0.90.0",
             "sa404-extension-helper": "0.90.0",
+            "sa408-lifecycle-lease": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

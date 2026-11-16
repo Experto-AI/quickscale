@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 
+import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._sidecar as _sidecar
 import quickscale_core.dr_engine.primitives as _primitives
 import django.conf as _conf
+import django.core.exceptions as _django_exceptions
+import django.db as _db
 import quickscale_core.dr_engine._metadata as _metadata
 import os
 import shutil
@@ -658,6 +663,29 @@ def _media_sync_counts(
     return planned_count, copied_count, missing_paths
 
 
+@contextmanager
+def _media_lifecycle_lease() -> Iterator[None]:
+    """Hold the shared purge/restore/media-sync lease for this operation.
+
+    A unit harness without configured Django settings has no database target
+    to identify, so it keeps the pre-lease behavior; every configured project
+    resolves the same lease as the purge command and restore.
+    """
+    if not getattr(_conf.settings, "configured", False):
+        yield
+        return
+    try:
+        base_dir = getattr(_conf.settings, "BASE_DIR", None)
+    except _django_exceptions.ImproperlyConfigured:
+        base_dir = None
+    lease_directory = _lock.lifecycle_lease_directory(
+        base_dir,
+        _db.connections["default"].settings_dict,
+    )
+    with _lock.lifecycle_lease(lease_directory):
+        yield
+
+
 def sync_backup_snapshot_media(
     snapshot_id: str,
     *,
@@ -669,45 +697,61 @@ def sync_backup_snapshot_media(
     A captured media set is copied from the snapshot, so the restored files
     match the frozen recovery point.  A legacy snapshot without captured media
     falls back to the live source backend and names that source in the result.
+    A mutating sync holds the shared purge/restore/media-sync lease and re-runs
+    the purge preflight inside it, so a purge that completed between the first
+    preflight and the lease cannot be overwritten by the restored media set.
     """
     snapshot = _state.get_backup_snapshot(snapshot_id)
     media_manifest, inventory = _load_media_sync_manifest(snapshot)
+    recovery_point = _media_recovery_point(media_manifest, snapshot)
     _purge_barrier._require_restore_purge_barrier(
-        recovery_point=_media_recovery_point(media_manifest, snapshot),
+        recovery_point=recovery_point,
         operation="Media sync",
         require_effects_proof=True,
     )
-    target_runtime = _resolve_media_runtime(
-        target_runtime_settings,
-        require_s3_compatible=(
-            str(target_runtime_settings.get(_types._ROUTE_KIND_KEY, "")).strip()
-            == "railway"
-        ),
-    )
-    manifest_version = _media_manifest_version(media_manifest)
-    capture_status = _media_capture_status(media_manifest, manifest_version)
-    source_runtime, source_kind = _media_sync_source(snapshot, capture_status)
-    strategy = f"{source_runtime['backend']}_to_{target_runtime['backend']}"
-    planned_count, copied_count, missing_paths = _media_sync_counts(
-        inventory,
-        source_runtime=source_runtime,
-        target_runtime=target_runtime,
-        dry_run=dry_run,
-    )
 
-    status = "ready" if dry_run else "completed"
-    if missing_paths:
-        status = "partial"
+    def _run() -> dict[str, Any]:
+        target_runtime = _resolve_media_runtime(
+            target_runtime_settings,
+            require_s3_compatible=(
+                str(target_runtime_settings.get(_types._ROUTE_KIND_KEY, "")).strip()
+                == "railway"
+            ),
+        )
+        manifest_version = _media_manifest_version(media_manifest)
+        capture_status = _media_capture_status(media_manifest, manifest_version)
+        source_runtime, source_kind = _media_sync_source(snapshot, capture_status)
+        strategy = f"{source_runtime['backend']}_to_{target_runtime['backend']}"
+        planned_count, copied_count, missing_paths = _media_sync_counts(
+            inventory,
+            source_runtime=source_runtime,
+            target_runtime=target_runtime,
+            dry_run=dry_run,
+        )
 
-    return {
-        "snapshot_id": snapshot.snapshot_id,
-        "status": status,
-        "dry_run": dry_run,
-        "source": source_kind,
-        "strategy": strategy,
-        "source_backend": source_runtime["backend"],
-        "target_backend": target_runtime["backend"],
-        "planned_count": planned_count,
-        "copied_count": copied_count,
-        "missing_paths": missing_paths,
-    }
+        status = "ready" if dry_run else "completed"
+        if missing_paths:
+            status = "partial"
+
+        return {
+            "snapshot_id": snapshot.snapshot_id,
+            "status": status,
+            "dry_run": dry_run,
+            "source": source_kind,
+            "strategy": strategy,
+            "source_backend": source_runtime["backend"],
+            "target_backend": target_runtime["backend"],
+            "planned_count": planned_count,
+            "copied_count": copied_count,
+            "missing_paths": missing_paths,
+        }
+
+    if dry_run:
+        return _run()
+    with _media_lifecycle_lease():
+        _purge_barrier._require_restore_purge_barrier(
+            recovery_point=recovery_point,
+            operation="Media sync",
+            require_effects_proof=True,
+        )
+        return _run()

@@ -90,6 +90,10 @@ environment variable from the per-environment list in the Railway guide.
   captured schema; a fully migrated capture is unchanged. The privileged backup URL must also name
   the same database as the running project, and a malformed backup URL reports only its variable and
   parse-error class, never the URL or its credentials.
+- **Purge and recovery operations exclude each other.** The organization purge, a database
+  restore and media sync take one project lifecycle lease for the whole operation, and restore and
+  media sync re-run the purge-authority preflight after acquiring it, so a completed erasure is not
+  resurrected by an overlapping recovery point; a refused operation reports that another lifecycle operation is running and asks the operator to wait.
 - **An interrupted apply resumes only for the same intent.** `quickscale apply` binds the desired
   configuration and invocation options before the first step and refuses a changed, legacy or
   newer-format recovery before embedding; `--discard-recovery` starts a reviewed fresh apply and

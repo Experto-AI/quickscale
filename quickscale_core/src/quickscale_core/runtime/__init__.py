@@ -185,6 +185,8 @@ __all__ = [
     # DR orchestration surface
     "BackupLockError",
     "StagedAdminRestoreUpload",
+    "lifecycle_lease",
+    "lifecycle_lease_directory",
     "build_backup_filename",
     "build_backup_snapshot_report",
     "clear_backup_snapshot_rollback_pin",

@@ -24,9 +24,12 @@ from django.test import override_settings
 
 from quickscale_core import _purge_authority_journal, purge_records
 from quickscale_core.runtime import (
+    BackupError,
     FilesystemPurgeAuthority,
     PurgeAuthorityError,
     get_purge_authority_directory,
+    lifecycle_lease,
+    lifecycle_lease_directory,
 )
 from quickscale_modules_orgs import _purge_support
 from quickscale_modules_orgs.management.commands.quickscale_orgs_purge_organization import (
@@ -470,3 +473,88 @@ def test_dry_run_writes_no_intent(tmp_path: Path) -> None:
     authority = _authority(tmp_path)
     assert authority.read_pending() == ()
     assert authority.read_terminal() == ()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_refuses_while_a_restore_holds_the_lifecycle_lease(
+    tmp_path: Path,
+) -> None:
+    organization = Organization.objects.create(
+        name="Leased Purge",
+        slug="leased-purge",
+    )
+    lock_directory = lifecycle_lease_directory(tmp_path, connection.settings_dict)
+
+    with lifecycle_lease(lock_directory):
+        with pytest.raises(CommandError, match="purge was refused"):
+            _purge(organization, base_dir=tmp_path)
+
+    assert Organization.objects.filter(pk=organization.pk).exists()
+    assert not get_purge_authority_directory(tmp_path).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_refuses_when_the_lease_directory_cannot_be_prepared(
+    tmp_path: Path,
+) -> None:
+    organization = Organization.objects.create(
+        name="Blocked Lease",
+        slug="blocked-lease",
+    )
+    (tmp_path / ".quickscale").write_text("not a directory", encoding="utf-8")
+
+    with pytest.raises(CommandError, match="purge was refused"):
+        _purge(organization, base_dir=tmp_path)
+
+    assert Organization.objects.filter(pk=organization.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_reports_a_lease_acquisition_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization = Organization.objects.create(
+        name="Failed Lease Acquisition",
+        slug="failed-lease-acquisition",
+    )
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise BackupError("lease storage unavailable")
+
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._lock._acquire_backup_lock",
+        fail,
+    )
+
+    with pytest.raises(CommandError, match="lease storage unavailable"):
+        _purge(organization, base_dir=tmp_path)
+
+    assert Organization.objects.filter(pk=organization.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_reports_a_lease_release_failure_after_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization = Organization.objects.create(
+        name="Failed Lease Release",
+        slug="failed-lease-release",
+    )
+
+    def fail(_lock_path: Path) -> None:
+        raise BackupError("lease file stuck")
+
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._lock._release_backup_lock",
+        fail,
+    )
+
+    with pytest.raises(
+        CommandError,
+        match="completed, but its lifecycle lease could not be released",
+    ):
+        _purge(organization, base_dir=tmp_path)
+
+    assert not Organization.objects.filter(pk=organization.pk).exists()

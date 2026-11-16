@@ -744,7 +744,7 @@ and an aborted purge is never read as complete. A failed terminal mark may leave
 pending or visible as terminal without a durable confirmation; a re-run through the tombstone
 path records a new intent and completes the outstanding effects. A
 destructive purge must be a top-level transaction; the command refuses a caller-owned outer
-transaction or disabled autocommit before any provider or destructive work. The journal is outside
+transaction or disabled autocommit before any provider or destructive work. A destructive purge also holds the project's shared lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for its whole operation — the same lease a database restore or media sync takes — so the three operations exclude one another; a refused operation reports that another lifecycle operation is running and asks the operator to wait. The journal is outside
 the database and `MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the
 restore preflight. The purge reaches the shared core surface through
 `quickscale_core.runtime`; it names no `dr_engine` internal. The pre-authority
