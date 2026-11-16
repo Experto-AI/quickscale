@@ -23,7 +23,7 @@ def _write_lastfailed(root: Path, entries: dict[str, bool]) -> Path:
 
 @pytest.fixture
 def fake_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Build a repo layout with the three rootdir shapes the helper knows."""
+    """Build a repo layout with the four rootdir shapes the helper knows."""
     (tmp_path / "quickscale_core" / "tests").mkdir(parents=True)
     (tmp_path / "quickscale_cli" / "tests").mkdir(parents=True)
     (tmp_path / "quickscale_modules" / "blog" / "tests").mkdir(parents=True)
@@ -38,6 +38,7 @@ def test_roots_cover_core_cli_and_every_module(fake_repo: Path) -> None:
     kinds = {kind: path.name for kind, path in record_failures._roots()}
     assert kinds["core"] == "quickscale_core"
     assert kinds["cli"] == "quickscale_cli"
+    assert kinds["ui"] == "quickscale_ui"
     assert kinds["module"] == "blog"
 
 

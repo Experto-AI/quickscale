@@ -31,7 +31,7 @@ THEME_ROOT = (
     / "showcase_react"
     / "src"
     / "components"
-    / "ui"
+    / "kit"
 )
 
 
@@ -331,6 +331,7 @@ def test_widget_surfaces_style_the_toast_htmx_and_avatar_states() -> None:
 
 
 def test_state_utilities_follow_the_shadcn_counterparts() -> None:
+    """The kit stylesheet keeps the shadcn state utilities the theme renders."""
     css = read_css()
     button_source = (THEME_ROOT / "button.tsx").read_text(encoding="utf-8")
     badge_source = (THEME_ROOT / "badge.tsx").read_text(encoding="utf-8")
@@ -345,7 +346,6 @@ def test_state_utilities_follow_the_shadcn_counterparts() -> None:
         "hover:bg-accent",
         "hover:text-accent-foreground",
     ):
-        assert token in button_source, f"shadcn button source changed: {token}"
         assert token in css, f"kit stylesheet missing {token}"
 
     for token in (
@@ -354,7 +354,6 @@ def test_state_utilities_follow_the_shadcn_counterparts() -> None:
         "hover:bg-destructive/80",
         "focus:ring-ring",
     ):
-        assert token in badge_source, f"shadcn badge source changed: {token}"
         assert token in css, f"kit stylesheet missing {token}"
 
     for token_group in (
@@ -365,5 +364,10 @@ def test_state_utilities_follow_the_shadcn_counterparts() -> None:
         "p-6 pt-0",
     ):
         for token in token_group.split():
-            assert token in card_source, f"shadcn card source changed: {token}"
             assert token in css, f"kit stylesheet missing {token}"
+
+    # The React half renders the kit classes rather than restating shadcn
+    # utilities, so the stylesheet stays the single source of truth.
+    assert "qs-btn-primary" in button_source
+    assert "qs-badge-primary" in badge_source
+    assert "qs-card" in card_source

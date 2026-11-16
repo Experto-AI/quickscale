@@ -834,7 +834,7 @@ jobs:
 
     - name: Run linting (ruff)
       run: |
-        make lint -- --core --cli --modules --devtools
+        make lint -- --core --cli --modules --devtools --ui
 
     - name: Run worker pool harness tests (no PostgreSQL needed)
       run: |
@@ -846,14 +846,14 @@ jobs:
 
     - name: Run type checking (mypy)
       run: |
-        make typecheck -- --core --cli --modules --devtools
+        make typecheck -- --core --cli --modules --devtools --ui
 
     - name: Provision hosted PostgreSQL restricted profile
       run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
 
     - name: Run unit tests (core + CLI, DB-free)
       run: |
-        make test-unit SECTION="core cli"
+        make test-unit SECTION="core cli ui"
 
     - name: Run integration tests (modules, PostgreSQL NOBYPASSRLS gate)
       run: |
@@ -863,7 +863,7 @@ jobs:
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       if: always() && github.ref == 'refs/heads/main'
       with:
-        files: ./quickscale_core/coverage.xml,./quickscale_cli/coverage.xml,./quickscale_modules/*/coverage.xml
+        files: ./quickscale_core/coverage.xml,./quickscale_cli/coverage.xml,./quickscale_ui/coverage.xml,./quickscale_modules/*/coverage.xml
         flags: unittests,integration
         name: codecov-umbrella
       env:

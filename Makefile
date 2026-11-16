@@ -14,6 +14,7 @@
 #   make test                 - Run all tests
 #   make test-unit            - Run unit tests only
 #   make lint -- --modules    - Run lint only for quickscale_modules/*
+#   make check -- --ui        - Run checks only for quickscale_ui
 #   make check -- --core      - Run checks only for quickscale_core
 #   make MODULE=blog test -- --modules - Run tests only for quickscale_modules/blog
 #   make test-integration     - Run integration tests for all modules (full gate, cross-module coverage-mean gate applies)
@@ -131,6 +132,10 @@ endif
 # prints help regardless of include order.
 .DEFAULT_GOAL := help
 include $(MAKEFILE_ROOT)scripts/gates.mk
+# The workspace-package roster is declared once in scripts/gate_registry.json;
+# this generated include carries its Make section roots so every lane reads the
+# same list.  `make check` fails when the include is stale.
+include $(MAKEFILE_ROOT)scripts/workspace_packages.mk
 RUFF_CACHE_DIR ?= .ruff_cache/make
 # Unit-test worker count. Use ``0`` for a true serial run, ``auto`` for pytest's
 # own CPU-count default, or an explicit integer (e.g. CI pins a fixed count).
@@ -211,6 +216,7 @@ endif
 CORE_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_core --cov-report=xml:quickscale_core/coverage.xml)
 CLI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html --cov-report=xml:quickscale_cli/coverage.xml --cov-fail-under=90)
 CLI_TEST_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html --cov-fail-under=90)
+UI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_ui/src/quickscale_ui --cov-report=xml:quickscale_ui/coverage.xml)
 
 # pytest rewrites lastfailed only for the tests a run actually collected, so
 # entries for deselected tests survive indefinitely.  Left alone, a snapshot
@@ -218,7 +224,7 @@ CLI_TEST_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=t
 # Clearing the caches first makes the post-run file exactly this run's failures.
 # This is a plain rm (no interpreter startup on the fast path), and it is skipped
 # when the caller asked for --lf/--ff, since those need the cache preserved.
-_QS_LASTFAILED_CACHES := quickscale_core/.pytest_cache/v/cache/lastfailed quickscale_cli/.pytest_cache/v/cache/lastfailed
+_QS_LASTFAILED_CACHES := quickscale_core/.pytest_cache/v/cache/lastfailed quickscale_cli/.pytest_cache/v/cache/lastfailed quickscale_ui/.pytest_cache/v/cache/lastfailed
 _QS_WANTS_CACHE := $(strip $(findstring --lf,$(FOCUS_ARGS))$(findstring --last-failed,$(FOCUS_ARGS))$(findstring --ff,$(FOCUS_ARGS))$(findstring --failed-first,$(FOCUS_ARGS))$(findstring --stepwise,$(FOCUS_ARGS)))
 RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) quickscale_modules/*/.pytest_cache/v/cache/lastfailed 2>/dev/null || true)
 
@@ -235,19 +241,19 @@ FOCUS_BANNER_CMD = $(if $(PYTEST_FOCUSED),echo "⚠ focused run ($(strip $(if $(
 
 # Section flags must be passed after `--` so GNU make does not treat them as its
 # own options, e.g. `make lint -- --modules` or `make typecheck -- --core`.
-SECTION_FLAG_ARGS := $(filter --quickscale -q --core -c --cli -l --devtools -d --module --modules -m,$(MAKECMDGOALS))
+SECTION_FLAG_ARGS := $(filter --quickscale -q --core -c --cli -l --devtools -d --ui -u --module --modules -m,$(MAKECMDGOALS))
 ifneq ($(strip $(SECTION_FLAG_ARGS)),)
   $(eval $(SECTION_FLAG_ARGS):;@:)
 endif
 
 define map_section
-$(if $(filter --quickscale -q,$(1)),quickscale,$(if $(filter --core -c,$(1)),core,$(if $(filter --cli -l,$(1)),cli,$(if $(filter --devtools -d,$(1)),devtools,$(if $(filter --module --modules -m,$(1)),modules,)))))
+$(if $(filter --quickscale -q,$(1)),quickscale,$(if $(filter --core -c,$(1)),core,$(if $(filter --cli -l,$(1)),cli,$(if $(filter --devtools -d,$(1)),devtools,$(if $(filter --ui -u,$(1)),ui,$(if $(filter --module --modules -m,$(1)),modules,))))))
 endef
 
 RAW_SECTION_VARS := $(strip $(SECTIONS) $(SECTION))
 SECTION_VARS := $(foreach section,$(RAW_SECTION_VARS),$(if $(filter module,$(section)),modules,$(section)))
 SELECTED_SECTIONS := $(strip $(foreach arg,$(SECTION_FLAG_ARGS),$(call map_section,$(arg))))
-DEFAULT_SECTIONS := quickscale core cli devtools modules
+DEFAULT_SECTIONS := $(WS_SECTIONS) modules
 ACTIVE_SECTIONS := $(if $(SECTION_VARS),$(SECTION_VARS),$(if $(SELECTED_SECTIONS),$(SELECTED_SECTIONS),$(DEFAULT_SECTIONS)))
 # ``MODULE`` may be supplied as a recursive command-line variable.  Read its
 # raw value here so Make cannot evaluate caller-controlled functions while it
@@ -255,11 +261,12 @@ ACTIVE_SECTIONS := $(if $(SECTION_VARS),$(SECTION_VARS),$(if $(SELECTED_SECTIONS
 # transporting it as data.
 MODULE_DIRS = $(if $(MODULE),quickscale_modules/$(MODULE),$(wildcard quickscale_modules/*))
 
-# Source directories for linting and type checking
-SRC_DIRS := quickscale/src quickscale_core/src quickscale_cli/src quickscale_devtools/src
+# Source and test directories derive from scripts/workspace_packages.mk.
+SRC_DIRS := $(WS_SRC_ALL)
 
-# Test directories
-TEST_DIRS := quickscale_core/tests quickscale_cli/tests
+# Test directories for the combined core + CLI coverage phase.  The UI kit uses
+# its own package settings and writes a separate coverage data file.
+TEST_DIRS := $(WS_TESTS_core) $(WS_TESTS_cli)
 
 help:
 	@echo "QuickScale Development Commands"
@@ -280,7 +287,7 @@ help:
 	@echo "  make lint                 - Check linting, no changes"
 	@echo "  make typecheck            - Run mypy type checking"
 	@echo "  make format               - Format code with ruff"
-	@echo "  make test-unit            - Run DB-free unit tests only (core + CLI)"
+	@echo "  make test-unit            - Run DB-free unit tests only (core + CLI + UI kit)"
 	@echo ""
 	@echo "Before you push (gates):"
 	@echo "  make check                - Fast gate: lint + typecheck + unit tests + repo gates"
@@ -319,7 +326,7 @@ help:
 	@echo "  make test-postgres-provisioning - Hermetic PostgreSQL provisioning contract tests"
 	@echo ""
 	@echo "Modifiers (apply to most check/test targets — not commands on their own):"
-	@echo "  Section flags (after \`--\`): --quickscale/-q, --core/-c, --cli/-l, --devtools/-d, --modules/-m"
+	@echo "  Section flags (after \`--\`): --quickscale/-q, --core/-c, --cli/-l, --devtools/-d, --ui/-u, --modules/-m"
 	@echo "    e.g. make lint -- --core | make typecheck -- --cli --modules"
 	@echo "    Variable form: SECTION=modules or SECTIONS=\"core modules\""
 	@echo "  MODULE=blog               - Limit the modules scope to one module (e.g. make MODULE=blog test -- --modules)"
@@ -497,13 +504,18 @@ test:
 	fi; \
 	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Testing quickscale_core..."; \
-		$(PYTHON) -m pytest quickscale_core/tests -q --tb=short -m "not e2e" \
+		$(PYTHON) -m pytest $(WS_TESTS_core) -q --tb=short -m "not e2e" \
 			$(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
 	fi; \
 	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Testing quickscale_cli..."; \
-		$(PYTHON) -m pytest quickscale_cli/tests -q --tb=short -m "not e2e" \
+		$(PYTHON) -m pytest $(WS_TESTS_cli) -q --tb=short -m "not e2e" \
 			$(CLI_TEST_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
+	fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+		echo "📦 Testing quickscale_ui..."; \
+		$(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not e2e and not browser" \
+			$(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
 	fi; \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
@@ -536,7 +548,7 @@ test:
 		fi; \
 	fi
 
-# Run DB-free unit tests only (core + CLI, no modules — use test-integration for modules)
+# Run DB-free unit tests only (core + CLI + UI kit, no modules — use test-integration for modules)
 test-unit:
 	@set -e; \
 	$(RESET_FAILURE_CACHES); \
@@ -547,15 +559,21 @@ test-unit:
 	fi; \
 	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Unit testing quickscale_core..."; \
-		$(PYTHON) -m pytest quickscale_core/tests -q --tb=short -m "not integration and not e2e" \
+		$(PYTHON) -m pytest $(WS_TESTS_core) -q --tb=short -m "not integration and not e2e" \
 			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
 			$(CORE_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
 	fi; \
 	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Unit testing quickscale_cli..."; \
-		$(PYTHON) -m pytest quickscale_cli/tests -q --tb=short -m "not integration and not e2e" \
+		$(PYTHON) -m pytest $(WS_TESTS_cli) -q --tb=short -m "not integration and not e2e" \
 			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
 			$(CLI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
+	fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+		echo "📦 Unit testing quickscale_ui..."; \
+		$(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not integration and not e2e and not browser" \
+			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
+			$(UI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
 	fi; \
 	if [ -n "$(filter modules,$(SECTION_VARS) $(SELECTED_SECTIONS))" ]; then \
 		echo ""; \
@@ -632,7 +650,7 @@ ui-snapshots-update:
 
 # Run tests with coverage (90% equal-weight package mean, 80% per-file threshold)
 #
-# Phase 1: Core + CLI unit tests (threshold deferred via --cov-fail-under=0)
+# Phase 1: Core + CLI + UI kit unit tests (threshold deferred via --cov-fail-under=0)
 # Phase 2: Backups-module tests (when PostgreSQL is available) — aggregates
 #          legitimate DR-engine exercise into the combined coverage measurement.
 #          Set REQUIRE_BACKUPS_COVERAGE=1 to fail when PostgreSQL or the DR
@@ -657,6 +675,7 @@ test-cov:
 	overall_exit=0; \
 	coverage_dir=$$(mktemp -d "$${TMPDIR:-/tmp}/quickscale-test-cov.XXXXXX"); \
 	phase1_file="$$coverage_dir/combined.phase1"; \
+	phase1_ui_file="$$coverage_dir/combined.phase1_ui"; \
 	phase2_file="$$coverage_dir/combined.phase2"; \
 	combined_file="$$coverage_dir/combined"; \
 	cleanup_coverage() { rm -rf "$$coverage_dir"; }; \
@@ -681,12 +700,30 @@ test-cov:
 	phase1_exit=$$?; \
 	set -e; \
 	if [ $$phase1_exit -ne 0 ]; then \
-		echo "⚠️  Phase 1 — Core/CLI tests had failures (exit $$phase1_exit) — coverage data still captured"; \
+		echo "⚠️  Phase 1 — Core/CLI/UI tests had failures (exit $$phase1_exit) — coverage data still captured"; \
 		record_failure "$$phase1_exit"; \
+	fi; \
+	echo "📦 Phase 1 — Running UI kit unit tests with coverage..."; \
+	set +e; \
+	COVERAGE_FILE="$$phase1_ui_file" $(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not e2e and not browser" \
+		$(PYTEST_XDIST_ARGS) \
+		--cov=quickscale_ui/src/quickscale_ui \
+		--cov-report= \
+		--cov-fail-under=0; \
+	ui_exit=$$?; \
+	set -e; \
+	if [ $$ui_exit -ne 0 ]; then \
+		echo "⚠️  Phase 1 — UI kit tests had failures (exit $$ui_exit) — coverage data still captured"; \
+		record_failure "$$ui_exit"; \
 	fi; \
 	phase1_missing=false; \
 	if [ ! -f "$$phase1_file" ]; then \
 		echo "❌ Phase 1 — Expected coverage data file is missing: $$phase1_file"; \
+		record_failure 1; \
+		phase1_missing=true; \
+	fi; \
+	if [ ! -f "$$phase1_ui_file" ]; then \
+		echo "❌ Phase 1 — Expected UI coverage data file is missing: $$phase1_ui_file"; \
 		record_failure 1; \
 		phase1_missing=true; \
 	fi; \
@@ -838,23 +875,28 @@ lint:
 	@set -e; \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Linting quickscale..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale/src; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check quickscale/src; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_quickscale); \
 	fi; \
 	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Linting quickscale_core..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale_core/src quickscale_core/tests; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check quickscale_core/src quickscale_core/tests; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_core) $(WS_TESTS_core); \
 	fi; \
 	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Linting quickscale_cli..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale_cli/src quickscale_cli/tests; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check quickscale_cli/src quickscale_cli/tests; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_cli) $(WS_TESTS_cli); \
 	fi; \
 	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Linting quickscale_devtools..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale_devtools/src; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check quickscale_devtools/src; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_devtools); \
+	fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+		echo "📦 Linting quickscale_ui..."; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_ui) $(WS_TESTS_ui); \
 	fi; \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
@@ -886,23 +928,28 @@ lint-fix:
 	@set -e; \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Lint-fixing quickscale..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale/src --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale/src; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale) --fix; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
 	fi; \
 	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Lint-fixing quickscale_core..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale_core/src quickscale_core/tests --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale_core/src quickscale_core/tests; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core) --fix; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
 	fi; \
 	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Lint-fixing quickscale_cli..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale_cli/src quickscale_cli/tests --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale_cli/src quickscale_cli/tests; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli) --fix; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
 	fi; \
 	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Lint-fixing quickscale_devtools..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) quickscale_devtools/src --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale_devtools/src; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools) --fix; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
+	fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+		echo "📦 Lint-fixing quickscale_ui..."; \
+		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui) --fix; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
 	fi; \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
@@ -934,19 +981,23 @@ typecheck:
 	@set -e; \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Type checking quickscale..."; \
-		$(PYTHON) -m mypy quickscale/src --show-error-codes; \
+		$(PYTHON) -m mypy $(WS_SRC_quickscale) --show-error-codes; \
 	fi; \
 	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Type checking quickscale_core..."; \
-		$(PYTHON) -m mypy quickscale_core/src --show-error-codes; \
+		$(PYTHON) -m mypy $(WS_SRC_core) --show-error-codes; \
 	fi; \
 	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Type checking quickscale_cli..."; \
-		$(PYTHON) -m mypy quickscale_cli/src --show-error-codes; \
+		$(PYTHON) -m mypy $(WS_SRC_cli) --show-error-codes; \
 	fi; \
 	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Type checking quickscale_devtools..."; \
-		$(PYTHON) -m mypy quickscale_devtools/src --show-error-codes; \
+		$(PYTHON) -m mypy $(WS_SRC_devtools) --show-error-codes; \
+	fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+		echo "📦 Type checking quickscale_ui..."; \
+		$(PYTHON) -m mypy $(WS_SRC_ui) --show-error-codes; \
 	fi; \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
@@ -993,19 +1044,23 @@ format:
 	@set -e; \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Formatting quickscale..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale/src; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
 	fi; \
 	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Formatting quickscale_core..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale_core/src quickscale_core/tests; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
 	fi; \
 	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Formatting quickscale_cli..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale_cli/src quickscale_cli/tests; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
 	fi; \
 	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
 		echo "📦 Formatting quickscale_devtools..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) quickscale_devtools/src; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
+	fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+		echo "📦 Formatting quickscale_ui..."; \
+		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
 	fi; \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
@@ -1344,24 +1399,30 @@ check:
 	if [ -n "$(QUIET)" ]; then \
 		q_src_dirs=""; \
 		if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs quickscale/src"; \
+			q_src_dirs="$$q_src_dirs $(WS_SRC_quickscale)"; \
 		fi; \
 		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs quickscale_core/src"; \
+			q_src_dirs="$$q_src_dirs $(WS_SRC_core)"; \
 		fi; \
 		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs quickscale_cli/src"; \
+			q_src_dirs="$$q_src_dirs $(WS_SRC_cli)"; \
 		fi; \
 		if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs quickscale_devtools/src"; \
+			q_src_dirs="$$q_src_dirs $(WS_SRC_devtools)"; \
+		fi; \
+		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+			q_src_dirs="$$q_src_dirs $(WS_SRC_ui)"; \
 		fi; \
 		q_src_dirs="$$(echo $$q_src_dirs)"; \
 		q_ruff_dirs="$$q_src_dirs"; \
 		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs quickscale_core/tests"; \
+			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_core)"; \
 		fi; \
 		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs quickscale_cli/tests"; \
+			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_cli)"; \
+		fi; \
+		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_ui)"; \
 		fi; \
 		q_ruff_dirs="$$(echo $$q_ruff_dirs)"; \
 		if [ -n "$$q_ruff_dirs" ]; then \
@@ -1416,6 +1477,10 @@ check:
 		fi; \
 	fi; \
 	$(MAKE) $(CHECK_GATE_TARGETS)
+	@# SA425: the workspace-package roster and its generated Make include must be current.
+	$(PYTHON) "$(MAKEFILE_ROOT)scripts/workspace_packages.py" --check \
+		--registry "$(GATE_REGISTRY)" \
+		--make-include "$(MAKEFILE_ROOT)scripts/workspace_packages.mk"
 	@# SA259: generated-wiring currency is a direct, non-recursive mandatory check using the selected registry.
 	$(PYTHON) scripts/check_gate_parity.py --registry "$(GATE_REGISTRY)"
 	@# F-006: registry-bound hosted CI generation drift must fail the mandatory gate.

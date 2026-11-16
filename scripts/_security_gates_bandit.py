@@ -3,10 +3,11 @@ Bandit static-analysis scanning for the security gate facade.
 
 The scan contract is preserved from the pre-split ``check_security_gates``
 module: the pinned Bandit version and category inventory are proven against
-the installed tool, every shipped module's ``src`` root is discovered from its
-manifest, and findings are normalized to an exact code identity before
-adjudication.  Collaborators resolve through the support and adjudication
-siblings at call time (decisions.md, Split-Facade Seams).
+the installed tool, every workspace-package root comes from the one roster in
+``scripts/gate_registry.json``, every shipped module's ``src`` root is
+discovered from its manifest, and findings are normalized to an exact code
+identity before adjudication.  Collaborators resolve through the support and
+adjudication siblings at call time (decisions.md, Split-Facade Seams).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Any
 
 import _security_gates_adjudication as _adjudication
 import _security_gates_support as _support
+import workspace_packages as _workspace_packages
 
 BANDIT_VERSION = "1.9.4"
 
@@ -72,12 +74,9 @@ def _discover_module_source_roots() -> tuple[Path, ...]:
 
 
 def _source_roots() -> tuple[Path, ...]:
-    """Return the Bandit scan roots: the fixed packages and every module's src."""
+    """Return the Bandit scan roots: the package roster plus every module's src."""
     return (
-        _support.ROOT / "quickscale" / "src",
-        _support.ROOT / "quickscale_cli" / "src",
-        _support.ROOT / "quickscale_core" / "src",
-        _support.ROOT / "quickscale_devtools" / "src",
+        *(_support.ROOT / root for root in _workspace_packages.gate_roots("bandit")),
         *_discover_module_source_roots(),
     )
 

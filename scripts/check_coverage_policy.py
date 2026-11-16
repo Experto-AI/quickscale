@@ -5,18 +5,20 @@ Coverage policy checker for QuickScale.
 Validates coverage data against the repository's dual-threshold policy:
 
   - **Package-aware equal-weight mean**: each recognised top-level package
-    (``quickscale_core``, ``quickscale_cli``) is scored independently, then
-    the two package percentages are averaged with equal weight.  A small
-    package at low coverage cannot hide behind a large package at high
-    coverage because the aggregation is per-package, not per-statement.
+    is scored independently, then the package percentages are averaged with
+    equal weight.  The recognised set derives from the one workspace-package
+    roster in ``scripts/gate_registry.json`` (today ``quickscale_core``,
+    ``quickscale_cli`` and ``quickscale_ui``).  A small package at low
+    coverage cannot hide behind a large package at high coverage because the
+    aggregation is per-package, not per-statement.  Every non-excluded
+    roster member is required in the measured set.
   - **Per-file minimum**: each measured file must reach 80%.
 
 Accepts the ``coverage.json`` output from ``coverage json`` (or any
 JSON file with the same schema) and optional threshold overrides.
 
-Only files under recognised package trees (``quickscale_core/``,
-``quickscale_cli/``) are accepted; any unrecognised file path causes a
-hard error (exit 2).
+Only files under recognised package trees are accepted; any unrecognised
+file path causes a hard error (exit 2).
 
 Usage
 -----
@@ -42,9 +44,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import workspace_packages as _workspace_packages
+
 # -- Package policy ------------------------------------------------------------
-# Coverage files outside these trees cause a hard error.
-KNOWN_PACKAGES: tuple[str, ...] = ("quickscale_core", "quickscale_cli")
+# The accepted and required trees derive from the one workspace-package
+# roster; coverage files outside them cause a hard error, and a non-excluded
+# package that is missing from the measured set is an error too.
+KNOWN_PACKAGES: tuple[str, ...] = _workspace_packages.coverage_package_names()
+REQUIRED_PACKAGES: tuple[str, ...] = KNOWN_PACKAGES
 PACKAGE_PREFIXES: tuple[str, ...] = tuple(p + "/" for p in KNOWN_PACKAGES)
 
 
@@ -256,12 +263,12 @@ def _package_percentages(
         )
         return None
 
-    missing: list[str] = [pkg for pkg in KNOWN_PACKAGES if pkg not in found_packages]
+    missing: list[str] = [pkg for pkg in REQUIRED_PACKAGES if pkg not in found_packages]
     if missing:
         print(
             "ERROR: Coverage data missing required package(s): "
             f"{', '.join(missing)}. "
-            "Both quickscale_core and quickscale_cli must have measured files.",
+            "Every non-excluded workspace package must have measured files.",
             file=sys.stderr,
         )
         return None

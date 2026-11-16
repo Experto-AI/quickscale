@@ -92,7 +92,13 @@ def test_lock_inventory_uses_dev_only_sentinel() -> None:
 def test_source_roots_discover_every_shipped_module() -> None:
     """Bandit scan roots derive from the module workspace manifests (rule 37)."""
     roots = gates._source_roots()
-    for package in ("quickscale", "quickscale_cli", "quickscale_core", "quickscale_devtools"):
+    for package in (
+        "quickscale",
+        "quickscale_cli",
+        "quickscale_core",
+        "quickscale_devtools",
+        "quickscale_ui",
+    ):
         assert ROOT / package / "src" in roots
     discovered = {
         entry

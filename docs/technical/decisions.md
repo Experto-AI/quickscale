@@ -464,8 +464,8 @@ and historical reviews and scheduling decisions in CHANGELOG.md.
 **Rule:** The test suite is split into two independent gates — a DB-free unit gate
 and a PostgreSQL 18 integration gate.
 
-- ✅ The unit gate (`make test-unit`) covers core + CLI only and requires no
-  PostgreSQL and no special database role
+- ✅ The unit gate (`make test-unit`) covers core + CLI + the UI kit only and
+  requires no PostgreSQL and no special database role
 - ✅ The integration gate (`make test-integration`) runs module suites against a
   restricted `NOBYPASSRLS NOSUPERUSER` role, in both `ci.yml` and `publish.yml`,
   with the RLS boot guard active — that restricted role *is* the tenant-isolation

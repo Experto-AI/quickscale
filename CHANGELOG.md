@@ -473,8 +473,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     passes the configured per-file thresholds instead of failing with "No test files found".
   - **Gate tests derive their ledgers.** Closing a roadmap ticket no longer edits a test pin or a
     count literal: the roadmap consistency test reads closed tickets from the roadmap itself, and
-    the generated-project and module-wiring suites count each module's declared Django settings
+    the generated-project     and module-wiring suites count each module's declared Django settings
     from its `module.yml`, so adding a setting needs no count edit.
+  - **The UI kit joins every gate.** One workspace-package roster in
+    `scripts/gate_registry.json` derives the lint, typecheck, unit, Bandit, CSRF-exempt, coverage
+    and version roots, the kit suite runs in local and hosted CI, and `quickscale check` compares
+    the managed stylesheet stamp with the kit version installed in the project's own environment.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

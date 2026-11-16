@@ -2206,7 +2206,9 @@ def test_no_delta_apply_repairs_a_stale_kit_stylesheet(
     state = _state("0.90.0", modules=(), adopted_steps=_DECLARED_STEP_IDS)
     StateManager(project).save(state)
 
-    monkeypatch.setattr(_check_command, "_installed_kit_version", lambda: _CORE_VERSION)
+    monkeypatch.setattr(
+        _check_command, "_installed_kit_version", lambda _project_path: _CORE_VERSION
+    )
     monkeypatch.chdir(project)
     stale_check = CliRunner().invoke(_check_command.check, [])
     assert stale_check.exit_code == 1, stale_check.output

@@ -207,6 +207,7 @@ mark_stage_start() {
     rm -f \
         "$ROOT"/quickscale_core/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_cli/.pytest_cache/v/cache/lastfailed \
+        "$ROOT"/quickscale_ui/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_modules/*/.pytest_cache/v/cache/lastfailed \
         2>/dev/null || true
 }
@@ -619,7 +620,7 @@ run_static_gates_serial() {
     local FAILED=false
 
     echo "[2/${TOTAL_STAGES}] Running linters (ruff)..."
-    make lint -- --core --cli --modules --devtools
+    make lint -- --core --cli --modules --devtools --ui
     echo "✓ Linting passed"
 
     local i
@@ -632,7 +633,7 @@ run_static_gates_serial() {
 
     echo ""
     echo "[8/${TOTAL_STAGES}] Running type checks (mypy)..."
-    make typecheck -- --core --cli --modules --devtools
+    make typecheck -- --core --cli --modules --devtools --ui
     echo "✓ Type checks passed"
 
     echo ""
@@ -806,7 +807,7 @@ run_static_gates_parallel() {
     # existing stage-9 harnesses and frontend lint are separate workers but retain the same
     # stage number and declaration order in replay/failure attribution.
     launch_static_gate lint 2 "Running linters (ruff)..." "✓ Linting passed" "Linting" \
-        make lint -- --core --cli --modules --devtools
+        make lint -- --core --cli --modules --devtools --ui
     for i in "${!LOCAL_CONFORMANCE_GATE_TARGETS[@]}"; do
         target="${LOCAL_CONFORMANCE_GATE_TARGETS[$i]}"
         describe_local_conformance_gate "$target"
@@ -815,7 +816,7 @@ run_static_gates_parallel() {
             make "$target"
     done
     launch_static_gate typecheck 8 "Running type checks (mypy)..." "✓ Type checks passed" \
-        "Type Checks" make typecheck -- --core --cli --modules --devtools
+        "Type Checks" make typecheck -- --core --cli --modules --devtools --ui
     launch_static_gate coverage-policy 9 "Running coverage policy helper tests..." \
         "✓ Coverage policy helper tests passed" "Coverage Policy Helper Tests" \
         make test-cov-policy
@@ -912,7 +913,7 @@ FAILED=false
 
 if stage_enabled coverage; then
     echo ""
-    echo "[10/${TOTAL_STAGES}] Running coverage checks (core + CLI + backups)..."
+    echo "[10/${TOTAL_STAGES}] Running coverage checks (core + CLI + UI kit + backups)..."
     mark_stage_start
     make test-cov REQUIRE_BACKUPS_COVERAGE=1 || FAILED=true
 

@@ -8,6 +8,69 @@
         "publish": ".github/workflows/publish.yml release workflow",
         "e2e-trigger": ".github/workflows/e2e.yml ordered path allowlist"
     },
+    "packages": {
+        "description": "One workspace-package roster. Each entry names the Make section that owns the package, its source and test roots, the file carrying its runtime __version__ (when it has one), and every gate it is excluded from with the reason. The make lanes, Bandit, the CSRF-exempt AST gate, coverage and version_tool.sh derive their package roots from this list; a gate may omit a package only through a named exclusion here.",
+        "roots": [
+            {
+                "name": "quickscale",
+                "distribution": "quickscale",
+                "section": "quickscale",
+                "source": "quickscale/src",
+                "tests": null,
+                "version_file": null,
+                "version_style": null,
+                "excluded_from": {
+                    "unit": "the meta package is intentionally empty and has no test suite",
+                    "coverage": "the meta package is intentionally empty and has no test suite",
+                    "version": "the meta package carries no runtime __version__; its pyproject version is checked by the version tool"
+                }
+            },
+            {
+                "name": "quickscale_core",
+                "distribution": "quickscale-core",
+                "section": "core",
+                "source": "quickscale_core/src",
+                "tests": "quickscale_core/tests",
+                "version_file": "quickscale_core/src/quickscale_core/_version.py",
+                "version_style": "embedded",
+                "excluded_from": {}
+            },
+            {
+                "name": "quickscale_cli",
+                "distribution": "quickscale-cli",
+                "section": "cli",
+                "source": "quickscale_cli/src",
+                "tests": "quickscale_cli/tests",
+                "version_file": "quickscale_cli/src/quickscale_cli/_version.py",
+                "version_style": "embedded",
+                "excluded_from": {}
+            },
+            {
+                "name": "quickscale_devtools",
+                "distribution": "quickscale-devtools",
+                "section": "devtools",
+                "source": "quickscale_devtools/src",
+                "tests": null,
+                "version_file": null,
+                "version_style": null,
+                "excluded_from": {
+                    "unit": "the maintainer-only devtools distribution has no test suite",
+                    "coverage": "the maintainer-only devtools distribution has no test suite",
+                    "version": "the maintainer-only devtools distribution carries no runtime __version__; its pyproject version is checked by the version tool"
+                }
+            },
+            {
+                "name": "quickscale_ui",
+                "distribution": "quickscale-ui",
+                "section": "ui",
+                "source": "quickscale_ui/src",
+                "tests": "quickscale_ui/tests",
+                "version_file": "quickscale_ui/src/quickscale_ui/__init__.py",
+                "version_style": "dunder",
+                "excluded_from": {}
+            }
+        ]
+    },
     "gates": [
         {
             "id": "check-core-compat",

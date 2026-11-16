@@ -138,8 +138,15 @@ class TestCheckCoveragePolicy:
                     "percent_covered": 90.0,
                 },
             },
+            "quickscale_ui/src/kit.py": {
+                "summary": {
+                    "covered_lines": 95,
+                    "num_statements": 100,
+                    "percent_covered": 95.0,
+                },
+            },
         }
-        totals = {"covered_lines": 185, "num_statements": 200}
+        totals = {"covered_lines": 280, "num_statements": 300}
         path = _make_cov_json(files, totals)
         try:
             assert check_policy(path) == 0
@@ -165,8 +172,15 @@ class TestCheckCoveragePolicy:
                     "percent_covered": 75.0,
                 },
             },
+            "quickscale_ui/src/kit.py": {
+                "summary": {
+                    "covered_lines": 75,
+                    "num_statements": 100,
+                    "percent_covered": 75.0,
+                },
+            },
         }
-        totals = {"covered_lines": 155, "num_statements": 200}
+        totals = {"covered_lines": 230, "num_statements": 300}
         path = _make_cov_json(files, totals)
         try:
             assert check_policy(path) == 1
@@ -204,8 +218,15 @@ class TestCheckCoveragePolicy:
                     "percent_covered": 70.0,
                 },
             },
+            "quickscale_ui/src/kit.py": {
+                "summary": {
+                    "covered_lines": 100,
+                    "num_statements": 100,
+                    "percent_covered": 100.0,
+                },
+            },
         }
-        totals = {"covered_lines": 260, "num_statements": 300}
+        totals = {"covered_lines": 360, "num_statements": 400}
         path = _make_cov_json(files, totals)
         try:
             assert check_policy(path) == 1
@@ -218,10 +239,11 @@ class TestCheckCoveragePolicy:
         """
         Opposite-verdict fixture.
 
-        One small package at 95% (200 stmts) and one large package at 89%
-        (2000 stmts).  Weighted aggregate mean = ~89.5% (< 90%).  Equal-weight
-        package mean = (95 + 89) / 2 = 92.0% (>= 90%).  This proves the helper
-        uses per-package equal-weight arithmetic, not statement weighting.
+        One small package at 95% (200 stmts), one large package at 89%
+        (2000 stmts), and the UI kit at 95% (100 stmts).  Weighted aggregate mean
+        is < 90%, but the equal-weight package mean is (95 + 89 + 95) / 3 =
+        93.0% (>= 90%).  This proves the helper uses per-package equal-weight
+        arithmetic, not statement weighting.
         """
         files = {
             "quickscale_core/src/small.py": {
@@ -238,11 +260,18 @@ class TestCheckCoveragePolicy:
                     "percent_covered": 89.0,
                 },
             },
+            "quickscale_ui/src/kit.py": {
+                "summary": {
+                    "covered_lines": 95,
+                    "num_statements": 100,
+                    "percent_covered": 95.0,
+                },
+            },
         }
-        totals = {"covered_lines": 1970, "num_statements": 2200}
+        totals = {"covered_lines": 2065, "num_statements": 2300}
         path = _make_cov_json(files, totals)
         try:
-            # Equal-weight: (95% + 89%) / 2 = 92.0% -> passes 90% threshold
+            # Equal-weight: (95% + 89% + 95%) / 3 = 93.0% -> passes 90%
             assert check_policy(path) == 0
         finally:
             _cleanup(path)
@@ -1210,25 +1239,27 @@ class TestMakefileCoveragePipeline:
         return remainder[:end]
 
     def test_phase1_uses_fail_under_zero(self) -> None:
-        """Both isolated phases defer threshold enforcement to the helper."""
+        """Every isolated phase defers threshold enforcement to the helper."""
         section = self._read_makefile_section("test-cov")
-        assert section.count("--cov-fail-under=0") == 2
+        assert section.count("--cov-fail-under=0") == 3
 
     def test_phases_use_isolated_coverage_files(self) -> None:
         """Each test phase writes to its own coverage data file."""
         section = self._read_makefile_section("test-cov")
         assert 'phase1_file="$$coverage_dir/combined.phase1"' in section
+        assert 'phase1_ui_file="$$coverage_dir/combined.phase1_ui"' in section
         assert 'phase2_file="$$coverage_dir/combined.phase2"' in section
         assert 'COVERAGE_FILE="$$phase1_file"' in section
+        assert 'COVERAGE_FILE="$$phase1_ui_file"' in section
         assert 'COVERAGE_FILE="$$phase2_file"' in section
         assert "--cov-append" not in section, (
             "Coverage phases must not append to a shared data file"
         )
 
     def test_phases_forward_xdist_args(self) -> None:
-        """Both coverage phases inherit the configured xdist arguments."""
+        """Every coverage phase inherits the configured xdist arguments."""
         section = self._read_makefile_section("test-cov")
-        assert section.count("$(PYTEST_XDIST_ARGS)") == 2
+        assert section.count("$(PYTEST_XDIST_ARGS)") == 3
 
     def test_combines_once_before_reports(self) -> None:
         """One explicit combine feeds all coverage reports."""
@@ -1331,10 +1362,11 @@ class TestMakefileCoveragePipeline:
         assert result.returncode == 0
         pytest_events = self._pytest_events(events)
         phase_files = [event["coverage_file"] for event in pytest_events]
-        assert len(phase_files) == 2
-        assert len(set(phase_files)) == 2
+        assert len(phase_files) == 3
+        assert len(set(phase_files)) == 3
         assert {Path(path).name for path in phase_files} == {
             "combined.phase1",
+            "combined.phase1_ui",
             "combined.phase2",
         }
 
@@ -1795,7 +1827,7 @@ class TestCheckQuietSectionDispatch:
             "QUIET=1 must delegate the unit lane instead of running an inline pytest"
         )
         delegated = self._delegated_unit_args(make_log)
-        assert "SECTIONS=quickscale core cli devtools" in delegated
+        assert "SECTIONS=quickscale core cli devtools ui" in delegated
         assert "MODULE=" in delegated
 
     def test_default_includes_modules_when_present(self, tmp_path: Path) -> None:
@@ -2085,7 +2117,7 @@ class TestCheckQuietSectionDispatch:
             "QUIET=1 must not bypass the non-quiet unit command with inline pytest"
         )
         delegated = self._delegated_unit_args(make_log)
-        assert "SECTIONS=quickscale core cli devtools" in delegated
+        assert "SECTIONS=quickscale core cli devtools ui" in delegated
         assert "quickscale_modules/testmod" not in delegated, (
             "the delegated unit lane must not include module test dirs"
         )

@@ -388,7 +388,7 @@ def _client_ip(request: HttpRequest) -> str:
     if use_forwarded and proxy_count > 0 and forwarded:
         hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
         if len(hops) >= proxy_count:
-            return hops[-proxy_count]
+            return str(hops[-proxy_count])
     return str(request.META.get("REMOTE_ADDR") or "unknown")
 
 

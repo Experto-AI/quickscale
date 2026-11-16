@@ -4,14 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 import yaml
 from click.testing import CliRunner
 
-from quickscale_cli.commands.check_command import (
-    _installed_kit_version,
-    check,
-)
+from quickscale_cli.commands.check_command import check
 from quickscale_cli.main import cli
 from quickscale_core.generator.kit_styles import render_kit_styles
 
@@ -55,6 +51,22 @@ def _kit_stylesheet(project: Path, stamp_version: str) -> None:
     path = project / "frontend" / "src" / "quickscaleUi.css"
     path.parent.mkdir(parents=True)
     path.write_text(render_kit_styles(stamp_version), encoding="utf-8")
+
+
+def _fake_project_python(project: Path, version: str | None) -> None:
+    """Install a fake project interpreter that reports *version*.
+
+    ``None`` makes it behave like a project whose environment lacks the kit
+    distribution (exit 3).
+    """
+    bin_dir = project / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    script = bin_dir / "python"
+    if version is None:
+        script.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+    else:
+        script.write_text(f'#!/bin/sh\nprintf "%s\\n" "{version}"\n', encoding="utf-8")
+    script.chmod(0o755)
 
 
 def _pre_home_url_include(prefix: str, target: str) -> dict[str, object]:
@@ -395,50 +407,54 @@ class TestCheckCommandIslands:
 
 
 class TestCheckCommandKitStylesheet:
-    """The second check rule compares the managed kit stamp with the kit."""
+    """The second check rule compares the managed kit stamp with the project env."""
 
     def test_matching_stamp_passes(self) -> None:
-        installed = _installed_kit_version()
-        if installed is None:
-            pytest.skip("quickscale-ui is not installed in this environment")
-
         runner = CliRunner()
         with runner.isolated_filesystem():
             project = Path.cwd()
             _project(project)
-            _kit_stylesheet(project, installed)
+            _kit_stylesheet(project, "9.9.9")
+            _fake_project_python(project, "9.9.9")
 
             result = runner.invoke(check, [])
 
             assert result.exit_code == 0
-            assert f"UI kit stylesheet stamp matches quickscale-ui v{installed}" in (
+            assert "UI kit stylesheet stamp matches quickscale-ui v9.9.9" in (
                 result.output
             )
 
-    def test_stale_stamp_is_rejected(self) -> None:
-        installed = _installed_kit_version()
-        if installed is None:
-            pytest.skip("quickscale-ui is not installed in this environment")
+    def test_project_environment_wins_over_the_cli_environment(self) -> None:
+        """The stamp is compared with the project's kit, not the CLI's."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _kit_stylesheet(project, "9.9.9")
+            _fake_project_python(project, "9.9.9")
 
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 0
+            assert "v9.9.9" in result.output
+
+    def test_stale_stamp_is_rejected(self) -> None:
         runner = CliRunner()
         with runner.isolated_filesystem():
             project = Path.cwd()
             _project(project)
             _kit_stylesheet(project, "0.0.0-stale")
+            _fake_project_python(project, "9.9.9")
 
             result = runner.invoke(check, [])
 
             assert result.exit_code == 1
             assert "managed UI kit stylesheet is out of date" in result.output
             assert "is stamped v0.0.0-stale" in result.output
-            assert f"installed quickscale-ui is v{installed}" in result.output
+            assert "installed quickscale-ui is v9.9.9" in result.output
             assert "quickscale apply" in result.output
 
     def test_unstamped_stylesheet_is_rejected(self) -> None:
-        installed = _installed_kit_version()
-        if installed is None:
-            pytest.skip("quickscale-ui is not installed in this environment")
-
         runner = CliRunner()
         with runner.isolated_filesystem():
             project = Path.cwd()
@@ -446,6 +462,7 @@ class TestCheckCommandKitStylesheet:
             path = project / "frontend" / "src" / "quickscaleUi.css"
             path.parent.mkdir(parents=True)
             path.write_text("/* hand edited */\n", encoding="utf-8")
+            _fake_project_python(project, "9.9.9")
 
             result = runner.invoke(check, [])
 
@@ -463,19 +480,68 @@ class TestCheckCommandKitStylesheet:
             assert result.exit_code == 0
             assert "UI kit stylesheet stamp" not in result.output
 
-    def test_missing_kit_distribution_is_skipped(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import quickscale_cli.commands.check_command as check_command
-
-        monkeypatch.setattr(check_command, "_installed_kit_version", lambda: None)
+    def test_missing_kit_distribution_is_skipped(self) -> None:
         runner = CliRunner()
         with runner.isolated_filesystem():
             project = Path.cwd()
             _project(project)
             _kit_stylesheet(project, "0.0.0-any")
+            _fake_project_python(project, None)
 
             result = runner.invoke(check, [])
 
             assert result.exit_code == 0
             assert "UI kit stylesheet stamp" not in result.output
+
+    def test_poetry_lookup_ignores_an_ambient_virtualenv(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """Poetry discovery scrubs the caller's active environment."""
+        project = tmp_path / "project"
+        project.mkdir()
+        _project(project)
+        _kit_stylesheet(project, "8.8.8")
+        env_dir = tmp_path / "project-env"
+        (env_dir / "bin").mkdir(parents=True)
+        python = env_dir / "bin" / "python"
+        python.write_text('#!/bin/sh\nprintf "%s\\n" "8.8.8"\n', encoding="utf-8")
+        python.chmod(0o755)
+        poetry = tmp_path / "poetry"
+        poetry.write_text(
+            "#!/bin/sh\n"
+            'if [ -n "${VIRTUAL_ENV:-}" ] || [ -n "${POETRY_ACTIVE:-}" ] || '
+            '[ -n "${PYTHONPATH:-}" ]; then exit 9; fi\n'
+            f'printf "%s\\n" "{env_dir}"\n',
+            encoding="utf-8",
+        )
+        poetry.chmod(0o755)
+        import quickscale_cli.commands.check_command as check_command
+
+        monkeypatch.setattr(check_command.shutil, "which", lambda _name: str(poetry))
+        monkeypatch.setenv("VIRTUAL_ENV", "/ambient/venv")
+        monkeypatch.setenv("POETRY_ACTIVE", "1")
+        monkeypatch.setenv("PYTHONPATH", "/ambient/python")
+        monkeypatch.chdir(project)
+
+        result = CliRunner().invoke(check, [])
+
+        assert result.exit_code == 0, result.output
+        assert "v8.8.8" in result.output
+
+    def test_broken_project_interpreter_is_reported(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            project = Path.cwd()
+            _project(project)
+            _kit_stylesheet(project, "9.9.9")
+            bin_dir = project / ".venv" / "bin"
+            bin_dir.mkdir(parents=True)
+            script = bin_dir / "python"
+            script.write_text("#!/bin/sh\necho broken >&2\nexit 4\n", encoding="utf-8")
+            script.chmod(0o755)
+
+            result = runner.invoke(check, [])
+
+            assert result.exit_code == 1
+            assert "Unable to query the project environment" in result.output
+            assert "broken" in result.output

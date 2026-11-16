@@ -269,6 +269,9 @@ make typecheck -- --cli
 # Unit-test only the core package
 make test-unit -- --core
 
+# Unit-test only the UI kit
+make test-unit -- --ui
+
 # Run a single module's test suite. Tenant module suites default to the
 # restricted role; QS_<MODULE>_DB_USER overrides it.
 make MODULE=orgs test -- --modules
@@ -276,7 +279,7 @@ make MODULE=orgs test -- --modules
 
 **Pre-merge** — before committing:
 ```bash
-# All unit tests (core + CLI) with xdist parallelism
+# All unit tests (core + CLI + UI kit) with xdist parallelism
 make test-unit
 
 # Full lint and type-check

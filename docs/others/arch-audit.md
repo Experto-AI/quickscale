@@ -131,12 +131,12 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 | 1 | `contract-step-identity-unbound` | Adopted step IDs do not identify their evidence — resolved by SA412 (retained for the SA427 re-audit) | now | High | M | one-way door |
 | 2 | `kit-runtime-in-user-owned-files` | Kit wiring is frozen into user-owned files | now | High | M | two-way door |
 | 3 | `log-redaction-absent` | No redaction at the reporting/logging boundary | now | High | M | two-way door |
-| 4 | `package-roster-hand-enumerated` | Gates hand-list package roots | now | High | S | two-way door |
+| 4 | `package-roster-hand-enumerated` | Gates hand-list package roots — resolved by SA425 (retained for the SA427 re-audit) | now | High | S | two-way door |
 | 5 | `media-ownership-unmodeled` | Deletion authority has no durable home | 6–18 months | High | M | one-way door |
 | 6 | `tenant-m2m-through-unprotected` | Tenant M2M through tables are unscoped | 6–18 months | High | L | one-way door |
 | 7 | `process-ledgers-hand-synced` | Every ticket edits shared hand ledgers — resolved by SA426 (retained for the SA427 re-audit) | now | Medium | S | two-way door |
 
-Ranks 1 and 7 are resolved by SA412 and SA426 and retained for the SA427 re-audit; rank 2 is the highest open finding at 9. Ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
+Ranks 1, 4 and 7 are resolved by SA412, SA425 and SA426 and retained for the SA427 re-audit; rank 2 is the highest open finding at 9. Ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
 
 Problem statements:
 1. A contract edit can rewrite an adopted step's check under its old ID; the vintage gate only requires some new ID per commit, while module manifests already enforce per-step identity. Resolved by SA412; see Finding 1.
@@ -170,7 +170,7 @@ items:
   - {id: contract-step-identity-unbound, status: resolved, rank: 1, title: "Adopted step IDs do not identify their evidence", lenses: [V, VII, XV, XIX], horizon: now, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [scripts/check_project_contract_vintage.py, scripts/_vintage_classes.py, scripts/_vintage_manifest.py, quickscale_core/src/quickscale_core/data/project_contract.yml], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: kit-runtime-in-user-owned-files, status: open, rank: 2, title: "Kit wiring is frozen into user-owned files", lenses: [III, V, VII, XIX], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2, quickscale_ui/src/quickscale_ui/theme.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: log-redaction-absent, status: open, rank: 3, title: "No redaction at the reporting/logging boundary", lenses: [VI, XI, XVIII], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_modules/forms/src/quickscale_modules_forms/_email.py, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: package-roster-hand-enumerated, status: open, rank: 4, title: "Gates hand-list package roots", lenses: [XIII, XV], horizon: now, confidence: High, size: S, reversibility: two-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [Makefile, scripts/_security_gates_bandit.py, scripts/check_csrf_exempt_gate.py, scripts/version_tool.sh, quickscale_cli/src/quickscale_cli/commands/check_command.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: package-roster-hand-enumerated, status: resolved, rank: 4, title: "Gates hand-list package roots", lenses: [XIII, XV], horizon: now, confidence: High, size: S, reversibility: two-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [Makefile, scripts/_security_gates_bandit.py, scripts/check_csrf_exempt_gate.py, scripts/version_tool.sh, quickscale_cli/src/quickscale_cli/commands/check_command.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: media-ownership-unmodeled, status: open, rank: 5, title: "Deletion authority has no durable home", lenses: [I, IV, XVI, XVIII, XIX], horizon: 6-18 months, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/purge_authority.py, quickscale_core/src/quickscale_core/dr_engine/_purge_barrier.py, quickscale_core/src/quickscale_core/dr_engine/_capture.py, quickscale_core/src/quickscale_core/_purge_authority_journal.py, quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2], first_seen: 2026-11-02, last_verified: 2026-11-15}
   - {id: tenant-m2m-through-unprotected, status: open, rank: 6, title: "Tenant M2M through tables are unscoped", lenses: [I, II], horizon: 6-18 months, confidence: High, size: L, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/tenancy.py, quickscale_modules/orgs/tests/_tenant_table_registry.py, quickscale_modules/crm/src/quickscale_modules_crm/models.py, quickscale_modules/blog/src/quickscale_modules_blog/models.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: process-ledgers-hand-synced, status: resolved, rank: 7, title: "Every ticket edits shared hand ledgers", lenses: [XV, XX], horizon: now, confidence: Medium, size: S, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/tests/test_roadmap_consistency.py, docs/technical/roadmap.md], first_seen: 2026-11-15, last_verified: 2026-11-15}
@@ -353,7 +353,7 @@ items:
 
 ### Finding 4: Gates hand-list package roots
 
-**ID:** `package-roster-hand-enumerated` · **Status:** open (new). The parallel pass's `station-inventory-open-world` (gate-registry and published-package inventory open-world) is the same root and is merged here.
+**ID:** `package-roster-hand-enumerated` · **Status:** resolved by SA425 (retained for the SA427 re-audit). The parallel pass's `station-inventory-open-world` (gate-registry and published-package inventory open-world) is the same root and is merged here.
 
 **Rank rationale:** Medium blast radius (2) × High likelihood (3) = **6**, Linear. It already fired: the fourth distribution shipped outside most gates. Package renames (naming N2+) will touch the same lists.
 
@@ -716,6 +716,7 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-15 — `kit-runtime-in-user-owned-files`: **new open** (rank 2).
 - 2026-11-15 — `log-redaction-absent`: **new open** (rank 3; from the parallel pass, reporter `href` and WARNING log plus forms recipient log spot-verified).
 - 2026-11-15 — `package-roster-hand-enumerated`: **new open** (rank 4).
+- 2026-11-16 — `package-roster-hand-enumerated`: **resolved by SA425**. One workspace-package roster in `scripts/gate_registry.json` now feeds the Make lanes, Bandit, the CSRF-exempt gate, coverage, the version tool and `quickscale check`; a removed root needs a named exclusion and the generated Make include is checked for currency.
 - 2026-11-15 — `tenant-m2m-through-unprotected`: **new open** (rank 6; from the parallel pass, `EXCLUDED_REVIEWED` reason and the three pinned through tables spot-verified).
 - 2026-11-15 — `process-ledgers-hand-synced`: **new open** (rank 7).
 - 2026-11-15 — `station-inventory-open-world`: **superseded** (by `package-roster-hand-enumerated`; same root).

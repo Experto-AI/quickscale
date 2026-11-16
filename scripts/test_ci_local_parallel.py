@@ -95,8 +95,8 @@ EXPECTED_CI_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         ".github/workflows/ci.yml",
         (
-            "make lint -- --core --cli --modules --devtools",
-            "make typecheck -- --core --cli --modules --devtools",
+            "make lint -- --core --cli --modules --devtools --ui",
+            "make typecheck -- --core --cli --modules --devtools --ui",
             "make lint -- --cli --devtools",
             "make typecheck -- --cli --devtools",
         ),
@@ -104,17 +104,17 @@ EXPECTED_CI_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         ".github/workflows/publish.yml",
         (
-            "make lint -- --core --cli --modules --devtools",
-            "make typecheck -- --core --cli --modules --devtools",
+            "make lint -- --core --cli --modules --devtools --ui",
+            "make typecheck -- --core --cli --modules --devtools --ui",
         ),
     ),
     (
         "scripts/check_ci_locally.sh",
         (
-            "make lint -- --core --cli --modules --devtools",
-            "make typecheck -- --core --cli --modules --devtools",
-            "make lint -- --core --cli --modules --devtools",
-            "make typecheck -- --core --cli --modules --devtools",
+            "make lint -- --core --cli --modules --devtools --ui",
+            "make typecheck -- --core --cli --modules --devtools --ui",
+            "make lint -- --core --cli --modules --devtools --ui",
+            "make typecheck -- --core --cli --modules --devtools --ui",
         ),
     ),
 )
@@ -384,7 +384,8 @@ def test_ci_lint_typecheck_sites_require_devtools() -> None:
         all_commands.extend(actual_commands)
 
     assert len(all_commands) == 10
-    assert all(command.endswith(" --devtools") for command in all_commands)
+    assert all("--devtools" in command.split() for command in all_commands)
+    assert any(command.endswith(" --devtools --ui") for command in all_commands)
 
 
 def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
@@ -451,8 +452,8 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
 
     # The existing section flags remain arguments to their Make targets.
     calls = [event for event in events if event.startswith("CALL ")]
-    assert "CALL lint lint -- --core --cli --modules --devtools" in calls
-    assert "CALL typecheck typecheck -- --core --cli --modules --devtools" in calls
+    assert "CALL lint lint -- --core --cli --modules --devtools --ui" in calls
+    assert "CALL typecheck typecheck -- --core --cli --modules --devtools --ui" in calls
 
 
 @pytest.mark.parametrize(

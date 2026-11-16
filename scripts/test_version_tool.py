@@ -458,6 +458,11 @@ class TestUpdateWithTempRepo:
         shutil.copy2(str(real_script), str(scripts_dir / "version_tool.sh"))
         real_python_requirement = Path(__file__).resolve().parent / "_python_requirement.sh"
         shutil.copy2(str(real_python_requirement), str(scripts_dir / "_python_requirement.sh"))
+        for helper in ("workspace_packages.py", "gate_registry.json"):
+            shutil.copy2(
+                str(Path(__file__).resolve().parent / helper),
+                str(scripts_dir / helper),
+            )
 
         real_shim = (
             Path(__file__).resolve().parents[1]
@@ -501,6 +506,20 @@ class TestUpdateWithTempRepo:
             "quickscale-devtools",
             self.VERSION_BEFORE,
             deps={},
+        )
+
+        # UI kit: a top-level parity member with a runtime __version__.
+        self._write_pyproject(
+            root / "quickscale_ui" / "pyproject.toml",
+            "quickscale-ui",
+            self.VERSION_BEFORE,
+            deps={},
+        )
+        ui_init = root / "quickscale_ui" / "src" / "quickscale_ui" / "__init__.py"
+        ui_init.parent.mkdir(parents=True)
+        ui_init.write_text(
+            f'"""UI kit."""\n__version__ = "{self.VERSION_BEFORE}"\n',
+            encoding="utf-8",
         )
 
         # _version.py files
@@ -673,9 +692,11 @@ class TestUpdateWithTempRepo:
             "quickscale_cli/pyproject.toml",
             "quickscale/pyproject.toml",
             "quickscale_devtools/pyproject.toml",
-            # _version.py files
+            "quickscale_ui/pyproject.toml",
+            # runtime __version__ files
             "quickscale_core/src/quickscale_core/_version.py",
             "quickscale_cli/src/quickscale_cli/_version.py",
+            "quickscale_ui/src/quickscale_ui/__init__.py",
             # docs YAML files
             "docs/versions.yml",
             "docs/release.yaml",
@@ -749,13 +770,20 @@ class TestUpdateWithTempRepo:
         """
         expected: set[str] = set()
 
-        # 4 top-level quickscale*/pyproject.toml files
-        for pkg in ["quickscale_core", "quickscale_cli", "quickscale", "quickscale_devtools"]:
+        # 5 top-level quickscale*/pyproject.toml files
+        for pkg in [
+            "quickscale_core",
+            "quickscale_cli",
+            "quickscale",
+            "quickscale_devtools",
+            "quickscale_ui",
+        ]:
             expected.add(f"{pkg}/pyproject.toml")
 
-        # 2 _version.py files
+        # Runtime __version__ files: two embedded, one dunder.
         for pkg in ["quickscale_core", "quickscale_cli"]:
             expected.add(f"{pkg}/src/{pkg}/_version.py")
+        expected.add("quickscale_ui/src/quickscale_ui/__init__.py")
 
         # 12 modules × 4 files = 48
         for mod_name in EXPECTED_MODULE_NAMES:
@@ -807,6 +835,27 @@ class TestUpdateWithTempRepo:
 
         assert result.returncode == 2, result.stdout + result.stderr
         assert "quickscale_devtools/pyproject.toml" in result.stdout
+
+    def test_check_fails_and_names_divergent_ui_version(self, repo: Path) -> None:
+        """A UI __version__ drift is a version-tool failure."""
+        ui_init = repo / "quickscale_ui" / "src" / "quickscale_ui" / "__init__.py"
+        ui_init.write_text(
+            ui_init.read_text().replace(
+                f'__version__ = "{self.VERSION_BEFORE}"',
+                f'__version__ = "{self.VERSION_AFTER}"',
+            ),
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(
+            ["bash", "scripts/version_tool.sh", "check"],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "quickscale_ui: __version__" in (result.stdout + result.stderr)
 
     def test_check_discovers_new_top_level_package_without_inventory_edit(self, repo: Path) -> None:
         """Any new direct-child quickscale*/pyproject.toml joins parity."""

@@ -19,7 +19,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make test` - Shared unit and integration test entrypoint.
 - `make test-unit` - Shared unit-only entrypoint with section and module scoping.
 - `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role.
-- `make test-cov` - Combined coverage path (core + CLI + optional backups module) with dual-threshold enforcement.
+- `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement.
 - `make test-e2e` - End-to-end validation with PostgreSQL and browser automation.
 - `make retry` - Re-run only the tests recorded as failing by the last run; `make retry-show` prints those commands without running them.
 - `make ci-e2e` - CI-parity release-gate validation including E2E and the dedicated BYPASSRLS lane.
@@ -196,7 +196,7 @@ validated resources; preserve the runners' exact-scope cleanup contracts.
 
 | Gate | Make target | Scope | Database | Role |
 |------|-------------|-------|----------|------|
-| Unit | `make test-unit` | `quickscale_core/tests`, `quickscale_cli/tests` (DB-free, marked `not integration and not e2e`) | None | N/A |
+| Unit | `make test-unit` | `quickscale_core/tests`, `quickscale_cli/tests`, `quickscale_ui/tests` (DB-free, marked `not integration and not e2e and not browser`) | None | N/A |
 | Integration | `make test-integration` | `quickscale_modules/*/tests` (PostgreSQL-required, marked `not e2e`) | Owned, dynamically scoped PostgreSQL 18 per-module test DB | `LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER` |
 
 `make test` runs both gates sequentially as a combined check.
@@ -205,11 +205,11 @@ Every tenant module's suite defaults its database connection to the restricted
 `quickscale_test_role`; `QS_<MODULE>_DB_USER` overrides it.
 
 **Coverage Targets:**
-- 90% equal-weight package mean coverage plus 80% minimum per file for `quickscale_core`, `quickscale_cli`, modules, and themes.
+- 90% equal-weight package mean coverage plus 80% minimum per file for `quickscale_core`, `quickscale_cli`, `quickscale_ui`, modules, and themes.
 - CI fails if the equal-weight package mean drops below 90% or any file falls below 80%.
 - Coverage reports run on every CI build.
-- Thresholds are enforced across both unit and integration gates — `make test-unit` (via `scripts/test_unit.sh`) covers core and CLI code, while `make test-integration` (via `scripts/test_integration.sh`) covers module suites. Non-quarantined integration suites enforce the normal dual overall and per-file thresholds. Quarantined suites are excluded from gate failure and from the overall mean; each quarantine entry is removed independently as its own owning ticket lands/completes — quarantine is per-entry, not held for a single simultaneous closeout across all entries.
-- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI unit tests and (when PostgreSQL is available) the backups module's DR-engine exercise into a single combined measurement. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable.
+- Thresholds are enforced across both unit and integration gates — `make test-unit` covers core, CLI and UI kit code, while `make test-integration` (via `scripts/test_integration.sh`) covers module suites; the secondary `scripts/test_unit.sh` shell runner remains the core + CLI entrypoint. Non-quarantined integration suites enforce the normal dual overall and per-file thresholds. Quarantined suites are excluded from gate failure and from the overall mean; each quarantine entry is removed independently as its own owning ticket lands/completes — quarantine is per-entry, not held for a single simultaneous closeout across all entries.
+- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI + UI kit unit tests and (when PostgreSQL is available) the backups module's DR-engine exercise into a single combined measurement. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable.
 - **Required-backups mode**: Set `REQUIRE_BACKUPS_COVERAGE=1` (e.g., `make test-cov REQUIRE_BACKUPS_COVERAGE=1`) to fail if PostgreSQL or the DR toolchain is not available, ensuring CI cannot silently skip backups-module coverage. This mode is used by `make ci` and `make ci-e2e` via `scripts/check_ci_locally.sh`.
 - **Quiet-mode parity**: `make check QUIET=1` runs the same unit command as `make check`, and `make test-cov QUIET=1` runs the same five-phase pipeline as `make test-cov`. `QUIET` captures output; it never disables the coverage policy helper, the per-file floor, or the package mean.
 - **Coverage policy helper**: `scripts/check_coverage_policy.py` is a standalone Python script that validates `coverage.json` output against the dual-threshold policy. It accepts `--mean-threshold` and `--per-file-threshold` overrides and exits with code 0 (pass), 1 (fail), or 2 (data error). Tests are in `scripts/test_ci_coverage_policy.py`.

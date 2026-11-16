@@ -45,6 +45,7 @@ def _roots() -> list[tuple[str, Path]]:
     roots: list[tuple[str, Path]] = [
         ("core", REPO_ROOT / "quickscale_core"),
         ("cli", REPO_ROOT / "quickscale_cli"),
+        ("ui", REPO_ROOT / "quickscale_ui"),
     ]
     modules_dir = REPO_ROOT / "quickscale_modules"
     if modules_dir.is_dir():

@@ -3,8 +3,8 @@
 Implements `quickscale check`: module URL prefixes must not overlap (Module
 Conventions rule 41); two installed modules must not declare the same island
 tag and every declared island entry must resolve inside its module (SA391);
-and the managed kit stylesheet's stamp must name the installed
-``quickscale-ui`` version (SA389).
+and the managed kit stylesheet's stamp must name the ``quickscale-ui``
+version installed in the project's environment (SA389, SA425).
 
 The implementation lives in the private sibling module ``_check_context``;
 this module owns the public command surface and resolves collaborators
@@ -14,7 +14,9 @@ Seams).
 
 from __future__ import annotations
 
-from importlib import metadata
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import click as click
@@ -37,17 +39,107 @@ from quickscale_core.url_prefixes import (
 import quickscale_cli.commands._check_context as _check_context
 
 
-def _installed_kit_version() -> str | None:
-    """Return the installed ``quickscale-ui`` distribution version.
+def _isolated_project_env() -> dict[str, str]:
+    """Return an environment that cannot leak the CLI's active virtualenv.
 
-    ``None`` when the distribution is absent from the running environment: the
-    check cannot compare a stamp with a package that is not installed, and the
-    kit dependency's own adoption step reports that state.
+    Poetry gives an active ``VIRTUAL_ENV`` precedence over the project's own
+    environment, and ``POETRY_ACTIVE`` marks the caller's Poetry shell.  Both
+    are scrubbed for the lookup; ``PYTHONPATH`` is scrubbed for the version
+    query so the caller's import path cannot shadow the project's packages.
     """
-    try:
-        return metadata.version("quickscale-ui")
-    except metadata.PackageNotFoundError:
+    env = os.environ.copy()
+    ambient = env.pop("VIRTUAL_ENV", None)
+    env.pop("POETRY_ACTIVE", None)
+    env.pop("PYTHONPATH", None)
+    if ambient:
+        ambient_bin = str(Path(ambient) / "bin")
+        env["PATH"] = os.pathsep.join(
+            entry
+            for entry in env.get("PATH", "").split(os.pathsep)
+            if entry != ambient_bin
+        )
+    return env
+
+
+def _project_python(project_path: Path) -> Path | None:
+    """Return the project environment's interpreter, or ``None`` when absent.
+
+    A project-local ``.venv`` wins.  Otherwise Poetry is asked for the
+    project's environment path, so the check reads the environment the project
+    actually runs, never the CLI's own interpreter.
+    """
+    for relative in (".venv/bin/python", ".venv/Scripts/python.exe"):
+        candidate = project_path / relative
+        if candidate.is_file():
+            return candidate
+    poetry = shutil.which("poetry")
+    if poetry is None:
         return None
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [poetry, "env", "info", "--path"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            env=_isolated_project_env(),
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    if result.returncode != 0:
+        return None
+    environment = Path(result.stdout.strip())
+    if not environment.is_dir():
+        return None
+    for relative in ("bin/python", "Scripts/python.exe"):
+        candidate = environment / relative
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _installed_kit_version(project_path: Path) -> str | None:
+    """Return the ``quickscale-ui`` version installed in the project environment.
+
+    ``None`` when the project has no measurable environment or the distribution
+    is absent from it: the check cannot compare a stamp with a package that is
+    not installed, and the kit dependency's own adoption step reports that
+    state.  A broken interpreter is reported instead of silently skipped.
+    """
+    python = _project_python(project_path)
+    if python is None:
+        return None
+    script = (
+        "import importlib.metadata as metadata\n"
+        "try:\n"
+        "    print(metadata.version('quickscale-ui'))\n"
+        "except metadata.PackageNotFoundError:\n"
+        "    raise SystemExit(3)\n"
+    )
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [str(python), "-c", script],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            env=_isolated_project_env(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise click.ClickException(
+            f"Unable to query the project environment for quickscale-ui: {error}"
+        ) from error
+    if result.returncode == 3:
+        return None
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f"exit {result.returncode}"
+        raise click.ClickException(
+            f"Unable to query the project environment for quickscale-ui: {detail}"
+        )
+    version = result.stdout.strip()
+    return version or None
 
 
 def _verify_kit_stylesheet(project_path: Path) -> str | None:
@@ -61,7 +153,7 @@ def _verify_kit_stylesheet(project_path: Path) -> str | None:
     stylesheet_path = project_path / KIT_STYLES_RELATIVE_PATH
     if not stylesheet_path.is_file():
         return None
-    installed = _installed_kit_version()
+    installed = _installed_kit_version(project_path)
     if installed is None:
         return None
     try:
@@ -110,7 +202,8 @@ def check() -> None:
     two installed modules declare the same island tag, or when a declared
     island entry does not resolve to a file inside its module.  Fails when
     ``frontend/src/quickscaleUi.css`` is stamped with a different
-    ``quickscale-ui`` version than the installed package.
+    ``quickscale-ui`` version than the one installed in the project's own
+    environment.
     """
     project_path = _check_context._detect_project_root()
     if project_path is None:

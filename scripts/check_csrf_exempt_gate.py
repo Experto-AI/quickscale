@@ -2,15 +2,21 @@
 """
 SA46 — Hard-fail AST lint gate requiring csrf_exempt + an approved verification helper.
 
-Scans ``quickscale_modules/*/src/`` for function and class definitions that
-apply ``csrf_exempt`` (directly, via ``@method_decorator(csrf_exempt, ...)``,
-or via the blog's ``@_typed_csrf_exempt`` wrapper) and verifies the same
-callable calls at least one approved verification helper.  A class-level
-exemption is rejected outright: a dispatch-level exemption covers every HTTP
-verb, including handlers added later, so no sibling handler can prove the
-whole request path re-enforces CSRF.  A per-handler
+Scans every workspace package root from the one roster in
+``scripts/gate_registry.json`` and every ``quickscale_modules/*/src/`` tree for
+function and class definitions that apply ``csrf_exempt`` (directly, via
+``@method_decorator(csrf_exempt, ...)``, or via the blog's
+``@_typed_csrf_exempt`` wrapper) and verifies the same callable calls at least
+one approved verification helper.  A class-level exemption is rejected
+outright: a dispatch-level exemption covers every HTTP verb, including
+handlers added later, so no sibling handler can prove the whole request path
+re-enforces CSRF.  A per-handler
 ``method_decorator(csrf_exempt, name='<handler>')`` remains the supported
 shape and must call the helper from that handler.
+
+One callsite is recorded as a named exemption: the UI kit's browser CSP-report
+endpoint cannot receive a CSRF token, and the gate must still know that it is
+exempt rather than silently skipping the package root.
 
 Approved verification helpers:
   - ``_enforce_csrf`` — explicit CSRF re-enforcement.
@@ -38,6 +44,8 @@ import ast
 import os
 import sys
 from pathlib import Path
+
+import workspace_packages as _workspace_packages
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -76,6 +84,19 @@ APPROVED_VERIFICATION_HELPERS: frozenset[str] = frozenset(
 # Module names that are exempt from the lint gate.
 # Currently none — all modules are scanned.
 EXEMPT_MODULES: frozenset[str] = frozenset()
+
+# Exact ``(repository-relative file, function)`` callsites that are exempt from
+# the pairing rule, each with the reason it is safe.  A package root may only
+# skip a callsite through an entry here; there is no package-level skip.
+EXEMPT_SCOPES: dict[tuple[str, str], str] = {
+    (
+        "quickscale_ui/src/quickscale_ui/reporting.py",
+        "csp_report",
+    ): (
+        "browser CSP reports cannot carry a CSRF token; the view bounds the "
+        "body, requires the report content type and throttles per client"
+    ),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -465,19 +486,22 @@ def _has_reachable_helper_in_body(body: list[ast.stmt]) -> bool:
 class _CsrfExemptVisitor(ast.NodeVisitor):
     """Collect ``csrf_exempt`` scopes that lack an approved verification call."""
 
-    def __init__(self) -> None:
+    def __init__(self, exempt_names: frozenset[str] = frozenset()) -> None:
         super().__init__()
         # List of (lineno, description) for each uncovered csrf_exempt scope
         self.violations: list[tuple[int, str]] = []
+        self.exempt_names = exempt_names
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         """Check standalone function definitions."""
-        self._check_csrf_exempt_scope(node, node.decorator_list, node.body)
+        if node.name not in self.exempt_names:
+            self._check_csrf_exempt_scope(node, node.decorator_list, node.body)
         self.generic_visit(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         """Check async function definitions."""
-        self._check_csrf_exempt_scope(node, node.decorator_list, node.body)
+        if node.name not in self.exempt_names:
+            self._check_csrf_exempt_scope(node, node.decorator_list, node.body)
         self.generic_visit(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
@@ -566,12 +590,16 @@ class _CsrfExemptVisitor(ast.NodeVisitor):
 # ---------------------------------------------------------------------------
 
 
-def _check_module_source(source_dir: Path) -> dict[Path, list[tuple[int, str]]]:
+def _check_module_source(
+    source_dir: Path,
+    repo_root: Path,
+) -> dict[Path, list[tuple[int, str]]]:
     """
     Scan *source_dir* for unprotected ``csrf_exempt`` callsites.
 
     Returns a mapping from file path to list of ``(lineno, description)``
-    tuples for every uncovered call found.
+    tuples for every uncovered call found.  A function named by an exact
+    ``EXEMPT_SCOPES`` entry for the file is skipped.
     """
     results: dict[Path, list[tuple[int, str]]] = {}
     for py_file in sorted(source_dir.rglob("*.py")):
@@ -580,7 +608,9 @@ def _check_module_source(source_dir: Path) -> dict[Path, list[tuple[int, str]]]:
         except SyntaxError:
             # Skip files with syntax errors (unlikely in a healthy repo)
             continue
-        visitor = _CsrfExemptVisitor()
+        relative = py_file.relative_to(repo_root).as_posix()
+        exempt_names = frozenset(name for (path, name) in EXEMPT_SCOPES if path == relative)
+        visitor = _CsrfExemptVisitor(exempt_names)
         visitor.visit(tree)
         if visitor.violations:
             results[py_file] = visitor.violations
@@ -609,21 +639,23 @@ def main(argv: list[str] | None = None) -> int:
 
     all_violations: list[tuple[str, Path, int, str]] = []
 
-    # ---- Scan quickscale_modules/*/src/ -----------------------------------
+    # ---- Workspace package roots from the one roster -----------------------
+    scan_roots: list[tuple[str, Path]] = []
+    for root in _workspace_packages.gate_roots("csrf"):
+        src_dir = repo_root / root
+        if src_dir.is_dir():
+            scan_roots.append((root.split("/", 1)[0], src_dir))
+
+    # ---- quickscale_modules/*/src/ ----------------------------------------
     for mod_dir in sorted(modules_root.iterdir()):
-        if not mod_dir.is_dir():
+        if not mod_dir.is_dir() or mod_dir.name in EXEMPT_MODULES:
             continue
-
-        mod_name = mod_dir.name
-
-        if mod_name in EXEMPT_MODULES:
-            continue
-
         src_dir = mod_dir / "src"
-        if not src_dir.is_dir():
-            continue
+        if src_dir.is_dir():
+            scan_roots.append((mod_dir.name, src_dir))
 
-        violations_by_file = _check_module_source(src_dir)
+    for label, src_dir in scan_roots:
+        violations_by_file = _check_module_source(src_dir, repo_root)
 
         if not violations_by_file:
             continue
@@ -633,10 +665,10 @@ def main(argv: list[str] | None = None) -> int:
             rel_path = py_file.relative_to(src_dir)
             for lineno, description in violations:
                 if not header_printed:
-                    print(f"[{mod_name}] Unprotected csrf_exempt usage:")
+                    print(f"[{label}] Unprotected csrf_exempt usage:")
                     header_printed = True
                 print(f"  {rel_path}:{lineno}  {description}")
-                all_violations.append((mod_name, rel_path, lineno, description))
+                all_violations.append((label, rel_path, lineno, description))
 
     total = len(all_violations)
     if total == 0:

@@ -29,6 +29,7 @@ from _gate_registry_metadata import (
     _validate_makefile_help_metadata,
     _validate_publish_metadata,
 )
+from _gate_registry_packages import _validate_packages
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,7 +48,11 @@ _KNOWN_CONTEXTS: frozenset[str] = frozenset(
     }
 )
 
-_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "description", "contexts", "gates"})
+_REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    {"schema_version", "description", "contexts", "gates"}
+)
+# packages is optional so legacy registries and their schema fixtures stay valid.
+_TOP_LEVEL_KEYS: frozenset[str] = _REQUIRED_TOP_LEVEL_KEYS | {"packages"}
 
 _GATE_KEYS: frozenset[str] = frozenset(
     {
@@ -128,7 +133,7 @@ def _validate_top_level_keys(data: dict[str, Any]) -> None:
             "",
             f"unknown top-level key(s): {', '.join(sorted(top_unknown))}",
         )
-    top_missing = _TOP_LEVEL_KEYS - set(data.keys())
+    top_missing = _REQUIRED_TOP_LEVEL_KEYS - set(data.keys())
     if top_missing:
         raise SchemaValidationError(
             "registry",
@@ -675,6 +680,7 @@ def _validate_registry(data: dict[str, Any]) -> list[dict[str, Any]]:
     _validate_top_level_keys(data)
     _validate_schema_version(data)
     _validate_registry_description(data)
+    _validate_packages(data)
     known_contexts = _validate_contexts(data["contexts"])
     gates = _require_gates(data["gates"])
     seen_ids = _validate_gate_entries(gates, known_contexts)

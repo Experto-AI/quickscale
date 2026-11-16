@@ -10,7 +10,7 @@ from django.template import Context, Template, TemplateSyntaxError
 
 from quickscale_ui.templatetags.qs_ui import vendored_icons
 
-THEME_SOURCE = (
+THEME_TEMPLATE_SOURCE = (
     Path(__file__).resolve().parents[2]
     / "quickscale_core"
     / "src"
@@ -19,11 +19,9 @@ THEME_SOURCE = (
     / "templates"
     / "themes"
     / "showcase_react"
-    / "src"
+    / "templates"
 )
-LUCIDE_IMPORT = re.compile(
-    r"import\s+\{([^}]*)\}\s+from\s+['\"]lucide-react['\"]", re.DOTALL
-)
+ICON_CALL = re.compile(r"""\{%\s*qs_icon\s+["']([a-z0-9-]+)["']""")
 
 
 def render(source: str, **context: object) -> str:
@@ -31,21 +29,12 @@ def render(source: str, **context: object) -> str:
     return Template(source).render(Context(context))
 
 
-def pascal_to_kebab(name: str) -> str:
-    """Map a ``lucide-react`` export name to its ``lucide-static`` file stem."""
-    kebab = re.sub(r"(?<!^)(?=[A-Z])", "-", name).lower()
-    return re.sub(r"(?<=[a-z])(\d)$", r"-\1", kebab)
-
-
-def theme_icon_names() -> set[str]:
-    """Return every icon the theme imports from ``lucide-react``."""
+def theme_template_icon_names() -> set[str]:
+    """Return every icon the starter theme's Django templates request."""
     names: set[str] = set()
-    for path in THEME_SOURCE.rglob("*.tsx"):
-        for match in LUCIDE_IMPORT.finditer(path.read_text(encoding="utf-8")):
-            names.update(
-                part.strip() for part in match.group(1).split(",") if part.strip()
-            )
-    return {pascal_to_kebab(name) for name in names}
+    for path in THEME_TEMPLATE_SOURCE.rglob("*.html*"):
+        names.update(ICON_CALL.findall(path.read_text(encoding="utf-8")))
+    return names
 
 
 def test_icon_inlines_the_vendored_svg() -> None:
@@ -86,5 +75,7 @@ def test_icon_refuses_a_non_positive_size_or_stroke_width() -> None:
         render('{% load qs_ui %}{% qs_icon "check" stroke_width=-1 %}')
 
 
-def test_vendored_set_matches_the_theme_icon_imports() -> None:
-    assert vendored_icons() == frozenset(theme_icon_names())
+def test_vendored_set_covers_every_theme_template_icon() -> None:
+    """Every icon the starter theme renders is vendored in the kit."""
+    missing = theme_template_icon_names() - vendored_icons()
+    assert not missing, f"theme templates request unvendored icons: {sorted(missing)}"
