@@ -118,7 +118,7 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 | Update content/set identity | seal, journal, guard | structural | Preserved after the SA362 split |
 | Contract adoption | classified steps, content checks, pin proof, auto-record of passing checks | gated, closed inventory | Grew 72 → 119 steps |
 | Release/gate membership | registry-derived Make/CI/publish | gated, closed | 25 → 26 |
-| Closed-ticket acknowledgement | `RETAINED_CLOSED_TICKETS` hand set | gated pin, open-world | 165 → 223 (Finding 7) |
+| Closed-ticket acknowledgement | roadmap `[x]` checkbox, parsed by the consistency test | structural | derived (Finding 7, resolved) |
 | Service-layer writes | convention: view ORM writes ~25 → 0; 12/12 `services.py` with `__all__` | convention, followed | **New, sound** |
 | Adopted step identity | vintage gate: per-step semantic digest (class, check, targets, optionality, package minimum) with an explicit `prose_only` marker; module manifests enforce per-step identity | gated per step | SA412 reissued the 31 checks SA390 rewrote under old IDs (Finding 1, resolved) |
 | Logging/reporting redaction | correlation-id filter only; no scrubber | absent | Unauthenticated report sink and forms recipient log (Finding 3) |
@@ -134,9 +134,9 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 | 4 | `package-roster-hand-enumerated` | Gates hand-list package roots | now | High | S | two-way door |
 | 5 | `media-ownership-unmodeled` | Deletion authority has no durable home | 6–18 months | High | M | one-way door |
 | 6 | `tenant-m2m-through-unprotected` | Tenant M2M through tables are unscoped | 6–18 months | High | L | one-way door |
-| 7 | `process-ledgers-hand-synced` | Every ticket edits shared hand ledgers | now | Medium | S | two-way door |
+| 7 | `process-ledgers-hand-synced` | Every ticket edits shared hand ledgers — resolved by SA426 (retained for the SA427 re-audit) | now | Medium | S | two-way door |
 
-Rank 1 is resolved by SA412 and retained for the SA427 re-audit; rank 2 is the highest open finding at 9. Ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
+Ranks 1 and 7 are resolved by SA412 and SA426 and retained for the SA427 re-audit; rank 2 is the highest open finding at 9. Ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
 
 Problem statements:
 1. A contract edit can rewrite an adopted step's check under its old ID; the vintage gate only requires some new ID per commit, while module manifests already enforce per-step identity. Resolved by SA412; see Finding 1.
@@ -145,7 +145,7 @@ Problem statements:
 4. Each gate and lane names the package roots it covers, so a new distribution ships outside lint, type, unit, security and version gates.
 5. The independent purge journal sits on a filesystem that redeploys discard and that restore may not read.
 6. Three tenant-to-tenant ManyToMany through tables carry no organization column, RLS or composite equality and are excluded from the tenant contract.
-7. Ticket closure must be re-acknowledged in a test pin and in shared prose files that every parallel track edits.
+7. Ticket closure must be re-acknowledged in a test pin and in shared prose files that every parallel track edits. Resolved by SA426; see Finding 7.
 
 ## Machine-readable index
 
@@ -173,7 +173,7 @@ items:
   - {id: package-roster-hand-enumerated, status: open, rank: 4, title: "Gates hand-list package roots", lenses: [XIII, XV], horizon: now, confidence: High, size: S, reversibility: two-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [Makefile, scripts/_security_gates_bandit.py, scripts/check_csrf_exempt_gate.py, scripts/version_tool.sh, quickscale_cli/src/quickscale_cli/commands/check_command.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: media-ownership-unmodeled, status: open, rank: 5, title: "Deletion authority has no durable home", lenses: [I, IV, XVI, XVIII, XIX], horizon: 6-18 months, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/purge_authority.py, quickscale_core/src/quickscale_core/dr_engine/_purge_barrier.py, quickscale_core/src/quickscale_core/dr_engine/_capture.py, quickscale_core/src/quickscale_core/_purge_authority_journal.py, quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2], first_seen: 2026-11-02, last_verified: 2026-11-15}
   - {id: tenant-m2m-through-unprotected, status: open, rank: 6, title: "Tenant M2M through tables are unscoped", lenses: [I, II], horizon: 6-18 months, confidence: High, size: L, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/tenancy.py, quickscale_modules/orgs/tests/_tenant_table_registry.py, quickscale_modules/crm/src/quickscale_modules_crm/models.py, quickscale_modules/blog/src/quickscale_modules_blog/models.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: process-ledgers-hand-synced, status: open, rank: 7, title: "Every ticket edits shared hand ledgers", lenses: [XV, XX], horizon: now, confidence: Medium, size: S, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/tests/test_roadmap_consistency.py, docs/technical/roadmap.md], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: process-ledgers-hand-synced, status: resolved, rank: 7, title: "Every ticket edits shared hand ledgers", lenses: [XV, XX], horizon: now, confidence: Medium, size: S, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/tests/test_roadmap_consistency.py, docs/technical/roadmap.md], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: production-local-media-flag, status: accepted, title: "Recorded local ephemeral production-media exception", last_verified: 2026-11-15}
   - {id: adoption-ledger-per-commit, status: watchlist, title: "Adoption steps are minted per commit and never compacted", last_verified: 2026-11-15}
   - {id: managed-output-set-hand-enumerated, status: watchlist, title: "Managed-output set restated at six update/remove sites", last_verified: 2026-11-15}
@@ -466,7 +466,7 @@ items:
 
 ### Finding 7: Every ticket edits shared hand ledgers
 
-**ID:** `process-ledgers-hand-synced` · **Status:** open (new).
+**ID:** `process-ledgers-hand-synced` · **Status:** resolved (SA426; new in this pass).
 
 **Rank rationale:** Low blast radius (1) × High likelihood (3) = **3**, Linear. No product behavior breaks, but every ticket pays it, and it is the measured majority of non-product activity.
 
@@ -491,6 +491,8 @@ items:
 **Options:** (1) **Delete the closed-ticket pin and the count literals (S, preferred):** derive them from the parsed roadmap and the manifests. Two-way door, and nothing is added. (2) Per-track roadmap fragments merged at integration (S–M): fewer conflicts, but a new assembly step. (3) Accept: keep it as the deliberate cost of the cold-start model.
 
 **Recommendation:** Option 1, consistent with the maintainer's stated preference to remove pins rather than add apparatus. **Size:** S. **Reversibility:** two-way door. **Guard:** none; the existing consistency test keeps its structural checks. **Acceptance check:** closing a ticket changes only the roadmap checkbox and one CHANGELOG line. **First step:** replace `RETAINED_CLOSED_TICKETS` with the parsed checked set.
+
+**Resolution (SA426, 2026-11-16):** `RETAINED_CLOSED_TICKETS` is removed; closed ticket state now comes from the roadmap's own checked entries, and the CHANGELOG remains the release history (its entry rules carry no ticket IDs, so no second ID ledger is derived). The three literal module-settings totals are replaced by sums read from each shipped `module.yml`'s `config.mutable` declarations, so adding a setting needs no gate edit. Every structural check in the consistency test — canonical schedule, unique IDs, open/closed coverage, dependency DAG, the required-prerequisite rule and the synthetic invalid-shape controls — still runs; a closing ticket now edits only its roadmap state and one CHANGELOG line, with no test pin or count literal to update. This closes the finding; the SA427 re-audit remains the independent verification.
 
 ## Change-cost probe
 
@@ -729,3 +731,4 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-15 — evidence correction: contract counts at `e885a107` are 72/135 (55/13/2/2), not 75/138 (55/13/2/5).
 - 2026-11-15 — reconciliation counts (merged): **1 still-open / 0 resolved / 0 regressed / 6 new**; 4 parallel-pass IDs superseded; 1 accepted carried; 16 prior watchlist carried + 24 new; 1 retired; 0 red flags. Ranked total: **7** (the cap).
 - 2026-11-15 — `contract-step-identity-unbound`: **resolved** (SA412). The vintage gate now compares each existing step's semantic digest (class, content check with targets and optionality, package minimum) on ordinary commits, merge resolutions and the staged index; a changed evidence body needs a new id, a prose edit needs the explicit `prose_only: true` marker, and the rule applies from `step_identity_since` so earlier history stays exempt. The `1638d66a^..1638d66a` replay proved 31 silently rewritten steps (28 `optional` flips, two rewritten checks, three removed targets), all reissued with `-v2` ids; synthetic declaration-only rewrite, marker, boundary, staged, merge and reissued-id tests pin the behavior. Independent verification remains with SA427. Ranked total: **6 open** plus one resolved retained for the re-audit.
+- 2026-11-16 — `process-ledgers-hand-synced`: **resolved** (SA426). `RETAINED_CLOSED_TICKETS` is removed and the closed set derives from the roadmap's checked entries; the three `== 96` module-setting pins derive from each shipped `module.yml`'s mutable settings declarations. Structural schedule/DAG/ID checks and the synthetic controls remain; a closing ticket adds no test-pin or count-literal edit and records one CHANGELOG line. Ranked total: **5 open** plus two resolved retained for the re-audit.

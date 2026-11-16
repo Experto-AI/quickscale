@@ -1,4 +1,11 @@
-"""Check schedule structure, not acceptance evidence or prose."""
+"""Check schedule structure, not acceptance evidence or prose.
+
+Closed work is recorded once, by its roadmap checkbox: the CHANGELOG is the
+release history and its own entry rules forbid ticket IDs, so there is no
+second ticket ledger to cross-check. The structural checks below still reject
+a closed ticket that remains in the open schedule and an open ticket that is
+missing from the schedule.
+"""
 
 from __future__ import annotations
 
@@ -10,240 +17,6 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 TICKET = r"SA\d+[a-z]?"
-RETAINED_CLOSED_TICKETS = {
-    "SA390",
-    "SA392",
-    "SA393",
-    "SA394",
-    "SA398",
-    "SA399",
-    "SA401",
-    "SA402",
-    "SA403",
-    "SA404",
-    "SA405",
-    "SA406",
-    "SA407",
-    "SA408",
-    "SA412",
-    "SA413",
-    "SA414",
-    "SA418",
-    "SA419",
-    "SA338",
-    "SA331",
-    "SA332",
-    "SA333",
-    "SA334",
-    "SA335",
-    "SA277",
-    "SA152",
-    "SA160",
-    "SA177",
-    "SA180",
-    "SA181",
-    "SA182",
-    "SA183",
-    "SA184",
-    "SA185",
-    "SA186",
-    "SA187",
-    "SA188",
-    "SA189",
-    "SA190",
-    "SA191a",
-    "SA191b",
-    "SA191d",
-    "SA191e",
-    "SA192",
-    "SA193",
-    "SA194",
-    "SA195",
-    "SA196",
-    "SA197",
-    "SA198",
-    "SA199",
-    "SA200",
-    "SA201",
-    "SA202",
-    "SA203",
-    "SA204",
-    "SA205",
-    "SA206",
-    "SA207",
-    "SA208",
-    "SA209",
-    "SA210",
-    "SA211",
-    "SA212",
-    "SA221",
-    "SA222",
-    "SA213",
-    "SA214",
-    "SA215",
-    "SA216",
-    "SA217",
-    "SA218",
-    "SA219",
-    "SA220",
-    "SA224",
-    "SA225",
-    "SA226",
-    "SA227",
-    "SA223",
-    "SA228",
-    "SA229",
-    "SA230",
-    "SA231",
-    "SA232",
-    "SA233",
-    "SA234",
-    "SA235",
-    "SA236",
-    "SA237",
-    "SA238",
-    "SA239",
-    "SA240",
-    "SA241",
-    "SA242",
-    "SA243",
-    "SA244",
-    "SA245",
-    "SA246",
-    "SA247",
-    "SA248",
-    "SA249",
-    "SA250",
-    "SA251",
-    "SA252",
-    "SA253",
-    "SA254",
-    "SA255",
-    "SA256",
-    "SA257",
-    "SA258",
-    "SA260",
-    "SA262",
-    "SA261",
-    "SA263",
-    "SA264",
-    "SA265",
-    "SA266",
-    "SA267",
-    "SA268",
-    "SA269",
-    "SA270",
-    "SA271",
-    "SA272",
-    "SA273",
-    "SA274",
-    "SA275",
-    "SA276",
-    "SA278",
-    "SA279",
-    "SA280",
-    "SA281",
-    "SA282",
-    "SA283",
-    "SA284",
-    "SA285",
-    "SA286",
-    "SA287",
-    "SA288",
-    "SA289",
-    "SA290",
-    "SA291",
-    "SA292",
-    "SA293",
-    "SA294",
-    "SA295",
-    "SA296",
-    "SA297",
-    "SA298",
-    "SA299",
-    "SA300",
-    "SA301",
-    "SA302",
-    "SA303",
-    "SA305",
-    "SA306",
-    "SA307",
-    "SA308",
-    "SA309",
-    "SA310",
-    "SA311",
-    "SA312",
-    "SA313",
-    "SA314",
-    "SA315",
-    "SA316",
-    "SA317",
-    "SA318",
-    "SA320",
-    "SA321",
-    "SA323",
-    "SA324",
-    "SA319",
-    "SA322",
-    "SA325",
-    "SA326",
-    "SA327",
-    "SA328",
-    "SA329",
-    "SA330",
-    "SA336",
-    "SA337",
-    "SA340",
-    "SA341",
-    "SA342",
-    "SA342",
-    "SA343",
-    "SA344",
-    "SA345",
-    "SA346",
-    "SA347",
-    "SA348",
-    "SA349",
-    "SA350",
-    "SA351",
-    "SA352",
-    "SA353",
-    "SA354",
-    "SA355",
-    "SA356",
-    "SA357",
-    "SA358",
-    "SA359",
-    "SA360",
-    "SA361",
-    "SA362",
-    "SA363",
-    "SA364",
-    "SA365",
-    "SA367",
-    "SA369",
-    "SA370",
-    "SA371",
-    "SA372",
-    "SA373",
-    "SA374",
-    "SA375",
-    "SA376",
-    "SA377",
-    "SA378",
-    "SA379",
-    "SA380",
-    "SA381",
-    "SA382",
-    "SA383",
-    "SA384",
-    "SA385",
-    "SA386",
-    "SA387",
-    "SA388",
-    "SA389",
-    "SA391",
-}
 COLUMNS = [
     "Ticket",
     "Delivery",
@@ -285,8 +58,6 @@ def _roadmap_tickets(text: str) -> set[str]:
         "invalid ticket header"
     )
     _unique([ticket for _, ticket, _ in entries], "roadmap ticket")
-    checked = {ticket for state, ticket, _ in entries if state == "x"}
-    assert checked <= RETAINED_CLOSED_TICKETS, f"unsupported checked tickets: {checked}"
     tickets = {ticket for state, ticket, _ in entries if state == " "}
     assert tickets, "no open ticket entries"
     tables = [table for table in _tables(text) if table[0] == COLUMNS]
@@ -363,6 +134,7 @@ def roadmap() -> str:
 | SA901 | Second delivery | 2 | SA900 | Required |
 | SA902 | Later delivery | 3 | SA901 | Optional |
 
+- [x] **SA899 — Earlier delivery**
 - [ ] **SA900 — First delivery**
 - [ ] **SA901 — Second delivery**
 - [ ] **SA902 — Later delivery**
@@ -404,14 +176,9 @@ def test_rejects_invalid_roadmap(roadmap: str, old: str, new: str, error: str) -
 
 
 def test_rejects_duplicate_schedule(roadmap: str) -> None:
-    table = roadmap[roadmap.index("| Ticket") : roadmap.index("- [ ]")]
+    table = roadmap[roadmap.index("| Ticket") : roadmap.index("- [x]")]
     with pytest.raises(AssertionError, match="one canonical schedule"):
         _roadmap_tickets(roadmap + table)
-
-
-def test_rejects_unregistered_checked_ticket(roadmap: str) -> None:
-    with pytest.raises(AssertionError, match="unsupported checked tickets"):
-        _roadmap_tickets(roadmap.replace("- [ ] **SA902", "- [x] **SA902"))
 
 
 def test_rejects_closed_ticket_in_open_schedule(roadmap: str) -> None:
@@ -422,16 +189,10 @@ def test_rejects_closed_ticket_in_open_schedule(roadmap: str) -> None:
         _roadmap_tickets(closed_roadmap)
 
 
-@pytest.mark.parametrize("closed_ticket", sorted(RETAINED_CLOSED_TICKETS))
-def test_accepts_checked_ticket_outside_open_schedule(
-    roadmap: str, closed_ticket: str
-) -> None:
-    closed_roadmap = (
-        roadmap.replace("SA902", closed_ticket)
-        .replace(
-            f"| {closed_ticket} | Later delivery | 3 | SA901 | Optional |\n",
-            "",
-        )
-        .replace(f"- [ ] **{closed_ticket}", f"- [x] **{closed_ticket}")
+def test_accepts_checked_ticket_outside_open_schedule(roadmap: str) -> None:
+    """Closing a ticket edits only its checkbox and removes its schedule row."""
+    closed_roadmap = roadmap.replace("- [ ] **SA902", "- [x] **SA902").replace(
+        "| SA902 | Later delivery | 3 | SA901 | Optional |\n",
+        "",
     )
     _roadmap_tickets(closed_roadmap)

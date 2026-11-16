@@ -135,6 +135,25 @@ def _load_embedded_manifest_contract(project_path: Path) -> dict[str, Any]:
     }
 
 
+def _declared_setting_total(manifest_path: Path) -> int:
+    """Count the Django settings a shipped module.yml declares for its options."""
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    assert isinstance(manifest, dict), f"Manifest is not a mapping: {manifest_path}"
+    config = manifest.get("config")
+    assert isinstance(config, dict), (
+        f"Manifest config is not a mapping: {manifest_path}"
+    )
+    mutable = config.get("mutable") or {}
+    assert isinstance(mutable, dict), (
+        f"Manifest mutable options are not a mapping: {manifest_path}"
+    )
+    return sum(
+        1
+        for option in mutable.values()
+        if isinstance(option, dict) and isinstance(option.get("django_setting"), str)
+    )
+
+
 def _read_emitted_module_settings(project_path: Path) -> dict[str, Any]:
     """Read ``MODULE_SETTINGS`` without executing generated project code."""
     return _read_emitted_assignment(project_path, "MODULE_SETTINGS")
@@ -526,7 +545,10 @@ class TestRegenerateManagedWiringManifestPath:
         assert isinstance(options, dict)
         assert isinstance(expected_settings, dict)
         assert len(names) == 12
-        assert sum(len(settings) for settings in expected_settings.values()) == 96
+        assert sum(len(settings) for settings in expected_settings.values()) == sum(
+            _declared_setting_total(project / "modules" / name / "module.yml")
+            for name in names
+        ), "Manifest settings diverged from the embedded module.yml declarations"
 
         _write_minimal_project(
             project,
