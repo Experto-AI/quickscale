@@ -123,9 +123,9 @@ Wave A ✓ ─► ✓ SA400 ─► ✓ SA427 (re-audit) ─► ✓ SA428 (schedu
 Track 1: SA429 ─► SA430 ─► SA431 ─► SA432 ──────────────┐
 Track 2: ✓ SA433 ─► SA434 ─► SA436 ─► SA437 ─┐          │
                                              ▼          │
-Track 3: SA435 ─► SA438 ───────────────► SA439 ─► SA440 ┴─► SA441 ─► SA395 ─► SA396 ─► SA397
+Track 3: ✓ SA435 ─► SA438 ──────────────► SA439 ─► SA440 ┴─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (Track 2) ─► SA439 (Track 3), shared `runtime/purge_authority.py`.
-Next ready work: SA434 (Track 2). SA429 (Track 1) and SA435 (Track 3) are in progress.
+Next ready work: SA434 (Track 2), SA438 (Track 3). SA429 (Track 1) is in progress.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -140,7 +140,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA429 → SA430 → SA431 → SA432 → SA441 → SA395 → SA396 → SA397 | SA441 waits for Tracks 2 and 3 | SA441 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
 | 2 | SA434 → SA436 → SA437 | — | SA439 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the CLI `_dr_adapter.py`, `runtime/purge_authority.py` path rules and `dr_engine/_lock.py` until SA437 lands |
-| 3 | SA435 → SA438 → SA439 → SA440 | SA439 after SA437 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
+| 3 | SA438 → SA439 → SA440 | SA439 after SA437 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
 
 **Track states.**
 
@@ -148,7 +148,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA429 (in progress) | no | — | after its gate | after review, serialized queue | — |
 | 2 | SA434 | yes | yes | after its gate | after review, serialized queue | — |
-| 3 | SA435 (in progress) | no | — | after its gate | after review, serialized queue | — |
+| 3 | SA438 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -165,7 +165,6 @@ Wave A (SA407–SA426), SA400, SA427 and SA428 have landed. Wave B, from the SA4
 | SA434 | arch watch `env-retirement-no-generic-refusal` (trigger: SA395/SA396; arch red-flag note) | 2-full | 2 | — | B |
 | SA436 | arch `media-ownership-unmodeled` (Finding 2, option 2: DR-path refusal) | 2-full | 2 | — | B |
 | SA437 | arch `media-ownership-unmodeled` (option 2: device check); tech watch `lifecycle-lease-host-local` | 2-full | 2 | SA436 | B |
-| SA435 | tech `dr-restore-target-identity-unchecked` (F12, S3); coherence `dr-backup-connection-guard-pairing`, gap 47 | 2-full | 3 | — | B |
 | SA438 | coherence `core-module-name-references` (restore-gate authority) | 2-full | 3 | — | B |
 | SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437, SA438 | B |
 | SA440 | coherence `core-module-name-references`, gaps 48 and 50 | 2-full | 3 | SA439 | B |
@@ -184,7 +183,7 @@ watches stay with the audits (see Deferred and monitored).
 
 **Parallelism.** Wave B runs on three tracks with disjoint ownership. Same-track edges serialize
 shared files: SA429–SA431 share `publish.yml`/`ci.yml` and the security scripts; SA436 and SA437
-share `purge_authority.py` and `_dr_adapter.py`; SA435 and SA438 share `_restore.py` and
+share `purge_authority.py` and `_dr_adapter.py`; SA438 follows SA435 on `_restore.py` and
 `recovery.py`. The one cross-track edge is SA437 → SA439 (`purge_authority.py`). SA432 is
 independent. SA441 joins every wave-B sink; M5 is then one serial chain, each step consuming the
 green commit of the one before it. These are the complete task dependencies.
