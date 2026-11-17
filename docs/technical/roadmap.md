@@ -93,7 +93,6 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA431 | Wave B: key kit Bandit suppressions by file and test ID | 1 | — | Required |
 | SA432 | Wave B: contract check that every LOGGING handler redacts | 3 | — | Required |
 | SA436 | Wave B: record purge history in the database | 2 | — | Required |
 | SA437 | Wave B: in-place restore re-applies the database purge history | 2 | SA436 | Required |
@@ -101,7 +100,7 @@ scope, sizing, write ownership and acceptance.
 | SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437 | Required |
 | SA443 | Wave B: backups carry purge history; cross-database restore applies it | 3 | SA437 | Required |
 | SA444 | Wave B: retire the file purge journal | 3 | SA442, SA443 | Required |
-| SA448 | M5: full quality check and fix iteration after wave B | 1 | SA431, SA432, SA444 | Required |
+| SA448 | M5: full quality check and fix iteration after wave B | 1 | SA432, SA444 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA441 | Required |
 | SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Required |
@@ -114,14 +113,14 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave B (re-audit fixes)                               M5
-Track 1: ✓ SA429 ─► ✓ SA430 ─► SA431 ───────────────────────┐
+Track 1: ✓ SA429 ─► ✓ SA430 ─► ✓ SA431 ───────────────────────┐
 Track 2: ✓ SA433 ─► ✓ SA434 ─► SA436 ─► SA437 ─► SA442 ─────────┐   │
                                        ▲      ▼                    ▼   │
 Track 3: ✓ SA435 ─► ✓ SA438 ─► ✓ SA440 ──────┘─► SA432 ─► SA439 ─────────► SA443 ─► SA444 ┴─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (2) ─► SA439 and SA443 (3), shared `purge_authority.py` and the history store;
 SA442 (2) ─► SA444 (3); SA432 (1) moved to Track 3 as independent ready work.
-Next ready work: SA432 (Track 3); SA431 (Track 1) and SA436 (Track 2) in progress; SA439 (Track 3)
-waits for SA437.
+Next ready work: SA432 (Track 3); SA436 (Track 2) in progress; SA448 (Track 1) waits for
+SA432 and SA444; SA439 (Track 3) waits for SA437.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -134,7 +133,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA431 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks other than SA432; M5 closeouts |
+| 1 | SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks other than SA432; M5 closeouts |
 | 2 | SA436 → SA437 → SA442 | — | SA439, SA443, SA444 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the database purge-history table and its write/re-apply path, `dr_engine/_lock.py` (advisory lock) |
 | 3 | SA432 → SA439 → SA443 → SA444 | SA439 and SA443 after SA437; SA444 after SA442 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors, `module_conventions.md`, and SA432's `project_contract.yml`, adoption check and `test_templates.py` |
 
@@ -142,7 +141,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA431 (in progress) | no | — | after its gate | after review, serialized queue | — |
+| 1 | SA448 | no | — | after SA432, SA444 | after review, serialized queue | SA432, SA444 (Track 3) |
 | 2 | SA436 (in progress) | no | — | after its gate | after review, serialized queue | — |
 | 3 | SA432 | yes | yes | after its gate | after review, serialized queue | — |
 
@@ -150,7 +149,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA431 | arch `package-roster-hand-enumerated` (line-pinned kit suppressions) | 2-fast | 1 | — | B |
 | SA432 | coherence gap 49 (`sa413-log-redaction` presence-only check) | 2-fast | 3 | — | B |
 | SA436 | arch `media-ownership-unmodeled` (Finding 2, option 1: history in the database) | 2-full | 2 | — | B |
 | SA437 | arch `media-ownership-unmodeled` (in-place restore) | 2-full | 2 | SA436 | B |
@@ -251,14 +249,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA429 — Export the workspace roster; the publish path reads it. Tier 2-full; Track 1.**
 - [x] **SA430 — CI and install stations read the roster. Tier 2-fast; Track 1.**
-- [ ] **SA431 — Key kit Bandit suppressions by file and test ID. Tier 2-fast; Track 1.**
-  **Scope:** arch Finding 1 recommendation, second part: replace the 20 line-pinned `quickscale_ui`
-  entries in `scripts/security_suppressions.json` with file-plus-test-ID entries (or fix the code
-  where trivial), teach the checker that form, and refuse new line-only entries for that package.
-  **Files:** `scripts/security_suppressions.json`, its checker and test. **Acceptance:** an edit
-  that shifts lines in a suppressed kit file needs no re-pin; a new unsuppressed finding still fails.
-  **Dependencies:** — (SA430 delivered). **Gate:** release tier. **Why:** line pins
-  churn with every kit edit (SA417 re-pinned all 20).
+- [x] **SA431 — Key kit Bandit suppressions by file and test ID. Tier 2-fast; Track 1.**
 
 #### Milestone M5 — real-world check (step 15)
 
@@ -280,7 +271,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   and walk its public and logged-in pages JS-off and JS-on. Fix every failure in QuickScale with its
   test and rerun until both the gates and the base project pass (a fix past Tier 2 splits into its
   own ticket first). **Files:** whatever the failures name. **Acceptance:** gates green and every
-  page renders on one commit. **Dependencies:** SA431, SA432, SA444 (with their predecessors,
+  page renders on one commit. **Dependencies:** SA432, SA444 (with their predecessors,
   every wave-B task). **Gate:** release tier.
   **Why:** wave B changed restore, purge and release tooling; its fallout is fixed before the
   confirming pass.

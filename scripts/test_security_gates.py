@@ -120,25 +120,201 @@ def test_source_roots_reject_incomplete_module_directory(
         gates._discover_module_source_roots()
 
 
-def test_adjudication_ignores_unrelated_scanner_entries() -> None:
-    """A static run must not fail because dependency suppressions are unused."""
+def _bandit_finding_for_entry(entry: dict) -> dict:
+    """Return a realistic finding the ledger entry must account for."""
+    if entry["code_identity"] == adjudication.FILE_SCOPE:
+        line = 10_000
+        fingerprint = hashlib.sha256(
+            f"bandit|{entry['project']}|{entry['path']}|{entry['finding_id']}|line={line}".encode()
+        ).hexdigest()
+    else:
+        line = int(entry["code_identity"].removeprefix("line="))
+        fingerprint = entry["fingerprint"]
+    return {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": f"line={line}",
+        "fingerprint": fingerprint,
+    }
+
+
+def _kit_entry(finding_id: str = "B308") -> dict:
+    return next(
+        entry
+        for entry in _load_suppressions()
+        if entry["project"] == adjudication.KIT_PROJECT and entry["finding_id"] == finding_id
+    )
+
+
+def _write_ledger(path: Path, *entries: dict) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "description": "probe",
+                "suppressions": list(entries),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_adjudication_accounts_for_every_ledger_entry() -> None:
+    """Every ledger entry accounts for a realistic finding, file-keyed kit entries included."""
     findings = [
-        {
-            "scanner": entry["scanner"],
-            "finding_id": entry["finding_id"],
-            "project": entry["project"],
-            "path": entry["path"],
-            "package": entry["package"],
-            "installed_version": entry["installed_version"],
-            "code_identity": entry["code_identity"],
-            "fingerprint": entry["fingerprint"],
-        }
+        _bandit_finding_for_entry(entry)
         for entry in _load_suppressions()
         if entry["scanner"] == "bandit"
     ]
     unsuppressed, suppressed = _adjudicate(findings, executed_scanners={"bandit"})
     assert unsuppressed == []
     assert suppressed == findings
+
+
+def test_kit_suppressions_are_keyed_by_file_and_test_id() -> None:
+    """The kit ledger has one file-keyed entry per file and Bandit test ID."""
+    kit_entries = [
+        entry for entry in _load_suppressions() if entry["project"] == adjudication.KIT_PROJECT
+    ]
+    assert kit_entries
+    assert {entry["code_identity"] for entry in kit_entries} == {adjudication.FILE_SCOPE}
+    identities = [(entry["path"], entry["finding_id"]) for entry in kit_entries]
+    assert len(identities) == len(set(identities))
+
+
+def test_file_keyed_suppression_survives_a_line_shift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Moving a suppressed kit line needs no ledger edit."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    finding = {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=9999",
+        "fingerprint": "shifted-line",
+    }
+    unsuppressed, suppressed = _adjudicate([finding], executed_scanners={"bandit"})
+    assert unsuppressed == []
+    assert suppressed == [finding]
+
+
+def test_file_keyed_suppression_accounts_for_multiple_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One file-keyed entry may cover several findings of its rule in the file."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    findings = [
+        {
+            "scanner": "bandit",
+            "finding_id": entry["finding_id"],
+            "project": entry["project"],
+            "path": entry["path"],
+            "code_identity": f"line={line}",
+            "fingerprint": f"line-{line}",
+        }
+        for line in (10, 20, 30)
+    ]
+    unsuppressed, suppressed = _adjudicate(findings, executed_scanners={"bandit"})
+    assert unsuppressed == []
+    assert suppressed == findings
+
+
+def test_file_keyed_suppression_does_not_cover_a_new_test_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A finding of another Bandit rule in the same file is still unsuppressed."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    suppressed_finding = {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=1",
+        "fingerprint": "suppressed",
+    }
+    new_finding = {
+        "scanner": "bandit",
+        "finding_id": "B602",
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=2",
+        "fingerprint": "new",
+    }
+    unsuppressed, suppressed = _adjudicate(
+        [suppressed_finding, new_finding], executed_scanners={"bandit"}
+    )
+    assert unsuppressed == [new_finding]
+    assert suppressed == [suppressed_finding]
+
+
+def test_static_gate_fails_on_a_new_finding_in_a_suppressed_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The gate reports an unledgered rule even beside a file-keyed suppression."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    suppressed_finding = {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=1",
+        "fingerprint": "suppressed",
+    }
+    new_finding = {
+        "scanner": "bandit",
+        "finding_id": "B602",
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=2",
+        "fingerprint": "new",
+    }
+    monkeypatch.setattr(
+        bandit_module, "_bandit_scan", lambda: ([suppressed_finding, new_finding], {})
+    )
+    with pytest.raises(GateError, match="B602"):
+        gates.static_gate()
+
+
+def test_adjudication_rejects_a_stale_file_keyed_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file-keyed suppression that matches no finding is an infrastructure failure."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    with pytest.raises(GateError, match="suppression cardinality failure"):
+        _adjudicate([], executed_scanners={"bandit"})
+
+
+def test_load_suppressions_refuses_a_line_keyed_kit_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new line-pinned quickscale_ui entry is refused in favor of the file form."""
+    entry = dict(_kit_entry(), code_identity="line=350")
+    path = tmp_path / "suppressions.json"
+    _write_ledger(path, entry)
+    monkeypatch.setattr(adjudication, "SUPPRESSIONS_PATH", path)
+    with pytest.raises(GateError, match="keyed by file and test ID"):
+        _load_suppressions()
+
+
+def test_load_suppressions_refuses_a_file_entry_with_a_foreign_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file-keyed entry's fingerprint must match its canonical file identity."""
+    entry = dict(_kit_entry(), fingerprint="foreign")
+    path = tmp_path / "suppressions.json"
+    _write_ledger(path, entry)
+    monkeypatch.setattr(adjudication, "SUPPRESSIONS_PATH", path)
+    with pytest.raises(GateError, match="fingerprint does not match"):
+        _load_suppressions()
 
 
 def test_adjudication_rejects_stale_entries(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -539,6 +539,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     stations, the E2E wheelhouse and the global install build derive their package and coverage
     lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
     test refuses a literal list at every known station.
+  - **Bandit suppressions are keyed by file and rule.** The security ledger records each
+    `quickscale_ui` finding once per file and Bandit test ID, so shifting a suppressed line needs
+    no ledger edit while an unlisted finding still fails the gate.
   - **Listing publish errors keep their cause.** A listings publish write that the payload price
     cannot explain answers the generic `publish_failed` server error and logs the unexpected
     database failure, while an out-of-range price or a price-column rejection stays a shaped
