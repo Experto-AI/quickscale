@@ -50,19 +50,26 @@ A version 1 artifact still restores as a database-only recovery point and report
 captured media.
 
 Before a destructive restore or media sync, the engine also reconciles the project's independent
-`.quickscale/backups/purge-authority/` journal with the recovery point. It refuses a recovery point
-at or before a completed organization purge, a pending or provisional intent, an unreadable or
-missing authority, or a live purge tombstone with no independent record. A media sync also
-requires a durable file-effects completion before the recovery point; a terminal alone does
-not prove the captured set is free of purged objects. The refusal lists the
-affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations;
-production replay is not implemented, and isolated acceptance fixtures exercise those executors
-through the purge-authority port. The first capture creates the store when it is absent and the project retains no recovery point,
-so a configured project with no store refuses recovery; a pending attempt with a later terminal
-outcome is reconciled by it. Production capture also requires
-`QS_PURGE_AUTHORITY_DIRECTORY` to name an absolute directory on a mounted persistent volume. A snapshot captured after the latest completed purge passes this preflight. Restore execution holds a lease keyed to the target database's connection identity
-in the runtime's temporary directory, so artifact- and file-backed entrypoints contend for the same
-database and two operators cannot replace it concurrently. Backup directories are created owner-only
+`.quickscale/backups/purge-authority/` journal and its registered database purge history with the
+recovery point. A database restore reads that history before `pg_restore` and re-applies every
+recorded purge through its owning module's registered replayer inside the same lifecycle lease, so
+a recovery point captured before a completed purge restores without resurrecting the organization;
+a forward restore reconciles a preserved history table with the archive's migration recorder and
+advances the restored schema inside the lease before replay. A purge with no database
+history, a pending or provisional intent, an unreadable or missing authority, or a live purge
+tombstone with no independent record still refuses. A media sync keeps the refusal for a recovery
+point at or before a completed purge and also requires a durable file-effects completion before
+the recovery point; a terminal alone does not prove the captured set is free of purged objects.
+A refusal lists the affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE`
+obligations; isolated acceptance fixtures exercise those executors through the purge-authority
+port. The first capture creates the store when it is absent and the project retains no recovery
+point, so a configured project with no store refuses recovery; a pending attempt with a later
+terminal outcome is reconciled by it. Production capture also requires
+`QS_PURGE_AUTHORITY_DIRECTORY` to name an absolute directory on a mounted persistent volume. A
+snapshot captured after the latest completed purge passes this preflight. Restore execution holds
+a lease keyed to the target database's connection identity in the runtime's temporary directory,
+so artifact- and file-backed entrypoints contend for the same database and two operators cannot
+replace it concurrently. Backup directories are created owner-only
 (0700), dump, media and sidecar files owner-only (0600), and filenames carry a short random token so
 two captures in the same second never collide.
 
