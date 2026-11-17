@@ -112,7 +112,7 @@ Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► ✓ SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► ✓ SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA411 (Track 3).
+Next ready work: SA411 (Track 3); Tracks 1 and 2 are idle until SA411 lands and SA400 starts.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
