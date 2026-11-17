@@ -113,7 +113,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave B (re-audit fixes)                M5
 Track 1: SA443 ────────────┐       ┌─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Track 2: SA437 ─► SA442 ───┼───────┤
-Track 3: ✓ SA432 ─► SA439 ─┴► SA444┘
+Track 3: SA439 ─┴► SA444┘
 Cross-track: SA437 (2) ─► SA439 (3) and SA443 (1); SA442 (2) and SA443 (1) ─► SA444 (3).
 Next ready work: SA437 (Track 2), in progress; SA443 (Track 1) and
 SA439 (Track 3) wait for SA437.
@@ -139,7 +139,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA443 | no | yes | after its gate | after SA437, serialized queue | SA437 (Track 2) |
 | 2 | SA437 (in progress) | — | — | after its gate | after review, serialized queue | — |
-| 3 | SA439 | no | — | after SA437 | after review, serialized queue | SA437 (Track 2) |
+| 3 | SA439 | no | yes | after SA437 | after review, serialized queue | SA437 (Track 2) |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -159,7 +159,7 @@ If discovery finds recorded production purges, the risk stop rule applies.
 
 **Parallelism.** SA437 and SA442 share `purge_authority.py` and the history store. SA437 → SA439
 (`purge_authority.py`) and SA443 (`_restore.py`, history store); SA442 and SA443 → SA444. SA439 and
-SA443 share no file and run in parallel. SA432 landed on Track 3 independently. SA448 joins every
+SA443 share no file and run in parallel. SA448 joins every
 wave-B sink; M5 is one serial chain on green commits. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -368,7 +368,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
 
 - [x] **SA435 — Guard the backup connection on restore and post-restore.**
 - [x] **SA438 — Make the restore gate an explicit request parameter.**
-- [x] **SA432 — Contract check that every LOGGING handler redacts. Tier 2-fast; Track 3.**
+- [x] **SA432 — Contract check that every LOGGING handler redacts.**
 - [ ] **SA439 — Declare purge-journal applicability as a capability. Tier 2-full; Track 3.**
   **Scope:** option (c) second part: replace the SA410 predicate (`purge_authority.py:226`, which
   names orgs' label and a backups setting) with a capability the consumers declare when they call
