@@ -833,8 +833,10 @@ jobs:
         echo "✓ No stale .venv directories found"
 
     - name: Run linting (ruff)
+      # The Make lanes default to the generated workspace-package roster plus
+      # the module workspace, so no section flags are repeated here.
       run: |
-        make lint -- --core --cli --modules --devtools --ui
+        make lint
 
     - name: Run worker pool harness tests (no PostgreSQL needed)
       run: |
@@ -846,24 +848,31 @@ jobs:
 
     - name: Run type checking (mypy)
       run: |
-        make typecheck -- --core --cli --modules --devtools --ui
+        make typecheck
 
     - name: Provision hosted PostgreSQL restricted profile
       run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
 
-    - name: Run unit tests (core + CLI, DB-free)
+    - name: Run unit tests (core + CLI + UI, DB-free)
       run: |
-        make test-unit SECTION="core cli ui"
+        make test-unit
 
     - name: Run integration tests (modules, PostgreSQL NOBYPASSRLS gate)
       run: |
         ./scripts/test_integration.sh
 
+    - name: Compute coverage file list
+      if: always()
+      run: |
+        COVERAGE_FILES="$(python3 scripts/workspace_packages.py --format=shell --field=coverage_file | tr ' ' ',')"
+        COVERAGE_FILES="${COVERAGE_FILES:+${COVERAGE_FILES},}./quickscale_modules/*/coverage.xml"
+        echo "COVERAGE_FILES=${COVERAGE_FILES}" >> "$GITHUB_ENV"
+
     - name: Upload coverage reports
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       if: always() && github.ref == 'refs/heads/main'
       with:
-        files: ./quickscale_core/coverage.xml,./quickscale_cli/coverage.xml,./quickscale_ui/coverage.xml,./quickscale_modules/*/coverage.xml
+        files: ${{ env.COVERAGE_FILES }}
         flags: unittests,integration
         name: codecov-umbrella
       env:
