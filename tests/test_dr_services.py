@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
+import psycopg2
 import pytest
 
 from django.conf import settings
@@ -21,6 +27,7 @@ from quickscale_modules_backups.services import (
     create_backup,
     record_backup_snapshot_verification,
     report_backup_snapshot,
+    restore_backup_artifact,
     sync_backup_snapshot_media,
 )
 
@@ -28,6 +35,53 @@ from quickscale_modules_backups.services import (
 def _get_authoritative_snapshot(artifact: BackupArtifact) -> BackupSnapshot:
     """Load the snapshot linked to one authoritative dump artifact."""
     return BackupSnapshot.objects.get(authoritative_dump=artifact)
+
+
+@contextmanager
+def _second_database() -> Iterator[tuple[str, str]]:
+    """Create a second database on the test server and yield its name and URL."""
+    second_database = f"qs_backup_second_{uuid4().hex}"
+    original_backup_url = os.environ.get("QS_BACKUPS_DB_URL", "").strip()
+    if original_backup_url:
+        parsed = urlsplit(original_backup_url)
+        admin_connection = psycopg2.connect(
+            urlunsplit((parsed.scheme, parsed.netloc, "/postgres", parsed.query, ""))
+        )
+        second_database_url = urlunsplit(
+            (parsed.scheme, parsed.netloc, f"/{second_database}", parsed.query, "")
+        )
+    else:
+        database_settings = settings.DATABASES["default"]
+        admin_connection = psycopg2.connect(
+            dbname="postgres",
+            user=database_settings["USER"],
+            password=database_settings["PASSWORD"],
+            host=database_settings["HOST"],
+            port=database_settings["PORT"],
+        )
+        second_database_url = (
+            "postgresql://{user}:{password}@{host}:{port}/{database}".format(
+                user=database_settings["USER"],
+                password=database_settings["PASSWORD"],
+                host=database_settings["HOST"],
+                port=database_settings["PORT"],
+                database=second_database,
+            )
+        )
+    admin_connection.autocommit = True
+    try:
+        with admin_connection.cursor() as cursor:
+            cursor.execute(f'CREATE DATABASE "{second_database}"')
+        yield second_database, second_database_url
+    finally:
+        with admin_connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (second_database,),
+            )
+            cursor.execute(f'DROP DATABASE IF EXISTS "{second_database}"')
+        admin_connection.close()
 
 
 def test_report_backup_snapshot_includes_requested_sidecar_payloads(
@@ -447,44 +501,7 @@ def test_capture_refuses_a_backup_url_naming_a_second_database(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The capture preflight and the dump must read the same database."""
-    import os
-    from urllib.parse import urlsplit, urlunsplit
-    from uuid import uuid4
-
-    import psycopg2
-
-    second_database = f"qs_backup_second_{uuid4().hex}"
-    original_backup_url = os.environ.get("QS_BACKUPS_DB_URL", "").strip()
-    if original_backup_url:
-        parsed = urlsplit(original_backup_url)
-        admin_connection = psycopg2.connect(
-            urlunsplit((parsed.scheme, parsed.netloc, "/postgres", parsed.query, ""))
-        )
-        second_database_url = urlunsplit(
-            (parsed.scheme, parsed.netloc, f"/{second_database}", parsed.query, "")
-        )
-    else:
-        database_settings = settings.DATABASES["default"]
-        admin_connection = psycopg2.connect(
-            dbname="postgres",
-            user=database_settings["USER"],
-            password=database_settings["PASSWORD"],
-            host=database_settings["HOST"],
-            port=database_settings["PORT"],
-        )
-        second_database_url = (
-            "postgresql://{user}:{password}@{host}:{port}/{database}".format(
-                user=database_settings["USER"],
-                password=database_settings["PASSWORD"],
-                host=database_settings["HOST"],
-                port=database_settings["PORT"],
-                database=second_database,
-            )
-        )
-    admin_connection.autocommit = True
-    try:
-        with admin_connection.cursor() as cursor:
-            cursor.execute(f'CREATE DATABASE "{second_database}"')
+    with _second_database() as (second_database, second_database_url):
         monkeypatch.setenv("QS_BACKUPS_DB_URL", second_database_url)
         backup_policy.local_directory = str(local_backup_settings)
         backup_policy.save(update_fields=["local_directory", "updated_at"])
@@ -501,12 +518,47 @@ def test_capture_refuses_a_backup_url_naming_a_second_database(
             create_backup(initiated_by=superuser, trigger="manual")
 
         assert not list(local_backup_settings.rglob("*.dump"))
-    finally:
-        with admin_connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (second_database,),
+
+
+def test_restore_refuses_a_backup_url_naming_a_second_database(
+    django_user_model: type[Any],
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The restore target and its post-restore migration use the serving database."""
+    backup_policy.local_directory = str(local_backup_settings)
+    backup_policy.save(update_fields=["local_directory", "updated_at"])
+    superuser = django_user_model.objects.create_superuser(
+        username="backup-restore-second-database",
+        email="restore-second-database@example.com",
+        password="password123",
+    )
+    artifact = create_backup(initiated_by=superuser, trigger="manual")
+
+    commands: list[list[str]] = []
+
+    def recording_runner(
+        command: Any,
+        *,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        del env
+        commands.append(list(command))
+        raise AssertionError("a refused restore must not run pg_restore")
+
+    with _second_database() as (second_database, second_database_url):
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", second_database_url)
+
+        with pytest.raises(
+            BackupError,
+            match=f"names database '{second_database}'",
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                dry_run=False,
+                shell_runner=recording_runner,
             )
-            cursor.execute(f'DROP DATABASE IF EXISTS "{second_database}"')
-        admin_connection.close()
+
+    assert commands == []
