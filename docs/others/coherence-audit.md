@@ -920,7 +920,7 @@ The restore gate has two contradicting authorities:
 authority: the backups module reads `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on
 the restore request, core `recovery.py` no longer reads the environment and refuses a request
 that omits the value outside local `DEBUG`, and `module_architecture.md:140-142` states the
-same contract. The purge predicate and the open-world detector remain open (SA439, SA440).
+same contract. The purge predicate remains open (SA439).
 
 The planning naming doc already flags the restore-gate read as unassessed (`naming-conventions.md:100-102`).
 
