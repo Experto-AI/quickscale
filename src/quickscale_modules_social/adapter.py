@@ -144,7 +144,6 @@ def _build_social_post_hook(project_package: str) -> Any:
             settings=settings,
             pre_home_url_includes=pre_home_url_includes,
             url_includes=url_includes,
-            spa_routes=spec.spa_routes,
             managed_files=managed_content,
             throttle_scopes=spec.throttle_scopes,
         )
