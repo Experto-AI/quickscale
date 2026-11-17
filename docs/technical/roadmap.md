@@ -117,9 +117,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
-Track 3: ✓ SA407 ─► ✓ SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
+Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA415 (Track 1), SA422 (Track 2), SA409 (Track 3).
+Next ready work: SA415 (Track 1), SA422 (Track 2), SA410 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -134,7 +134,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
-| 3 | SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
+| 3 | SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
@@ -142,7 +142,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA415 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA422 | yes | — | after its gate | after review, serialized queue | — |
-| 3 | SA409 | yes | — | after its gate | after review, serialized queue | — |
+| 3 | SA410 | yes | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -168,9 +168,9 @@ and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, deli
 
 **Parallelism.** Wave A runs on three tracks at once; the cross-track edge SA415 ← SA413
 (shared generated `settings/base.py.j2` and `quickscale_ui`) is cleared by SA413's delivery. Same-track edges serialize shared files:
-SA408's delivery clears the purge/restore file edge, so SA409 and SA410 are both ready and the
-track queue keeps their order; SA410's generated production settings change no longer overlaps
-in-flight work; SA415–SA417 share the kit shell fragment;
+SA408's delivery cleared the purge/restore file edge, so SA409 and SA410 were both ready and the
+track queue kept their order; SA409's landing leaves SA410 ready, and SA410's generated production
+settings change no longer overlaps in-flight work; SA415–SA417 share the kit shell fragment;
 SA424 edits manifests and the `url_prefixes` docstring after SA422/SA423. SA400 joins every wave-A
 sink; M5 is then one serial chain, each step consuming the green commit of the one before it. These
 are the complete task dependencies.
