@@ -9,8 +9,9 @@ input, select, textarea, checkbox, radio, pagination, header, footer and the
 flash-message region; the interactive widgets (dialog, dropdown, tabs, toast);
 and the app set (table, empty state, loading indicator, avatar, breadcrumb).
 It also inlines the vendored Lucide icon set through ``{% qs_icon %}``, renders
-the document head through ``{% qs_head %}`` and the dark-mode toggle through
-``{% qs_theme_toggle %}``.
+the document head through ``{% qs_head %}``, the kit-owned page-shell wiring
+through ``{% qs_shell_head %}`` and ``{% qs_shell_scripts %}``, and the
+dark-mode toggle through ``{% qs_theme_toggle %}``.
 Widgets express state through Radix's attributes (``data-state``,
 ``aria-selected``, …); their keyboard behavior lives in the kit's Alpine
 components.
@@ -111,5 +112,9 @@ from quickscale_ui.templatetags._layout import (
     qs_tabs_trigger as qs_tabs_trigger,
     qs_toast as qs_toast,
     qs_toast_region as qs_toast_region,
+)
+from quickscale_ui.templatetags._shell import (
+    qs_shell_head as qs_shell_head,
+    qs_shell_scripts as qs_shell_scripts,
 )
 from quickscale_ui.templatetags._theme import qs_theme_toggle as qs_theme_toggle

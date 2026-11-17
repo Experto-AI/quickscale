@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+import quickscale_ui
+
 from quickscale_core.generator import ProjectGenerator
 from quickscale_core.generator.runtime_pins import POSTGRES_VERSION
 from quickscale_core.runtime.seam import seam_module_flags, seam_modules
@@ -77,7 +79,9 @@ class TestStarterThemeGeneration:
         assert "{% qs_messages %}" in base
         assert "{% qs_theme_toggle %}" in base
         assert "{% qs_header_actions %}" in base
-        assert 'const key = "qs-theme";' in base
+        assert "{% qs_shell_head %}" in base
+        assert "{% qs_shell_scripts %}" in base
+        assert 'const key = "qs-theme";' not in base
         assert "theme-storage" not in base
         assert 'name="qs-modules"' in base
         assert "frontend/assets/analytics.js" in base
@@ -707,16 +711,27 @@ class TestStarterThemeTestingSetup:
             "django_htmx/htmx-2.min.js",
             "frontend/assets/analytics.js",
             "frontend/assets/alpine.js",
+        ):
+            assert script in base_html, f"the shell does not load {script}"
+        assert "{% qs_shell_scripts %}" in base_html
+
+        shell_scripts = (
+            Path(quickscale_ui.__file__).resolve().parent
+            / "templates"
+            / "qs_ui"
+            / "shell_scripts.html"
+        ).read_text()
+        for script in (
             "quickscale_ui/js/qs-htmx.js",
             "quickscale_ui/js/qs-ui.js",
             "quickscale_ui/js/qs-boot.js",
         ):
-            assert script in base_html, f"the shell does not load {script}"
+            assert script in shell_scripts, f"the kit shell does not load {script}"
 
         settings_py = (
             output_path / "react_widget_runtime" / "settings" / "base.py"
         ).read_text()
-        assert '"django_htmx"' in settings_py
+        assert "*KIT_APPS" in settings_py
 
         vite_config = (output_path / "frontend" / "vite.config.ts").read_text()
         assert "src/alpine.ts" in vite_config
@@ -734,7 +749,15 @@ class TestStarterThemeTestingSetup:
         generator.generate(project_name, output_path)
 
         template = (output_path / "templates" / "base.html").read_text()
-        assert "quickscale_ui/js/qs-errors.js" in template
+        assert "{% qs_shell_head %}" in template
+
+        shell_head = (
+            Path(quickscale_ui.__file__).resolve().parent
+            / "templates"
+            / "qs_ui"
+            / "shell_head.html"
+        ).read_text()
+        assert "quickscale_ui/js/qs-errors.js" in shell_head
 
         urls_py = (output_path / project_name / "urls.py").read_text()
         assert 'include("quickscale_ui.urls")' in urls_py
@@ -997,7 +1020,7 @@ class TestStarterThemeBaseTemplate:
         assert "quickscale_seam" not in content
 
     def test_react_base_settings_allow_only_the_kit_bootstrap_hash(self, tmp_path):
-        """The shell policy carries the kit bootstrap's one fixed hash."""
+        """The shell policy imports the kit's one fixed CSP source."""
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "react_bootstrap_policy_test"
         output_path = tmp_path / project_name
@@ -1005,10 +1028,14 @@ class TestStarterThemeBaseTemplate:
 
         content = (output_path / project_name / "settings" / "base.py").read_text()
 
-        assert content.count("'sha256-") == 1
-        assert "sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=" in content
+        assert (
+            "from quickscale_ui.settings import "
+            "KIT_APPS, KIT_MIDDLEWARE, kit_csp_script_sources"
+        ) in content
+        assert "*kit_csp_script_sources()" in content
+        assert content.count("'sha256-") == 0
+        assert "sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=" not in content
         assert "0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4=" not in content
-        assert "SHA-256 hash of the one fixed" in content
 
     def test_react_base_html_has_project_navigation(self, tmp_path):
         """base.html carries the project-owned navigation links."""
@@ -1151,13 +1178,26 @@ def _kit_template_dir() -> Path:
 
 def _patch_kit_partial_rendering(monkeypatch) -> None:
     """Render kit partials through a local engine instead of a Django backend."""
-    from django.template import Context, Engine
+    from django.template import Context, Engine, Library
 
     from quickscale_ui.templatetags import _core
 
+    static_tags = Library()
+
+    @static_tags.simple_tag
+    def static(path):
+        return f"/static/{path}"
+
+    static_module = types.ModuleType("_quickscale_kit_static_tags")
+    static_module.register = static_tags
+    monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+
     engine = Engine(
         dirs=[str(_kit_template_dir())],
-        libraries={"qs_ui": "quickscale_ui.templatetags.qs_ui"},
+        libraries={
+            "qs_ui": "quickscale_ui.templatetags.qs_ui",
+            "static": static_module.__name__,
+        },
     )
 
     def render_to_string(template_name, context=None, request=None, using=None):

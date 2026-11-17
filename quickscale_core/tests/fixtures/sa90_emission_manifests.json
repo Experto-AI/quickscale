@@ -141,7 +141,8 @@
     "sa390": "Regenerated 2026-11-13 \u2014 SA390 retires the React SPA: the theme emits the Django-rendered dashboard/profile/settings templates and base shell, keeps only the stylesheet, Alpine and analytics entries under frontend/src, and removes the React shell, pages, components, hooks, stores, tests, seam files and index.html. The managed seam files are no longer emitted. All three variants were regenerated; paths and hashes outside the theme are unchanged.",
     "sa392b": "Regenerated 2026-11-14 \u2014 SA392 (b) replaces the generated shell's SPA theme-store fallback with the kit's fixed pre-paint bootstrap, adds the header theme toggle, and narrows script-src to the one kit hash. 3 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py, frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "sa394": "Regenerated 2026-11-14 \u2014 the full quality gate found the generated public-caching test's import block out of Ruff's isort order; tests/test_public_caching.py now groups the quickscale_ui import with the Django third-party imports. 1 fixture hash updated per variant: tests/test_public_caching.py. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa414": "Regenerated 2026-11-15 \u2014 SA414 makes the generated Vitest lane collect its tests: frontend/vitest.config.ts adds src/test/**/*.test.{ts,tsx} to the include so the emitted island and kit component tests run, and the generated-project lane runs pnpm test:coverage requiring at least one collected test. 1 fixture hash updated per variant: frontend/vitest.config.ts. All unrelated paths, hashes, and modes remain authoritative."
+    "sa414": "Regenerated 2026-11-15 \u2014 SA414 makes the generated Vitest lane collect its tests: frontend/vitest.config.ts adds src/test/**/*.test.{ts,tsx} to the include so the emitted island and kit component tests run, and the generated-project lane runs pnpm test:coverage requiring at least one collected test. 1 fixture hash updated per variant: frontend/vitest.config.ts. All unrelated paths, hashes, and modes remain authoritative.",
+    "sa415": "Regenerated 2026-11-17 \u2014 SA415 moves the kit's page-shell wiring into the kit: templates/base.html renders the bootstrap and kit scripts through {% qs_shell_head %} and {% qs_shell_scripts %}, and testproject/settings/base.py imports KIT_APPS, KIT_MIDDLEWARE and kit_csp_script_sources() from quickscale_ui.settings instead of copying the app list, middleware pair and CSP hash. 2 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -402,7 +403,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "d084f88bf08ef97985d46716cefc094f4b17b8194e1d374ed3631aada8356b83"
+      "sha256": "c86ca623a50b566818f07cd23dd4c31ddece30cb3eeb006a35e4b3a560877b36"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -442,7 +443,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fadc9ef1c816d2b1f971249920de4348af14e85f32c78afa2b44552284fd9695"
+      "sha256": "1f495c2bca3cb85e7ceacd566b9d38caa6087eac70e17a1c40dbec94ba4980e2"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -756,7 +757,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "d084f88bf08ef97985d46716cefc094f4b17b8194e1d374ed3631aada8356b83"
+      "sha256": "c86ca623a50b566818f07cd23dd4c31ddece30cb3eeb006a35e4b3a560877b36"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -796,7 +797,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fadc9ef1c816d2b1f971249920de4348af14e85f32c78afa2b44552284fd9695"
+      "sha256": "1f495c2bca3cb85e7ceacd566b9d38caa6087eac70e17a1c40dbec94ba4980e2"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1114,7 +1115,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "d084f88bf08ef97985d46716cefc094f4b17b8194e1d374ed3631aada8356b83"
+      "sha256": "c86ca623a50b566818f07cd23dd4c31ddece30cb3eeb006a35e4b3a560877b36"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -1154,7 +1155,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "fadc9ef1c816d2b1f971249920de4348af14e85f32c78afa2b44552284fd9695"
+      "sha256": "1f495c2bca3cb85e7ceacd566b9d38caa6087eac70e17a1c40dbec94ba4980e2"
     },
     "testproject/settings/local.py": {
       "mode": "644",

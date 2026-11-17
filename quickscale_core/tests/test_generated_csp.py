@@ -23,6 +23,8 @@ import pytest
 from django.utils.csp import CSP, build_policy
 
 from quickscale_core.generator import ProjectGenerator
+import quickscale_ui
+from quickscale_ui.settings import kit_csp_script_sources
 from quickscale_ui.theme import (
     THEME_BOOTSTRAP_SCRIPT,
     theme_bootstrap_csp_sources,
@@ -58,7 +60,7 @@ def _enforcing_policy(settings_source: str) -> dict[str, list[str]]:
     expression = ast.parse("{" + body + "\n}", mode="eval")
     return eval(  # noqa: S307 - evaluates the generated settings' own dict literal
         compile(expression, "<generated-csp>", "eval"),
-        {"CSP": CSP},
+        {"CSP": CSP, "kit_csp_script_sources": kit_csp_script_sources},
     )
 
 
@@ -122,16 +124,7 @@ def test_an_injected_inline_script_has_no_allowed_hash(
     assert len(script_src) == 2, (
         "script-src must name only 'self' and the one fixed bootstrap hash"
     )
-    base_html = (generated_project / "templates" / "base.html").read_text()
-    inline = [
-        match
-        for match in SCRIPT_ELEMENT.finditer(base_html)
-        if "src=" not in match.group("attrs")
-    ]
-    body = inline[0].group("body")
-    digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode()
-    assert set(script_src[1:]) == {f"'sha256-{digest}'"}
-    assert set(theme_bootstrap_csp_sources()) == {f"'sha256-{digest}'"}
+    assert set(script_src[1:]) == set(theme_bootstrap_csp_sources())
     assert not any("'unsafe-inline'" in source for source in script_src)
     assert not any("'unsafe-eval'" in source for source in script_src)
     assert not any(source.startswith("'nonce-") for source in script_src)
@@ -162,51 +155,49 @@ def test_base_shell_allows_its_only_inline_script_by_hash(
     base_html = (generated_project / "templates" / "base.html").read_text()
     policy = _enforcing_policy(_settings_source(generated_project))
 
-    inline = [
-        match
-        for match in SCRIPT_ELEMENT.finditer(base_html)
-        if "src=" not in match.group("attrs")
-    ]
-    assert len(inline) == 1, "base.html must carry exactly one inline script"
-
-    body = inline[0].group("body")
-    digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode()
-    assert body == THEME_BOOTSTRAP_SCRIPT
-    assert policy["script-src"] == [CSP.SELF, f"'sha256-{digest}'"]
-    assert theme_bootstrap_hash() == f"sha256-{digest}"
+    assert "{% qs_shell_head %}" in base_html
+    assert THEME_BOOTSTRAP_SCRIPT not in base_html
+    assert policy["script-src"] == [CSP.SELF, *theme_bootstrap_csp_sources()]
+    assert theme_bootstrap_hash() == theme_bootstrap_csp_sources()[0].strip("'")
     assert (
         "'sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4='"
         not in policy["script-src"]
     )
 
-    assert "quickscale_ui/js/qs-csrf.js" in base_html
+    shell_head = (
+        Path(quickscale_ui.__file__).resolve().parent
+        / "templates"
+        / "qs_ui"
+        / "shell_head.html"
+    ).read_text()
+    assert "{{ theme_bootstrap_script }}" in shell_head
+    assert "{% static 'quickscale_ui/js/qs-errors.js' %}" in shell_head
+    assert "quickscale_ui/js/qs-csrf.js" not in base_html
     assert "<style" not in base_html
     assert not re.search(r'\sstyle="', base_html)
 
 
-def test_changed_shell_bootstrap_is_not_allowed(
-    generated_project: Path,
-) -> None:
+def test_changed_shell_bootstrap_is_not_allowed() -> None:
     """Changing the fixed bootstrap text moves its digest out of the policy."""
-    base_html = (generated_project / "templates" / "base.html").read_text()
-    policy = _enforcing_policy(_settings_source(generated_project))
-    inline = [
-        match
-        for match in SCRIPT_ELEMENT.finditer(base_html)
-        if "src=" not in match.group("attrs")
-    ]
-    body = inline[0].group("body")
-    mutated = body.replace('"qs-theme"', '"theme-storage"')
-    assert mutated != body
+    mutated = THEME_BOOTSTRAP_SCRIPT.replace('"qs-theme"', '"theme-storage"')
+    assert mutated != THEME_BOOTSTRAP_SCRIPT
 
     digest = base64.b64encode(hashlib.sha256(mutated.encode("utf-8")).digest()).decode()
-    assert f"'sha256-{digest}'" not in policy["script-src"]
+    assert f"'sha256-{digest}'" not in theme_bootstrap_csp_sources()
 
 
 def test_generated_shell_loads_the_failure_detector(generated_project: Path) -> None:
     """Every generated page loads the kit script and mounts its report view."""
     source = (generated_project / "templates" / "base.html").read_text()
-    assert "quickscale_ui/js/qs-errors.js" in source
+    assert "{% qs_shell_head %}" in source
+
+    shell_head = (
+        Path(quickscale_ui.__file__).resolve().parent
+        / "templates"
+        / "qs_ui"
+        / "shell_head.html"
+    ).read_text()
+    assert "quickscale_ui/js/qs-errors.js" in shell_head
 
     urls_source = (generated_project / "csp_project" / "urls.py").read_text()
     assert 'include("quickscale_ui.urls")' in urls_source
@@ -241,11 +232,6 @@ def test_only_the_hashed_bootstrap_uses_an_inline_script(
                 continue
             if any(marker in attributes for marker in allowed_non_executable_types):
                 continue
-            if (
-                template_path.name == "base.html"
-                and match.group("body") == THEME_BOOTSTRAP_SCRIPT
-            ):
-                continue  # the shell's copy of the hash-allowlisted kit bootstrap
             unexpected.append(str(template_path.relative_to(generated_project)))
 
     assert not unexpected, (
@@ -260,7 +246,7 @@ def _sa377b_step():
     return next(
         step
         for step in load_project_contract_vintage().steps
-        if step.id == "sa377b-strict-csp-report-only-v2"
+        if step.id == "sa377b-strict-csp-report-only-v3"
     )
 
 
@@ -290,7 +276,7 @@ def _sa392b_step():
     return next(
         step
         for step in load_project_contract_vintage().steps
-        if step.id == "sa392b-dark-mode-shell"
+        if step.id == "sa392b-dark-mode-shell-v2"
     )
 
 
@@ -413,9 +399,7 @@ def test_dark_mode_step_witnesses_the_shell(
     failures = failed_content_checks((step,), project, package="csp_project")
     assert [failure.path for failure in failures] == ["templates/base.html"]
 
-    base_path.write_text(
-        original_base.replace('const key = "qs-theme";', 'const key = "theme-storage";')
-    )
+    base_path.write_text(original_base.replace("{% qs_shell_head %}", ""))
     failures = failed_content_checks((step,), project, package="csp_project")
     assert [failure.path for failure in failures] == ["templates/base.html"]
 
@@ -423,8 +407,8 @@ def test_dark_mode_step_witnesses_the_shell(
     settings_path = project / "csp_project" / "settings" / "base.py"
     settings_path.write_text(
         settings_path.read_text().replace(
-            "SHA-256 hash of the one fixed",
-            "SHA-256 hashes of the two fixed",
+            "*kit_csp_script_sources()",
+            "'sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o='",
         )
     )
     failures = failed_content_checks((step,), project, package="csp_project")

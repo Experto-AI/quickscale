@@ -3785,13 +3785,28 @@ class TestLoadProjectContractVintage:
             "sa373-module-qs-settings",
             "sa373c-orgs-mode-setting",
             "sa373c-sa372a-merged-theme-settings",
+            "sa378b-htmx-middleware",
+            "sa382c-generated-widget-runtime-and-listings-checks",
+            "sa388-ui-kit-lockstep",
+            "sa390-sa391b-merge-integration",
+            "sa391b-island-convention",
+            "sa392b-dark-mode-shell",
+        }
+        reissued_again = {
             "sa377b-strict-csp-report-only",
+            "sa377b-strict-csp-report-only-v2",
             "sa379c-generated-shell-failure-detection",
+            "sa379c-generated-shell-failure-detection-v2",
         }
         step_ids = {step.id for step in load_project_contract_vintage().steps}
 
         assert reissued.isdisjoint(step_ids)
         assert {f"{step_id}-v2" for step_id in reissued} <= step_ids
+        assert reissued_again.isdisjoint(step_ids)
+        assert {
+            "sa377b-strict-csp-report-only-v3",
+            "sa379c-generated-shell-failure-detection-v3",
+        } <= step_ids
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
         """A missing declaration file fails hard."""

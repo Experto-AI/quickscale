@@ -157,9 +157,11 @@ Consequences:
 ### Which page gets what
 
 Two names used from here on: the **SEO head** is one `qs_head` partial through which Django
-renders `<head>` for every route (title, description, Open Graph, canonical, JSON-LD, `hreflang`,
-theme class), plus sitemaps; the **public entry** is Django's URL resolver handling every
-request, with a real 404 for unmatched URLs (no SPA catch-all). Both are built in step 5.
+renders the page metadata (title, description, Open Graph, canonical, JSON-LD, `hreflang`), plus
+sitemaps; the **shell head** is `qs_shell_head`, which emits the theme bootstrap and the kit
+failure detector and is where the shell's per-page runtime metadata belongs; the **public entry**
+is Django's URL resolver handling every request, with a real 404 for unmatched URLs (no SPA
+catch-all). Both are built in step 5.
 
 | Page | Examples | Head | Body |
 |---|---|---|---|
@@ -244,8 +246,8 @@ logic lives in `Alpine.data()` components registered in JS files and attributes 
 (`x-data="qsDropdown"`, `@click="toggle"`); htmx `hx-on` inline handlers are not used. The policy:
 
 - `script-src 'self'` plus the **hash** of the one fixed inline script: the kit's pre-paint
-  dark-mode bootstrap. `qs_head` emits it on SEO pages and the shell emits the same fixed text on
-  pages without an SEO head, so one hash covers both. A hash, not a nonce: the script never
+  dark-mode bootstrap. `qs_head` emits it on SEO pages and `qs_shell_head` emits the same fixed
+  text on pages without an SEO head, so one hash covers both. A hash, not a nonce: the script never
   changes, and a nonce baked into a cached page would be reused. Every other script (CSRF header
   setup, Alpine components, islands) is a static file.
 - `style-src 'self' 'unsafe-inline'`: Radix (inside islands) injects `<style>` elements, and
@@ -654,8 +656,8 @@ with step 0's renames as a non-blocking parallel release, then 15 (rounds 11 and
 13. **Dark mode.** Delivered (SA392): the tokens define a `.dark` palette, the theme stores the
     preference in `localStorage` (default: the OS setting), an inline head script allowed by its
     CSP hash sets `.dark` before first paint, and `{% qs_theme_toggle %}` is the Alpine toggle in
-    the generated header. The shell and `{% qs_head %}` emit the same fixed bootstrap under one
-    hash. No cookie, so caching is unaffected.
+    the generated header. `{% qs_shell_head %}` and `{% qs_head %}` emit the same fixed bootstrap
+    under one hash. No cookie, so caching is unaffected.
 14. **Drift guard** (round 9). Two kinds of Playwright snapshot, with the component classes as
     the source of truth: kit regression snapshots of every partial (header, card, button set,
     alert, form fields, widgets in each state), and partial-vs-island parity only for components
@@ -793,7 +795,7 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 11 | Step numbers stay as labels; a note gives the execution order (P19) | Section 5, "Steps" |
 | 11 | M5 downstream adoption is a follow-up milestone after the release (P20) | Section 5, "Migration" |
 | 11 | Island components are named **QuickScale UI React components** ("kit React components"): Radix primitives styled with the `quickscale_ui` component classes, seeded from shadcn. The React half of `quickscale_ui`, not a separate kit; we own the files, upgrade Radix through npm, and never pull shadcn updates or use the shadcn CLI (P21) | Section 4, "Islands"; [design_system.md](../technical/design_system.md) |
-| 12 | The head partial is `qs_head` (it also emits the dark-mode bootstrap) (P6) | Section 4, "Cross-cutting rules" |
+| 12 | The SEO head partial is `qs_head`; the shell head `qs_shell_head` emits the dark-mode bootstrap on non-SEO pages (P6; SA415) | Section 4, "Cross-cutting rules" |
 | 12 | Variant sync test: `.qs-<component>-<variant>` selectors equal each tag's variants; size modifiers are a separate declared list (P7) | Below, "Variant sync" |
 | 12 | Project variants through the `QS_UI_EXTRA_VARIANTS` setting, checked by the P7 test (P8) | Below, "Variant sync" |
 | 12 | No `qs_slot`: modules document header markup the project adds by hand (P9) | Below, "Extension model" |
