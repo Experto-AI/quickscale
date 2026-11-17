@@ -626,7 +626,7 @@ None. This is not a credential scan or a runtime exposure assessment. The neares
 - The theme axis has one legal value but 9 generator branches and the plan prompt still offer a choice ("React + TypeScript + shadcn/ui").
 - `orgs` now declares the `quickscale-ui` dependency its seven `qs_ui` templates need (resolved 2026-11-17 by SA422).
 - The notifications provider swap covers only the send call; the stored `provider_name` and webhook ingestion stay Resend-bound.
-- From the parallel pass: module tests import sibling private names in 41 sites across 12 module pairs; three modules include `orgs`' private `_debug_banner.html` partial; form controls have three renderings with only CSS class equality gated; `ui_contract: v1` is declared by every module but not derived from the kit surface.
+- From the parallel pass: module tests import sibling private names in 41 sites across 12 module pairs; three modules included `orgs`' private `_debug_banner.html` partial (the kit shell now renders the banner once; SA417); form controls have three renderings with only CSS class equality gated; `ui_contract: v1` is declared by every module but not derived from the kit surface.
 
 ## Reconciliation log
 

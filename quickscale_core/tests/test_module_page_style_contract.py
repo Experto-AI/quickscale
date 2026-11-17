@@ -329,6 +329,7 @@ def test_generated_shell_renders_through_the_kit() -> None:
         "{% qs_messages %}",
         "{% qs_footer %}",
         "{% qs_theme_toggle %}",
+        "{% qs_shell_banner %}",
     ):
         assert tag in shell
     assert "<style>" not in shell

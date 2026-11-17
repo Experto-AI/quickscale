@@ -75,6 +75,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     release updates its own shell through the lockstep pin; an existing project adopts the
     fragments through one manual contract step that reports an edited wiring block instead of
     overwriting it.
+  - **The VIEW-AS warning renders on every shell page.** A generated project's `templates/base.html`
+    renders the orgs VIEW-AS banner through `{% qs_shell_banner %}`, which shows it once while a
+    superuser debug session is active and emits nothing without the orgs module, and the blog, CRM,
+    listings and orgs bases no longer include it themselves; an existing project adopts the tag
+    through one manual contract step.
   - **The UI kit and generated pages guard component drift.** The kit's browser tests compare
     every component partial's DOM, state attributes and light/dark computed styles, plus the
     document head, against checked-in references, while `make ui-snapshots` compares light/dark PNG

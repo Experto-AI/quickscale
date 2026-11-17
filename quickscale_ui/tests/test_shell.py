@@ -66,6 +66,29 @@ def test_shell_scripts_use_the_static_url() -> None:
     assert 'src="/static/quickscale_ui/js/qs-csrf.js"' in html
 
 
+def test_shell_banner_is_inert_without_the_orgs_module(monkeypatch) -> None:
+    """A real shell request without orgs loads no partial and renders nothing."""
+    loader_calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        "quickscale_ui.templatetags._shell.render_to_string",
+        lambda *args, **kwargs: loader_calls.append(args) or "",
+    )
+
+    html = render_with_request(
+        "{% load qs_ui %}{% qs_shell_banner %}", anonymous_request()
+    )
+
+    assert html == ""
+    assert loader_calls == []
+
+
+def test_shell_banner_is_inert_without_a_request() -> None:
+    """A fragment rendered outside a request has nothing to bind the banner to."""
+    html = render("{% load qs_ui %}{% qs_shell_banner %}")
+
+    assert html == ""
+
+
 def test_kit_settings_export_the_shell_wiring() -> None:
     """The generated settings import these stable names, not copied internals."""
     assert KIT_APPS == ("quickscale_ui", "django_htmx", "django_vite")

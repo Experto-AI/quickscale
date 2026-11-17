@@ -42,6 +42,7 @@ estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 {% qs_head %}
 {% qs_shell_head %}
 {% qs_shell_scripts %}
+{% qs_shell_banner %}
 {% qs_icon "check" size=16 %}
 {% qs_alert variant="info" %}{% qs_alert_title %}Notice{% endqs_alert_title %}{% endqs_alert %}
 {% qs_label for_id="id_email" %}Email{% endqs_label %}
@@ -100,7 +101,9 @@ dark-mode bootstrap on pages without an SEO head; `qs_head` emits the same fixed
 pages. A public page without the object is a template error; a noindex page may omit the title.
 SEO meta tags are emitted nowhere else; the shell's `csrf-token` meta is runtime wiring.
 `qs_shell_scripts` renders the kit's module scripts in their required order, and `qs_shell_head`
-also loads the kit failure detector on every page.
+also loads the kit failure detector on every page. `qs_shell_banner` renders the orgs module's
+VIEW-AS warning once at the top of the body while a superuser debug session is active; it emits
+nothing and imports nothing from orgs when that module is not installed.
 
 ## Widgets
 

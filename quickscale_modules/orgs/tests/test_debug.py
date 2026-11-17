@@ -5,10 +5,13 @@ middleware override, route ordering, banner rendering, and audit logging.
 from __future__ import annotations
 
 import logging
+import re
+from uuid import UUID
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
+from django.urls import URLResolver, get_resolver
 
 from quickscale_modules_orgs._constants import (
     ACTIVE_ORG_SESSION_KEY,
@@ -26,6 +29,7 @@ from quickscale_modules_orgs.models import (
     Organization,
     OrganizationMembership,
 )
+from quickscale_modules_orgs.permissions import OrgRoleMixin
 from tests.urls import home_view
 
 
@@ -768,6 +772,47 @@ class TestDebugRouteOrdering:
 # Banner rendering
 # ---------------------------------------------------------------------------
 
+_CONVERTER = re.compile(r"<(?:(?P<converter>[a-zA-Z_]\w*):)?(?P<name>[a-zA-Z_]\w*)>")
+
+
+def _org_scoped_pages(
+    prefix: str = "/", resolver: URLResolver | None = None
+) -> list[tuple[str, type[object]]]:
+    """Return every URL whose view class inherits ``OrgRoleMixin``.
+
+    The walk covers the whole resolver tree, so a newly mounted module page is
+    covered without editing this test.  A route that also names another object
+    id is still returned: the caller fills it with a placeholder.
+    """
+    current = resolver or get_resolver()
+    pages: list[tuple[str, type]] = []
+    for pattern in current.url_patterns:
+        route = f"{prefix}{pattern.pattern}"
+        if isinstance(pattern, URLResolver):
+            pages.extend(_org_scoped_pages(route, pattern))
+            continue
+        view_class = getattr(pattern.callback, "view_class", None)
+        if view_class is not None and issubclass(view_class, OrgRoleMixin):
+            pages.append((route, view_class))
+    return pages
+
+
+def _sample_path(route: str, org_slug: str) -> str:
+    """Fill a resolver route with values so it can be requested as a real URL."""
+
+    def replace(match: re.Match[str]) -> str:
+        converter = match.group("converter") or "str"
+        if match.group("name") == "org_slug":
+            return org_slug
+        if converter == "int":
+            return "1"
+        if converter == "uuid":
+            return str(UUID(int=1))
+        return "sample"
+
+    path = _CONVERTER.sub(replace, route)
+    return path if path.startswith("/") else f"/{path}"
+
 
 class TestDebugBanner:
     """The debug banner renders when debug mode is active."""
@@ -794,35 +839,71 @@ class TestDebugBanner:
         response = client.get(f"/orgs/{organization.slug}/")
 
         content = response.content.decode()
-        assert "VIEW-AS DEBUG MODE" in content
-        assert "Exit debug mode" in content
+        assert content.count("VIEW-AS DEBUG MODE") == 1
+        assert content.count("Exit debug mode") == 1
         assert organization.name in content
 
     @pytest.mark.django_db
-    def test_downstream_templates_include_banner_partial(self) -> None:
-        """CRM, blog, and listings base templates include the debug banner partial.
+    def test_discovered_org_scoped_pages_render_the_banner_once(
+        self, client, settings
+    ) -> None:
+        """Every resolver-discovered ``OrgRoleMixin`` page shows one banner.
 
-        This is a content-level smoke test. Each downstream module's base
-        template must include ``_debug_banner.html`` so the banner renders
-        during VIEW-AS sessions. Full integration rendering tests belong
-        in each module's own test suite.
+        The walk replaces the old hard-coded CRM/blog/listings list: the
+        module bases no longer include the partial, so a page that renders
+        without the shell banner (analytics, billing, a theme page) is a
+        failure, and a page that kept a module-local include shows two.
         """
-        from pathlib import Path
+        settings.QS_ORGS_MODE = "saas"
+        user = get_user_model().objects.create_superuser(
+            username="super-discovery",
+            email="super-discovery@example.com",
+            password="secret123",
+        )
+        organization = Organization.objects.create(
+            name="DiscoveryOrg", slug="discovery-org"
+        )
+        OrganizationMembership.objects.create(
+            user=user, organization=organization, role=OrgRole.OWNER
+        )
+        client.force_login(user)
+        session = client.session
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(organization.pk)
+        session.save()
 
-        # Navigate from this test file up to the workspace root.
-        repo_root = Path(__file__).resolve().parent.parent.parent.parent
-        template_paths = [
-            "quickscale_modules/crm/src/quickscale_modules_crm/templates/quickscale_crm/base.html",
-            "quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/base.html",
-            "quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/base.html",
-        ]
-        for rel_path in template_paths:
-            tmpl_path = repo_root / rel_path
-            assert tmpl_path.exists(), f"Downstream template not found: {tmpl_path}"
-            content = tmpl_path.read_text()
-            assert "quickscale_orgs/_debug_banner.html" in content, (
-                f"{tmpl_path} is missing the debug banner include"
+        pages = _org_scoped_pages()
+        discovered = {view_class.__name__ for _, view_class in pages}
+        assert {
+            "AnalyticsDashboardView",
+            "BillingDashboardView",
+            "CRMDashboardView",
+            "MemberListView",
+            "OrgDashboardView",
+            "OrgSettingsView",
+        } <= discovered, discovered
+
+        rendered = 0
+        for route, view_class in pages:
+            response = client.get(_sample_path(route, organization.slug), follow=True)
+            content = response.content.decode()
+            is_page = (
+                response.get("Content-Type", "").startswith("text/html")
+                and "<body" in content
             )
+            if response.status_code == 405 or not is_page:
+                # A POST-only object route or a plain-text harness probe is not
+                # a rendered page shell.
+                assert "VIEW-AS DEBUG MODE" not in content, route
+                continue
+            assert response.status_code == 200, (
+                f"{route} ({view_class.__name__}) returned {response.status_code}"
+            )
+            assert content.count("VIEW-AS DEBUG MODE") == 1, (
+                f"{route} ({view_class.__name__}) must render the banner exactly once"
+            )
+            assert content.count("Exit debug mode") == 1, route
+            rendered += 1
+        assert rendered >= 6
 
     @pytest.mark.django_db
     def test_banner_absent_when_debug_inactive(self, client, settings) -> None:
@@ -841,7 +922,17 @@ class TestDebugBanner:
         response = client.get(f"/orgs/{organization.slug}/")
 
         content = response.content.decode()
-        assert "VIEW-AS DEBUG MODE" not in content
+        assert content.count("VIEW-AS DEBUG MODE") == 0
+
+    @pytest.mark.django_db
+    def test_banner_absent_on_anonymous_public_page(self, client, settings) -> None:
+        """An anonymous public page never carries the operator warning."""
+        settings.QS_ORGS_MODE = "saas"
+
+        response = client.get("/blog/")
+
+        assert response.status_code == 200
+        assert response.content.decode().count("VIEW-AS DEBUG MODE") == 0
 
 
 # ---------------------------------------------------------------------------

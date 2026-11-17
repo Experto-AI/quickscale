@@ -58,11 +58,6 @@ class TestBaseTemplateInheritance:
         content = BASE_TEMPLATE.read_text()
         assert 'class="mx-auto w-full max-w-5xl space-y-6"' in content
 
-    def test_base_includes_orgs_debug_banner(self):
-        """The VIEW-AS banner survives the move to the kit."""
-        content = BASE_TEMPLATE.read_text()
-        assert "quickscale_orgs/_debug_banner.html" in content
-
 
 class TestChildTemplates:
     """Child templates target the module content block and the kit."""

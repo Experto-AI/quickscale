@@ -1583,3 +1583,14 @@ steps:
       - "Compare and manually adopt the current templates/base.html: the shell renders its head wiring (the fixed pre-paint bootstrap on a page without an SEO head, and the kit failure detector) through `{% qs_shell_head %}`, and its kit module scripts through `{% qs_shell_scripts %}`. Keep the theme's own htmx build, Alpine entry, analytics module and every existing block; a project that edited its wiring block keeps its own text, and this step reports the file and stops instead of overwriting it."
       - "Compare and manually adopt the current <package>/settings/base.py: import `KIT_APPS`, `KIT_MIDDLEWARE` and `kit_csp_script_sources` from `quickscale_ui.settings`, spread `*KIT_APPS` into `INSTALLED_APPS`, place `*KIT_MIDDLEWARE` after the session, authentication and messages middleware, and spread `*kit_csp_script_sources()` into the CSP `script-src`. A project without the kit fails at startup when the settings import the module; rebuild the frontend (`pnpm build`) after adopting."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) to record the step once both targets verify. A project whose edited wiring block cannot satisfy the checks stays unrecorded and the command names the failing file; adopt the fragment references by hand instead of overwriting the project's own shell."
+  - id: sa417-view-as-banner
+    class: manual
+    content_check:
+      path: "templates/base.html"
+      contains: "{% qs_shell_banner %}"
+    minimum: "0.90.0"
+    title: "Adopt the shell-owned VIEW-AS debug banner"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/base.html: render `{% qs_shell_banner %}` once at the top of the body, before the header. The kit renders the orgs VIEW-AS warning there while a superuser debug session is active, and emits nothing when the orgs module is not installed. Remove the duplicate include only from a project-owned page or template override that still carries `{% include \"quickscale_orgs/_debug_banner.html\" %}`; the shell owns the banner, so a page that keeps the include shows the warning twice. Commit these project-owned edits."
+      - "Then run `quickscale update` (or `quickscale apply` when the modules are not embedded) from the clean tree: the shell target verifies, the embedded blog, CRM, listings and orgs bases arrive without their local includes, and the step is recorded. Do not edit an embedded module file by hand: the update refuses a module whose content no longer matches its recorded baseline."
+      - "If the module refresh must come first, run `quickscale update --confirm-contract-adoption` from the clean tree; it proceeds while this step stays unrecorded and names templates/base.html. Adopt the shell tag and any project-owned override edits afterwards, commit, then run `quickscale apply` (or `quickscale update`) to record the step."

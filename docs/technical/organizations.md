@@ -684,7 +684,7 @@ Supabase ships a dashboard "Impersonate User" button so operators can see the ap
 | `orgs/admin.py` | Add `view_as_org` and `exit_debug_mode` actions to `OrganizationAdmin` |
 | `orgs/views.py` | Add `DebugAsOrgView`, `ExitDebugModeView` (superuser-only) |
 | `orgs/urls.py` | Two new URL patterns for activate/exit |
-| Base template | Debug banner conditional on session key + `is_superuser` |
+| Kit page shell | `{% qs_shell_banner %}` renders the debug banner once on every page while a superuser VIEW-AS session is active; the tag is inert when orgs is not installed |
 
 ---
 

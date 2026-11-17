@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "allauth.account",
     "quickscale_modules_auth",
     "quickscale_modules_orgs",
+    "quickscale_modules_analytics",
     "quickscale_modules_billing",
     # The billing pricing page the orgs create flow follows renders through
     # the kit's ``qs_ui`` tags, so the kit app must be installed here too.
@@ -227,6 +228,17 @@ QS_CRM_COMPANIES_PER_PAGE = 50
 QS_CRM_STAGES_PER_PAGE = 50
 QS_CRM_CONTACT_NOTES_PER_PAGE = 50
 QS_CRM_DEAL_NOTES_PER_PAGE = 50
+# analytics — the debug-banner discovery test renders its org-scoped page.
+QS_ANALYTICS_ENABLED = True
+QS_ANALYTICS_PROVIDER = "posthog"
+QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR = "POSTHOG_API_KEY"
+QS_ANALYTICS_POSTHOG_HOST_ENV_VAR = "POSTHOG_HOST"
+QS_ANALYTICS_POSTHOG_HOST = "https://us.i.posthog.com"
+QS_ANALYTICS_EXCLUDE_DEBUG = True
+QS_ANALYTICS_EXCLUDE_STAFF = False
+QS_ANALYTICS_ANONYMOUS_BY_DEFAULT = True
+QS_ANALYTICS_POSTHOG_API_KEY = ""
+QS_ANALYTICS_POSTHOG_HOST_OVERRIDE = ""
 # backups
 QS_BACKUPS_ENABLED = True
 QS_BACKUPS_RETENTION_DAYS = 14
@@ -272,6 +284,7 @@ MODULE_SETTINGS_SCHEMA = module_settings_schema(
     _MODULES_ROOT,
     "auth",
     "orgs",
+    "analytics",
     "billing",
     "social",
     "forms",

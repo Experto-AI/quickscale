@@ -159,6 +159,10 @@ urlpatterns = [
     path("blog/", include("quickscale_modules_blog.urls")),
     path("listings/", include("quickscale_modules_listings.urls")),
     path("crm/", include("quickscale_modules_crm.urls")),
+    # The debug-banner discovery test renders the analytics page too; the
+    # module has no models and excludes DEBUG by default, so it needs no
+    # service configuration beyond its own settings.
+    path("analytics/", include("quickscale_modules_analytics.urls")),
     # The org-creation handoff resolves billing's declared pricing URL, so the
     # harness mounts billing with the same ``billing/`` prefix a generated
     # project uses.
