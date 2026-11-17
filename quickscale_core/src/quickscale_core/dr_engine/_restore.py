@@ -247,9 +247,15 @@ def _ensure_postgresql_18_restore_runtime(current_engine: str) -> None:
     )
 
 
-def _restore_execution_allowed() -> bool:
-    """Return whether destructive restore execution is permitted (Django-backed)."""
-    return _core_restore_execution_allowed(is_debug=_conf.settings.DEBUG)
+def _restore_execution_allowed(*, allow_restore: bool = False) -> bool:
+    """Return whether destructive restore execution is permitted (Django-backed).
+
+    *allow_restore* is the owning module's destructive-restore decision for
+    this request; the engine itself never reads that module's environment.
+    """
+    return _core_restore_execution_allowed(
+        is_debug=_conf.settings.DEBUG, allow_restore=allow_restore
+    )
 
 
 def _artifact_capture_recovery_point(artifact: Any) -> datetime | None:
@@ -284,6 +290,7 @@ def _execute_restore_for_resolved_source(
     dry_run: bool,
     allow_production: bool,
     shell_runner: ShellCommandRunner | None,
+    allow_restore: bool = False,
     recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     recorded_manifest_version: int | None = None,
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
@@ -308,6 +315,8 @@ def _execute_restore_for_resolved_source(
     covers a dry run and the privilege guard covers execution.
     *guarded_connection_observer* receives that resolved connection so a
     caller can bind its post-restore work to the same database target.
+    *allow_restore* is the owning module's destructive-restore decision for
+    this request; omitting it refuses execution outside local ``DEBUG``.
     """
     restore_snapshot: Any = None
     if restore_source.artifact is not None:
@@ -355,6 +364,7 @@ def _execute_restore_for_resolved_source(
             current_engine=current_engine,
             connection_settings=backup_connection.settings,
             is_debug=_conf.settings.DEBUG,
+            allow_restore=allow_restore,
             pg_contract_checker=_metadata._require_postgresql_18_contract,
             installed_migration_hashes=_metadata._collect_module_migration_hashes(),
             installed_project_migration_hashes=(
@@ -409,6 +419,7 @@ def restore_backup_source(
     confirmation: str,
     dry_run: bool = False,
     allow_production: bool = False,
+    allow_restore: bool = False,
     resolution_mode: RestoreSourceResolutionMode = (
         RestoreSourceResolutionMode.REMOTE_FALLBACK
     ),
@@ -437,7 +448,9 @@ def restore_backup_source(
     forward migration after the restore (the DR snapshot route does).  A
     caller that runs post-restore work on the same target passes
     *guarded_connection_observer* to receive the guarded connection instead of
-    resolving it again.
+    resolving it again.  *allow_restore* is the owning module's
+    destructive-restore decision for this request; omitting it refuses
+    execution outside local ``DEBUG``.
     """
     with _resolve_restore_source(
         artifact=artifact,
@@ -452,6 +465,7 @@ def restore_backup_source(
             confirmation=confirmation,
             dry_run=dry_run,
             allow_production=allow_production,
+            allow_restore=allow_restore,
             shell_runner=shell_runner,
             recorded_migration_hashes=recorded_migration_hashes,
             recorded_manifest_version=recorded_manifest_version,
@@ -469,6 +483,7 @@ def restore_backup_artifact(
     confirmation: str,
     dry_run: bool = False,
     allow_production: bool = False,
+    allow_restore: bool = False,
     resolution_mode: RestoreSourceResolutionMode = (
         RestoreSourceResolutionMode.REMOTE_FALLBACK
     ),
@@ -482,6 +497,7 @@ def restore_backup_artifact(
         confirmation=confirmation,
         dry_run=dry_run,
         allow_production=allow_production,
+        allow_restore=allow_restore,
         resolution_mode=resolution_mode,
         shell_runner=shell_runner,
         policy=policy,
@@ -612,6 +628,7 @@ def restore_admin_uploaded_backup(
     confirmation: str,
     dry_run: bool = False,
     allow_production: bool = False,
+    allow_restore: bool = False,
     shell_runner: ShellCommandRunner | None = None,
     stale_threshold_minutes: int = 30,
 ) -> RestoreResult:
@@ -665,6 +682,7 @@ def restore_admin_uploaded_backup(
             confirmation=confirmation,
             dry_run=dry_run,
             allow_production=allow_production,
+            allow_restore=allow_restore,
             shell_runner=shell_runner,
         )
     except Exception as exc:

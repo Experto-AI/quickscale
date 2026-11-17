@@ -17,9 +17,18 @@ import json
 import sys
 from typing import Any
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from quickscale_core.runtime import ADAPTER_FUNCTIONS
+
+from quickscale_modules_backups._restore_gate import (
+    restore_execution_allowed,
+    restore_gate_refusal,
+)
+
+_RESTORE_ADAPTER_FUNCTIONS = frozenset({"execute_database_restore", "restore_backup"})
+"""Adapter functions that must carry the backups module's restore gate."""
 
 
 class Command(BaseCommand):
@@ -86,12 +95,29 @@ class Command(BaseCommand):
 
         kwargs = self._read_kwargs(options.get("args_json"))
 
+        if function_name in _RESTORE_ADAPTER_FUNCTIONS:
+            # The module's operator gate is authoritative: a caller-supplied
+            # JSON value must never open a closed gate.
+            kwargs["allow_restore"] = restore_execution_allowed()
+
         if options["dry_run"]:
             preview = {"dry_run": True, "function": function_name, "kwargs": kwargs}
             self.stdout.write(
                 json.dumps(preview, indent=2, sort_keys=True, default=str)
             )
             return
+
+        if (
+            function_name in _RESTORE_ADAPTER_FUNCTIONS
+            and not bool(kwargs.get("dry_run"))
+            and not settings.DEBUG
+            and not kwargs["allow_restore"]
+        ):
+            raise CommandError(
+                restore_gate_refusal(
+                    allow_production=bool(kwargs.get("allow_production"))
+                )
+            )
 
         try:
             result = func(**kwargs)

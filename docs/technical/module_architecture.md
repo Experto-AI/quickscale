@@ -138,7 +138,8 @@ files.
 - ✅ JSON artifacts are **export-only** — acceptable for non-PostgreSQL
   development/test fixture export and operator inspection
 - ✅ Destructive restore is guarded on both supported surfaces: BackupPolicy-admin
-  restore requires exact filename confirmation plus the environment gate; CLI
+  restore requires exact filename confirmation plus the explicit `allow_restore`
+  request parameter the backups module fills from `QS_BACKUPS_ALLOW_RESTORE`; CLI
   restore keeps its existing syntax under the same guardrails
 - ✅ Scheduled execution is command-driven only (`manage.py quickscale_backups_create
   --trigger scheduled`, or an equivalent platform cron job)

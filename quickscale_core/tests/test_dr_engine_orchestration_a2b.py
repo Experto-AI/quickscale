@@ -164,8 +164,8 @@ class TestRestoreResolutionAndGuards:
                 return_value=False,
             ) as allowed,
         ):
-            assert _restore._restore_execution_allowed() is False
-        allowed.assert_called_once_with(is_debug=False)
+            assert _restore._restore_execution_allowed(allow_restore=True) is False
+        allowed.assert_called_once_with(is_debug=False, allow_restore=True)
 
     def test_resolve_restore_source_wrapper_passes_snapshot_and_materializer(
         self,
@@ -378,6 +378,7 @@ class TestRestoreResolutionAndGuards:
                     file_path="/tmp/file.dump",
                     confirmation="file.dump",
                     dry_run=True,
+                    allow_restore=True,
                     shell_runner=cast(ShellCommandRunner, "runner"),
                 )
                 is result
@@ -388,6 +389,7 @@ class TestRestoreResolutionAndGuards:
             confirmation="file.dump",
             dry_run=True,
             allow_production=False,
+            allow_restore=True,
             shell_runner="runner",
             recorded_migration_hashes=None,
             recorded_manifest_version=None,
