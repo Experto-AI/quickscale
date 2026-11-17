@@ -367,6 +367,10 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator.discharge_stage(RemovalAction.DELETE)
         coordinator.discharge_stage(RemovalAction.RECORD)
 
+        # A normal purge always records an intent before its deletes; a
+        # restore re-application supplies the recorded history instead.
+        assert intent is not None  # noqa: S101 - the normal purge records one
+
         # The pending durable intent is already recorded before the row
         # deletes.  The media deletion and the completeness guard run at the
         # real commit boundary: deleting at an inner savepoint's release would

@@ -32,6 +32,7 @@ from quickscale_core.runtime import (
     BackupError,
     PurgeAuthorityError,
     PurgeAuthorityPort,
+    PurgeHistoryRecord,
     PurgeIntent,
     configured_purge_authority_directory,
     ensure_purge_authority_store,
@@ -341,10 +342,29 @@ class _PurgeSupportMixin:
         recorded, while keeping the original purge completion time, so the
         table and the journal name the same completed purge after a retry.
         """
+        self._record_purge_history_values(
+            org_id,
+            purge_id=intent.intent_id,
+            completed_at=completed_at,
+        )
+
+    def _record_purge_history_values(
+        self,
+        org_id: uuid.UUID,
+        *,
+        purge_id: uuid.UUID,
+        completed_at: datetime,
+    ) -> None:
+        """Write one purge-history row from its recorded values.
+
+        The restore re-application has no new intent: it puts the row a
+        pre-restore read captured back in place, so an archive that replaced
+        the table cannot erase the purge it must not resurrect.
+        """
         OrganizationPurgeHistory.objects.update_or_create(
             organization_id=org_id,
             defaults={
-                "purge_id": intent.intent_id,
+                "purge_id": purge_id,
                 "completed_at": completed_at,
             },
         )
@@ -396,13 +416,14 @@ class _PurgeSupportMixin:
         org_id: uuid.UUID,
         *,
         confirm: str | None,
+        replay_history: PurgeHistoryRecord | None = None,
     ) -> tuple[
         Organization,
         dict[str, int],
         OrganizationTombstone,
-        PurgeIntent,
+        PurgeIntent | None,
     ]:
-        """Irrevocably delete the organization and all owned rows in one transaction.
+        """Delete the organization and all owned rows in one transaction.
 
         Locks the organization row, re-checks the reserved-org guard and the
         confirmation under that lock, establishes the RLS context, runs the
@@ -413,6 +434,12 @@ class _PurgeSupportMixin:
         after that point leaves the pending intent as recovery evidence while
         the database transaction rolls back, so the tombstone and the history
         row commit only with the deletion they record.
+
+        *replay_history* is the restore re-application mode: an in-place
+        restore is enforcing a purge that already completed, so the provider
+        guards and their reconciliation are skipped and the original history
+        row is written back instead of recording a new intent.  The caller
+        holds the lifecycle lease, so the replay takes none.
         """
         intent: PurgeIntent | None = None
         with transaction.atomic():
@@ -438,8 +465,9 @@ class _PurgeSupportMixin:
             # app.current_org_id set.
             set_current_org_for_context(org_id=organization.pk)
             try:
-                self._guard_boundary_provider_state(organization)
-                self._guard_provider_backed_fields(organization)
+                if replay_history is None:
+                    self._guard_boundary_provider_state(organization)
+                    self._guard_provider_backed_fields(organization)
 
                 # Build the map inside the atomic block so counts match
                 # the pre-delete snapshot with org context already active.
@@ -449,10 +477,11 @@ class _PurgeSupportMixin:
                 # delete.  The journal is outside the database, so even a
                 # rollback from here on leaves the pending intent as
                 # recovery evidence.
-                intent = self._record_purge_intent(
-                    org_id,
-                    recorded_at=timezone.now(),
-                )
+                if replay_history is None:
+                    intent = self._record_purge_intent(
+                        org_id,
+                        recorded_at=timezone.now(),
+                    )
 
                 # Cross-module owned rows (FK-safe delete order).
                 self._delete_owned_rows(organization)
@@ -477,20 +506,33 @@ class _PurgeSupportMixin:
                     Organization.objects.db
                 )
 
-                tombstone = OrganizationTombstone.objects.create(
-                    organization_id=org_id,
-                )
-                # The database history sits beside the file journal and commits
-                # with the purge.  Its table is excluded from every DR dump, so
-                # a restore of an older recovery point cannot erase it.
-                self._record_purge_history(
-                    org_id,
-                    intent=intent,
-                    completed_at=tombstone.purged_at,
-                )
+                if replay_history is None:
+                    tombstone = OrganizationTombstone.objects.create(
+                        organization_id=org_id,
+                    )
+                    # The database history sits beside the file journal and
+                    # commits with the purge.  Its table is excluded from every
+                    # DR dump, so a restore of an older recovery point cannot
+                    # erase it.
+                    assert intent is not None  # noqa: S101 - recorded above
+                    self._record_purge_history(
+                        org_id,
+                        intent=intent,
+                        completed_at=tombstone.purged_at,
+                    )
+                else:
+                    tombstone, _ = OrganizationTombstone.objects.get_or_create(
+                        organization_id=org_id,
+                    )
+                    # Enforce the recorded purge: the row that survived the
+                    # restore names the completed purge, not this replay.
+                    self._record_purge_history_values(
+                        org_id,
+                        purge_id=replay_history.purge_id,
+                        completed_at=replay_history.completed_at,
+                    )
             finally:
                 reset_current_org_id()
-        assert intent is not None  # noqa: S101 - a completed purge records one
         return organization, ownership_map, tombstone, intent
 
     def _execute_dry_run_transaction(
