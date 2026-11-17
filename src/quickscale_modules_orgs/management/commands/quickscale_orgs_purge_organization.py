@@ -19,7 +19,10 @@ Contract rules enforced by this command:
 * A row carrying a value in a ``provider_id_classification`` field declared
   provider-backed refuses the purge, naming the field.
 * Ownership/count map always includes ``OrganizationInvitation`` rows.
-* Tombstone is created in the same transaction as the purge.
+* Tombstone and the database purge-history row (organization identity, purge
+  ID, completion time) are created in the same transaction as the purge; the
+  history table is excluded from DR database dumps, so a restore cannot erase
+  it.
 * A destructive purge must be a top-level transaction: approved deletion intent
   is recorded in the append-only purge-authority journal before any row is
   deleted and marked terminal only after the deferred file effects succeed, and

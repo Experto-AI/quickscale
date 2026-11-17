@@ -52,6 +52,7 @@ from quickscale_modules_orgs.models import (
     Organization,
     OrganizationInvitation,
     OrganizationMembership,
+    OrganizationPurgeHistory,
     OrganizationTombstone,
 )
 from quickscale_modules_orgs.removal import RemovalCoordinator
@@ -324,6 +325,30 @@ class _PurgeSupportMixin:
                 "--organization-id to retry the mark and the remaining effects."
             ) from exc
 
+    def _record_purge_history(
+        self,
+        org_id: uuid.UUID,
+        *,
+        intent: PurgeIntent,
+        completed_at: datetime,
+    ) -> None:
+        """Write the database record of one completed purge.
+
+        The row is written in the same transaction as the destructive work, so
+        it commits or rolls back with the deletion it records, and its table is
+        excluded from every DR dump.  A tombstone heal updates the same
+        organization's row to the heal intent after that intent's terminal is
+        recorded, while keeping the original purge completion time, so the
+        table and the journal name the same completed purge after a retry.
+        """
+        OrganizationPurgeHistory.objects.update_or_create(
+            organization_id=org_id,
+            defaults={
+                "purge_id": intent.intent_id,
+                "completed_at": completed_at,
+            },
+        )
+
     def _heal_purged_organization(
         self,
         org_id: uuid.UUID,
@@ -340,7 +365,9 @@ class _PurgeSupportMixin:
         carries this heal's time: the new intent is the heal's provenance, so a
         recovery point captured between the purge and the heal stays post-purge
         while a media capture that predates the heal still fails the effects
-        proof.
+        proof.  The database history row follows the heal's intent only after
+        its terminal is recorded, so a completed history row never names an
+        intent the journal leaves pending.
         """
         intent = self._record_purge_intent(org_id, recorded_at=purged_at)
         self._delete_organization_media(org_id, coordinator=coordinator)
@@ -350,6 +377,11 @@ class _PurgeSupportMixin:
             completed_at=effects_completed_at,
         )
         self._mark_purge_terminal(intent, completed_at=purged_at)
+        self._record_purge_history(
+            org_id,
+            intent=intent,
+            completed_at=purged_at,
+        )
 
     # ------------------------------------------------------------------
     # Transactional execution (rule 17)
@@ -375,10 +407,12 @@ class _PurgeSupportMixin:
         Locks the organization row, re-checks the reserved-org guard and the
         confirmation under that lock, establishes the RLS context, runs the
         refusal guards, builds the pre-delete ownership map, records approved
-        intent, deletes the tenant plan and the org-level rows, and records the
-        tombstone.  The intent is recorded in the append-only authority journal
-        before the first delete; a failure after that point leaves the pending
-        intent as recovery evidence while the database transaction rolls back.
+        intent, deletes the tenant plan and the org-level rows, then records the
+        tombstone and the database purge-history row.  The intent is recorded in
+        the append-only authority journal before the first delete; a failure
+        after that point leaves the pending intent as recovery evidence while
+        the database transaction rolls back, so the tombstone and the history
+        row commit only with the deletion they record.
         """
         intent: PurgeIntent | None = None
         with transaction.atomic():
@@ -445,6 +479,14 @@ class _PurgeSupportMixin:
 
                 tombstone = OrganizationTombstone.objects.create(
                     organization_id=org_id,
+                )
+                # The database history sits beside the file journal and commits
+                # with the purge.  Its table is excluded from every DR dump, so
+                # a restore of an older recovery point cannot erase it.
+                self._record_purge_history(
+                    org_id,
+                    intent=intent,
+                    completed_at=tombstone.purged_at,
                 )
             finally:
                 reset_current_org_id()

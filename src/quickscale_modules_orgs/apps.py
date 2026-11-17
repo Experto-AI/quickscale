@@ -335,6 +335,15 @@ class QuickscaleOrgsConfig(AppConfig):
         # while the purge command refuses an undeclared location itself.
         register_purge_authority_check()
 
+        # Declare the database purge-history table to the DR engine, so every
+        # dump excludes it and a restore of an older recovery point cannot
+        # overwrite the live history.  The core registry keeps the engine from
+        # naming this module's table.
+        from quickscale_core.runtime import register_purge_history_table
+        from quickscale_modules_orgs.models import OrganizationPurgeHistory
+
+        register_purge_history_table(OrganizationPurgeHistory._meta.db_table)
+
         # ---- GUC priming execute wrapper ------------------
         # Install on any connections already created (defensive — at
         # ready() time the connection pool is typically empty) and
