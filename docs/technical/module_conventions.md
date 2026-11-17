@@ -723,9 +723,11 @@ obligation remains.
   Storage is the one carve-out: an `s3`/`r2` backend may take credentials from the environment's
   default provider chain (instance role, shared config), which the storage helper already supports
   by omitting empty static keys, so only a half-configured static pair fails startup.
-- ❌ `os.getenv` / `os.environ` in module code (listed exception: orgs' RLS boot guard reads core's
+- ❌ `os.getenv` / `os.environ` in module code (listed exceptions: orgs' RLS boot guard reads core's
   runtime-role variables `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND`, which
-  start before settings load), or a default variable name written in code.
+  start before settings load; backups' `_restore_gate.py` reads `QS_BACKUPS_ALLOW_RESTORE`, the
+  one-shot destructive-restore gate the DR engine must not read and `apply` does not project as a
+  setting), or a default variable name written in code.
 
 **36. Type checking.**
 - ✅ Every module is type-checked through the root `mypy.ini`, where it has one
@@ -759,6 +761,19 @@ obligation remains.
   which read the configured module set for operator output and an apply-side effect the
   manifests do not declare; and `dr_engine/_media.py`'s media-runtime descriptor field, whose
   `storage` key carries the resolved storage handle and not the module.
+- ✅ Core and the kit are scanned for a module's identity in string form: a non-docstring string
+  constant spelling the module's package (`quickscale_modules_<m>`, `qs_<m>`), app label
+  (`quickscale_<m>`, `qs_<m>`), stem path (`quickscale_<m>/`, `qs_<m>/`) or setting/environment
+  prefix (`QS_<MODULE>_`); the literal arguments of `getattr`, `os.getenv`/`os.environ.get`,
+  `import_module` and `is_installed` are such constants. Discovery supplies the module set, so a
+  new module joins the scan without an edit. The remaining sites are recorded with their reason,
+  revisit trigger and conforming fix: storage's `dr_engine` imports (SA445); backups' connection
+  environment names, its ENV rename-map replacement (`runtime/_env_retirement.py`) and its
+  restore-gate classifier (SA446); the purge-journal predicate
+  (`runtime/purge_authority.py`, temporary, SA439); the orgs tombstone probe
+  (`dr_engine/_purge_barrier.py`, the recovery-authority history slices); social's generated views
+  (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's
+  orgs banner (`quickscale_ui`, SA447). The harness fails an entry missing any of the three.
 - ✅ The CLI reaches module-specific behaviour through a manifest field or a generic adapter
   hook: option values are judged by each module's manifest-declared checks, and a module's
   adapter may implement the generic `option_validation_guidance` hook to carry its own
@@ -819,7 +834,8 @@ throttle scopes and rates
 and `RunSQL` tables, database function and advisory-lock names,
 stems in shared namespaces, references by name against the layers, `os.getenv` in module code, the
 root `mypy.ini` module sections and any per-module `[tool.mypy]` table, literal module lists
-outside the modules, option keys and command names in READMEs, and `required_modules` specifiers
+outside the modules, string-form module names in core and the kit, option keys and command names
+in READMEs, and `required_modules` specifiers
 and `implies`, settings snapshots outside `_settings.py` or in `__all__` and cross-module settings
 objects, `OrganizationMembership` queries outside orgs that filter by a string `role=`, and
 `except Exception` around another module's service call, identity redaction matchers and replacement-value sentinels, a hand-stamped notification person-link key, a missing or unsupported `ui_contract`, a kit class in a module template, and an unlisted module stylesheet — with a control case proving each rule rejects a violation. The layer table,

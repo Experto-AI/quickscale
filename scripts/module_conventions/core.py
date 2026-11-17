@@ -119,6 +119,9 @@ from scripts.module_conventions._core_ast import (
     _string_list as _string_list,
 )
 from scripts.module_conventions._core_ast import (
+    _string_module_identities as _string_module_identities,
+)
+from scripts.module_conventions._core_ast import (
     _uses_name as _uses_name,
 )
 from scripts.module_conventions._core_ast import (

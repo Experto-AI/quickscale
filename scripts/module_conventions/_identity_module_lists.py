@@ -14,7 +14,9 @@ from collections.abc import Mapping
 
 from scripts.module_conventions.core import (
     GENERATOR_TEMPLATE_ROOT,
+    _docstring_nodes,
     _parse,
+    _string_module_identities,
     module_packages,
     module_setting_prefixes,
     module_stems,
@@ -147,6 +149,29 @@ def _string_module_alternations(
             if len(names) >= RULE_37_MINIMUM_MODULE_NAMES:
                 found.append((node.lineno, f"<string alternation:{match.group(1)}>", names))
     return found
+
+
+def _string_form_module_names(tree: ast.Module, vocabulary: set[str]) -> list[tuple[int, str, str]]:
+    """
+    Return module identities a non-docstring string constant carries.
+
+    Rule 37's open-world half (SA440): a string constant that spells a module's
+    package, app label, stem path, or setting/environment prefix.  The literal
+    arguments of ``getattr``, ``os.getenv``/``os.environ.get``,
+    ``import_module`` and ``is_installed`` are string constants too, so the one
+    scan covers them.  Docstrings describe modules without naming one in code,
+    so they stay outside the scan.
+    """
+    docstrings = _docstring_nodes(tree)
+    found: set[tuple[int, str, str]] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        if id(node) in docstrings:
+            continue
+        for name, token in _string_module_identities(node.value, vocabulary):
+            found.add((node.lineno, name, token))
+    return sorted(found)
 
 
 def _template_module_literals(text: str, vocabulary: set[str]) -> list[tuple[int, str, list[str]]]:
@@ -301,6 +326,15 @@ def _module_name_branches(tree: ast.Module, vocabulary: set[str]) -> list[tuple[
     return found
 
 
+def _constant_module_name(constant: str, vocabulary: set[str]) -> str | None:
+    """Return the module whose upper-case prefix a constant name carries."""
+    stripped = constant.lstrip("_")
+    return next(
+        (name for name in sorted(vocabulary) if stripped.startswith(f"{name.upper()}_")),
+        None,
+    )
+
+
 def _module_prefixed_constants(tree: ast.Module, vocabulary: set[str]) -> list[tuple[int, str]]:
     """Return module-level constant names prefixed with a module name."""
     found: list[tuple[int, str]] = []
@@ -313,8 +347,7 @@ def _module_prefixed_constants(tree: ast.Module, vocabulary: set[str]) -> list[t
         for target in targets:
             if not isinstance(target, ast.Name):
                 continue
-            stripped = target.id.lstrip("_")
-            if any(stripped.startswith(f"{name.upper()}_") for name in vocabulary):
+            if _constant_module_name(target.id, vocabulary) is not None:
                 found.append((node.lineno, target.id))
     return found
 
@@ -337,6 +370,21 @@ def _literal_violations(
             f"{count} {label}: {', '.join(names)}"
         )
     return violations
+
+
+def _string_form_violations(
+    tree: ast.Module,
+    vocabulary: set[str],
+    tree_name: str,
+    rel: str,
+    allowed_sites: Mapping[tuple[str, str, str], object],
+) -> list[str]:
+    """Return the string-form identity findings, the recorded sites applied."""
+    return [
+        f"rule 37: {tree_name}/{rel}:{lineno} names module {name!r} in a string: {token}"
+        for lineno, name, token in _string_form_module_names(tree, vocabulary)
+        if (tree_name, rel, name) not in allowed_sites
+    ]
 
 
 def _template_branch_violations(
@@ -382,9 +430,11 @@ def _python_branch_violations(
     rel: str,
     allowed_branches: Mapping[tuple[str, str, str], str],
     allowed_constants: Mapping[tuple[str, str, str], str],
+    allowed_sites: Mapping[tuple[str, str, str], object] | None = None,
 ) -> list[str]:
     """Return the Python branch and prefixed-constant findings."""
     tree = _parse(text)
+    sites = allowed_sites or {}
     violations: list[str] = []
     for lineno, expression, name in _module_name_branches(tree, vocabulary):
         if (tree_name, rel, name) in allowed_branches:
@@ -394,6 +444,9 @@ def _python_branch_violations(
         )
     for lineno, constant in _module_prefixed_constants(tree, vocabulary):
         if (tree_name, rel, constant) in allowed_constants:
+            continue
+        site_module = _constant_module_name(constant, vocabulary)
+        if site_module is not None and (tree_name, rel, site_module) in sites:
             continue
         violations.append(
             f"rule 37: {tree_name}/{rel}:{lineno} declares module-prefixed constant {constant}"
@@ -412,6 +465,7 @@ def _module_list_violations(
     allowed_constants: Mapping[tuple[str, str, str], str],
     allowed_template_branches: Mapping[tuple[str, str, str], str] | None = None,
     allowed_template_constants: Mapping[tuple[str, str, str], str] | None = None,
+    allowed_string_sites: Mapping[tuple[str, str, str], object] | None = None,
 ) -> list[str]:
     """Return rule 37's findings for one corpus file, its exceptions applied."""
     is_python = rel.endswith(".py")
@@ -426,6 +480,7 @@ def _module_list_violations(
         return []
     template_branches = allowed_template_branches or {}
     template_constants = allowed_template_constants or {}
+    string_sites = allowed_string_sites or {}
     if is_python:
         parsed = _parse(text)
         found = _module_literal_names(parsed, vocabulary) + _string_module_alternations(
@@ -434,6 +489,8 @@ def _module_list_violations(
     else:
         found = _template_module_literals(text, vocabulary)
     violations = _literal_violations(tree_name, rel, found, allowed_literals)
+    if is_python and tree_name in ("core", "kit"):
+        violations.extend(_string_form_violations(parsed, vocabulary, tree_name, rel, string_sites))
     if is_template:
         violations.extend(
             _template_branch_violations(text, vocabulary, tree_name, rel, template_branches)
@@ -441,11 +498,11 @@ def _module_list_violations(
         violations.extend(
             _template_constant_violations(text, vocabulary, tree_name, rel, template_constants)
         )
-    if not is_python or tree_name not in ("core", "cli"):
+    if not is_python or tree_name not in ("core", "cli", "kit"):
         return violations
     violations.extend(
         _python_branch_violations(
-            text, vocabulary, tree_name, rel, allowed_branches, allowed_constants
+            text, vocabulary, tree_name, rel, allowed_branches, allowed_constants, string_sites
         )
     )
     return violations

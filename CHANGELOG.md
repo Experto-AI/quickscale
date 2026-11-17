@@ -549,6 +549,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A retired environment name fails startup.** A generated project refuses a leftover
     `QUICKSCALE_*` or unprefixed `RUNTIME_*` variable, in the process environment or its `.env`,
     and names the `QS_*` replacement to set; `DATABASE_URL` stays the platform-provided exception.
+  - **Module names in core and kit strings are gated.** `make check-module-conventions` scans
+    `quickscale_core` and `quickscale_ui` for a module's package, app label, template path or
+    `QS_*` setting name in string form, and each remaining site records its reason, revisit
+    trigger and conforming fix.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
