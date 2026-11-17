@@ -138,13 +138,34 @@ def _write_declared_content_checks(
                 )
             target = project / content_target.path.replace("{package}", package)
             target.parent.mkdir(parents=True, exist_ok=True)
-            declared = (content_target.contains or "").replace("{package}", package)
             prefix = target.read_text(encoding="utf-8") if target.exists() else ""
+            if content_target.logging_handlers_require_filter is not None:
+                required = content_target.logging_handlers_require_filter
+                line = (
+                    "LOGGING = {\n"
+                    '    "version": 1,\n'
+                    '    "handlers": {\n'
+                    '        "console": {"filters": ["correlation_id", "'
+                    + required
+                    + '"]},\n'
+                    "    },\n"
+                    "}\n"
+                )
+                target.write_text(f"{prefix}{line}", encoding="utf-8")
+                continue
+            declared = (content_target.contains or "").replace("{package}", package)
             if declared in prefix:
                 continue
-            # A pyproject target also carries the lockstep pin this fixture
-            # reads, so its declared text goes in a comment: the file stays
-            # valid TOML while still containing the checked text.
+            # A Python target's fragments go in comments so the synthesized
+            # project stays importable for a check that parses the file, and
+            # the pyproject target also carries the lockstep pin this fixture
+            # reads: the file stays valid TOML while containing the text.
+            if target.suffix == ".py":
+                commented = "\n".join(
+                    f"# {declared_line}" for declared_line in declared.splitlines()
+                )
+                target.write_text(f"{prefix}{commented}\n", encoding="utf-8")
+                continue
             line = f"# {declared}" if target.name == "pyproject.toml" else declared
             target.write_text(f"{prefix}{line}\n", encoding="utf-8")
 

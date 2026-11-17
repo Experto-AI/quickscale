@@ -649,9 +649,14 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
 
     contains = raw_target.get("contains")
     sha256 = raw_target.get("sha256")
-    if (contains is None) == (sha256 is None):
+    required_filter = raw_target.get("logging_handlers_require_filter")
+    declared_modes = sum(
+        mode is not None for mode in (contains, sha256, required_filter)
+    )
+    if declared_modes != 1:
         raise ManifestError(
-            f"'{label}' must declare exactly one of 'contains' or 'sha256'"
+            f"'{label}' must declare exactly one of 'contains', 'sha256' or "
+            "'logging_handlers_require_filter'"
         )
     if contains is not None and (not isinstance(contains, str) or not contains):
         raise ManifestError(f"'{label}.contains' must be a non-empty string")
@@ -659,11 +664,21 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
         not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
     ):
         raise ManifestError(f"'{label}.sha256' must be a 64-character hex digest")
+    if required_filter is not None and (
+        not isinstance(required_filter, str) or not required_filter
+    ):
+        raise ManifestError(
+            f"'{label}.logging_handlers_require_filter' must be a non-empty string"
+        )
     optional = raw_target.get("optional", False)
     if not isinstance(optional, bool):
         raise ManifestError(f"'{label}.optional' must be a boolean")
     return ContentCheckTarget(
-        path=path, contains=contains, sha256=sha256, optional=optional
+        path=path,
+        contains=contains,
+        sha256=sha256,
+        logging_handlers_require_filter=required_filter,
+        optional=optional,
     )
 
 
@@ -673,10 +688,11 @@ def _parse_contract_content_check(
     """Parse a step's optional content/hash check.
 
     A check declares either one target with ``path`` plus exactly one of
-    ``contains`` and ``sha256`` (the original form), or a non-empty
-    ``targets`` list of such targets (SA336c1).  The forms are mutually
-    exclusive, so a check never mixes a single path with a target list.  A
-    malformed check fails closed instead of being dropped.
+    ``contains``, ``sha256`` and ``logging_handlers_require_filter`` (the
+    original forms), or a non-empty ``targets`` list of such targets
+    (SA336c1).  The forms are mutually exclusive, so a check never mixes a
+    single path with a target list.  A malformed check fails closed instead
+    of being dropped.
     ``requires_modules`` optionally limits the whole check to projects that
     install every named module.
     """
@@ -695,7 +711,15 @@ def _parse_contract_content_check(
         )
 
     if "targets" in raw_check:
-        if any(key in raw_check for key in ("path", "contains", "sha256")):
+        if any(
+            key in raw_check
+            for key in (
+                "path",
+                "contains",
+                "sha256",
+                "logging_handlers_require_filter",
+            )
+        ):
             raise ManifestError(
                 f"'{label}.content_check' must declare either one target "
                 "with 'path' or a 'targets' list, not both"
@@ -722,6 +746,9 @@ def _parse_contract_content_check(
                     "path": raw_check.get("path"),
                     "contains": raw_check.get("contains"),
                     "sha256": raw_check.get("sha256"),
+                    "logging_handlers_require_filter": raw_check.get(
+                        "logging_handlers_require_filter"
+                    ),
                     "optional": raw_check.get("optional", False),
                 },
                 f"{label}.content_check",

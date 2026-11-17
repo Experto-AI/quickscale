@@ -3930,6 +3930,13 @@ class TestLoadProjectContractVintage:
             (
                 "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n"
+                "      logging_handlers_require_filter: ''\n",
+                "non-empty string",
+            ),
+            (
+                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      targets: []\n",
                 "non-empty list",
             ),
@@ -4021,7 +4028,34 @@ class TestLoadProjectContractVintage:
         assert target.path == "<package>/settings/base.py"
         assert target.contains == "REST_FRAMEWORK"
         assert target.sha256 is None
+        assert target.logging_handlers_require_filter is None
         assert step.content_check.requires_modules == ("orgs",)
+
+    def test_logging_handler_content_check_parses(self, tmp_path: Path) -> None:
+        """A target may require one filter on every LOGGING handler."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sa1\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      targets:\n"
+            "        - path: '{package}/settings/production.py'\n"
+            "          logging_handlers_require_filter: redaction\n",
+            encoding="utf-8",
+        )
+
+        check = load_project_contract_vintage(declaration_path).steps[0].content_check
+        assert check is not None
+        target = check.targets[0]
+
+        assert target.path == "{package}/settings/production.py"
+        assert target.contains is None
+        assert target.sha256 is None
+        assert target.logging_handlers_require_filter == "redaction"
 
     def test_package_step_parses_its_core_release(self, tmp_path: Path) -> None:
         """A package-only step declares the core release that carries it."""

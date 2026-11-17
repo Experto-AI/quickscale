@@ -64,7 +64,7 @@ All namespace rows from the prior run hold. The delta added no new public name.
 **Convention-breaking / observed residue:**
 - SA407 added the backup-database identity check to capture only; at the audit basis the restore and post-restore resolvers still skipped it (Item 1, resolved by SA435).
 - SA410 added a new core predicate that names orgs and a backups setting (Item 2).
-- The SA413 redaction policy was copied into three generated `LOGGING` blocks, and its adoption check tests only for presence (gap 49).
+- The SA413 redaction policy was copied into three generated `LOGGING` blocks, and its adoption check tested only for presence at the audit basis (gap 49, closed by SA432).
 
 **Unrelated:** the roadmap rebalances, the changelog, and release notes. SA408, SA409, SA411, SA414, SA416, SA418, SA419 and SA420 are behaviour fixes owned by the technical audit; none of them changed a sibling convention. No commit message was used as proof.
 
@@ -482,7 +482,7 @@ gaps:
   - {id: 44, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: manifest-declared-surface, note: "load-time refusal present; control not run by this audit"}
   - {id: 47, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: dr-backup-connection-guard-pairing, note: "SA435 auto-discovering AST check; rejecting control is the pre-fix restore form, accepting controls capture and dry run"}
   - {id: 48, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 rule 37 string-form scan over core and kit; rejecting controls are the pre-SA438 restore-gate and purge-predicate forms, accepting controls runtime/urls.py and module_options.py"}
-  - {id: 49, state: open, evidence: observed-in-source, remedy: proposed, linked_item: null}
+  - {id: 49, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: null, note: "SA432 reissues the step as sa413-log-redaction-v2 and parses every module-level LOGGING block so every handler's filters list must name redaction; rejecting control is a mail_admins handler without it, accepting control the current templates"}
   - {id: 50, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"}
 counts:
   unique_confirmed_open: 1
@@ -494,7 +494,7 @@ counts:
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 1
+  open_enforcement_gaps: 0
   collisions: 0
 ```
 
@@ -505,7 +505,7 @@ counts:
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- One enforcement gap is open.
+- No enforcement gap is open.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
@@ -920,7 +920,7 @@ The restore gate has two contradicting authorities:
 authority: the backups module reads `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on
 the restore request, core `recovery.py` no longer reads the environment and refuses a request
 that omits the value outside local `DEBUG`, and `module_architecture.md:140-142` states the
-same contract. The purge predicate and the open-world detector remain open (SA439, SA440).
+same contract. The purge predicate remains open (SA439).
 
 The planning naming doc already flags the restore-gate read as unassessed (`naming-conventions.md:100-102`).
 
@@ -990,14 +990,14 @@ Compliance work under settled rules: none outstanding. SA417, SA422, SA423 and S
 
 ## 7. Enforcement gaps
 
-One gap is open and four prior gaps closed. Each is counted once per rule.
+No gap is open; the five recorded gaps are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
 | 44 | closed (source) | `spa_routes` refused at load (`loader_derivation_rules.py:57-66`). The negative control `test_manifest_loader.py:2727-2736` is observed in source and was not run | `manifest-declared-surface` |
 | 47 | closed (source) | SA435's `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`; the pre-fix restore form is the rejecting control, and capture and dry-run restore are accepting controls | `dr-backup-connection-guard-pairing` |
 | 48 | closed (source) | SA440's rule 37 scan reads core and the kit for module package names, app labels, stem paths and `QS_<MODULE>_` names in string constants, including `getattr`, `os.getenv`, `import_module` and `is_installed` arguments; `test_identity.py` holds the pre-SA438 restore-gate and purge-predicate rejecting controls and the `runtime/urls.py`/`module_options.py` accepting controls | `core-module-name-references` |
-| 49 | open | The `sa413-log-redaction` adoption check (`project_contract.yml:1523-1532`) accepts a project when each settings file contains `"redaction": {`. A project that defines the filter but leaves a handler without it passes. The generator test (`test_templates.py:1252-1263`) checks presence too. Proposed: a contract check that every handler in every `LOGGING` block lists `redaction`. Accepting control: the current templates. Rejecting control: a production `mail_admins` handler without it | none: the three blocks agree today, so this is a guard weakness, not drift |
+| 49 | closed (source) | SA432 replaces the presence-only `sa413-log-redaction` check with `sa413-log-redaction-v2`: each settings target's module-level `LOGGING` dict is parsed, every handler's literal `filters` list must name `redaction`, and an indirect or extended block fails closed. `test_contract_adoption_checks.py` holds the rejecting `mail_admins` control and the accepting templates control, and `test_templates.py` pins the same coverage on the generated output | none: the three blocks agree today |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 
 Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver is inferred. Actual required branch statuses remain unknown.
@@ -1011,7 +1011,7 @@ All prior entries hold. The delta adds the following:
   - `local` has no file handler and logs at DEBUG;
   - `production` adds `mail_admins` through `RedactingAdminEmailHandler` and `require_debug_false`, and writes process and thread fields.
 
-  The redaction and correlation filters agree in all three. The copies impose a tax (SA413 needed a three-file manual adoption step), but there is no divergence today. Gap 49 records the weak check. Revisit if a logging policy change lands in fewer than three blocks.
+  The redaction and correlation filters agree in all three. The copies impose a tax (SA413 needed a three-file manual adoption step), but there is no divergence today. SA432's step now proves every handler in all three lists the filter (gap 49 closed). Revisit if a logging policy change lands in fewer than three blocks.
 - **`frontend_resources`.** The compatibility exception still holds: it stays "until the naming release removes it" (`plan-apply-system.md:170-175`). It is parsed by `loader_frontend.py` and declared by five manifests, with no consumer. Revisit trigger: the naming release.
 - **Historical contract step `sa235-module-shell-routes-v2`** cites `spa_routes` (`project_contract.yml:377`). This is dated adoption text for a 0.89.0 minimum, and `sa390-spa-retirement` supersedes it.
 - **DataError attribution** (tech lead). Listings maps `DataError` to a price-field error (`listings/services.py:190-196`). Blog maps `DatabaseError` generically. No other module catches `DataError`. This is one defect in one member, owned by the technical audit (`listing-dataerror-misattributed-to-price`). It is not a sibling convention: the payloads differ, and no shared write-error contract exists to drift from.
@@ -1041,7 +1041,7 @@ All prior entries hold. The delta adds the following:
 | `frontend_resources` / contract-step citation | Consistent by design (recorded exception; dated step) |
 | `register_purge_authority_check()` copies | Consistent by design (shared registrar); its predicate feeds Item 2 |
 | Kit shell tag names orgs | Item 2 (gap 50) plus the architectural lead |
-| LOGGING copies | Consistent by design plus gap 49 |
+| LOGGING copies | Consistent by design; SA432 checks every handler lists the shared filter (gap 49 closed) |
 
 ## 10. Catalogue additions and residual work
 
@@ -1085,6 +1085,8 @@ A continuation should start with those sampled pairs, then `packages/U`.
 **2026-11-17 — post-delivery SA438.** The restore-gate contradiction in `core-module-name-references` is resolved: the gate is the explicit `allow_restore` request parameter, backups reads `QS_BACKUPS_ALLOW_RESTORE`, core no longer reads it, and `module_architecture.md` agrees with `decisions.md`. The item stays open for the purge predicate (SA439) and the open-world detector (SA440); counts are unchanged.
 
 **2026-11-17 — post-delivery SA440.** Rule 37's detector now reads core and the kit for module package names, app labels, stem paths, `QS_<MODULE>_` names, and the literal arguments of `getattr`, `os.getenv`, `import_module` and `is_installed`. Every remaining site is listed with its reason, revisit trigger and conforming fix; gaps 48 and 50 are closed. `core-module-name-references` stays open for the purge predicate (SA439) and the listed site retirements (SA445–SA447), whose triggers are recorded in rule 37. Counts: one open item, one open enforcement gap.
+
+**2026-11-17 — post-delivery SA432.** The log-redaction adoption step is reissued as `sa413-log-redaction-v2`, and its check now parses each generated settings file's module-level `LOGGING` blocks and requires every handler's `filters` list to name `redaction`; a value built outside a dict literal or extended after assignment fails closed. The generator test pins the same coverage, and the rejecting `mail_admins` control and accepting template control are recorded. Gap 49 is closed. Counts: one open item, no open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
