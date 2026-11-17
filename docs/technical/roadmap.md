@@ -147,7 +147,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
-| SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
+| SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | — | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA423 | A |
@@ -156,7 +156,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
 **Parallelism.** Wave A runs on three tracks at once with disjoint ownership. Same-track edges
-serialize shared files: SA415–SA417 share the kit shell fragment; SA424 edits manifests and the
+serialize shared files: SA416–SA417 share the kit shell fragment; SA424 edits manifests and the
 `url_prefixes` docstring after SA423. SA400 joins every wave-A sink; M5 is then one serial
 chain, each step consuming the green commit of the one before it. These are the complete task dependencies.
 
@@ -251,7 +251,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   - Under production settings, an unsafe htmx request outside a form succeeds.
   - A public-cacheable page carries no token.
 
-  **Dependencies:** SA415. **Gate:** task tier plus the kit browser lane.
+  **Dependencies:** — (SA415 delivered). **Gate:** task tier plus the kit browser lane.
   **Why:** the documented extension path currently returns 403.
 - [ ] **SA417 — Render the VIEW-AS banner from the shell. Tier 2-full; Track 1.**
   **Context:** VIEW-AS is the orgs debug mode in which a staff user previews a page as another role.
