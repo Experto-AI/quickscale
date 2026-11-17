@@ -768,7 +768,8 @@ obligation remains.
   `import_module` and `is_installed` are such constants. Discovery supplies the module set, so a
   new module joins the scan without an edit. The remaining sites are recorded with their reason,
   revisit trigger and conforming fix: storage's `dr_engine` imports (SA445); backups' connection
-  environment names and restore-gate classifier (SA446); the purge-journal predicate
+  environment names, its ENV rename-map replacement (`runtime/_env_retirement.py`) and its
+  restore-gate classifier (SA446); the purge-journal predicate
   (`runtime/purge_authority.py`, temporary, SA439); the orgs tombstone probe
   (`dr_engine/_purge_barrier.py`, the recovery-authority history slices); social's generated views
   (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's

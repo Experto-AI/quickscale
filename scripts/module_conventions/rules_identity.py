@@ -417,6 +417,18 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "generated views import only its public surface"
         ),
     ),
+    ("core", "runtime/_env_retirement.py", "backups"): Rule37Site(
+        reason=(
+            "the ENV rename map names backups' database URL replacement for the two "
+            "retired spellings; the generated settings refusal names the current "
+            "variable the operator must set"
+        ),
+        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        fix=(
+            "the replacement name comes from the module's declared environment "
+            "constants instead of a second core literal"
+        ),
+    ),
     ("core", "runtime/purge_authority.py", "backups"): Rule37Site(
         reason=(
             "SA410's journal-consumer predicate reads backups' `QS_BACKUPS_ENABLED` "
