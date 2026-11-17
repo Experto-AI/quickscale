@@ -119,7 +119,7 @@ Track 2: ✓ SA433 ─► ✓ SA434 ─► SA436 ─► SA437 ─► SA442 ─�
 Track 3: ✓ SA435 ─► ✓ SA438 ─► ✓ SA440 ──────┘─► SA439 ─────────► SA443 ─► SA444 ┴─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (2) ─► SA439 and SA443 (3), shared `purge_authority.py` and the history store;
 SA442 (2) ─► SA444 (3).
-Next ready work: SA431 (Track 1) and SA436 (Track 2), both in progress; SA439 (Track 3)
+Next ready work: SA432 (Track 1) ready; SA436 (Track 2) in progress; SA439 (Track 3)
 waits for SA437.
 ```
 
@@ -141,7 +141,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA431 (in progress) | no | — | after its gate | after review, serialized queue | — |
+| 1 | SA432 | yes | yes | after its gate | after review, serialized queue | — |
 | 2 | SA436 (in progress) | no | — | after its gate | after review, serialized queue | — |
 | 3 | SA439 | no | — | after SA437 | after review, serialized queue | SA437 (Track 2) |
 
