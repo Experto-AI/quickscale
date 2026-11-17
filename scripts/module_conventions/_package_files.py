@@ -296,7 +296,7 @@ def _shared_test_support_violations(corpus: Corpus) -> list[str]:
     The base file is read from the corpus, so the required keys cannot drift
     from the declaration the suites import.  An empty synthetic corpus (the
     control fixtures) skips the clause; a loaded core tree without the base or
-    the plugin fails, as rule 31 does for the theme seam producer.
+    the plugin fails.
     """
     base_text = corpus.core_files.get(TEST_SETTINGS_BASE_REL)
     if base_text is None:

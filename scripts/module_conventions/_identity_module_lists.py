@@ -234,7 +234,7 @@ def _template_module_constants(text: str, vocabulary: set[str]) -> list[tuple[in
     ``QUICKSCALE_NOTIFICATIONS_*``/``QS_NOTIFICATIONS_*``, names
     ``quickscale_modules_orgs``/``qs_orgs``, or
     points at ``modules/storage/`` carries per-module knowledge wherever the
-    literal lives.  Theme files that are rule 31's declared module surface
+    literal lives.  Theme files that are rule 41's declared module surface
     carry recorded exceptions in the rule module.
     """
     found: list[tuple[int, str, str]] = []

@@ -30,6 +30,11 @@
     {% block extra_css %}{% endblock %}
 </head>
 <body>
+    {% comment %}
+    The kit owns the VIEW-AS warning: it renders the orgs debug banner once
+    while a debug session is active and nothing when orgs is not installed.
+    {% endcomment %}
+    {% qs_shell_banner %}
     {% block header %}{% qs_header %}
         {% qs_header_brand href="/" %}{%endraw%}{{ project_name }}{%raw%}{% endqs_header_brand %}
         {% block nav %}{% qs_header_nav %}

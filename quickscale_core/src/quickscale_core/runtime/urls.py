@@ -61,12 +61,12 @@ def _social_urlpatterns() -> list[ManagedURLPattern]:
     """Return the theme's public social pages (rule 41's stated exception).
 
     The flat route names ``social-link-tree`` and ``social-embeds`` are the
-    theme seam's ``modulePaths`` targets for social (rule 31); they are not a
-    module mount, which stays the manifest-declared ``_quickscale/social/``
-    transport include.  The bare paths redirect to their trailing-slash
-    variants, where an installed and enabled module's ``social/`` page mount
-    renders the payload and an absent or switched-off module reaches the
-    inactive fallback.
+    theme's public social fallbacks (rule 41); they are not a module mount,
+    which stays the manifest-declared ``_quickscale/social/`` transport
+    include.  The bare paths redirect to their trailing-slash variants, where
+    an installed and enabled module's ``social/`` page mount renders the
+    payload and an absent or switched-off module reaches the inactive
+    fallback.
     """
     return [
         re_path(
@@ -119,12 +119,10 @@ def compose_managed_urlpatterns(
 #: The template-visible URL table: one entry per module whose named routes
 #: the Django-rendered shell links, as ``(module, anonymous route,
 #: authenticated route)``.  The module's manifest-declared enabled setting
-#: gates the value exactly the way the React seam gates its module flags, so a
-#: module that is absent or switched off yields ``None``.  The routes are
-#: named, never literal paths: the
-#: module owns its URLs (rule 41).  This is the theme seam's server-side
-#: route knowledge (rule 37's listed exception), the sibling of
-#: ``runtime/seam._SEAM_MODULE_PATHS``.
+#: gates the value, so a module that is absent or switched off yields ``None``.
+#: The routes are named, never literal paths: the
+#: module owns its URLs (rule 41).  This is the Django-rendered shell's route
+#: knowledge (rule 37's listed exception).
 _TEMPLATE_MODULE_URLS: tuple[tuple[str, str, str], ...] = (
     ("billing", "quickscale_billing:pricing_page", "quickscale_billing:dashboard"),
 )

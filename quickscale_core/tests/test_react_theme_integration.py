@@ -81,6 +81,7 @@ class TestStarterThemeGeneration:
         assert "{% qs_header_actions %}" in base
         assert "{% qs_shell_head %}" in base
         assert "{% qs_shell_scripts %}" in base
+        assert "{% qs_shell_banner %}" in base
         assert 'const key = "qs-theme";' not in base
         assert "theme-storage" not in base
         assert 'name="qs-modules"' in base

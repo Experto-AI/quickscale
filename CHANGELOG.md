@@ -75,6 +75,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     release updates its own shell through the lockstep pin; an existing project adopts the
     fragments through one manual contract step that reports an edited wiring block instead of
     overwriting it.
+  - **The VIEW-AS warning renders on every shell page.** A generated project's `templates/base.html`
+    renders the orgs VIEW-AS banner through `{% qs_shell_banner %}`, which shows it once while a
+    superuser debug session is active and emits nothing without the orgs module, and the blog, CRM,
+    listings and orgs bases no longer include it themselves; an existing project adopts the tag
+    through one manual contract step.
   - **The UI kit and generated pages guard component drift.** The kit's browser tests compare
     every component partial's DOM, state attributes and light/dark computed styles, plus the
     document head, against checked-in references, while `make ui-snapshots` compares light/dark PNG
@@ -513,6 +518,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A retired manifest wiring field is refused.** A `module.yml` that declares the retired
     `spa_routes` wiring field fails to load with an error naming it and the server-rendered
     `url_includes` / `pre_home_url_includes` replacement.
+  - **Retired SPA references are cleaned and guarded.** The module authoring checklist names only
+    `_TEMPLATE_MODULE_URLS`, rule 31 is a retired stub, and `make check-module-conventions` refuses
+    a stale rule citation or a retired seam/client-hook identifier in an authoritative document.
   - **Interrupted module updates resume safely.** `quickscale update` refuses to resume over a
     commit or file change the interrupted transaction did not record, and `quickscale remove`
     refuses while an update journal is pending, so recovery never restores over later operator work.

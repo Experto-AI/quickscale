@@ -976,7 +976,7 @@ def test_rule_30_core_template_settings_control() -> None:
         },
     )
     assert checker.rule_30_settings_composition(generic) == []
-    # The theme tree is rule 31's module surface, not core wiring.
+    # The theme tree is rule 41's module surface, not core wiring.
     theme = replace(
         corpus,
         core_files={

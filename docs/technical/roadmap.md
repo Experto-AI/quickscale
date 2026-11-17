@@ -93,9 +93,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | — | Required |
-| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA417, SA424 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | — | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -109,10 +107,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave A (audit fixes)                                         M5
-Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓ SA416 ─► SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► SA424 ─┴─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓ SA416 ─► ✓ SA417 ─┐
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► ✓ SA424 ─┴─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Cross-track: none.
-Next ready work: SA417 (Track 1), SA424 (Track 2).
+Next ready work: SA400 (Track 1).
+
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -125,16 +124,16 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
+| 1 | SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 2 | — (no queued task; SA400 joins at M5) | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases were touched by SA417 (Track 1, landed) |
 | 3 | — | — | — | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA417 | yes | yes | after its gate | after review, serialized queue | — |
-| 2 | SA424 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA400 | yes | yes | after its gate | after review, serialized queue | — |
+| 2 | — (no queued task) | no | — | — | — | — |
 | 3 | — | no | — | — | — | no queued item |
 
 ### Audit integration — tiering, tracks and batches
@@ -149,10 +148,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
 **Parallelism.** Wave A ran on three tracks at once with disjoint ownership. Same-track edges
-serialize shared files: SA417 extends the kit shell fragment; SA424 edits manifests and the
-`url_prefixes` docstring after SA423 (landed). SA400 joins the remaining wave-A sinks; M5 is then
-one serial chain, each step consuming the green commit of the one before it. These are the complete
-task dependencies.
+serialized shared files: SA417 extended the kit shell fragment; SA424 edited manifests and the
+`url_prefixes` docstring after SA423 landed. SA400 joins every wave-A sink; M5 is then one serial
+chain, each step consuming the green commit of the one before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -226,36 +224,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA425 — Derive gate package roots and gate the kit version.**
 - [x] **SA415 — Move kit wiring into kit-owned shell fragments. Tier 2-full; Track 1.**
 - [x] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
-- [ ] **SA417 — Render the VIEW-AS banner from the shell. Tier 2-full; Track 1.**
-  **Context:** VIEW-AS is the orgs debug mode in which a staff user previews a page as another role.
-  Its warning banner is included by four module bases only, so analytics and billing pages render
-  with no banner while VIEW-AS is active.
-  **Scope:** coherence `view-as-banner-coverage`, option (b), and gap 42.
-  - The kit shell renders the orgs debug banner exactly once while VIEW-AS is active. It is guarded
-    so it is inert when orgs is not installed (no import error, no output).
-  - Remove the four module-local includes (blog, CRM, listings, orgs), so analytics and billing
-    inherit the banner.
-  - Add one contract step for existing themes.
-  - Replace the hard-coded page list in `test_debug.py` with discovery: walk the URL resolver for
-    every view whose class inherits `OrgRoleMixin`.
-
-  **Files:**
-  - the SA415 shell fragment
-  - in `quickscale_modules/orgs/src/quickscale_modules_orgs/`: `templates/quickscale_orgs/_debug_banner.html`
-    and `templatetags/quickscale_orgs_debug.py`
-  - `templates/quickscale_<m>/base.html` for blog, crm, listings and orgs
-  - `quickscale_modules/orgs/tests/test_debug.py`
-  - `project_contract.yml`
-
-  **Acceptance:**
-  - Under a debug session, every discovered org-scoped page and the theme shell show the banner
-    exactly once.
-  - An anonymous public page does not show it.
-
-  **Dependencies:** — (SA416 delivered). If the guarded shell include proves unsound, land option (a) instead
-  (analytics/billing includes plus the discovery test) and keep (b) as a watch.
-  **Gate:** task tier plus the generated-project lane.
-  **Why:** the VIEW-AS banner entry in `decisions.md`.
+- [x] **SA417 — Render the VIEW-AS banner from the shell. Tier 2-full; Track 1.**
 
 #### Milestone M5 — real-world check (step 15)
 
@@ -275,7 +244,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA417, SA424.
+  renders. **Dependencies:** — (SA411, SA417 and SA424 delivered).
   **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -333,27 +302,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA421 — Derive the tenant M2M through-table classification.**
 - [x] **SA422 — Declare the orgs kit dependency and name real template answers.**
 - [x] **SA423 — Retire the inert `spa_routes` manifest field. Tier 2-fast; Track 2.**
-- [ ] **SA424 — Clean SPA-retirement residue and resolve rule references. Tier 2-full; Track 2.**
-  **Scope:** coherence `spa-retirement-residue`, option (a), gap 45. Remove the three seam-table
-  instructions; checklist names `_TEMPLATE_MODULE_URLS` only; add a retired-rule-31 stub; update the
-  five manifest comments, blog README and the core/orgs docstrings; add a docs check that resolves
-  rule numbers and rejects retired seam/client-hook identifiers in authoritative docs (historical
-  contract text exempt). Context: the coherence finding lists the exact stale lines. Find any
-  remaining ones with `git grep -nE "rule 31|SPA|client hook|spa_" -- docs quickscale_modules quickscale_core/src`.
-  **Files:**
-  - `docs/technical/module_conventions.md`
-  - the five `module.yml` files named in the finding
-  - `quickscale_modules/blog/README.md`
-  - the core `url_prefixes.py` and orgs docstrings
-  - the docs check, added to `scripts/module_conventions/_docs_readme.py` (or a sibling) with tests
-    in `scripts/tests_module_conventions/`
-
-  **Acceptance:**
-  - The check rejects a stale rule-31 citation and a retired seam identifier.
-  - It accepts the cleaned tree.
-
-  **Dependencies:** — (SA423 delivered). **Gate:** task tier plus docs checks.
-  **Why:** coherence-audit item 4.
+- [x] **SA424 — Clean SPA-retirement residue and resolve rule references. Tier 2-full; Track 2.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 

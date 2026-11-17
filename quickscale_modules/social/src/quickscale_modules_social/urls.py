@@ -2,7 +2,7 @@
 
 The manifest mounts this URLconf at ``social/`` through its
 ``pre_home_url_includes`` projection, ahead of the theme's inactive fallback
-routes (Module Conventions rule 41).  The flat names the theme seam reverses
+routes (Module Conventions rule 41).  The flat fallback names
 (``social-link-tree`` and ``social-embeds``) stay on the runtime URLconf's
 fallback routes; the module's own names are namespaced per rule 7.
 """

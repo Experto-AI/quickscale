@@ -288,32 +288,21 @@ class ModuleOperations:
 
 @dataclass
 class FrontendResources:
-    """A module's frontend resource contract for the managed theme hook.
+    """A retired module frontend resource contract, retained for compatibility.
 
     Populated from the top-level ``frontend_resources`` section.  ``paths``
-    maps a resource name the theme may reference (``stats``) to that
-    resource's module-relative API subpath (``stats/``), and ``payload_types``
-    maps a response type name (``CrmStats``) to its fields and TypeScript
-    types (``contacts: number``).
+    maps a resource name (``stats``) to that resource's module-relative API
+    subpath (``stats/``), and ``payload_types`` maps a response type name
+    (``CrmStats``) to its fields and TypeScript types (``contacts: number``).
 
-    A path may carry ``{parameter}`` placeholders (``members/{membershipId}/role/``);
-    the managed hook renders a typed builder for it instead of a string, so a
-    path with a runtime identifier has one generated home too.  A payload type
-    is either a field mapping (rendered as an interface) or a union expression
-    string (rendered as a type alias); a field maps a field name to a scalar,
-    a declared type name, an array of either, or a nullable form, and an
-    optional field appends ``?`` to its name.
-
-    The generated project's managed ``frontend/src/quickscaleSeam.hooks.ts``
-    renders these declarations for the shipped module set, so a module
-    resource path or payload shape has one generated home and a module release
-    that changes one changes no user-owned theme file.
+    The retired SPA's managed ``frontend/src/quickscaleSeam.hooks.ts`` once
+    rendered these declarations; the SPA is retired and the file is no longer
+    emitted, so no current code consumes the section.  The field remains in the
+    schema, with these validation rules, until the naming release removes it.
 
     Attributes:
         paths: Resource name -> module-relative API subpath, in declaration
-            order.  A subpath is appended to the module's ``moduleApiPaths``
-            base, never written by a user-owned file.  A value with a
-            ``{parameter}`` placeholder renders as a builder function.
+            order.
         payload_types: Type name -> ordered field name/type pairs, or a
             union expression string, in declaration order.  A field type is a
             scalar (``string``, ``number``, ``boolean``), a declared type
@@ -434,10 +423,10 @@ class ModuleManifest:
     it; see :class:`ModuleOperations`."""
 
     frontend_resources: FrontendResources | None = None
-    """The module's frontend resource contract, or ``None`` when absent.
+    """The module's retired frontend resource contract, or ``None`` when absent.
 
-    The generated project's managed ``quickscaleSeam.hooks.ts`` renders it;
-    see :class:`FrontendResources`."""
+    Retained for compatibility until the naming release removes it; see
+    :class:`FrontendResources`."""
 
     islands: tuple[IslandDeclaration, ...] = ()
     """The module's declared custom-element islands (SA391).
