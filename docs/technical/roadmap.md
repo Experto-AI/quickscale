@@ -93,10 +93,9 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA437 | Wave B: in-place restore re-applies the database purge history | 2 | — | Required |
-| SA442 | Wave B: advisory lock replaces the lifecycle lease file | 2 | SA437 | Required |
-| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437 | Required |
-| SA443 | Wave B: backups carry purge history; cross-database restore applies it | 1 | SA437 | Required |
+| SA442 | Wave B: advisory lock replaces the lifecycle lease file | 2 | — | Required |
+| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | — | Required |
+| SA443 | Wave B: backups carry purge history; cross-database restore applies it | 1 | — | Required |
 | SA444 | Wave B: retire the file purge journal | 3 | SA442, SA443 | Required |
 | SA448 | M5: full quality check and fix iteration after wave B | 1 | SA444 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
@@ -112,11 +111,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave B (re-audit fixes)                M5
 Track 1: SA443 ────────────┐       ┌─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
-Track 2: SA437 ─► SA442 ───┼───────┤
+Track 2: ✓ SA437 ─► SA442 ─┼───────┤
 Track 3: SA439 ─┴► SA444┘
-Cross-track: SA437 (2) ─► SA439 (3) and SA443 (1); SA442 (2) and SA443 (1) ─► SA444 (3).
-Next ready work: SA437 (Track 2), in progress; SA443 (Track 1) and
-SA439 (Track 3) wait for SA437.
+Cross-track: SA437's history path unblocked SA439 (3) and SA443 (1); SA442 (2) and SA443 (1) ─► SA444 (3).
+Next ready work: SA443 (Track 1), SA442 (Track 2), SA439 (Track 3); SA444 (Track 3) waits for
+SA442 and SA443, and SA448 (Track 1) waits for SA444.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -129,26 +128,25 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA443 → SA448 → SA441 → SA395 → SA396 → SA397 | SA443 after SA437; SA448 waits for Tracks 2 and 3 | SA444 (Track 3); SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks other than the log-redaction step; SA443's `_capture.py`, `_metadata.py` and `railway-operations.md`; M5 closeouts |
-| 2 | SA437 → SA442 | — | SA439, SA444 (Track 3), SA443 (Track 1) | Owns listings services, the runtime env-var refusal, the database purge-history table and its write/re-apply path, `dr_engine/_lock.py` (advisory lock) |
-| 3 | SA439 → SA444 | SA439 after SA437; SA444 after SA442, SA443 | SA448 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors, `module_conventions.md`, and the log-redaction contract check |
+| 1 | SA443 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA444 (Track 3); SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks other than the log-redaction step; SA443's `_capture.py`, `_metadata.py` and `railway-operations.md`; M5 closeouts |
+| 2 | SA442 | — | SA444 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the database purge-history table and its write/re-apply path, `dr_engine/_lock.py` (advisory lock) |
+| 3 | SA439 → SA444 | SA444 after SA442, SA443 | SA448 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, `runtime/purge_authority.py`, rule 37/rule 5 detectors, `module_conventions.md`, and the log-redaction contract check |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA443 | no | yes | after its gate | after SA437, serialized queue | SA437 (Track 2) |
-| 2 | SA437 (in progress) | — | — | after its gate | after review, serialized queue | — |
-| 3 | SA439 | no | yes | after SA437 | after review, serialized queue | SA437 (Track 2) |
+| 1 | SA443 | yes | yes | after its gate | after review, serialized queue | — |
+| 2 | SA442 | yes | yes | after its gate | after review, serialized queue | — |
+| 3 | SA439 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA437 | arch `media-ownership-unmodeled` (in-place restore) | 2-full | 2 | — | B |
-| SA442 | arch `media-ownership-unmodeled` (lease); tech watch `lifecycle-lease-host-local` | 2-full | 2 | SA437 | B |
-| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437 | B |
-| SA443 | arch `media-ownership-unmodeled` (backup-carried history; production-to-staging copy) | 2-full | 1 | SA437 | B |
+| SA442 | arch `media-ownership-unmodeled` (lease); tech watch `lifecycle-lease-host-local` | 2-full | 2 | — | B |
+| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | — | B |
+| SA443 | arch `media-ownership-unmodeled` (backup-carried history; production-to-staging copy) | 2-full | 1 | — | B |
 | SA444 | arch `media-ownership-unmodeled` (retire the file journal) | 2-full | 3 | SA442, SA443 | B |
 | SA448 | full quality check and fix iteration (as SA394) | 2-full | 1 | every wave-B sink | M5 |
 | SA441 | third quality check and fresh base (as SA400) | 2-full | 1 | SA448 | M5 |
@@ -157,16 +155,17 @@ and continue with ready independent work on that track. Mark landed tasks with �
 restore (SA437), backup-carried history (SA443), database lease (SA442), file journal retired (SA444).
 If discovery finds recorded production purges, the risk stop rule applies.
 
-**Parallelism.** SA437 and SA442 share `purge_authority.py` and the history store. SA437 → SA439
-(`purge_authority.py`) and SA443 (`_restore.py`, history store); SA442 and SA443 → SA444. SA439 and
-SA443 share no file and run in parallel. SA448 joins every
-wave-B sink; M5 is one serial chain on green commits. These are the complete task dependencies.
+**Parallelism.** SA437 delivered the history read/replay path in `_restore.py`, `purge_barrier.py`
+and `purge_authority.py`; SA442 follows it on `_lock.py`. SA439 (`purge_authority.py`) and SA443
+(`_capture.py`, `_metadata.py`, `_restore.py`) share no file and run in parallel. SA442 and SA443 →
+SA444. SA448 joins every wave-B sink; M5 is one serial chain on green commits. These are the
+complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: the workspace roster and its export, release stations (`.github/workflows/publish.yml`, `ci.yml`, `e2e.yml`, `scripts/check_release_published.py`, `prepare_publish.py`, `publish.sh`, `_installed_wheel_venv.sh`, `install_global.sh`), `security_suppressions.json` and its checker, `project_contract.yml` checks other than the log-redaction step and the vintage gate, kit templatetags; SA443's `_capture.py`, `_metadata.py`, backups restore command and `railway-operations.md`; M5 closeouts.
-- Track 2 owns: listings services; the runtime retired-env refusal; the database purge-history table, `runtime/purge_authority.py` until SA437 merges, and `dr_engine/_lock.py`.
-- Track 3 owns: `dr_engine/_connection.py`, `_restore.py` (SA443 edits it after SA437), `adapter.py`, `recovery.py`; the backups restore command and admin path; `runtime/purge_authority.py` after SA437; orgs/backups `apps.py` registrations; rule 5/rule 37 detectors, `module_conventions.md` and the log-redaction contract check.
+- Track 2 owns: listings services; the runtime retired-env refusal; the database purge-history table and its read/replay path, and `dr_engine/_lock.py`.
+- Track 3 owns: `dr_engine/_connection.py`, `_restore.py` (SA443 on Track 1 edits it next), `adapter.py`, `recovery.py`; the backups restore command and admin path; `runtime/purge_authority.py` (SA439); orgs/backups `apps.py` registrations; rule 5/rule 37 detectors, `module_conventions.md` and the log-redaction contract check.
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -265,7 +264,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   **Files:** `dr_engine/_capture.py`, `_metadata.py`, `_restore.py`, the backups restore command,
   tests, `railway-operations.md`. **Acceptance:** capture production, purge X there, restore the old
   artifact into a local database: X is absent; with the source unreachable the restore refuses.
-  **Dependencies:** SA437 (history store, `_restore.py`). **Sizing:**
+  **Dependencies:** —. **Sizing:**
   medium risk, fail-closed. **Gate:** task tier (backups integration, two scratch databases).
   **Why:** goal (b), copy production for testing without resurrecting an erased organization.
 - [ ] **SA448 — Run the full quality check and fix iteration after wave B. Tier 2-full; Track 1.**
@@ -332,22 +331,14 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA433 — Report only price errors as price errors on listing publish.**
 - [x] **SA434 — Refuse leftover retired QuickScale env vars at startup.**
 - [x] **SA436 — Record purge history in the database.**
-- [ ] **SA437 — In-place restore re-applies the database purge history. Tier 2-full; Track 2.**
-  **Scope:** restore reads the target's purge history before `pg_restore`, keeps it through the
-  restore, and re-applies every recorded purge afterwards inside the same guarded operation (the
-  union rule: a purge recorded after the backup was taken still wins). The live tombstone stays as a
-  second barrier. Refuse when the history table is unreadable. **Files:** `dr_engine/_restore.py`,
-  `runtime/purge_authority.py`, `purge_barrier.py`, tests. **Acceptance:** back up, purge org X,
-  restore that backup into the same database: X is absent; the same flow in Railway and locally,
-  and from `quickscale dr` against a remote target. **Dependencies:** —. **Sizing:** medium risk, fail-closed. **Gate:** task tier (backups integration,
-  PostgreSQL). **Why:** goal (a), restore without resurrection on any host.
+- [x] **SA437 — In-place restore re-applies the database purge history. Tier 2-full; Track 2.**
 - [ ] **SA442 — Replace the lifecycle lease file with a database advisory lock. Tier 2-full; Track 2.**
   **Scope:** purge, restore and media sync take one PostgreSQL advisory lock keyed by the target
   database identity (SA407) over the privileged direct connection, not through a pooler; the
   `BASE_DIR` lease file retires with a transition in which an old-path lease still blocks.
   **Files:** `dr_engine/_lock.py`, its callers, tests, the `_lock.py` docstrings. **Acceptance:** a
   purge from one host blocks a restore from another host against the same database; two spellings
-  of one host take one lock. **Dependencies:** SA437. **Sizing:** medium risk, bounded (arch watch
+  of one host take one lock. **Dependencies:** —. **Sizing:** medium risk, bounded (arch watch
   `session-advisory-lock-pooling` names the pooler caveat). **Gate:** task tier (PostgreSQL
   integration). **Why:** the file lease only excludes on one host.
 
@@ -376,12 +367,12 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   `runtime/purge_authority.py`, orgs and backups `apps.py`, `module_conventions.md`, tests.
   **Acceptance:** core names no module in the predicate; SA440's temporary exception for it is
   dropped and the detector passes; with orgs and backups installed the check applies exactly as
-  today. **Dependencies:** SA437 (Track 2, same file).
+  today. **Dependencies:** —.
   **Gate:** task tier (orgs and backups integration). **Why:** a thirteenth purge
   consumer would otherwise edit core.
 - [x] **SA440 — Detect string-form module names in core and kit.**
 - [ ] **SA444 — Retire the file purge journal. Tier 2-full; Track 3.**
-  **Scope:** once SA437, SA442 and SA443 read only the database history, remove the file journal,
+  **Scope:** once SA442 and SA443 read only the database history, remove the file journal,
   `QS_PURGE_AUTHORITY_DIRECTORY`, the SA410 path rule and the volume guidance, with an adoption step
   and a startup refusal that names the retired variable. A project with an existing file journal
   imports it into the table once, verified, before the file is ignored. **Files:**
