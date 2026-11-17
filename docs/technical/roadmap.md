@@ -113,7 +113,7 @@ Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► ✓ SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► ✓ SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA417 (Track 1), SA411 (Track 3). Track 2 is idle; SA400 joins at M5.
+Next ready work: none — SA417 (Track 1) and SA411 (Track 3) are in progress; Track 2 is idle until SA400 joins at M5.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -134,9 +134,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA417 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA417 (in progress) | no | — | after its gate | after review, serialized queue | — |
 | 2 | — (no queued task) | no | — | — | — | SA400 (Track 1) |
-| 3 | SA411 | yes | yes | after its gate | after review, serialized queue | — |
+| 3 | SA411 (in progress) | no | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
