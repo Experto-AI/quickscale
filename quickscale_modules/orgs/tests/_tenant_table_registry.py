@@ -222,6 +222,13 @@ TENANT_TABLE_REGISTRY: list[TenantTableEntry] = [
     ),
     TenantTableEntry(
         app_label="quickscale_orgs",
+        model_name="OrganizationPurgeHistory",
+        status=TenantTableStatus.EXCLUDED_REVIEWED,
+        reason="Control-plane model: purge-history records are "
+        "tenancy-infrastructure, not tenant-owned data.",
+    ),
+    TenantTableEntry(
+        app_label="quickscale_orgs",
         model_name="TenantModel",
         status=TenantTableStatus.EXCLUDED_REVIEWED,
         reason="Abstract base model — not concrete.",

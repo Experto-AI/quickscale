@@ -7,7 +7,10 @@ project's private ``.quickscale/backups/`` state area.  Restore reconciliation
 reads the journal and the existing v1 purge records as legacy terminal history.
 The implementation lives in
 :mod:`quickscale_core.purge_authority`; module code imports these names through
-``quickscale_core.runtime`` so it never names a ``dr_engine`` internal.
+``quickscale_core.runtime`` so it never names a ``dr_engine`` internal.  A
+module that owns a database purge-history table registers it through
+:func:`register_purge_history_table`, so the DR engine excludes it from dumps
+without naming the module.
 
 A production process must declare its journal directory through
 ``QS_PURGE_AUTHORITY_DIRECTORY``.  The directory must be absolute and outside the
@@ -43,6 +46,8 @@ from quickscale_core.purge_authority import (
     PurgeTerminal as PurgeTerminal,
     get_purge_authority as get_purge_authority,
     get_purge_authority_directory as get_purge_authority_directory,
+    register_purge_history_table as register_purge_history_table,
+    registered_purge_history_tables as registered_purge_history_tables,
 )
 
 _PURGE_AUTHORITY_CHECK_ID = "quickscale_purge_authority.E001"

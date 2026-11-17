@@ -518,6 +518,52 @@ class OrganizationTombstone(models.Model):
         return f"Tombstone for org {self.organization_id} (purged {self.purged_at:%Y-%m-%d %H:%M:%S})"
 
 
+class OrganizationPurgeHistory(models.Model):
+    """Durable database record of one completed organization purge.
+
+    Written in the same transaction as the purge, beside the append-only file
+    journal, and excluded from every DR database dump so a restore never
+    overwrites it.  The row carries the organization identity, the purge ID the
+    journal records for the completed purge, and the purge completion time
+    recovery points are compared with.  A tombstone heal updates the purge ID
+    to the attempt whose terminal the journal records, while keeping the
+    original completion time.  The organization reference is a plain UUID, not
+    a foreign key, because the organization row is gone.
+
+    Control-plane model: purge-history records are tenancy-infrastructure, not
+    tenant-owned data.
+    """
+
+    tenant_excluded = (
+        "Control-plane model: purge-history records are tenancy-infrastructure, "
+        "not tenant-owned data."
+    )
+
+    purge_id = models.UUIDField(
+        unique=True,
+        editable=False,
+        verbose_name="purge ID",
+        help_text="The purge-authority intent ID this completed purge recorded.",
+    )
+    organization_id = models.UUIDField(
+        unique=True,
+        verbose_name="purged organization UUID",
+        help_text="The UUID of the purged organization (not a FK — the org row is gone).",
+    )
+    completed_at = models.DateTimeField(
+        help_text="When the purge's database transaction completed.",
+    )
+
+    class Meta:
+        ordering = ["-completed_at"]
+
+    def __str__(self) -> str:
+        return (
+            f"Purge {self.purge_id} for org {self.organization_id} "
+            f"({self.completed_at:%Y-%m-%d %H:%M:%S})"
+        )
+
+
 class TenantModel(models.Model):
     """Abstract base for tenant-scoped models.
 

@@ -1,8 +1,8 @@
-"""Fresh-initial contract tests for the orgs module migrations.
+"""Migration contract tests for the orgs module.
 
-The module ships one consolidated ``0001_initial`` (clean-break history);
-these tests prove that single migration reproduces today's models and
-installs the module's tables.
+The module ships one consolidated ``0001_initial`` (clean-break history) and
+the appended purge-history migration; these tests prove the chain reproduces
+today's models and installs the module's tables.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ pytestmark = [
 ]
 
 APP_LABEL = "quickscale_orgs"
-MIG_0001 = (APP_LABEL, "0001_initial")
+MIG_LATEST = (APP_LABEL, "0002_organizationpurgehistory")
 
 
 def _shipped_models() -> list[type[Model]]:
@@ -32,20 +32,20 @@ def _shipped_models() -> list[type[Model]]:
     ]
 
 
-def test_module_ships_exactly_one_initial_migration() -> None:
-    """The clean-break history holds one ``0001_initial`` and nothing else."""
+def test_module_ships_the_initial_and_purge_history_migrations() -> None:
+    """The clean-break initial is followed only by the appended history."""
     loader = MigrationLoader(connection=connection, ignore_no_migrations=True)
     names = sorted(
         name for (app_label, name) in loader.disk_migrations if app_label == APP_LABEL
     )
-    assert names == ["0001_initial"]
+    assert names == ["0001_initial", "0002_organizationpurgehistory"]
 
 
-def test_fresh_initial_reproduces_the_current_models() -> None:
+def test_latest_migration_reproduces_the_current_models() -> None:
     """Every model's fields, table, ordering, constraints, and indexes match."""
     executor = MigrationExecutor(connection)
-    executor.migrate([MIG_0001])
-    historical_apps = executor.loader.project_state([MIG_0001]).apps
+    executor.migrate([MIG_LATEST])
+    historical_apps = executor.loader.project_state([MIG_LATEST]).apps
 
     current_models = _shipped_models()
     assert current_models, "the module must expose at least one shipped model"

@@ -7,8 +7,8 @@ PostgreSQL row-level security, and org-scoped billing.
 ## Overview
 
 - **Models**: `Organization`, `OrganizationMembership`, `OrganizationInvitation`,
-  `OrganizationTombstone`, and the abstract `TenantModel` base that every organization-scoped
-  model inherits.
+  `OrganizationTombstone`, `OrganizationPurgeHistory`, and the abstract `TenantModel` base that
+  every organization-scoped model inherits.
 - **Runtime modes**: `solo` (single-tenant; each user gets a personal organization
   automatically) and `saas` (explicit organizations with a selected active organization).
 - **Tenant scoping**: `TenantManager` filters by the current organization and fails closed when
@@ -58,8 +58,8 @@ project's home route, in saas mode after it.
 
 ### Models and managers
 
-- `Organization`, `OrganizationMembership`, `OrganizationInvitation`, and
-  `OrganizationTombstone`.
+- `Organization`, `OrganizationMembership`, `OrganizationInvitation`,
+  `OrganizationTombstone`, and `OrganizationPurgeHistory`.
 - `TenantModel`, the abstract base that owns the `organization` foreign key, the
   `objects` / `all_objects` `TenantManager` pair, and `base_manager_name`.
 - `TenantManager` fails closed (`none()`) when no organization is in context;
@@ -252,6 +252,10 @@ intent pending or visible as terminal without a durable confirmation; the tombst
 new intent and completes the outstanding effects. The heal keeps the tombstone's original purge
 completion and records its later effects time, so a database restore accepts a recovery point
 captured between the purge and the heal while a media sync still requires the heal's effects.
+The same transaction writes an `OrganizationPurgeHistory` row with the organization UUID, the
+purge ID and the purge completion time; its table is excluded from every database dump, so a
+restore of an older recovery point does not overwrite the live history, and a heal re-points the
+row to the intent whose terminal the journal records.
 A destructive purge must
 be a top-level transaction; the command refuses a caller-owned outer transaction or disabled
 autocommit before any provider or destructive work. The journal is outside the database and

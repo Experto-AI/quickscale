@@ -152,6 +152,7 @@ class TestPgDumpCommandBuilding:
         assert "pg_dump" in command
         assert "--format=c" in command
         assert "mydb" in command
+        assert not any(item.startswith("--exclude-table=") for item in command)
         assert env == {"PGPASSWORD": "secret"}
 
     def test_build_pg_dump_command_no_password(self, tmp_path: Path) -> None:
@@ -185,6 +186,91 @@ class TestPgDumpCommandBuilding:
         local_path = tmp_path / "dump.dump"
         with pytest.raises(BackupConfigurationError, match="NAME"):
             _build_pg_restore_command(local_path, {"NAME": ""})
+
+
+class TestPgDumpExclusions:
+    """A dump excludes the purge-history tables the owning modules declare."""
+
+    def test_registered_purge_history_table_is_excluded(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            primitives_module,
+            "registered_purge_history_tables",
+            lambda: ("quickscale_orgs_purgehistory",),
+        )
+        command, _ = _build_pg_dump_command(
+            tmp_path / "dump.dump",
+            {"NAME": "mydb", "HOST": "localhost"},
+        )
+
+        exclusion = "--exclude-table=quickscale_orgs_purgehistory"
+        assert exclusion in command
+        assert command.index(exclusion) < command.index("--host")
+
+    def test_explicit_exclusions_extend_the_registry(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            primitives_module,
+            "registered_purge_history_tables",
+            lambda: ("registered_table",),
+        )
+        command, _ = _build_pg_dump_command(
+            tmp_path / "dump.dump",
+            {"NAME": "mydb"},
+            excluded_tables=("zzz_history", "aaa_history"),
+        )
+
+        assert [item for item in command if item.startswith("--exclude-table=")] == [
+            "--exclude-table=aaa_history",
+            "--exclude-table=registered_table",
+            "--exclude-table=zzz_history",
+        ]
+
+    def test_empty_explicit_exclusions_keep_the_registered_table(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            primitives_module,
+            "registered_purge_history_tables",
+            lambda: ("registered_table",),
+        )
+        command, _ = _build_pg_dump_command(
+            tmp_path / "dump.dump",
+            {"NAME": "mydb"},
+            excluded_tables=(),
+        )
+
+        assert "--exclude-table=registered_table" in command
+
+    def test_dump_postgresql_passes_exclusions_to_the_runner(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        calls: list[list[str]] = []
+
+        def fake_runner(
+            command: list[str], *, env: dict[str, str] | None = None
+        ) -> None:
+            del env
+            calls.append(command)
+
+        _dump_postgresql_database(
+            tmp_path / "dump.dump",
+            {"NAME": "mydb"},
+            shell_runner=fake_runner,
+            excluded_tables=("quickscale_orgs_purgehistory",),
+        )
+
+        assert calls
+        assert "--exclude-table=quickscale_orgs_purgehistory" in calls[0]
 
 
 class TestPgCommandPasswordPreservation:

@@ -1611,3 +1611,11 @@ steps:
     title: "Adopt the runtime retirement-reference documentation cleanup"
     adoption_steps:
       - "No project edit is needed: this release only corrects retired SPA/rule-31 references in the shipped runtime docstrings and comments, and the runtime API is unchanged. Existing projects keep their behavior, and `quickscale apply`/`update` records this informational step automatically."
+
+  - id: sa436-purge-history-table
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the database purge-history record"
+    adoption_steps:
+      - "Update the QuickScale dependency and refresh the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded): a completed organization purge writes an `OrganizationPurgeHistory` row with the organization UUID, purge ID and completion time in the same transaction as the deletion, beside the file journal, and the orgs app registers the table through `quickscale_core.runtime.register_purge_history_table`, so every database dump excludes it and a restore of an older recovery point cannot overwrite the live history. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; the appended orgs migration creates the table."

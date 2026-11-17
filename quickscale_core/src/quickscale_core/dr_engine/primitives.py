@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
+from quickscale_core.purge_authority import registered_purge_history_tables
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -362,9 +364,16 @@ def _resolve_postgres_connection_parameters(
 def _build_pg_dump_command(
     local_path: Path,
     connection_settings: dict[str, Any],
+    *,
+    excluded_tables: Sequence[str] | None = None,
 ) -> tuple[list[str], dict[str, str] | None]:
     parameters = _resolve_postgres_connection_parameters(connection_settings)
     command = ["pg_dump", "--format=c", "--file", str(local_path)]
+    tables = set(registered_purge_history_tables())
+    if excluded_tables is not None:
+        tables.update(excluded_tables)
+    for table in sorted(tables):
+        command.append(f"--exclude-table={table}")
     if parameters.host:
         command.extend(["--host", parameters.host])
     if parameters.port:
@@ -403,8 +412,13 @@ def _dump_postgresql_database(
     connection_settings: dict[str, Any],
     *,
     shell_runner: ShellCommandRunner | None = None,
+    excluded_tables: Sequence[str] | None = None,
 ) -> None:
-    command, env = _build_pg_dump_command(local_path, connection_settings)
+    command, env = _build_pg_dump_command(
+        local_path,
+        connection_settings,
+        excluded_tables=excluded_tables,
+    )
     runner = shell_runner or _run_shell_command
     runner(command, env=env)
 

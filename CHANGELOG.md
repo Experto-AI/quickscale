@@ -546,6 +546,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A retired environment name fails startup.** A generated project refuses a leftover
     `QUICKSCALE_*` or unprefixed `RUNTIME_*` variable, in the process environment or its `.env`,
     and names the `QS_*` replacement to set; `DATABASE_URL` stays the platform-provided exception.
+  - **A purge records its history in the database.** A completed organization purge writes the
+    organization UUID, purge ID and completion time to a purge-history table that every QuickScale
+    database dump excludes, so restoring an older recovery point cannot overwrite it.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

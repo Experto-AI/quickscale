@@ -253,6 +253,8 @@ class TestRuntimeAllExport:
             "register_module_checks",
             "register_module_settings_check",
             "register_purge_authority_check",
+            "register_purge_history_table",
+            "registered_purge_history_tables",
             "remove_canonical_purge_record",
             "require_scheduled_module_enabled",
             "render_social_managed_init_module",
