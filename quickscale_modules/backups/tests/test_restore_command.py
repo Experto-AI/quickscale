@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.test import override_settings
 
 from quickscale_core.runtime import BackupError
 from quickscale_modules_backups.management.commands.quickscale_backups_restore import (
@@ -105,6 +106,7 @@ class TestBackupsRestoreCommand:
             confirmation=postgresql_artifact_file.name,
             dry_run=True,
             allow_production=False,
+            allow_restore=False,
             resolution_mode=None,
         )
         assert "Restore validation completed successfully" in stdout.getvalue()
@@ -140,6 +142,7 @@ class TestBackupsRestoreCommand:
             confirmation="sample-backup.dump",
             dry_run=True,
             allow_production=False,
+            allow_restore=False,
             resolution_mode=None,
         )
         assert "Restore validation completed successfully" in stdout.getvalue()
@@ -147,7 +150,9 @@ class TestBackupsRestoreCommand:
     def test_command_renders_structured_restore_warnings_without_erroring(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         stdout = StringIO()
         stderr = StringIO()
         mock_restore = MagicMock(
@@ -187,6 +192,7 @@ class TestBackupsRestoreCommand:
             confirmation=postgresql_backup_artifact.filename,
             dry_run=False,
             allow_production=False,
+            allow_restore=True,
             resolution_mode=None,
         )
         assert stdout.getvalue() == (
@@ -202,8 +208,10 @@ class TestBackupsRestoreCommand:
     def test_command_passes_local_only_resolution_mode(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """``--local-only`` maps to ``resolution_mode="local_only"``."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         stdout = StringIO()
         mock_restore = MagicMock(
             return_value={
@@ -233,8 +241,10 @@ class TestBackupsRestoreCommand:
     def test_command_omits_local_only_by_default(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Without ``--local-only``, resolution_mode is ``None`` (REMOTE_FALLBACK)."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         stdout = StringIO()
         mock_restore = MagicMock(
             return_value={
@@ -261,14 +271,94 @@ class TestBackupsRestoreCommand:
         assert _call_kwargs.get("resolution_mode") is None
 
     # ------------------------------------------------------------------
+    # Operator restore gate
+    # ------------------------------------------------------------------
+
+    @override_settings(DEBUG=False)
+    def test_command_refuses_without_the_environment_gate(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+
+        with pytest.raises(
+            CommandError,
+            match="QS_BACKUPS_ALLOW_RESTORE=true",
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+    @override_settings(DEBUG=False)
+    def test_command_passes_the_environment_gate_to_the_adapter(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        mock_restore = MagicMock(
+            return_value={"message": "Restore executed.", "warnings": []}
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+        assert mock_restore.call_args.kwargs["allow_restore"] is True
+
+    @override_settings(DEBUG=True)
+    def test_command_allows_execution_under_local_debug(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``DEBUG`` bypasses the environment gate without setting it."""
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+        mock_restore = MagicMock(
+            return_value={"message": "Restore executed.", "warnings": []}
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+        assert mock_restore.call_args.kwargs["allow_restore"] is False
+
+    # ------------------------------------------------------------------
     # Failure recording for Status.RESTORING artifacts
     # ------------------------------------------------------------------
 
     def test_command_records_failed_on_backup_error_for_restoring_artifact(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """BackupError on a Status.RESTORING artifact records Status.FAILED."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
         postgresql_backup_artifact.restore_error = ""
         postgresql_backup_artifact.save(
@@ -300,8 +390,10 @@ class TestBackupsRestoreCommand:
     def test_command_records_failed_on_generic_exception_for_restoring_artifact(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Any Exception on a Status.RESTORING artifact records Status.FAILED."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
         postgresql_backup_artifact.restore_error = ""
         postgresql_backup_artifact.save(
@@ -333,8 +425,10 @@ class TestBackupsRestoreCommand:
     def test_command_does_not_record_failed_for_non_restoring_artifact(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Artifacts not in Status.RESTORING are left untouched on failure."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_backup_artifact.status = BackupArtifact.Status.READY
         postgresql_backup_artifact.restore_error = ""
         postgresql_backup_artifact.save(

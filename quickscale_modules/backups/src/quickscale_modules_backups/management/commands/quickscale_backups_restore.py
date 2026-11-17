@@ -22,9 +22,15 @@ unconditionally before writing to handle concurrent state changes.
 
 from typing import Any
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone as django_timezone
 from quickscale_core.runtime import ADAPTER_FUNCTIONS
+
+from quickscale_modules_backups._restore_gate import (
+    restore_execution_allowed,
+    restore_gate_refusal,
+)
 
 
 def _require_single_restore_source(options: dict[str, Any]) -> None:
@@ -160,12 +166,19 @@ class Command(BaseCommand):
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
         _require_single_restore_source(options)
         artifact = _mark_restore_started(options["artifact_id"])
+        allow_restore = restore_execution_allowed()
 
         # Map --local-only to LOCAL_ONLY resolution mode so
         # the child never falls back to remote materialization.
         resolution_mode = "local_only" if options["local_only"] else None
 
         try:
+            if not options["dry_run"] and not settings.DEBUG and not allow_restore:
+                raise CommandError(
+                    restore_gate_refusal(
+                        allow_production=bool(options["allow_production"])
+                    )
+                )
             result = ADAPTER_FUNCTIONS["restore_backup"](
                 artifact_id=options["artifact_id"],
                 snapshot_id=options["snapshot_id"],
@@ -173,6 +186,7 @@ class Command(BaseCommand):
                 confirmation=options["confirm"],
                 dry_run=bool(options["dry_run"]),
                 allow_production=bool(options["allow_production"]),
+                allow_restore=allow_restore,
                 resolution_mode=resolution_mode,
             )
         except Exception as exc:

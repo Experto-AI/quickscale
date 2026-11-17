@@ -330,6 +330,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     rolls back starts no restore; the claim is still persisted immediately, the outermost commit
     launches exactly one child, and a spawn failure is logged and rolls the claim back to its prior
     recoverable state.
+  - **Restore permission is an explicit request value.** The backups module reads
+    `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on every restore request; the DR engine
+    no longer reads the variable and refuses a request that omits the value outside local `DEBUG`.
   - **Tenant scope cleanup keeps the prior context.** `org_scope()`, `org_scope_restored()` and
     `tenant_context()` restore the prior organization ContextVar and PostgreSQL tenant setting when
     setup, body, or cleanup fails; a later no-context query fails closed instead of retaining the
@@ -532,6 +535,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     distribution list from `scripts/gate_registry.json` through
     `scripts/workspace_packages.py --format=shell|json`, so adding or removing a released
     distribution edits the roster only; a release test refuses a reintroduced hand-written list.
+  - **CI and install follow the release roster.** The hosted lint, typecheck, unit and codecov
+    stations, the E2E wheelhouse and the global install build derive their package and coverage
+    lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
+    test refuses a literal list at every known station.
   - **Listing publish errors keep their cause.** A listings publish write that the payload price
     cannot explain answers the generic `publish_failed` server error and logs the unexpected
     database failure, while an out-of-range price or a price-column rejection stays a shaped

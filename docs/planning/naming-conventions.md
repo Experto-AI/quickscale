@@ -62,7 +62,7 @@ After SA372(a) the core, CLI and deploy reads in the next section use `QS_*`; `Q
 
 ### Direct `QS_` env reads in shipped source
 
-`QS_ALLOW_BYPASSRLS`, `QS_NON_DB_COMMAND`, `QS_PRIVILEGED_COMMAND` (generated production settings), `QS_DEBUG` (CLI), `QS_ENVIRONMENT`, `QS_RUNTIME_DB_URL` and `QS_BACKUPS_ALLOW_RESTORE` (`dr_engine`), and `QS_SIMULATE_MISSING_DEPS` (generated `manage.py`).
+`QS_ALLOW_BYPASSRLS`, `QS_NON_DB_COMMAND`, `QS_PRIVILEGED_COMMAND` (generated production settings), `QS_DEBUG` (CLI), `QS_ENVIRONMENT`, `QS_RUNTIME_DB_URL` and `QS_BACKUPS_ALLOW_RESTORE` (`quickscale_modules_backups`), and `QS_SIMULATE_MISSING_DEPS` (generated `manage.py`).
 
 `dr_engine/_connection.py` also reads `QS_BACKUPS_DB_URL` through a constant and refuses the retired `QUICKSCALE_BACKUP_DATABASE_URL` name.
 
@@ -97,9 +97,11 @@ Rule 33 does not list CSS classes. Module stylesheets use generic names such as 
 
 `QS_SA142_TIMING_ACCEPTANCE` and the `make sa117-*` targets. The conventions ban ticket numbers in module test names, but that does not cover these.
 
-### To check: core reads a module-named variable
+### To check: core reads a module-named variable (resolved 2026-11-17)
 
-`dr_engine/recovery.py` reads `QS_BACKUPS_ALLOW_RESTORE`, while rule 5 says core never names a module's settings. It may be a permitted env gate rather than a setting. It has not been assessed.
+`dr_engine/recovery.py` no longer reads `QS_BACKUPS_ALLOW_RESTORE`; the backups module reads it and
+passes `allow_restore` on the restore request. The remaining core and kit module-name sites stay
+tracked by `module_conventions.md` rule 37 and the roadmap's SA440 detector.
 
 ### Not gaps
 

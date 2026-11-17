@@ -422,6 +422,7 @@ def execute_database_restore(
     snapshot_report: dict[str, Any],
     *,
     allow_production: bool = False,
+    allow_restore: bool = False,
 ) -> dict[str, Any]:
     """Execute a guarded database restore, then run migrate and check.
 
@@ -429,6 +430,9 @@ def execute_database_restore(
     the restored target; the system check runs in the serving process under the
     restricted runtime role.  Returns a dict with restore/migrate/check status
     messages.
+
+    *allow_restore* is the owning module's destructive-restore decision for
+    this request; omitting it refuses execution outside local ``DEBUG``.
     """
     from quickscale_core.dr_engine.orchestration import restore_backup_source
 
@@ -451,6 +455,7 @@ def execute_database_restore(
         confirmation=confirmation_value,
         dry_run=False,
         allow_production=allow_production,
+        allow_restore=allow_restore,
         recorded_migration_hashes=_recorded_migration_hashes_from_report(
             snapshot_report
         ),
@@ -596,6 +601,7 @@ def restore_backup(
     confirmation: str,
     dry_run: bool = False,
     allow_production: bool = False,
+    allow_restore: bool = False,
     resolution_mode: Any | None = None,
 ) -> dict[str, Any]:
     """Validate or execute a guarded restore from one of three source types.
@@ -605,7 +611,9 @@ def restore_backup(
     When *resolution_mode* is ``None`` (the default), the underlying
     ``restore_backup_source`` uses its own default
     (``REMOTE_FALLBACK``).  Pass ``LOCAL_ONLY`` to forbid remote
-    materialization.
+    materialization.  *allow_restore* is the owning module's
+    destructive-restore decision for this request; omitting it refuses
+    execution outside local ``DEBUG``.
     """
     from quickscale_core.dr_engine.recovery import RestoreSourceResolutionMode
     from quickscale_core.dr_engine.orchestration import restore_backup_source
@@ -625,6 +633,7 @@ def restore_backup(
         confirmation=confirmation,
         dry_run=dry_run,
         allow_production=allow_production,
+        allow_restore=allow_restore,
         resolution_mode=resolution_mode,
     )
 

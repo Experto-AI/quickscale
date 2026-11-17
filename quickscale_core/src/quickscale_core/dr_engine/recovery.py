@@ -9,7 +9,6 @@ by the CLI layer, the embeddable backups module, or any future consumer.
 from __future__ import annotations
 
 import json
-import os
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -360,17 +359,18 @@ def _ensure_postgresql_18_restore_runtime(
 # ---------------------------------------------------------------------------
 
 
-def _restore_execution_allowed(*, is_debug: bool = False) -> bool:
+def _restore_execution_allowed(
+    *, is_debug: bool = False, allow_restore: bool = False
+) -> bool:
     """Return whether destructive restore execution is permitted.
 
     When *is_debug* is *True* (the Django ``settings.DEBUG`` equivalent),
-    execution is always allowed.  Otherwise the
-    ``QS_BACKUPS_ALLOW_RESTORE`` environment variable must be set to
-    ``"true"``.
+    execution is always allowed.  Otherwise the restore request must carry
+    *allow_restore*, the owning module's destructive-restore decision.  The
+    engine never reads the module's environment variable itself; a request
+    that omits the parameter refuses.
     """
-    if is_debug:
-        return True
-    return os.getenv("QS_BACKUPS_ALLOW_RESTORE", "").strip().lower() == "true"
+    return is_debug or allow_restore
 
 
 # ---------------------------------------------------------------------------
@@ -630,6 +630,7 @@ def _execute_restore_for_resolved_source(
     current_engine: str | None = None,
     connection_settings: dict[str, Any] | None = None,
     is_debug: bool = False,
+    allow_restore: bool = False,
     pg_contract_checker: Callable[..., Any] | None = None,
     installed_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     installed_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
@@ -652,7 +653,7 @@ def _execute_restore_for_resolved_source(
     dry_run:
         When *True* run validation checks only without executing restore.
     allow_production:
-        When *True* record explicit destructive-restore intent (the env-var
+        When *True* record explicit destructive-restore intent (the request
         gate still applies outside ``DEBUG`` mode).
     shell_runner:
         Optional shell command runner override.
@@ -665,9 +666,13 @@ def _execute_restore_for_resolved_source(
         ``PORT``, ``USER``, ``NAME``, ``PASSWORD``).  Required when
         *dry_run* is *False* and a PostgreSQL restore must execute.
     is_debug:
-        When *True* bypass the ``QS_BACKUPS_ALLOW_RESTORE``
-        environment-variable gate (callers should pass ``True`` only in
-        local development contexts).
+        When *True* bypass the destructive-restore request gate (callers
+        should pass ``True`` only in local development contexts).
+    allow_restore:
+        Destructive-restore permission for this request, supplied by the
+        owning module's operator gate.  A request that omits it is refused
+        outside *is_debug*.  The engine never reads the module's environment
+        variable itself.
     pg_contract_checker:
         Optional callable that enforces the PostgreSQL 18 server and client
         tooling contract.  When *None* only the engine-family check runs; the
@@ -735,13 +740,13 @@ def _execute_restore_for_resolved_source(
             message="Restore validation completed successfully (dry run).",
         )
 
-    if not _restore_execution_allowed(is_debug=is_debug):
+    if not _restore_execution_allowed(is_debug=is_debug, allow_restore=allow_restore):
         message = (
-            "Restore execution is blocked outside local development until "
-            "QS_BACKUPS_ALLOW_RESTORE=true is set."
+            "Restore execution is blocked because the restore request does "
+            "not carry destructive-restore permission."
         )
         if allow_production:
-            message += " --allow-production does not bypass this environment gate."
+            message += " --allow-production does not bypass this request gate."
         raise BackupRestoreBlocked(message)
 
     if restore_source.backup_format != "pg_dump_custom":

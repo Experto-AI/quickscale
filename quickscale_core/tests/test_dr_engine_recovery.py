@@ -810,30 +810,18 @@ class TestEnsurePostgresql18RestoreRuntime:
 
 class TestRestoreExecutionAllowed:
     def test_debug_allows(self) -> None:
-        assert _restore_execution_allowed(is_debug=True) is True
+        assert _restore_execution_allowed(is_debug=True, allow_restore=False) is True
 
-    def test_non_debug_without_env_var(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            assert _restore_execution_allowed(is_debug=False) is False
+    def test_explicit_allow_restore_allows(self) -> None:
+        assert _restore_execution_allowed(is_debug=False, allow_restore=True) is True
 
-    def test_non_debug_with_env_var(self) -> None:
+    def test_absent_allow_restore_refuses(self) -> None:
+        assert _restore_execution_allowed(is_debug=False) is False
+
+    def test_environment_variable_is_not_read(self) -> None:
         with patch.dict(
             "os.environ",
             {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-        ):
-            assert _restore_execution_allowed(is_debug=False) is True
-
-    def test_env_var_case_insensitive(self) -> None:
-        with patch.dict(
-            "os.environ",
-            {"QS_BACKUPS_ALLOW_RESTORE": "True"},
-        ):
-            assert _restore_execution_allowed(is_debug=False) is True
-
-    def test_env_var_false_value(self) -> None:
-        with patch.dict(
-            "os.environ",
-            {"QS_BACKUPS_ALLOW_RESTORE": "false"},
         ):
             assert _restore_execution_allowed(is_debug=False) is False
 
@@ -1375,7 +1363,9 @@ class TestExecuteRestoreForResolvedSource:
         assert result.dry_run is True
         assert "Restore validation completed successfully" in result.message
 
-    def test_execution_blocked_when_env_gate_closed(self, tmp_path: Path) -> None:
+    def test_execution_blocked_when_request_does_not_allow_restore(
+        self, tmp_path: Path
+    ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
         src = ResolvedRestoreSource(
@@ -1384,18 +1374,19 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with patch("quickscale_core.dr_engine.recovery._run_shell_command"):
-            with patch.dict("os.environ", {}, clear=True):
-                with pytest.raises(
-                    BackupRestoreBlocked,
-                    match="Restore execution is blocked",
-                ):
-                    _execute_restore_for_resolved_source(
-                        src,
-                        confirmation="test-backup.dump",
-                        dry_run=False,
-                        allow_production=False,
-                        is_debug=False,
-                    )
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="does not carry destructive-restore permission",
+            ) as exc_info:
+                _execute_restore_for_resolved_source(
+                    src,
+                    confirmation="test-backup.dump",
+                    dry_run=False,
+                    allow_production=True,
+                    is_debug=False,
+                )
+
+        assert "does not bypass this request gate" in str(exc_info.value)
 
     def test_execution_blocked_non_pgdmp_format(self, tmp_path: Path) -> None:
         json_file = tmp_path / "data.json"
@@ -1418,17 +1409,17 @@ class TestExecuteRestoreForResolvedSource:
         # For json format without export-only and with matching checksum,
         # source validation passes but execution is blocked
         # because executable restore requires pg_dump_custom format.
-        with patch.dict("os.environ", {"QS_BACKUPS_ALLOW_RESTORE": "true"}):
-            with pytest.raises(
-                BackupRestoreBlocked,
-                match="Executable restore is only supported for PostgreSQL",
-            ):
-                _execute_restore_for_resolved_source(
-                    src,
-                    confirmation="data.json",
-                    dry_run=False,
-                    allow_production=True,
-                )
+        with pytest.raises(
+            BackupRestoreBlocked,
+            match="Executable restore is only supported for PostgreSQL",
+        ):
+            _execute_restore_for_resolved_source(
+                src,
+                confirmation="data.json",
+                dry_run=False,
+                allow_production=True,
+                allow_restore=True,
+            )
 
     def test_execution_success(self, tmp_path: Path) -> None:
         dump_file = tmp_path / "test-backup.dump"
@@ -1440,16 +1431,13 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
@@ -1490,10 +1478,6 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1504,6 +1488,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1545,16 +1530,13 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
@@ -1600,10 +1582,6 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1614,6 +1592,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1654,10 +1633,6 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1668,6 +1643,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1708,16 +1684,13 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
@@ -1759,10 +1732,6 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1773,6 +1742,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     connection_settings={
                         "HOST": "localhost",
                         "PORT": 5432,
@@ -1798,10 +1768,6 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1812,6 +1778,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="snapshot-restore.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1841,10 +1808,6 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1855,6 +1818,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="snapshot-restore.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1881,16 +1845,13 @@ class TestExecuteRestoreForResolvedSource:
         )
         with (
             patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QS_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="snapshot-restore.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
