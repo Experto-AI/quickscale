@@ -430,7 +430,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     managed URLconf.
   - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
     `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
-    auth, billing, blog, CRM, forms and listings declare the kit because their templates load `qs_ui`.
+    auth, billing, blog, CRM, forms, listings and orgs declare the kit because their templates load
+    `qs_ui`.
+  - **Module surface answers are checked against the real dependency and override path.** The
+    conventions gate refuses a module whose templates load `qs_ui` without declaring
+    `quickscale-ui`, and a `templates` declaration whose README answer names no project override
+    path (`templates/<app label>/`) or explicit presentation surface; notifications' README names
+    `templates/quickscale_notifications/`.
   - **Module manifests declare their extension surfaces.** Every shipped `module.yml` lists the
     extension mechanisms its module documents — settings, templates, base classes, and, when
     shipped, an extension class or signals — and `make check-module-conventions` refuses an

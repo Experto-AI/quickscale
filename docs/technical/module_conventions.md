@@ -780,7 +780,9 @@ action in its README's Public surface (rule 19).
   module together with its dependant. Lockstep versions
   (§[Module Version Lockstep](release_gates_policy.md#module-version-lockstep)) make version floors meaningless.
 - ✅ `dependencies` lists bare package names only — one per runtime package of the module's
-  `pyproject.toml`, which carries the Poetry specs; every module declares `quickscale-core`, and a `qs_ui` consumer `quickscale-ui`.
+  `pyproject.toml`, which carries the Poetry specs; every module declares `quickscale-core`, and a
+  `qs_ui` consumer — a module whose templates load the `qs_ui` tag library, even when the
+  generated project also installs the kit — declares `quickscale-ui`.
 - ❌ A version specifier in `required_modules` or `dependencies`; the `implies` key (orgs'
   `implies: notifications` is a requirement under rule 20); a declared dependency name with no
   package spec in the module `pyproject.toml`.
@@ -961,7 +963,8 @@ extension mechanisms the module supports:
   `<Module>Extension`; `signals` is declared exactly when `signals.py` exists and defines at
   least one `Signal`.
 - ✅ Each declared value is named in the README's `### Structured extension points` answer
-  (`base_classes` by its `base class` or `subclass` prose); rule 38's five `## Extending`
-  headings stay fixed, so no subsection is added.
+  (`base_classes` by its `base class` or `subclass` prose; `templates` by the project override
+  path `templates/<app label>/` or an explicit template-override/presentation-surface phrase);
+  rule 38's five `## Extending` headings stay fixed, so no subsection is added.
 - ❌ An unknown value, a missing `settings`, a declaration that disagrees with the README, or a
   shipped `extension.py`, `signals.py`, or module template folder that is not declared.

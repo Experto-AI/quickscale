@@ -196,7 +196,7 @@ items:
   - {id: restore-lock-local-host, status: watchlist, last_verified: 2026-11-15}
   - {id: cli-prompt-guard-hand-list, status: watchlist, last_verified: 2026-11-15}
   - {id: postgres-image-pin-duplication, status: watchlist, last_verified: 2026-11-15}
-  - {id: orgs-kit-dependency, status: watchlist, last_verified: 2026-11-15}
+  - {id: orgs-kit-dependency, status: resolved, last_verified: 2026-11-17}
   - {id: extension-setting-environment, status: watchlist, last_verified: 2026-11-15}
   - {id: package-step-pin-not-self-satisfying, status: watchlist, last_verified: 2026-11-15}
   - {id: test-settings-default-copies, status: watchlist, last_verified: 2026-11-15}
@@ -574,7 +574,7 @@ Carried, with this pass's evaluations:
   - `generator-autoescape-off`: not fired (HTML templates 10 → 12, only `project_name` interpolated).
 
 Carried from the parallel pass (its trigger evaluations, not independently re-derived except where noted):
-- `orgs-kit-dependency`: orgs loads `qs_ui` in 7 templates but declares no kit dependency. Trigger: a standalone orgs install or a gate-parity requirement.
+- `orgs-kit-dependency`: **resolved 2026-11-17** (SA422). orgs declares `quickscale-ui` in `module.yml` and `pyproject.toml`, and rule 39's template scan refuses a module that loads `qs_ui` without the declaration.
 - `extension-setting-environment`: the worked example puts `QS_NOTIFICATIONS_EXTENSION` in `settings/local.py`, which production never loads. Trigger: a real project follows the example or a second extension ships.
 - `package-step-pin-not-self-satisfying`: package proof reads a pin that apply does not advance for no-module projects. Trigger: a no-module upgrade or a patch-release package step.
 - `test-settings-default-copies`: 87 of 96 defaults are repeated in tests. Trigger: a manifest default changes without a test failure.
@@ -622,7 +622,7 @@ None. This is not a credential scan or a runtime exposure assessment. The neares
 - `extension_surfaces`: `base_classes` declared by blog and crm without an abstract model; settings and base_classes are checked only by a README regex; no check that the `QS_<MODULE>_EXTENSION` option exists.
 - Stale rule-31 citations: 11 code citations, including the registry's DELEGATED entry for rule 41.
 - The theme axis has one legal value but 9 generator branches and the plan prompt still offer a choice ("React + TypeScript + shadcn/ui").
-- `orgs` renders `qs_ui` in 7 templates without declaring a `quickscale-ui` dependency.
+- `orgs` now declares the `quickscale-ui` dependency its seven `qs_ui` templates need (resolved 2026-11-17 by SA422).
 - The notifications provider swap covers only the send call; the stored `provider_name` and webhook ingestion stay Resend-bound.
 - From the parallel pass: module tests import sibling private names in 41 sites across 12 module pairs; three modules include `orgs`' private `_debug_banner.html` partial; form controls have three renderings with only CSS class equality gated; `ui_contract: v1` is declared by every module but not derived from the kit surface.
 
@@ -735,4 +735,5 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-15 — reconciliation counts (merged): **1 still-open / 0 resolved / 0 regressed / 6 new**; 4 parallel-pass IDs superseded; 1 accepted carried; 16 prior watchlist carried + 24 new; 1 retired; 0 red flags. Ranked total: **7** (the cap).
 - 2026-11-15 — `contract-step-identity-unbound`: **resolved** (SA412). The vintage gate now compares each existing step's semantic digest (class, content check with targets and optionality, package minimum) on ordinary commits, merge resolutions and the staged index; a changed evidence body needs a new id, a prose edit needs the explicit `prose_only: true` marker, and the rule applies from `step_identity_since` so earlier history stays exempt. The `1638d66a^..1638d66a` replay proved 31 silently rewritten steps (28 `optional` flips, two rewritten checks, three removed targets), all reissued with `-v2` ids; synthetic declaration-only rewrite, marker, boundary, staged, merge and reissued-id tests pin the behavior. Independent verification remains with SA427. Ranked total: **6 open** plus one resolved retained for the re-audit.
 - 2026-11-16 — `process-ledgers-hand-synced`: **resolved** (SA426). `RETAINED_CLOSED_TICKETS` is removed and the closed set derives from the roadmap's checked entries; the three `== 96` module-setting pins derive from each shipped `module.yml`'s mutable settings declarations. Structural schedule/DAG/ID checks and the synthetic controls remain; a closing ticket adds no test-pin or count-literal edit and records one CHANGELOG line. Ranked total: **5 open** plus two resolved retained for the re-audit.
+- 2026-11-17 — `orgs-kit-dependency`: **resolved** (SA422). orgs declares `quickscale-ui` in its manifest and Poetry dependency table; rule 39 scans a module's template tree for the `qs_ui` tag library and requires the dependency, with controls rejecting the old orgs shape and accepting the six peers. The focused module-conventions suite and live-tree check pass.
 - 2026-11-16 — `tenant-m2m-through-unprotected`: **check slice landed** (SA421). Auto-created ManyToMany through tables between tenant models are derived from their relation endpoints and reported as `PENDING_REMEDIATION`; the conformance gate pins `crm.Contact_tags`, `crm.Deal_tags` and `blog.Post_tags` as the reviewed deferrals and fails a new tenant M2M, and `quickscale_orgs.W008` lists the derived tables. Database protection stays deferred to the migration release, so the finding remains open. Ranked total: **5 open** plus two resolved retained for the re-audit.

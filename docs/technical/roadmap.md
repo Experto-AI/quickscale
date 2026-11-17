@@ -96,9 +96,8 @@ scope, sizing, write ownership and acceptance.
 | SA415 | Audit fix: kit-owned shell fragments | 1 | — | Required |
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
-| SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
-| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
+| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA423 | Required |
 | SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | — | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
@@ -117,10 +116,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA415 (Track 1), SA422 (Track 2), SA409 (Track 3).
+Next ready work: SA415 (Track 1), SA423 (Track 2), SA409 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -134,7 +133,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
+| 2 | SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
@@ -142,7 +141,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA415 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | SA422 | yes | — | after its gate | after review, serialized queue | — |
+| 2 | SA423 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA409 | yes | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
@@ -152,9 +151,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
-| SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
-| SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
+| SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA423 | A |
 | SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | — | A |
 | SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
@@ -173,7 +171,7 @@ and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, deli
 SA408's delivery clears the purge/restore file edge, so SA409 and SA410 are both ready and the
 track queue keeps their order; SA410's generated production settings change no longer overlaps
 in-flight work; SA415–SA417 share the kit shell fragment;
-SA424 edits manifests and the `url_prefixes` docstring after SA422/SA423. SA400 joins every wave-A
+SA424 edits manifests and the `url_prefixes` docstring after SA423. SA400 joins every wave-A
 sink; M5 is then one serial chain, each step consuming the green commit of the one before it. These
 are the complete task dependencies.
 
@@ -404,28 +402,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA419 — Validate listing price and forms date filters; keep derived fields on partial saves.**
 - [x] **SA420 — Keep the original error when tenant-scope cleanup fails.**
 - [x] **SA421 — Derive the tenant M2M through-table classification.**
-- [ ] **SA422 — Declare the orgs kit dependency and name real template answers. Tier 2-fast; Track 2.**
-  **Scope:** coherence `orgs-ui-kit-dependency` and `notifications-template-extension-answer`, gaps
-  43 and 46. Add `quickscale-ui` to orgs `module.yml` and `pyproject.toml`; rule 39 scans module
-  templates for `{% load qs_ui %}` and requires the dependency; notifications' README names the
-  `templates/quickscale_notifications/` override path; rule 52 requires a project-override path or
-  presentation-surface phrase. Context: orgs templates `{% load qs_ui %}` but orgs does not declare
-  the kit, so a standalone install fails at render. The notifications README answers "how do I change
-  templates" with sender wording instead of a real path.
-  **Files:**
-  - `quickscale_modules/orgs/module.yml` and `pyproject.toml`
-  - `quickscale_modules/notifications/README.md`
-  - rules 39 and 52 in `module_conventions.md`, and their checks under `scripts/module_conventions/`
-    (find them by rule number)
-
-  **Acceptance:**
-  - Rejecting controls: a fixture of the old orgs manifest, and sender-only wording.
-  - Accepting controls: the six modules that already declare the kit, and the eight current
-    template answers.
-  - Orgs installs standalone with the kit resolvable.
-
-  **Dependencies:** —. **Gate:** task tier plus module conventions.
-  **Why:** coherence-audit items 2 and 5.
+- [x] **SA422 — Declare the orgs kit dependency and name real template answers.**
 - [ ] **SA423 — Retire the inert `spa_routes` manifest field. Tier 2-fast; Track 2.**
   **Scope:** coherence `manifest-declared-surface`, option (a), gap 44. Remove `spa_routes` from the
   loader schema, resolver, assembler and `ModuleWiringSpec`; a manifest declaring it is refused with a
@@ -464,7 +441,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   - The check rejects a stale rule-31 citation and a retired seam identifier.
   - It accepts the cleaned tree.
 
-  **Dependencies:** SA422, SA423. **Gate:** task tier plus docs checks.
+  **Dependencies:** SA423. **Gate:** task tier plus docs checks.
   **Why:** coherence-audit item 4.
 
 ### Track 3 — Lifecycle, DR and CLI contracts

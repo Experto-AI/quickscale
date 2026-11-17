@@ -149,7 +149,9 @@ an unknown key. The signed, replay-safe Resend webhook endpoint is the transport
 
 To change behavior, subclass the `NotificationsExtension` extension class and name it in
 `QS_NOTIFICATIONS_EXTENSION`; its `get_backend()` method is the provider-swap point, and the
-default class sends through Django's configured email backend.
+default class sends through Django's configured email backend. Project overrides under
+`templates/quickscale_notifications/` are the presentation surface; the module ships only its
+generic email template there, and a project copy at the same path wins.
 
 ### Upgrade expectations
 
