@@ -65,9 +65,16 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     stylesheets.
   - **The kit ships the dark-mode preference.** `{% qs_theme_toggle %}` renders an Alpine toggle
     that stores the light/dark choice in `localStorage` (defaulting to the OS setting),
-    `{% qs_head %}` and the generated shell's head emit the same pre-paint bootstrap whose one
-    CSP hash `quickscale_ui.theme.theme_bootstrap_csp_sources()` adds to a project's
-    `script-src`, and a fresh `showcase_react` project renders the toggle in its header.
+    `{% qs_shell_head %}` and `{% qs_head %}` emit the same pre-paint bootstrap whose one CSP
+    hash `quickscale_ui.settings.kit_csp_script_sources()` adds to a project's `script-src`, and
+    a fresh `showcase_react` project renders the toggle in its header.
+  - **The kit owns the page-shell wiring.** A generated project's `templates/base.html` renders
+    the pre-paint theme bootstrap, the failure detector and the kit script tags through
+    `{% qs_shell_head %}` and `{% qs_shell_scripts %}`, and `settings/base.py` imports `KIT_APPS`,
+    `KIT_MIDDLEWARE` and `kit_csp_script_sources()` from `quickscale_ui.settings`, so a kit
+    release updates its own shell through the lockstep pin; an existing project adopts the
+    fragments through one manual contract step that reports an edited wiring block instead of
+    overwriting it.
   - **The UI kit and generated pages guard component drift.** The kit's browser tests compare
     every component partial's DOM, state attributes and light/dark computed styles, plus the
     document head, against checked-in references, while `make ui-snapshots` compares light/dark PNG

@@ -136,11 +136,11 @@ Source establishes mechanisms, not incident frequency or legal obligations. Sile
 | 6 | `tenant-m2m-through-unprotected` | Tenant M2M through tables are unscoped | 6–18 months | High | L | one-way door |
 | 7 | `process-ledgers-hand-synced` | Every ticket edits shared hand ledgers — resolved by SA426 (retained for the SA427 re-audit) | now | Medium | S | two-way door |
 
-Ranks 1, 4 and 7 are resolved by SA412, SA425 and SA426 and retained for the SA427 re-audit; rank 2 is the highest open finding at 9. Ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
+Ranks 1, 2, 4 and 7 are resolved by SA412, SA415, SA425 and SA426 and retained for the SA427 re-audit; ranks 3–5 tie at 6: Steep before Linear, then now before 6–18 months.
 
 Problem statements:
 1. A contract edit can rewrite an adopted step's check under its old ID; the vintage gate only requires some new ID per commit, while module manifests already enforce per-step identity. Resolved by SA412; see Finding 1.
-2. The kit's executable shell wiring and the copies of its text and CSP hash live in files the project owns, so kit changes reach existing projects only by hand.
+2. The kit's executable shell wiring and the copies of its text and CSP hash live in files the project owns, so kit changes reach existing projects only by hand. Resolved by SA415; see Finding 2.
 3. The unauthenticated client-report sink logs full token-bearing URLs and arbitrary fields, and the forms queue path logs recipient addresses; no structural redaction exists.
 4. Each gate and lane names the package roots it covers, so a new distribution ships outside lint, type, unit, security and version gates.
 5. The independent purge journal sits on a filesystem that redeploys discard and that restore may not read.
@@ -168,7 +168,7 @@ continuation:
        note: "kit partial semantics and keyboard/focus behavior not reviewed; Playwright failure checks read only"}
 items:
   - {id: contract-step-identity-unbound, status: resolved, rank: 1, title: "Adopted step IDs do not identify their evidence", lenses: [V, VII, XV, XIX], horizon: now, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [scripts/check_project_contract_vintage.py, scripts/_vintage_classes.py, scripts/_vintage_manifest.py, quickscale_core/src/quickscale_core/data/project_contract.yml], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: kit-runtime-in-user-owned-files, status: open, rank: 2, title: "Kit wiring is frozen into user-owned files", lenses: [III, V, VII, XIX], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2, quickscale_ui/src/quickscale_ui/theme.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: kit-runtime-in-user-owned-files, status: resolved, rank: 2, title: "Kit wiring is frozen into user-owned files", lenses: [III, V, VII, XIX], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2, quickscale_ui/src/quickscale_ui/theme.py, quickscale_ui/src/quickscale_ui/settings.py, quickscale_ui/src/quickscale_ui/templatetags/_shell.py], first_seen: 2026-11-15, last_verified: 2026-11-17}
   - {id: log-redaction-absent, status: open, rank: 3, title: "No redaction at the reporting/logging boundary", lenses: [VI, XI, XVIII], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_modules/forms/src/quickscale_modules_forms/_email.py, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: package-roster-hand-enumerated, status: resolved, rank: 4, title: "Gates hand-list package roots", lenses: [XIII, XV], horizon: now, confidence: High, size: S, reversibility: two-way door, depends_on: [], amplifies: [kit-runtime-in-user-owned-files], anchors: [Makefile, scripts/_security_gates_bandit.py, scripts/check_csrf_exempt_gate.py, scripts/version_tool.sh, quickscale_cli/src/quickscale_cli/commands/check_command.py], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: media-ownership-unmodeled, status: open, rank: 5, title: "Deletion authority has no durable home", lenses: [I, IV, XVI, XVIII, XIX], horizon: 6-18 months, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/purge_authority.py, quickscale_core/src/quickscale_core/dr_engine/_purge_barrier.py, quickscale_core/src/quickscale_core/dr_engine/_capture.py, quickscale_core/src/quickscale_core/_purge_authority_journal.py, quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2], first_seen: 2026-11-02, last_verified: 2026-11-15}
@@ -262,7 +262,7 @@ items:
 
 ### Finding 2: Kit wiring is frozen into user-owned files
 
-**ID:** `kit-runtime-in-user-owned-files` · **Status:** open (new).
+**ID:** `kit-runtime-in-user-owned-files` · **Status:** resolved (SA415; new in this pass).
 
 **Rank rationale:** High blast radius (3) × High likelihood (3) = **9**, Steep. The whole generated frontend of every existing project depends on it. The trigger is on the roadmap now (SA395/SA396 migrate the two real sites). The kit-step population grew from 0 to 29 contract steps (22 manual) in 11 days.
 
@@ -312,6 +312,8 @@ items:
 **Acceptance check:** From source: no generated template contains the bootstrap text or a hash literal, and settings import kit lists. Proposed isolated test (not run): change `THEME_BOOTSTRAP_SCRIPT` in the kit, run the generated suite against an unchanged project, and get no CSP violation and no manual step required.
 
 **First step:** Add the kit tag that renders the bootstrap and the kit script tags, and make `base.html.j2` call it.
+
+**Resolution (SA415, 2026-11-17):** `quickscale_ui` now owns the page-shell wiring. `{% qs_shell_head %}` renders the fixed pre-paint bootstrap on pages without an SEO head (an SEO page keeps the byte-identical script from `{% qs_head %}`) and the kit failure detector; `{% qs_shell_scripts %}` renders the kit module tags; and `quickscale_ui.settings` exports `KIT_APPS`, `KIT_MIDDLEWARE` and `kit_csp_script_sources()`. The generated `templates/base.html` and `<package>/settings/base.py` reference those names, so a kit release changes its own shell through the lockstep pin and future kit changes are `package` steps. A new manual contract step, `sa415-kit-shell-fragments`, adopts the references in existing projects and reports an edited wiring block instead of overwriting it; the earlier steps whose content checks the moved literals invalidated are reissued under new ids. The generated-project tests prove a fresh project renders the shell with the one allowed bootstrap hash and no copied hash literal; the SA427 re-audit remains the independent verification.
 
 ### Finding 3: No redaction at the reporting/logging boundary
 

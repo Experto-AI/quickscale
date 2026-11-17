@@ -860,7 +860,11 @@ class TestTemplateRendering:
         template = jinja_env.get_template("project_name/settings/base.py.j2")
         output = template.render(test_context)
         installed_apps = output.split("INSTALLED_APPS = [", 1)[1].split("]", 1)[0]
-        assert '"quickscale_ui",' in installed_apps
+        assert "*KIT_APPS" in installed_apps
+        assert (
+            "from quickscale_ui.settings import "
+            "KIT_APPS, KIT_MIDDLEWARE, kit_csp_script_sources"
+        ) in output
 
     def test_settings_local_renders(
         self, jinja_env: Environment, test_context: dict[str, str]

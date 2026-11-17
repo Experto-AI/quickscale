@@ -93,8 +93,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA415 | Audit fix: kit-owned shell fragments | 1 | — | Required |
-| SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | SA415 | Required |
+| SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | — | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
@@ -116,11 +115,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave A (audit fixes)                                         M5
-Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► SA415 ─► SA416 ─► SA417 ─┐
+Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA415 (Track 1), SA422 (Track 2), SA409 (Track 3).
+Next ready work: SA416 (Track 1), SA422 (Track 2), SA409 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -133,7 +132,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 1 | SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
@@ -141,7 +140,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA415 | yes | — | after its gate | after review, serialized queue | — |
+| 1 | SA416 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA422 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA409 | yes | — | after its gate | after review, serialized queue | — |
 
@@ -247,36 +246,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA414 — Make the generated Vitest lane collect its tests. Tier 2-full; Track 1.**
 - [x] **SA426 — Derive the closed-ticket and count pins. Tier 2-fast; Track 1.**
 - [x] **SA425 — Derive gate package roots and gate the kit version.**
-- [ ] **SA415 — Move kit wiring into kit-owned shell fragments. Tier 2-full; Track 1.**
-  **Context:** the kit's runtime wiring is written straight into files the user owns: the theme
-  `base.html` (bootstrap script, kit scripts, CSP hash) and the generated settings (apps, middleware,
-  CSP sources). Every kit change therefore needs an adoption step against edited user files.
-  **Scope:** arch `kit-runtime-in-user-owned-files`, option 1 (see Decisions locked: Kit shell
-  ownership).
-  - Add `{% qs_shell_head %}` and `{% qs_shell_scripts %}` tags that emit the bootstrap, the kit
-    scripts and the CSP hash.
-  - Add `quickscale_ui/settings.py` exporting `KIT_APPS`, `KIT_MIDDLEWARE` and
-    `kit_csp_script_sources`.
-  - The theme base and the generated settings replace the inline wiring with one-line references.
-  - Add one new contract step, under the per-step identity gate, that adopts this in existing projects. Where a
-    user edited the wiring block, the step reports and stops rather than overwriting.
-
-  **Files:**
-  - `quickscale_ui/src/quickscale_ui/templatetags/_head.py` (or a new `_shell.py`), registered in
-    `qs_ui.py`
-  - `quickscale_ui/src/quickscale_ui/settings.py` (new)
-  - `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2`
-  - `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`
-  - `project_contract.yml`
-
-  **Acceptance:**
-  - A fresh project renders through the fragments with an unchanged CSP.
-  - A missing kit import fails at startup.
-  - An existing project adopted through the step renders the same output as a fresh one.
-
-  **Dependencies:** —.
-  **Gate:** task tier plus the generated-project lane and the vintage gate.
-  **Why:** the two sites should adopt the shell once, in SA395/SA396.
+- [x] **SA415 — Move kit wiring into kit-owned shell fragments. Tier 2-full; Track 1.**
 - [ ] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
   **Context:** production settings set `CSRF_COOKIE_HTTPONLY = True`, so `qs-csrf.js` cannot read the
   cookie. Any htmx POST outside a `<form>` that carries `{% csrf_token %}` gets a 403. That includes

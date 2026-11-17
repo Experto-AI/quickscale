@@ -16,6 +16,7 @@ from quickscale_core.runtime.settings import (
     JsonFormatter,
     compose_rest_framework,
 )
+from quickscale_ui.settings import KIT_APPS, KIT_MIDDLEWARE, kit_csp_script_sources
 
 from .modules import (
     MODULE_INSTALLED_APPS,
@@ -75,20 +76,21 @@ TRUSTED_PROXY_COUNT = config("TRUSTED_PROXY_COUNT", default=0, cast=int)
 # ``Content-Security-Policy`` header. Development keeps the same policy
 # report-only in ``local.py`` because the Vite dev server's hot-reload preamble
 # is an inline script; production (this file) enforces it. ``script-src``
-# allows only same-origin scripts plus the SHA-256 hash of the one fixed
-# pre-paint theme bootstrap (``quickscale_ui.theme``): the shell emits that
-# fixed text on pages without an SEO head and ``qs_head`` emits it on SEO
-# pages such as blog and listings. Its text never changes, so a hash, not a
-# nonce, keeps a cached page reusable. ``style-src`` keeps ``'unsafe-inline'``
-# for the error pages; templates write no ``style=""`` attributes. ``frame-src``
-# allows the shipped social gallery's YouTube and TikTok embeds. Add analytics,
-# CDN or payment origins here when a project uses them.
+# allows only same-origin scripts plus the CSP source the kit exports for its
+# one fixed pre-paint theme bootstrap (``quickscale_ui.settings``): the shell
+# emits that fixed text on pages without an SEO head and ``qs_head`` emits it
+# on SEO pages such as blog and listings. Its text never changes, so a hash,
+# not a nonce, keeps a cached page reusable. ``style-src`` keeps
+# ``'unsafe-inline'`` for the error pages; templates write no ``style=""``
+# attributes. ``frame-src`` allows the shipped social gallery's YouTube and
+# TikTok embeds. Add analytics, CDN or payment origins here when a project
+# uses them.
 SECURE_CSP = {
     "default-src": [CSP.SELF],
     "script-src": [
         CSP.SELF,
-        # The kit's qs_head theme bootstrap (quickscale_ui.theme), on every page.
-        "'sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o='",
+        # The kit shell's fixed pre-paint bootstrap (quickscale_ui.settings).
+        *kit_csp_script_sources(),
     ],
     "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
     "img-src": [CSP.SELF, "data:"],
@@ -134,13 +136,9 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    # UI kit template tags and partials (the lockstep quickscale-ui package).
-    "quickscale_ui",
-    # Serves the htmx build the shell loads for the kit's htmx rulebook.
-    "django_htmx",
-    # Reads Vite's build manifest so each page loads its own island entry by
-    # its hashed production filename (or from the dev server while DEBUG).
-    "django_vite",
+    # The kit's app set: template tags and partials, the htmx build the shell
+    # loads, and the Vite manifest loader the theme's island entries use.
+    *KIT_APPS,
     # Add your apps here
 ]
 
@@ -155,14 +153,14 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
-    # The kit's htmx rulebook. ``HtmxMiddleware`` sets ``request.htmx`` and
-    # ``QuickScaleHtmxMiddleware`` swaps pending messages out-of-band into the
-    # shell's #qs-messages region, turns a login redirect on an htmx request
-    # into HX-Redirect with ?next=, and answers a 403 with HX-Reswap: none and
-    # an out-of-band permission message. Keep this pair after the session,
-    # authentication and messages middleware and in this order.
-    "django_htmx.middleware.HtmxMiddleware",
-    "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
+    # The kit's htmx rulebook. ``KIT_MIDDLEWARE`` keeps ``HtmxMiddleware``,
+    # which sets ``request.htmx``, directly before the kit middleware that
+    # swaps pending messages out-of-band into the shell's #qs-messages region,
+    # turns a login redirect on an htmx request into HX-Redirect with ?next=,
+    # and answers a 403 with HX-Reswap: none and an out-of-band permission
+    # message. Keep the pair after the session, authentication and messages
+    # middleware and in this order.
+    *KIT_MIDDLEWARE,
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 

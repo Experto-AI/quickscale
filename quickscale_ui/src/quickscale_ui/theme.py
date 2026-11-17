@@ -3,8 +3,8 @@
 One preference lives under :data:`THEME_STORAGE_KEY`: an explicit ``"light"``
 or ``"dark"``, while an absent value follows the OS setting.  The inline
 :data:`THEME_BOOTSTRAP_SCRIPT` applies it before first paint and is emitted by
-``{% qs_head %}``; :func:`theme_bootstrap_csp_sources` returns the CSP source
-expression a project adds to ``script-src`` so exactly that script is allowed.
+``{% qs_shell_head %}`` without an SEO head and ``{% qs_head %}`` with one;
+:func:`theme_bootstrap_csp_sources` returns the CSP source expression for it.
 The Alpine toggle in ``qs-theme.js`` reads and writes the same key.
 """
 

@@ -190,7 +190,7 @@ sequence before it builds and deploys:
    deployment whose manifest lacks the shim entry fails the post page with
    `DjangoViteAssetNotFoundError`.
 
-The generated-project contract's `sa391b-island-convention` step and the starter theme README's
+The generated-project contract's `sa391b-island-convention-v2` step and the starter theme README's
 "Islands" section carry the same sequence.
 
 ```python
