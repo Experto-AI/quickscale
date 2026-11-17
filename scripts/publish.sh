@@ -12,26 +12,25 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_FILE="$ROOT/VERSION"
 VERSION_TOOL="$ROOT/scripts/version_tool.sh"
 
-# Package directories in publish order.
+# Package directories in publish order.  The workspace roster
+# (`scripts/gate_registry.json` entries with a `release_order`) owns membership
+# and order; `load_release_roster` fills both arrays from
+# `scripts/workspace_packages.py` for the repository in `$ROOT`.
 #
-# NOTE: `quickscale_devtools` is intentionally NOT in this list. It is a
-# maintainer-only package consumed from the monorepo via the root
-# `pyproject.toml` path dependency; it is not part of the coordinated
-# public release. If a maintainer ever needs to distribute it separately
-# (one-off share, isolated backport), publish it directly from
+# NOTE: `quickscale_devtools` is not in the roster's release set (its
+# `release_order` is null). It is a maintainer-only package consumed from the
+# monorepo via the root `pyproject.toml` path dependency; it is not part of the
+# coordinated public release. If a maintainer ever needs to distribute it
+# separately (one-off share, isolated backport), publish it directly from
 # `quickscale_devtools/` — see `quickscale_devtools/README.md` and the
-# "Publishing Contract" section for the out-of-band procedure. Do NOT
-# add it here without also adding the matching entry to
-# `scripts/prepare_publish.py` `DEFAULT_PACKAGES` and
-# `PATH_DEPENDENCY_REWRITES`, and updating the documentation in
-# `quickscale_devtools/pyproject.toml` / `quickscale_devtools/README.md`
-# in the same change.
-PACKAGES=(
-    "quickscale_core"
-    "quickscale_ui"
-    "quickscale_cli"
-    "quickscale"
-)
+# "Publishing Contract" section for the out-of-band procedure. Do NOT give it a
+# `release_order` without also adding the matching entry to
+# `scripts/prepare_publish.py` `PATH_DEPENDENCY_REWRITES`, and updating the
+# documentation in `quickscale_devtools/pyproject.toml` /
+# `quickscale_devtools/README.md` in the same change.
+PACKAGES=()
+DISTRIBUTIONS=()
+ROSTER_LOADED=0
 
 # Color codes for output
 RED='\033[0;31m'
@@ -54,6 +53,44 @@ log_warning() {
 
 log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
+}
+
+# Load the coordinated-release roster from the repository at $ROOT.  The same
+# export feeds every publish station, so a roster edit changes what this script
+# builds, verifies and prints with no other edit.
+load_release_roster() {
+    local exporter="$ROOT/scripts/workspace_packages.py"
+    local release_list=""
+    local distribution_list=""
+    local python_bin="${PYTHON:-python3}"
+
+    if [[ ! -f "$exporter" ]]; then
+        log_error "Workspace roster export not found at $exporter"
+        exit 1
+    fi
+    if ! release_list="$("$python_bin" "$exporter" --format=shell)"; then
+        log_error "Workspace roster package export failed"
+        exit 1
+    fi
+    if ! distribution_list="$("$python_bin" "$exporter" --format=shell --field=distribution)"; then
+        log_error "Workspace roster distribution export failed"
+        exit 1
+    fi
+
+    read -r -a PACKAGES <<< "$release_list"
+    read -r -a DISTRIBUTIONS <<< "$distribution_list"
+    if [[ ${#PACKAGES[@]} -eq 0 ]] || [[ ${#PACKAGES[@]} -ne ${#DISTRIBUTIONS[@]} ]]; then
+        log_error "Workspace roster export is empty or inconsistent"
+        exit 1
+    fi
+}
+
+ensure_release_roster() {
+    if [[ "$ROSTER_LOADED" == "1" ]]; then
+        return 0
+    fi
+    load_release_roster
+    ROSTER_LOADED=1
 }
 
 # Packages whose pyproject.toml may have been prepared, and the version used
@@ -205,40 +242,48 @@ check_version_consistency() {
 }
 
 run_tests() {
-    log_info "Running tests for all packages..."
+    ensure_release_roster
+    log_info "Running tests for all release packages..."
 
+    local exporter="$ROOT/scripts/workspace_packages.py"
+    local python_bin="${PYTHON:-python3}"
     local failed=0
     local repo_pythonpath="$ROOT/quickscale/src:$ROOT/quickscale_core/src:$ROOT/quickscale_cli/src"
+    local tests_list=""
+    local tests_root=""
+    local package=""
 
-    # Test quickscale_core
-    log_info "Testing quickscale_core..."
-    cd "$ROOT/quickscale_core"
-    if PYTHONPATH="$repo_pythonpath${PYTHONPATH:+:$PYTHONPATH}" poetry run pytest; then
-        log_success "quickscale_core tests passed"
-    else
-        log_error "quickscale_core tests failed"
-        failed=1
+    if ! tests_list="$("$python_bin" "$exporter" --format=shell --field=tests)"; then
+        log_error "Workspace roster test export failed"
+        exit 1
     fi
 
-    # Test quickscale_ui
-    log_info "Testing quickscale_ui..."
-    cd "$ROOT"
-    if poetry run pytest quickscale_ui/tests -q; then
-        log_success "quickscale_ui tests passed"
-    else
-        log_error "quickscale_ui tests failed"
-        failed=1
-    fi
-
-    # Test quickscale_cli
-    log_info "Testing quickscale_cli..."
-    cd "$ROOT/quickscale_cli"
-    if poetry run pytest; then
-        log_success "quickscale_cli tests passed"
-    else
-        log_error "quickscale_cli tests failed"
-        failed=1
-    fi
+    for tests_root in $tests_list; do
+        package="${tests_root%%/*}"
+        log_info "Testing $package..."
+        if [[ "$package" == "quickscale_core" ]]; then
+            if (cd "$ROOT/$package" && PYTHONPATH="$repo_pythonpath${PYTHONPATH:+:$PYTHONPATH}" poetry run pytest); then
+                log_success "$package tests passed"
+            else
+                log_error "$package tests failed"
+                failed=1
+            fi
+        elif [[ "$package" == "quickscale_ui" ]]; then
+            if (cd "$ROOT" && poetry run pytest "$tests_root" -q); then
+                log_success "$package tests passed"
+            else
+                log_error "$package tests failed"
+                failed=1
+            fi
+        else
+            if (cd "$ROOT/$package" && poetry run pytest); then
+                log_success "$package tests passed"
+            else
+                log_error "$package tests failed"
+                failed=1
+            fi
+        fi
+    done
 
     cd "$ROOT"
 
@@ -303,6 +348,7 @@ clean_dist() {
 }
 
 prepare_for_publish() {
+    ensure_release_roster
     local version
     version=$(read_version)
     PUBLICATION_VERSION="$version"
@@ -328,6 +374,7 @@ prepare_for_publish() {
 }
 
 restore_all_pyprojects() {
+    ensure_release_roster
     log_info "Restoring original pyproject.toml files..."
 
     local failed=0
@@ -499,6 +546,7 @@ publish_package() {
 }
 
 build_all_packages() {
+    ensure_release_roster
     local version
     version=$(read_version)
 
@@ -537,10 +585,9 @@ publish_to_testpypi() {
 
     echo ""
     log_info "Verify the packages on TestPyPI:"
-    echo "  - https://test.pypi.org/project/quickscale-core/$version/"
-    echo "  - https://test.pypi.org/project/quickscale-ui/$version/"
-    echo "  - https://test.pypi.org/project/quickscale-cli/$version/"
-    echo "  - https://test.pypi.org/project/quickscale/$version/"
+    for distribution in "${DISTRIBUTIONS[@]}"; do
+        echo "  - https://test.pypi.org/project/$distribution/$version/"
+    done
     echo ""
     log_info "You can test installation with:"
     echo "  pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ quickscale==$version"
@@ -585,10 +632,9 @@ publish_to_pypi() {
 
     echo ""
     log_info "Packages are now live on PyPI:"
-    echo "  - https://pypi.org/project/quickscale-core/$version/"
-    echo "  - https://pypi.org/project/quickscale-ui/$version/"
-    echo "  - https://pypi.org/project/quickscale-cli/$version/"
-    echo "  - https://pypi.org/project/quickscale/$version/"
+    for distribution in "${DISTRIBUTIONS[@]}"; do
+        echo "  - https://pypi.org/project/$distribution/$version/"
+    done
     echo ""
     log_info "Users can now install with:"
     echo "  pip install quickscale==$version"
@@ -597,8 +643,8 @@ publish_to_pypi() {
 
 verify_published_release() {
     # Post-publish gate: a generated project pins quickscale-core from the
-    # module manifests, so shipping the CLI while quickscale-core is missing
-    # from PyPI breaks every `quickscale apply` at `poetry lock`.
+    # module manifests, so shipping the CLI while that distribution is missing
+    # from PyPI breaks every `apply` run at `poetry lock`.
     log_info "Verifying published releases on PyPI..."
     if (cd "$ROOT" && poetry run python "$ROOT/scripts/check_release_published.py" \
             --repo-root "$ROOT"); then
@@ -635,6 +681,7 @@ cmd_prod() {
     check_prerequisites
     check_pypi_config "pypi"
     check_version_consistency
+    ensure_release_roster
 
     # Check if packages are already built
     local all_built=true
@@ -695,18 +742,18 @@ Prerequisites:
 Workflow:
   1. The script checks version consistency
   2. Runs tests for all packages
-  3. Builds packages in order: quickscale-core → quickscale-ui → quickscale-cli → quickscale
+  3. Builds every coordinated-release package in roster release order
   4. Automatically handles path dependencies (backs up, replaces, restores)
   5. Publishes to TestPyPI and/or PyPI
 
 Maintainer-only packages (e.g. quickscale_devtools):
-  - This script intentionally publishes ONLY the public user-facing
-    packages listed above.
+  - This script publishes ONLY the coordinated release entries in
+    scripts/gate_registry.json (entries with a release_order).
   - quickscale_devtools is a maintainer-side package consumed from the
-    monorepo and is excluded from the coordinated release by design.
+    monorepo and has no release_order, so it is excluded by design.
   - If you ever need to distribute it separately, follow the one-off
     procedure documented in quickscale_devtools/README.md and
-    quickscale_devtools/pyproject.toml (do not add it to PACKAGES above
+    quickscale_devtools/pyproject.toml (do not give it a release_order
     without also updating scripts/prepare_publish.py and the package
     docs in the same change).
 

@@ -254,6 +254,10 @@ def _write_repo(root: Path) -> None:
         encoding="utf-8",
     )
     (root / "README.md").write_text("# fake repo\n", encoding="utf-8")
+    scripts_dir = root / "scripts"
+    scripts_dir.mkdir(exist_ok=True)
+    shutil.copyfile(SCRIPTS / "workspace_packages.py", scripts_dir / "workspace_packages.py")
+    shutil.copyfile(SCRIPTS / "gate_registry.json", scripts_dir / "gate_registry.json")
     for package in ("quickscale_core", "quickscale_ui", "quickscale_cli", "quickscale"):
         pkg = root / package
         pkg.mkdir(parents=True, exist_ok=True)

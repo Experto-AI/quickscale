@@ -23,20 +23,20 @@ is expected to invoke it as ``python scripts/prepare_publish.py ...``.
 Maintainer-only publishing contract
 -----------------------------------
 This helper, together with ``scripts/publish.sh``, publishes ONLY the
-coordinated public release packages listed in :data:`DEFAULT_PACKAGES`
-(``quickscale_core`` → ``quickscale_ui`` → ``quickscale_cli`` →
-``quickscale``).
+coordinated public release packages from the workspace roster
+(``scripts/gate_registry.json``): entries with a ``release_order``, lowest
+first.  Both scripts read :data:`DEFAULT_PACKAGES`, which is derived from that
+roster, so adding or removing a distribution edits the roster only.
 
 The maintainer-only package ``quickscale_devtools`` is **intentionally
-excluded** from this flow:
+excluded** from this flow because its roster entry has no ``release_order``:
 
 * It is consumed from the monorepo via the root ``pyproject.toml`` path
   dependency, not distributed to end users.
-* It is not present in :data:`DEFAULT_PACKAGES` or in
-  :data:`PATH_DEPENDENCY_REWRITES`, so the publish flow can never
-  silently include it.
+* It is absent from :data:`PATH_DEPENDENCY_REWRITES`, so the publish flow can
+  never silently include it.
 * If a maintainer ever needs to distribute it separately (one-off
-  share, isolated backport), do NOT add it here. Publish it directly
+  share, isolated backport), do NOT add it to this flow. Publish it directly
   from ``quickscale_devtools/`` using ``poetry build`` and
   ``poetry publish``; resolve the ``quickscale-core`` path dependency
   to a version constraint manually if needed. See
@@ -44,10 +44,9 @@ excluded** from this flow:
   ``quickscale_devtools/pyproject.toml`` for the full out-of-band
   procedure.
 * If a one-off distribution becomes recurring, promote it to the
-  coordinated flow by adding the package to
-  :data:`DEFAULT_PACKAGES` and the matching entry to
-  :data:`PATH_DEPENDENCY_REWRITES`, and update the maintainer
-  publishing contract documentation in the same change.
+  coordinated flow by giving its roster entry a ``release_order`` and adding
+  the matching entry to :data:`PATH_DEPENDENCY_REWRITES`, and update the
+  maintainer publishing contract documentation in the same change.
 """
 
 from __future__ import annotations
@@ -60,32 +59,26 @@ import tomllib
 from pathlib import Path
 from typing import Any, Final
 
+import workspace_packages
+
 # ---------------------------------------------------------------------------
 # Public constants
 # ---------------------------------------------------------------------------
 
-# Publish packages in dependency order. The UI kit has no sibling dependency,
-# the core build owns the runtime facade, the CLI depends on the core pin, and
-# the umbrella package depends on core and CLI. The order matches the existing
-# ``scripts/publish.sh`` PACKAGES array so the rewritten graph is identical to
-# that flow.
+# Publish packages in dependency order, derived from the workspace roster
+# (SA429).  ``release_order`` owns membership and sequencing; a package without
+# one is not part of the coordinated public release.
 #
-# NOTE: ``quickscale_devtools`` is intentionally NOT in this tuple. It is
-# a maintainer-only package consumed from the monorepo via the root
-# ``pyproject.toml`` path dependency; it is not part of the coordinated
-# public release. If you need to distribute it separately, do so out of
-# band (see the module docstring "Maintainer-only publishing contract"
-# section and ``quickscale_devtools/README.md``). Do not add it here
-# without also adding the matching entry to
-# :data:`PATH_DEPENDENCY_REWRITES` and updating the documentation in
-# ``quickscale_devtools/README.md`` and
+# NOTE: ``quickscale_devtools`` has no ``release_order``, so it is not in this
+# tuple. It is a maintainer-only package consumed from the monorepo via the
+# root ``pyproject.toml`` path dependency; it is not part of the coordinated
+# public release. If you need to distribute it separately, do so out of band
+# (see the module docstring "Maintainer-only publishing contract" section and
+# ``quickscale_devtools/README.md``). Do not give it a ``release_order``
+# without also adding the matching entry to :data:`PATH_DEPENDENCY_REWRITES`
+# and updating the documentation in ``quickscale_devtools/README.md`` and
 # ``quickscale_devtools/pyproject.toml`` in the same change.
-DEFAULT_PACKAGES: Final[tuple[str, ...]] = (
-    "quickscale_core",
-    "quickscale_ui",
-    "quickscale_cli",
-    "quickscale",
-)
+DEFAULT_PACKAGES: Final[tuple[str, ...]] = workspace_packages.release_directories()
 
 # Mapping from a publish package directory to the path-based poetry
 # dependency entries that must be rewritten to version constraints before
@@ -94,6 +87,9 @@ DEFAULT_PACKAGES: Final[tuple[str, ...]] = (
 # that the original entry points to. Only entries present in this map are
 # rewritten — unknown path dependencies are left untouched so the helper
 # can never silently drop a user-managed dependency.
+#
+# This map orders the known sibling dependencies; roster membership and
+# publish order live in ``gate_registry.json`` (``release_order``).
 #
 # The maintainer-only ``quickscale_devtools`` package is intentionally
 # absent from this map. Keeping it absent is part of the contract: it

@@ -96,8 +96,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA429 | Wave B: roster export; publish path reads it | 1 | — | Required |
-| SA430 | Wave B: CI and install stations read the roster | 1 | SA429 | Required |
+| SA430 | Wave B: CI and install stations read the roster | 1 | — | Required |
 | SA431 | Wave B: key kit Bandit suppressions by file and test ID | 1 | SA430 | Required |
 | SA432 | Wave B: contract check that every LOGGING handler redacts | 1 | — | Required |
 | SA433 | Wave B: listing DataError attribution | 2 | — | Required |
@@ -122,12 +121,12 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Wave A ✓ ─► ✓ SA400 ─► ✓ SA427 (re-audit) ─► ✓ SA428 (schedule)
 
          Wave B (re-audit fixes)                               M5
-Track 1: SA429 ─► SA430 ─► SA431 ─► SA432 ──────────────┐
+Track 1: ✓ SA429 ─► SA430 ─► SA431 ─► SA432 ──────────────┐
 Track 2: SA433 ─► SA434 ─► SA436 ─► SA437 ───┐          │
                                              ▼          │
 Track 3: SA435 ─► SA438 ───────────────► SA439 ─► SA440 ┴─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (Track 2) ─► SA439 (Track 3), shared `runtime/purge_authority.py`.
-Next ready work: SA429 (Track 1), SA433 (Track 2), SA435 (Track 3).
+Next ready work: SA430 (Track 1), SA433 (Track 2), SA435 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -140,7 +139,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA429 → SA430 → SA431 → SA432 → SA441 → SA395 → SA396 → SA397 | SA441 waits for Tracks 2 and 3 | SA441 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
+| 1 | SA430 → SA431 → SA432 → SA441 → SA395 → SA396 → SA397 | SA441 waits for Tracks 2 and 3 | SA441 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
 | 2 | SA433 → SA434 → SA436 → SA437 | — | SA439 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the CLI `_dr_adapter.py`, `runtime/purge_authority.py` path rules and `dr_engine/_lock.py` until SA437 lands |
 | 3 | SA435 → SA438 → SA439 → SA440 | SA439 after SA437 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
 
@@ -148,7 +147,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA429 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA430 | yes | yes | after its gate | after review, serialized queue | — |
 | 2 | SA433 | yes | yes | after its gate | after review, serialized queue | — |
 | 3 | SA435 | yes | yes | after its gate | after review, serialized queue | — |
 
@@ -160,8 +159,7 @@ Wave A (SA407–SA426), SA400, SA427 and SA428 have landed. Wave B, from the SA4
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA429 | arch `package-roster-hand-enumerated` (Finding 1, option 1: publish half) | 2-full | 1 | — | B |
-| SA430 | arch `package-roster-hand-enumerated` (CI/install half) | 2-fast | 1 | SA429 | B |
+| SA430 | arch `package-roster-hand-enumerated` (CI/install half) | 2-fast | 1 | — | B |
 | SA431 | arch `package-roster-hand-enumerated` (line-pinned kit suppressions) | 2-fast | 1 | SA430 | B |
 | SA432 | coherence gap 49 (`sa413-log-redaction` presence-only check) | 2-fast | 1 | — | B |
 | SA433 | tech `listing-dataerror-misattributed-to-price` (S4) | 1 | 2 | — | B |
@@ -175,7 +173,7 @@ Wave A (SA407–SA426), SA400, SA427 and SA428 have landed. Wave B, from the SA4
 | SA441 | third quality check and fresh base | 2-full | 1 | every wave-B sink | M5 |
 
 **Sizing notes.** Finding 1 (arch, S, 11 sites over 9 stations) exceeds one slice's file budget, so
-it splits by station group: SA429 creates the export and guard, SA430 moves the remaining stations,
+it splits by station group: SA429 created the export and guard, SA430 moves the remaining stations,
 SA431 removes the line-pinned list. Finding 2 is M with a one-way-door label once real purges depend
 on the store; option 2 is additive and fail-closed, so it stays Tier 2-full in two slices (refusal,
 then device check and lease placement). Coherence item 2 as one task carries interdependent
@@ -186,7 +184,7 @@ deferred to the migration release; tech watch `gate-recipes-not-roster-derived` 
 watches stay with the audits (see Deferred and monitored).
 
 **Parallelism.** Wave B runs on three tracks with disjoint ownership. Same-track edges serialize
-shared files: SA429–SA431 share `publish.yml`/`ci.yml` and the security scripts; SA436 and SA437
+shared files: SA430–SA431 share `ci.yml` and the security scripts; SA436 and SA437
 share `purge_authority.py` and `_dr_adapter.py`; SA435 and SA438 share `_restore.py` and
 `recovery.py`. The one cross-track edge is SA437 → SA439 (`purge_authority.py`). SA432 and SA433 are
 independent. SA441 joins every wave-B sink; M5 is then one serial chain, each step consuming the
@@ -268,27 +266,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Re-audit fixes — release roster and contract checks (wave B)
 
-- [ ] **SA429 — Export the workspace roster; the publish path reads it. Tier 2-full; Track 1.**
-  **Scope:** arch `package-roster-hand-enumerated`, option 1, first half: add a
-  `scripts/workspace_packages.py --format=shell|json` export and make the publish path derive its
-  distribution list from it: `publish.yml:294` `PACKAGES=(…)` and the `:259` codecov list,
-  `check_release_published.py:43`, `prepare_publish.py`, `publish.sh`, `_installed_wheel_venv.sh`.
-  Add the guard: a roster test fails when a release station holds a literal distribution list
-  (stations not yet migrated are listed as pending in the test; SA430 empties that list).
-  **Files:** `scripts/workspace_packages.py`, `scripts/test_workspace_packages.py`,
-  `.github/workflows/publish.yml`, `scripts/check_release_published.py`, the publish shell scripts.
-  **Acceptance:** dropping `quickscale-ui` from the roster changes what publish builds and verifies,
-  with no other edit (dry run); the guard rejects a reintroduced literal list.
-  **Dependencies:** —. **Sizing:** the station inventory and the shell-consumption pattern need
-  discovery; one concern. **Gate:** release tier (shared release infrastructure).
-  **Why:** the N2 rename otherwise edits 11 sites with silent misses.
+- [x] **SA429 — Export the workspace roster; the publish path reads it. Tier 2-full; Track 1.**
 - [ ] **SA430 — CI and install stations read the roster. Tier 2-fast; Track 1.**
   **Scope:** the second half of option 1, on SA429's export and guard: `ci.yml` codecov files and
   lane flags (the six `--ui` sites SA425 added), `e2e.yml`, and the `install_global.sh:316-321`
   per-package build block. Empty the guard's pending list. **Files:** `.github/workflows/ci.yml`,
   `.github/workflows/e2e.yml`, `scripts/install_global.sh`, the roster test. **Acceptance:** the
   guard passes with no pending station; `make ci` lanes and coverage uploads are unchanged for
-  today's roster. **Dependencies:** SA429. **Gate:** release tier (CI). **Why:** finishes Finding 1's
+  today's roster. **Dependencies:** — (SA429 delivered). **Gate:** release tier (CI). **Why:** finishes Finding 1's
   station list.
 - [ ] **SA431 — Key kit Bandit suppressions by file and test ID. Tier 2-fast; Track 1.**
   **Scope:** arch Finding 1 recommendation, second part: replace the 20 line-pinned `quickscale_ui`

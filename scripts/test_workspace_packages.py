@@ -1,8 +1,10 @@
-"""Tests for the one workspace-package roster (SA425)."""
+"""Tests for the one workspace-package roster (SA425, SA429)."""
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -10,9 +12,285 @@ import workspace_packages as roster
 
 from scripts._gate_registry_schema import SchemaValidationError, _validate_registry
 
+# Every publish/release station that reads the coordinated-release roster.
+RELEASE_STATIONS: tuple[str, ...] = (
+    ".github/workflows/publish.yml",
+    "scripts/check_release_published.py",
+    "scripts/prepare_publish.py",
+    "scripts/publish.sh",
+    "scripts/_installed_wheel_venv.sh",
+)
+# Stations SA430 still has to move onto the roster.  Empty this tuple there.
+PENDING_STATIONS: tuple[str, ...] = (
+    ".github/workflows/ci.yml",
+    ".github/workflows/e2e.yml",
+    "scripts/install_global.sh",
+)
+_IDENTIFIER_RE_CACHE: dict[str, re.Pattern[str]] = {}
+
 
 def _registry_document() -> dict:
     return json.loads(roster.DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+
+
+def _package_identifiers() -> dict[str, str]:
+    """Map every package directory and distribution name to its package."""
+    identifiers: dict[str, str] = {}
+    for package in roster.load_packages():
+        identifiers[package.name] = package.name
+        identifiers[package.distribution] = package.name
+    return identifiers
+
+
+def _packages_in(text: str) -> set[str]:
+    """Return the roster packages named as whole tokens in *text*."""
+    found: set[str] = set()
+    for identifier, package in _package_identifiers().items():
+        pattern = _IDENTIFIER_RE_CACHE.setdefault(
+            identifier,
+            re.compile(rf"(?<![A-Za-z0-9_.-]){re.escape(identifier)}(?![A-Za-z0-9_.-])"),
+        )
+        if pattern.search(text):
+            found.add(package)
+    return found
+
+
+def _python_literal_lists(text: str) -> list[str]:
+    """Report Python list/tuple/set literals that name two or more packages."""
+    failures: list[str] = []
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            continue
+        values = [
+            element.value
+            for element in node.elts
+            if isinstance(element, ast.Constant) and isinstance(element.value, str)
+        ]
+        packages = _packages_in(" ".join(values))
+        if len(packages) >= 2:
+            failures.append(f"line {node.lineno}: names {sorted(packages)}")
+    return failures
+
+
+def _shell_literal_lists(text: str, *, repeated: bool = True) -> list[str]:
+    """Report shell arrays, loops, and repeated per-package lines."""
+    lines = text.splitlines()
+    failures: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        array = re.search(r"\b[A-Za-z_][A-Za-z0-9_]*=\(", line)
+        if array is not None:
+            depth = line.count("(") - line.count(")")
+            block = [line]
+            cursor = index + 1
+            while depth > 0 and cursor < len(lines):
+                block.append(lines[cursor])
+                depth += lines[cursor].count("(") - lines[cursor].count(")")
+                cursor += 1
+            packages = _packages_in("\n".join(block))
+            if len(packages) >= 2:
+                failures.append(f"line {index + 1}: array names {sorted(packages)}")
+            index = cursor
+            continue
+        loop = re.search(r"\bfor\s+\w+\s+in\s+(.+?)(?:;|$)", line)
+        if loop is not None:
+            packages = _packages_in(loop.group(1))
+            if len(packages) >= 2:
+                failures.append(f"line {index + 1}: loop names {sorted(packages)}")
+        index += 1
+
+    # A reintroduced per-package block names one package per line, so no
+    # list construct exists to scan.  Two or more consecutive named lines with
+    # two distinct packages is the hand-written-block shape.
+    if repeated:
+        run: list[str] = []
+        run_start = 0
+        for index, line in enumerate([*lines, ""], start=1):
+            if _packages_in(line):
+                if not run:
+                    run_start = index
+                run.append(line)
+                continue
+            if len(run) >= 2:
+                packages = _packages_in("\n".join(run))
+                if len(packages) >= 2:
+                    failures.append(f"line {run_start}: repeated names {sorted(packages)}")
+            run = []
+    return failures
+
+
+def _yaml_literal_lists(text: str) -> list[str]:
+    """Report YAML lists that name two or more packages."""
+    lines = text.splitlines()
+    failures: list[str] = []
+    run: list[str] = []
+    run_start = 0
+    for index, line in enumerate([*lines, ""], start=1):
+        item = re.match(r"^\s*-\s+(.+)$", line)
+        if item is not None:
+            if not run:
+                run_start = index
+            run.append(item.group(1))
+            continue
+        if run:
+            packages = _packages_in(" ".join(run))
+            if len(packages) >= 2:
+                failures.append(f"line {run_start}: block names {sorted(packages)}")
+            run = []
+        packages = _packages_in(line)
+        if len(packages) >= 2 and ("," in line or "[" in line):
+            failures.append(f"line {index}: list names {sorted(packages)}")
+    return failures
+
+
+def _literal_distribution_lists(path: Path) -> list[str]:
+    """Return every literal package list *path* still carries."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".py":
+        return _python_literal_lists(text)
+    if path.suffix in {".yml", ".yaml"}:
+        # Workflow ``run:`` blocks embed shell lists; direct per-package lines
+        # in a workflow are legitimate conditional behavior, not a list.
+        return _yaml_literal_lists(text) + _shell_literal_lists(text, repeated=False)
+    return _shell_literal_lists(text)
+
+
+def test_release_export_follows_release_order() -> None:
+    """Every publish station can read the same ordered release list."""
+    assert roster.release_directories() == (
+        "quickscale_core",
+        "quickscale_ui",
+        "quickscale_cli",
+        "quickscale",
+    )
+    assert roster.release_distributions() == (
+        "quickscale-core",
+        "quickscale-ui",
+        "quickscale-cli",
+        "quickscale",
+    )
+    assert roster.render_release_shell("name") == (
+        "quickscale_core quickscale_ui quickscale_cli quickscale"
+    )
+    payload = json.loads(roster.render_release_json())
+    assert payload["release"] == list(roster.release_directories())
+    assert payload["distributions"] == list(roster.release_distributions())
+    assert payload["coverage_files"] == list(roster.coverage_report_paths())
+
+
+def test_devtools_stays_out_of_the_release_export() -> None:
+    """A maintainer-only distribution has no release_order and is not published."""
+    assert "quickscale_devtools" not in roster.release_directories()
+    assert "quickscale-devtools" not in roster.release_distributions()
+
+
+def test_dropping_a_release_entry_removes_it_from_the_export() -> None:
+    """Removing the kit from the roster changes build and verification lists."""
+    packages = tuple(
+        package for package in roster.load_packages() if package.name != "quickscale_ui"
+    )
+    assert "quickscale_ui" not in roster.release_directories(packages)
+    assert "quickscale-ui" not in roster.release_distributions(packages)
+    assert "./quickscale_ui/coverage.xml" not in roster.coverage_report_paths(packages)
+    assert "quickscale_ui" not in roster.render_release_shell("name", packages)
+
+
+def test_migrated_release_stations_hold_no_literal_distribution_lists() -> None:
+    """The guard rejects a reintroduced literal list at every migrated station."""
+    failures = {
+        station: _literal_distribution_lists(roster.ROOT / station) for station in RELEASE_STATIONS
+    }
+    assert {station: found for station, found in failures.items() if found} == {}
+
+
+def test_migrated_release_stations_read_the_roster() -> None:
+    """Every migrated station names the one roster export it consumes."""
+    for station in RELEASE_STATIONS:
+        text = (roster.ROOT / station).read_text(encoding="utf-8")
+        assert "workspace_packages" in text, station
+
+
+def test_pending_stations_are_exactly_the_documented_ones() -> None:
+    """SA430 empties this tuple; the guard cannot silently skip a new station."""
+    assert set(PENDING_STATIONS) == {
+        ".github/workflows/ci.yml",
+        ".github/workflows/e2e.yml",
+        "scripts/install_global.sh",
+    }
+    for station in PENDING_STATIONS:
+        assert (roster.ROOT / station).is_file(), station
+
+
+def test_guard_rejects_each_reintroduced_literal_shape(tmp_path: Path) -> None:
+    """The guard catches Python, shell, and YAML literal lists."""
+    python_station = tmp_path / "station.py"
+    python_station.write_text('PACKAGES = ("quickscale_core", "quickscale_ui")\n', encoding="utf-8")
+    shell_station = tmp_path / "station.sh"
+    shell_station.write_text(
+        'PACKAGES=(\n  "quickscale_core"\n  "quickscale_ui"\n)\n', encoding="utf-8"
+    )
+    repeated_station = tmp_path / "repeated.sh"
+    repeated_station.write_text(
+        'build "quickscale_core"\nbuild "quickscale_ui"\n', encoding="utf-8"
+    )
+    yaml_station = tmp_path / "station.yml"
+    yaml_station.write_text(
+        "files: ./quickscale_core/coverage.xml,./quickscale_ui/coverage.xml\n",
+        encoding="utf-8",
+    )
+    block_station = tmp_path / "block.yml"
+    block_station.write_text(
+        "files:\n  - ./quickscale_core/coverage.xml\n  - ./quickscale_ui/coverage.xml\n",
+        encoding="utf-8",
+    )
+    for station in (python_station, shell_station, repeated_station, yaml_station, block_station):
+        assert _literal_distribution_lists(station), station.name
+
+
+def test_guard_rejects_the_original_publish_build_list(tmp_path: Path) -> None:
+    """Restoring the former workflow array is rejected by the station guard."""
+    workflow_path = roster.ROOT / ".github/workflows/publish.yml"
+    workflow = workflow_path.read_text(encoding="utf-8")
+    current = (
+        '          read -r -a PACKAGES <<< "$(python3 '
+        '"$ROOT/scripts/workspace_packages.py" --format=shell)"'
+    )
+    original = (
+        '          PACKAGES=("quickscale_core" "quickscale_ui" "quickscale_cli" "quickscale")'
+    )
+    assert current in workflow
+    mutated = workflow.replace(current, original, 1)
+    assert mutated != workflow
+    station = tmp_path / "publish.yml"
+    station.write_text(mutated, encoding="utf-8")
+    assert _literal_distribution_lists(station)
+
+
+def test_guard_accepts_the_roster_export_shape(tmp_path: Path) -> None:
+    """A station that reads the export carries no literal list."""
+    station = tmp_path / "station.sh"
+    station.write_text(
+        "PACKAGES=($(python scripts/workspace_packages.py --format=shell))\n",
+        encoding="utf-8",
+    )
+    assert _literal_distribution_lists(station) == []
+
+
+def test_registry_rejects_duplicate_release_order() -> None:
+    """Two packages cannot claim the same publish slot."""
+    document = _registry_document()
+    document["packages"]["roots"][1]["release_order"] = 40
+    with pytest.raises(SchemaValidationError, match="duplicate release_order"):
+        _validate_registry(document)
+
+
+def test_registry_rejects_a_non_positive_release_order() -> None:
+    """A release slot is a positive integer or null."""
+    document = _registry_document()
+    document["packages"]["roots"][1]["release_order"] = 0
+    with pytest.raises(SchemaValidationError, match="must be null"):
+        _validate_registry(document)
 
 
 def test_roster_and_generated_include_are_current() -> None:

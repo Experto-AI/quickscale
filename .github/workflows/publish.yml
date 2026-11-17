@@ -252,11 +252,18 @@ jobs:
         run: |
           ./scripts/test_integration.sh
 
+      - name: Compute coverage file list
+        if: always()
+        run: |
+          COVERAGE_FILES="$(python3 scripts/workspace_packages.py --format=shell --field=coverage_file | tr ' ' ',')"
+          COVERAGE_FILES="${COVERAGE_FILES:+${COVERAGE_FILES},}./quickscale_modules/*/coverage.xml"
+          echo "COVERAGE_FILES=${COVERAGE_FILES}" >> "$GITHUB_ENV"
+
       - name: Upload coverage reports
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: always()
         with:
-          files: ./quickscale_core/coverage.xml,./quickscale_cli/coverage.xml,./quickscale_ui/coverage.xml,./quickscale_modules/*/coverage.xml
+          files: ${{ env.COVERAGE_FILES }}
           flags: unittests,integration
           name: codecov-umbrella
         env:
@@ -291,7 +298,11 @@ jobs:
 
           ROOT="$GITHUB_WORKSPACE"
           BUILD_DIR="$ROOT/dist"
-          PACKAGES=("quickscale_core" "quickscale_ui" "quickscale_cli" "quickscale")
+          read -r -a PACKAGES <<< "$(python3 "$ROOT/scripts/workspace_packages.py" --format=shell)"
+          if [[ ${#PACKAGES[@]} -eq 0 ]]; then
+            echo "Release roster export is empty"
+            exit 1
+          fi
 
           mkdir -p "$BUILD_DIR"
 
@@ -416,7 +427,7 @@ jobs:
         with:
           python-version: "3.14.9"
 
-      # Generated projects pin quickscale-core and quickscale-ui, so a
+      # Generated projects pin the released core and UI distributions, so a
       # release that ships the CLI without either distribution on PyPI breaks
       # every `quickscale apply` at `poetry lock`.
       - name: Verify every pinned distribution is published
