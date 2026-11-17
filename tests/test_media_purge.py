@@ -184,7 +184,7 @@ def test_capture_between_a_failed_media_delete_and_its_retry_requires_replay(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A capture made before the retried effects complete must not pass."""
+    """The purge stays restorable; its media still waits for the retried effects."""
     organization = Organization.objects.create(
         name="Barrier Retry",
         slug="barrier-retry",
@@ -246,10 +246,11 @@ def test_capture_between_a_failed_media_delete_and_its_retry_requires_replay(
         )
 
     assert not blog_file.exists()
-    assert not decision.allowed
+    assert decision.allowed
+    assert decision.plan.organizations == ()
     assert not media_decision.allowed
     assert organization.pk in {
-        item.organization_id for item in decision.plan.organizations
+        item.organization_id for item in media_decision.plan.organizations
     }
-    assert decision.plan.pending_organization_ids == ()
+    assert media_decision.plan.pending_organization_ids == ()
     assert after_retry.allowed
