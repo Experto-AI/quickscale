@@ -282,6 +282,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     restore and media sync take one project lifecycle lease for the whole operation, and restore
     and media sync re-run the purge-authority preflight after acquiring it, so a completed erasure
     is not resurrected by an overlapping recovery point; a refused operation reports that another lifecycle operation is running and asks the operator to wait.
+  - **Purge authority requires a durable journal location.** Production serving refuses the
+    organization purge and backup capture unless `QS_PURGE_AUTHORITY_DIRECTORY` names an
+    absolute directory on a mounted persistent volume, and a missing journal store is never
+    recreated silently while a recovery point exists.
   - **A no-op purge heal keeps the original completion time.** Re-running the organization purge on
     an already-purged organization records the tombstone's original purge completion and the heal's
     later effects completion, so a backup captured between the purge and the heal no longer reads as

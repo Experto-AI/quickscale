@@ -573,6 +573,12 @@ def create_backup(
     backup_started_at = now or datetime.now(timezone.utc)
 
     if resume_snapshot_id is not None:
+        try:
+            _purge_barrier._require_purge_authority_store()
+        except PurgeAuthorityError as exc:
+            raise _primitives.BackupConfigurationError(
+                f"Could not verify the durable purge-authority store: {exc}"
+            ) from exc
         return _resume_backup_capture(
             resume_snapshot_id,
             initiated_by=initiated_by,

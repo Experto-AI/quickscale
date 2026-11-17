@@ -946,6 +946,9 @@ class TestCaptureResumeOrchestration:
                 "quickscale_core.dr_engine._capture._complete_capture_after_dump",
                 return_value=artifact,
             ) as complete,
+            patch(
+                "quickscale_core.dr_engine._purge_barrier._require_purge_authority_store"
+            ),
         ):
             result = _capture.create_backup(
                 policy=_policy(), now=_NOW, resume_snapshot_id="snap-001"
@@ -998,6 +1001,9 @@ class TestCaptureResumeOrchestration:
                 return_value="local",
             ),
             patch("quickscale_core.dr_engine._lock._backup_creation_lock") as lock,
+            patch(
+                "quickscale_core.dr_engine._purge_barrier._require_purge_authority_store"
+            ),
         ):
             with pytest.raises(BackupError, match=message):
                 _capture.create_backup(

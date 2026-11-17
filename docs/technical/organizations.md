@@ -749,15 +749,19 @@ requires the heal's effects completion. A
 destructive purge must be a top-level transaction; the command refuses a caller-owned outer
 transaction or disabled autocommit before any provider or destructive work. A destructive purge also holds the project's shared lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for its whole operation — the same lease a database restore or media sync takes — so the three operations exclude one another; a refused operation reports that another lifecycle operation is running and asks the operator to wait. The journal is outside
 the database and `MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the
-restore preflight. The purge reaches the shared core surface through
+restore preflight. A production deployment names its journal directory through
+`QS_PURGE_AUTHORITY_DIRECTORY` on a mounted persistent volume; purge, capture, restore and media
+sync refuse an undeclared or container-local location; the adapter never creates a missing store,
+and the purge and capture commands create it only when no recovery point exists. The purge reaches the shared core surface through
 `quickscale_core.runtime`; it names no `dr_engine` internal. The pre-authority
 `.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
 `read_legacy_terminal`; the command no longer writes them.
 
 The shared core also exposes the module-neutral purge-authority port
 (`PurgeAuthorityPort`) and its filesystem adapter (`FilesystemPurgeAuthority`). The adapter keeps an
-append-only JSON Lines journal per organization under
-`.quickscale/backups/purge-authority/<organization-id>.jsonl`: a stream header records the schema
+append-only JSON Lines journal per organization under the configured journal directory
+(`.quickscale/backups/purge-authority/<organization-id>.jsonl` by default, or
+`QS_PURGE_AUTHORITY_DIRECTORY/<organization-id>.jsonl` when declared): a stream header records the schema
 version and organization, each `intent` event records one approved deletion intent, each
 `terminal` event records its row completion, and each `effects` event records the deferred
 file-effects completion. A pending intent has no terminal event; a retry appends a
@@ -767,9 +771,11 @@ rewritten or pruned by this surface; an append publishes the existing content pl
 atomically, so an interrupted append leaves the previous complete journal. Writes for one
 organization are serialized by an advisory filesystem lock, so concurrent writers cannot erase an
 acknowledged event. An unreadable, malformed, truncated, or symlinked store fails the
-read or write closed. For the port's own readers, a missing authority directory is a fresh project
-state: reads return no records and a new intent creates the journal. The DR preflight adds the
-known-empty marker a capture establishes, so it refuses a configured project whose store is absent.
+read or write closed. For the port's own readers, a missing authority directory reads as no
+records; a write requires an explicitly established store and fails closed instead of creating one.
+The settings-aware capture and purge paths create the store only when the project retains no recovery
+point, and the DR preflight adds the known-empty marker a capture establishes, so it refuses a
+configured project whose store is absent.
 It sits outside the database and `MEDIA_ROOT`, so
 restoring a pre-purge dump cannot erase it. This surface performs no conversion or pruning of the
 legacy history, and a future retention decision must establish its own evidence across every

@@ -349,7 +349,8 @@ routing its stages through the coordinator, and reconciliation at the anonymize 
 boundary guard covers — so `manage.py check` and `migrate` refuse them.
 
 The purge records approved deletion intent in the project's append-only
-`.quickscale/backups/purge-authority/` journal before any row is deleted, then
+`.quickscale/backups/purge-authority/` journal (or the declared
+`QS_PURGE_AUTHORITY_DIRECTORY`) before any row is deleted, then
 appends its deferred-file-effects completion and marks it terminal, so a database restore cannot erase
 the fact that the organization was purged and a failed write refuses the purge
 before deletion. A destructive purge must be a top-level transaction; a

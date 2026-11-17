@@ -8,6 +8,11 @@ events; the effects event proves the intent's deferred file work completed.  An 
 atomically replacing the journal file, so an interrupted append leaves the
 previous complete journal readable.  Writes for one organization are
 serialized by an advisory lock file that survives journal replacement.
+
+The adapter never creates its store.  A missing store is unavailable authority,
+not a fresh project: a redeploy or a dropped volume must not look like an empty
+history.  The settings-aware callers create the store only when they can prove
+the project retains no recovery point.
 """
 
 from __future__ import annotations
@@ -32,8 +37,8 @@ from quickscale_core._purge_authority_events import (
     _state_sort_key,
 )
 from quickscale_core._purge_authority_files import (
-    _ensure_private_directory,
     _fsync_directory,
+    _harden_private_directory,
     _journal_organization_id,
     _path_exists,
     _unlink_if_present,
@@ -81,9 +86,22 @@ def get_purge_authority_directory(base_dir: str | Path) -> Path:
     )
 
 
-def get_purge_authority(base_dir: str | Path) -> FilesystemPurgeAuthority:
-    """Return the filesystem purge authority rooted at *base_dir*."""
-    return FilesystemPurgeAuthority(base_dir=base_dir)
+def get_purge_authority(
+    base_dir: str | Path,
+    *,
+    journal_directory: str | Path | None = None,
+) -> FilesystemPurgeAuthority:
+    """Return the filesystem purge authority rooted at *base_dir*.
+
+    ``journal_directory`` overrides the default ``.quickscale/backups/
+    purge-authority`` location, so a deployment can place the journal on a
+    mounted persistent volume.  The legacy v1 record directory still derives
+    from *base_dir*.
+    """
+    return FilesystemPurgeAuthority(
+        base_dir=base_dir,
+        journal_directory=journal_directory,
+    )
 
 
 @contextmanager
@@ -93,9 +111,27 @@ def _journal_lock(directory: Path, organization_id: uuid.UUID) -> Iterator[None]
     The lock file is stable across journal replacement, so a writer that
     publishes a new journal cannot erase another writer's acknowledged
     events.  The operating system releases the lock when the descriptor
-    closes, including on an abnormal exit.
+    closes, including on an abnormal exit.  The store must already exist: a
+    missing store is refused instead of recreated, so a dropped journal cannot
+    look like a fresh project.
     """
-    _ensure_private_directory(directory)
+    try:
+        directory_stat = os.stat(directory, follow_symlinks=False)
+    except FileNotFoundError:
+        raise PurgeAuthorityError(
+            f"The durable purge-authority store is missing at {directory}; "
+            "retained purge history cannot be proven, so no intent is recorded. "
+            "Establish the store from a captured recovery point before retrying."
+        ) from None
+    except OSError as exc:
+        raise PurgeAuthorityError(
+            f"The durable purge-authority store at {directory} is unavailable: {exc}"
+        ) from exc
+    if stat.S_ISLNK(directory_stat.st_mode) or not stat.S_ISDIR(directory_stat.st_mode):
+        raise PurgeAuthorityError(
+            f"The durable purge-authority path {directory} is not a directory"
+        )
+    _harden_private_directory(directory)
     lock_path = directory / f"{organization_id}{_LOCK_SUFFIX}"
     try:
         descriptor = os.open(
@@ -127,12 +163,21 @@ class FilesystemPurgeAuthority:
         *,
         base_dir: str | Path,
         legacy_directory: str | Path | None = None,
+        journal_directory: str | Path | None = None,
     ) -> None:
         if legacy_directory is not None and not str(legacy_directory).strip():
             raise PurgeAuthorityError(
                 "legacy_directory must not be empty when supplied"
             )
-        self._directory = get_purge_authority_directory(base_dir)
+        if journal_directory is not None and not str(journal_directory).strip():
+            raise PurgeAuthorityError(
+                "journal_directory must not be empty when supplied"
+            )
+        self._directory = (
+            Path(journal_directory)
+            if journal_directory is not None
+            else get_purge_authority_directory(base_dir)
+        )
         self._legacy_directory = (
             Path(legacy_directory)
             if legacy_directory is not None
@@ -533,7 +578,6 @@ class FilesystemPurgeAuthority:
         *,
         create: bool,
     ) -> None:
-        _ensure_private_directory(self._directory)
         if create:
             self._create_journal(path, organization_id, events)
             return

@@ -256,7 +256,9 @@ A destructive purge must
 be a top-level transaction; the command refuses a caller-owned outer transaction or disabled
 autocommit before any provider or destructive work. The journal is outside the database and
 `MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the DR restore preflight,
-which refuses a recovery point the independent history cannot reconcile. Existing
+which refuses a recovery point the independent history cannot reconcile. A production deployment
+names `QS_PURGE_AUTHORITY_DIRECTORY` on a mounted persistent volume; the purge refuses an undeclared
+or container-local journal instead of writing history a redeploy discards. Existing
 `.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
 `read_legacy_terminal`; the command no longer writes them.
 

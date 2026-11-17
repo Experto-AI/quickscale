@@ -15,7 +15,7 @@ from django.db import connection
 from django.test import override_settings
 from django.utils import timezone
 
-from quickscale_core.dr_engine import _media, _purge_barrier
+from quickscale_core.dr_engine import _capture, _media, _purge_barrier
 from quickscale_core.dr_engine._restore import restore_backup_artifact
 from quickscale_core.dr_engine.orchestration import create_backup
 from quickscale_core.dr_engine.adapter import (
@@ -24,7 +24,7 @@ from quickscale_core.dr_engine.adapter import (
     execute_database_restore,
     restore_backup,
 )
-from quickscale_core.dr_engine.primitives import BackupError
+from quickscale_core.dr_engine.primitives import BackupConfigurationError, BackupError
 from quickscale_core.dr_engine.purge_barrier import RecordedPurge
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_core.purge_authority import (
@@ -49,6 +49,7 @@ def _record_pending_intent(
 ) -> uuid.UUID:
     organization_id = uuid.uuid4()
     authority = get_purge_authority(base_dir)
+    authority.directory.mkdir(parents=True, exist_ok=True)
     authority.record_intent(
         PurgeIntent(
             intent_id=uuid.uuid4(),
@@ -67,6 +68,7 @@ def _record_terminal_intent(
 ) -> uuid.UUID:
     organization_id = uuid.uuid4()
     authority = get_purge_authority(base_dir)
+    authority.directory.mkdir(parents=True, exist_ok=True)
     intent = PurgeIntent(
         intent_id=uuid.uuid4(),
         organization_id=organization_id,
@@ -390,7 +392,7 @@ def test_capture_cannot_create_a_store_over_retained_recovery_points(
     tmp_path: Path,
 ) -> None:
     with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(PurgeAuthorityError, match="retained recovery points"):
+        with pytest.raises(PurgeAuthorityError, match="(?i)retained recovery points"):
             _purge_barrier._ensure_purge_authority_store(
                 retained_recovery_points_provider=lambda: True,
             )
@@ -408,6 +410,111 @@ def test_capture_cannot_create_a_store_over_retained_recovery_points(
         assert get_purge_authority_directory(tmp_path).is_dir()
 
 
+def test_capture_refuses_in_production_without_a_declared_journal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
+    monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
+
+    with override_settings(
+        BASE_DIR=tmp_path,
+        DEBUG=False,
+        QS_PURGE_AUTHORITY_DIRECTORY="",
+    ):
+        with pytest.raises(PurgeAuthorityError, match="QS_PURGE_AUTHORITY_DIRECTORY"):
+            _purge_barrier._ensure_purge_authority_store(
+                retained_recovery_points_provider=lambda: False,
+            )
+
+    assert not get_purge_authority_directory(tmp_path).exists()
+
+
+def test_resume_refuses_in_production_without_a_declared_journal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
+    monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
+    resumed: list[str] = []
+    monkeypatch.setattr(
+        _capture,
+        "_resume_backup_capture",
+        lambda snapshot_id, **_kwargs: resumed.append(snapshot_id),
+    )
+
+    with override_settings(
+        BASE_DIR=tmp_path,
+        DEBUG=False,
+        QS_PURGE_AUTHORITY_DIRECTORY="",
+    ):
+        with pytest.raises(
+            BackupConfigurationError, match="QS_PURGE_AUTHORITY_DIRECTORY"
+        ):
+            create_backup(policy=MagicMock(), resume_snapshot_id="snap-1")
+
+    assert resumed == []
+
+
+def test_resume_refuses_after_the_journal_store_is_dropped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resumed: list[str] = []
+    monkeypatch.setattr(
+        _capture,
+        "_resume_backup_capture",
+        lambda snapshot_id, **_kwargs: resumed.append(snapshot_id),
+    )
+
+    with override_settings(BASE_DIR=tmp_path):
+        with pytest.raises(BackupConfigurationError, match="store is missing"):
+            create_backup(policy=MagicMock(), resume_snapshot_id="snap-1")
+
+    assert resumed == []
+
+
+def test_resume_proceeds_with_an_existing_store(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    get_purge_authority_directory(tmp_path).mkdir(parents=True)
+    resumed: list[str] = []
+    monkeypatch.setattr(
+        _capture,
+        "_resume_backup_capture",
+        lambda snapshot_id, **_kwargs: resumed.append(snapshot_id) or "resumed",
+    )
+
+    with override_settings(BASE_DIR=tmp_path):
+        result = create_backup(policy=MagicMock(), resume_snapshot_id="snap-1")
+
+    assert result == "resumed"
+    assert resumed == ["snap-1"]
+
+
+def test_restore_preflight_reports_an_undeclared_production_journal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
+    monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
+
+    with override_settings(
+        BASE_DIR=tmp_path,
+        DEBUG=False,
+        QS_PURGE_AUTHORITY_DIRECTORY="",
+    ):
+        decision = _purge_barrier._build_restore_purge_barrier_decision(
+            recovery_point=None,
+        )
+
+    assert not decision.allowed
+    assert any(
+        "QS_PURGE_AUTHORITY_DIRECTORY" in issue for issue in decision.blocking_issues
+    )
+
+
 def test_capture_with_retained_history_cannot_create_a_missing_store(
     tmp_path: Path,
     backup_policy: object,
@@ -415,7 +522,7 @@ def test_capture_with_retained_history_cannot_create_a_missing_store(
     postgresql_backup_artifact: object,
 ) -> None:
     with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(BackupError, match="retained recovery points"):
+        with pytest.raises(BackupError, match="(?i)retained recovery points"):
             create_backup(initiated_by=superuser, trigger="manual")
 
         assert not get_purge_authority_directory(tmp_path).exists()

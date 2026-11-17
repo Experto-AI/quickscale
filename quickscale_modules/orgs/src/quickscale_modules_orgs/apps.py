@@ -36,6 +36,7 @@ from django.db.backends.signals import connection_created
 from quickscale_core.runtime import (
     register_module_checks,
     register_module_settings_check,
+    register_purge_authority_check,
 )
 from quickscale_modules_orgs.removal import (
     CACHE_STATE,
@@ -328,6 +329,11 @@ class QuickscaleOrgsConfig(AppConfig):
                 check_removal_obligation_discharge,
             ],
         )
+
+        # The journal-location check is a normal system check, not an eager
+        # startup refusal: a serving process that never purges keeps running,
+        # while the purge command refuses an undeclared location itself.
+        register_purge_authority_check()
 
         # ---- GUC priming execute wrapper ------------------
         # Install on any connections already created (defensive — at

@@ -7,6 +7,7 @@ directory creation, the durability barriers, and the fail-closed path checks.
 from __future__ import annotations
 
 import os
+import stat
 import uuid
 from pathlib import Path
 
@@ -83,6 +84,19 @@ def _ensure_private_directory(directory: Path) -> None:
     except OSError as exc:
         raise PurgeAuthorityError(
             f"Could not create durable purge-authority directory {directory}: {exc}"
+        ) from exc
+
+
+def _harden_private_directory(directory: Path) -> None:
+    """Enforce owner-only permissions on an existing store directory."""
+    try:
+        mode = stat.S_IMODE(os.stat(directory, follow_symlinks=False).st_mode)
+        if mode == _PRIVATE_DIRECTORY_MODE:
+            return
+        os.chmod(directory, _PRIVATE_DIRECTORY_MODE)
+    except OSError as exc:
+        raise PurgeAuthorityError(
+            f"Could not secure durable purge-authority directory {directory}: {exc}"
         ) from exc
 
 

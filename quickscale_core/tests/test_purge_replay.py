@@ -39,6 +39,13 @@ def _obligation(name: str) -> PurgeReplayObligation:
     )
 
 
+def _authority(tmp_path: Path, *, create_store: bool = True):
+    authority = get_purge_authority(tmp_path)
+    if create_store:
+        authority.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return authority
+
+
 def _plan(*names: str) -> PurgeReplayPlan:
     return PurgeReplayPlan(
         recovery_point=NOW,
@@ -82,7 +89,7 @@ def _entry(
 def test_replay_records_intent_effects_and_terminal_around_executors(
     tmp_path: Path,
 ) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path)
     calls: list[str] = []
     plan = _plan("a:media", "b:media")
 
@@ -109,7 +116,7 @@ def test_replay_records_intent_effects_and_terminal_around_executors(
 def test_replay_crash_leaves_the_attempt_pending_and_a_retry_reconciles(
     tmp_path: Path,
 ) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path)
     plan = _plan("a:media", "b:media")
     calls: list[str] = []
 
@@ -165,7 +172,7 @@ def test_replay_crash_leaves_the_attempt_pending_and_a_retry_reconciles(
 def test_replay_binds_every_planned_obligation_before_recording(
     tmp_path: Path,
 ) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
     calls: list[str] = []
 
     with pytest.raises(PurgeReplayError, match="no discovered executor"):
@@ -182,7 +189,7 @@ def test_replay_binds_every_planned_obligation_before_recording(
 
 
 def test_replay_runs_only_the_planned_obligations(tmp_path: Path) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path)
     calls: list[str] = []
 
     run_purge_replay(
@@ -199,7 +206,7 @@ def test_replay_runs_only_the_planned_obligations(tmp_path: Path) -> None:
 
 
 def test_replay_rejects_duplicate_executor_names(tmp_path: Path) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path)
     calls: list[str] = []
 
     with pytest.raises(PurgeReplayError, match="duplicate"):
@@ -219,7 +226,7 @@ def test_replay_rejects_duplicate_executor_names(tmp_path: Path) -> None:
 def test_replay_refuses_an_organization_with_no_file_obligation(
     tmp_path: Path,
 ) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
 
     with pytest.raises(PurgeReplayError, match="replays file effects only"):
         run_purge_replay(
@@ -234,7 +241,7 @@ def test_replay_refuses_an_organization_with_no_file_obligation(
 
 
 def test_replay_without_organizations_records_nothing(tmp_path: Path) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
 
     attempts = run_purge_replay(
         PurgeReplayPlan(recovery_point=NOW),
@@ -249,7 +256,7 @@ def test_replay_without_organizations_records_nothing(tmp_path: Path) -> None:
 
 
 def test_replay_rejects_a_naive_or_unrelated_time(tmp_path: Path) -> None:
-    authority = get_purge_authority(tmp_path)
+    authority = _authority(tmp_path)
 
     with pytest.raises(PurgeReplayError, match="timezone-aware"):
         run_purge_replay(

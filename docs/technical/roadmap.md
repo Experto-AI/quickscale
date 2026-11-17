@@ -99,9 +99,8 @@ scope, sizing, write ownership and acceptance.
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
-| SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA410, SA411, SA417, SA424 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA411, SA417, SA424 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -117,9 +116,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave A (audit fixes)                                         M5
 Track 1: SA415 ─► SA416 ─► SA417 ─┐
 Track 2: SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
-Track 3: SA410 ─► SA411 ──────────┘
+Track 3: SA411 ───────────────────┘
 Cross-track: none.
-Next ready work: SA410 (Track 3); SA415 (Track 1) and SA422 (Track 2) are in progress.
+Next ready work: SA411 (Track 3); SA415 (Track 1) and SA422 (Track 2) are in progress.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -134,7 +133,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA415 → SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
-| 3 | SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
+| 3 | SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
@@ -142,7 +141,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA415 | in progress | yes | after its gate | after review, serialized queue | — |
 | 2 | SA422 | in progress | yes | after its gate | after review, serialized queue | — |
-| 3 | SA410 | yes | yes | after its gate | after review, serialized queue | — |
+| 3 | SA411 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -154,7 +153,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
-| SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
@@ -334,7 +332,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA410, SA411, SA417, SA424.
+  renders. **Dependencies:** SA411, SA417, SA424.
   **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -463,27 +461,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA407 — Redact DR URL errors and verify the backup database identity.**
 - [x] **SA408 — Share one lifecycle lease between purge, restore and media sync.**
 - [x] **SA409 — Keep the purge completion time on a no-op heal.**
-- [ ] **SA410 — Refuse ephemeral purge-journal locations. Tier 2-full; Track 3.**
-  **Scope:** arch `media-ownership-unmodeled`, option 1 only; production replay stays in the SA339
-  watch. In production settings, purge and backup refuse unless the journal path is a declared
-  persistent location; `_journal_lock` no longer creates a missing store when recovery points exist;
-  Railway guidance names the volume. Context: the purge journal records which orgs were erased, so a
-  restore cannot resurrect them. On Railway its default path is on the container filesystem, which is
-  wiped on every deploy, so the record silently disappears.
-  **Files:**
-  - `quickscale_core/src/quickscale_core/purge_authority.py`
-  - `_purge_authority_journal.py` (`_journal_lock`)
-  - a new system check
-  - the generated `settings/production.py.j2`
-  - `docs/deployment/railway-operations.md`
-
-  **Acceptance:**
-  - Purge refuses in a container without a declared journal.
-  - Capture after a dropped journal refuses, naming the lost history.
-
-  **Dependencies:** —.
-  **Gate:** task tier plus the generated-project lane.
-  **Why:** arch-audit finding F5.
+- [x] **SA410 — Refuse ephemeral purge-journal locations.**
 - [ ] **SA411 — Refuse unsafe update resume; `remove` refuses an open journal. Tier 2-full; Track 3.**
   **Scope:** tech `cli-update-resume-clobbers-later-work` (batch C). Resume refuses when any commit in
   `pre_update_head..HEAD` lacks the transaction id; each restored path must match the baseline or a

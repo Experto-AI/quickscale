@@ -241,6 +241,10 @@ artifact carries:
 - Production serving refuses `django.core.files.storage.FileSystemStorage` uploads unless
   `QS_ALLOW_LOCAL_MEDIA=1` marks a development or test deployment; bootstrap command modes
   are exempt. `docker-compose.yml` remains local development only.
+- A project with the backups or orgs module requires `QS_PURGE_AUTHORITY_DIRECTORY` to name an
+  absolute journal directory on a mounted persistent volume while serving. Purge, capture,
+  restore and media sync refuse an undeclared or container-local journal; the adapter never creates
+  a missing store, and the commands create it only when no recovery point exists.
 
 ## Crosswalk: Requirement to Artifact
 

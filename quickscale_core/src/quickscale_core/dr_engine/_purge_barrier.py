@@ -23,15 +23,15 @@ import django.apps as _django_apps
 import django.conf as _conf
 from django.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 
-from quickscale_core._purge_authority_files import _ensure_private_directory
 from quickscale_core.dr_engine import purge_barrier as _barrier
-from quickscale_core._purge_authority_journal import (
-    get_purge_authority,
-    get_purge_authority_directory,
-)
+from quickscale_core._purge_authority_journal import get_purge_authority
 from quickscale_core._purge_authority_types import (
     PurgeAuthorityError,
     PurgeAuthorityPort,
+)
+from quickscale_core.runtime.purge_authority import (
+    configured_purge_authority_directory,
+    ensure_purge_authority_store,
 )
 
 _ORGANIZATION_TOMBSTONE_APP_LABEL = "quickscale_orgs"
@@ -47,7 +47,9 @@ def _resolve_purge_authority() -> PurgeAuthorityPort | None:
     harness proceed.  A configured project must declare ``BASE_DIR`` and carry
     an existing (possibly empty) store: the first capture creates it, so a
     missing store in a configured project means unavailable authority rather
-    than a fresh state.
+    than a fresh state.  A production process must also declare its journal
+    directory; the settings-aware resolver refuses an undeclared or
+    container-local path.
     """
     try:
         base_dir = getattr(_conf.settings, "BASE_DIR", None)
@@ -58,13 +60,13 @@ def _resolve_purge_authority() -> PurgeAuthorityPort | None:
             "the project declares no BASE_DIR, so the durable purge-authority "
             "store cannot be located"
         )
-    directory = get_purge_authority_directory(base_dir)
+    directory = configured_purge_authority_directory()
     try:
         directory_stat = os.stat(directory, follow_symlinks=False)
     except FileNotFoundError:
         raise PurgeAuthorityError(
             f"the durable purge-authority store is missing at {directory}; "
-            "establish it from a captured recovery point before restoring"
+            "establish it from a captured recovery point before continuing"
         ) from None
     except OSError as exc:
         raise PurgeAuthorityError(
@@ -74,7 +76,21 @@ def _resolve_purge_authority() -> PurgeAuthorityPort | None:
         raise PurgeAuthorityError(
             f"the durable purge-authority path {directory} is not a directory"
         )
-    return get_purge_authority(base_dir)
+    return get_purge_authority(base_dir, journal_directory=directory)
+
+
+def _require_purge_authority_store() -> None:
+    """Refuse a resumed capture when the configured store is missing.
+
+    A resumed capture already holds a recovery point, so it must never create
+    the store or continue without one; the read-only resolver enforces the
+    production declaration and the existing directory.
+    """
+    if _resolve_purge_authority() is None:
+        raise PurgeAuthorityError(
+            "the durable purge-authority store cannot be located in an "
+            "unconfigured process"
+        )
 
 
 def _ensure_purge_authority_store(
@@ -100,20 +116,9 @@ def _ensure_purge_authority_store(
         # restore preflight refuses it; the capture itself has nothing to
         # establish here.
         return
-    directory = get_purge_authority_directory(base_dir)
-    try:
-        exists = os.stat(directory, follow_symlinks=False)
-    except FileNotFoundError:
-        exists = None
-    if exists is not None:
-        return
-    if retained_recovery_points_provider():
-        raise PurgeAuthorityError(
-            f"retained recovery points exist without the durable "
-            f"purge-authority store at {directory}; restore or establish that "
-            "store before capturing a new recovery point"
-        )
-    _ensure_private_directory(directory)
+    ensure_purge_authority_store(
+        retained_recovery_points=retained_recovery_points_provider()
+    )
 
 
 def _collect_recorded_purges() -> tuple[_barrier.RecordedPurge, ...]:

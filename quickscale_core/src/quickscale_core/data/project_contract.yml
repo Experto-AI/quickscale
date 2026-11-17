@@ -1549,3 +1549,14 @@ steps:
     title: "Adopt the shared purge/restore/media-sync lifecycle lease"
     adoption_steps:
       - "Update the QuickScale dependency and the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded): the organization purge, a database restore and media sync take one project lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for the whole operation, and restore and media sync re-run the purge-authority preflight after acquiring it, so a purge that completes during a recovery cannot be overwritten. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag, and the same update refreshes the embedded orgs module. No project-side file edit is needed; the lease directory is created under `BASE_DIR` on first use."
+  - id: sa410-purge-authority-location
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/production.py"
+          contains: "QS_PURGE_AUTHORITY_DIRECTORY"
+    minimum: "0.90.0"
+    title: "Adopt the durable purge-authority journal location"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/production.py: it declares `QS_PURGE_AUTHORITY_DIRECTORY` from the environment, declares `QS_ALLOW_LOCAL_PURGE_AUTHORITY` for a development or test deployment that deliberately accepts an ephemeral journal, and reports through a normal system check when the backups or orgs module is installed and the value is missing; purge, capture, restore and media sync refuse an undeclared or container-local journal. Existing projects must set `QS_PURGE_AUTHORITY_DIRECTORY` before purge, capture, restore or media sync."
+      - "Update the QuickScale dependency and refresh the embedded orgs and backups modules: the purge-authority adapter no longer creates a missing journal store, the orgs purge creates one only when the project retains no recovery point, backup resume refuses a missing store, and `quickscale_core.runtime` exposes the location resolver and system check. Keep the journal directory stable across redeploys; a lost store refuses while a recovery point exists."

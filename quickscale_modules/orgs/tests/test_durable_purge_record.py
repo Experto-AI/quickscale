@@ -10,6 +10,7 @@ ordering, and the dry-run path.
 
 from __future__ import annotations
 
+import shutil
 import uuid
 from datetime import datetime, timedelta, timezone
 from io import StringIO
@@ -602,3 +603,69 @@ def test_purge_reports_a_lease_release_failure_after_completion(
         _purge(organization, base_dir=tmp_path)
 
     assert not Organization.objects.filter(pk=organization.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_refuses_in_production_without_a_declared_journal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization = Organization.objects.create(
+        name="Undeclared Journal",
+        slug="undeclared-journal",
+    )
+    monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
+    monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
+
+    with override_settings(DEBUG=False, QS_PURGE_AUTHORITY_DIRECTORY=""):
+        with pytest.raises(CommandError, match="QS_PURGE_AUTHORITY_DIRECTORY"):
+            _purge(organization, base_dir=tmp_path)
+
+    assert Organization.objects.filter(pk=organization.pk).exists()
+    assert not get_purge_authority_directory(tmp_path).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_writes_the_declared_journal_directory(tmp_path: Path) -> None:
+    organization = Organization.objects.create(
+        name="Declared Journal",
+        slug="declared-journal",
+    )
+    volume = tmp_path.parent / f"{tmp_path.name}-volume" / "purge-authority"
+
+    with override_settings(
+        DEBUG=False,
+        QS_PURGE_AUTHORITY_DIRECTORY=str(volume),
+    ):
+        _purge(organization, base_dir=tmp_path)
+
+    assert (volume / f"{organization.pk}.jsonl").exists()
+    assert not get_purge_authority_directory(tmp_path).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_refuses_to_recreate_a_dropped_journal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = Organization.objects.create(
+        name="First Purge",
+        slug="first-purge",
+    )
+    _purge(first, base_dir=tmp_path)
+    journal_directory = get_purge_authority_directory(tmp_path)
+    shutil.rmtree(journal_directory)
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine.persistence.get_newest_live_snapshot",
+        lambda: object(),
+    )
+
+    second = Organization.objects.create(
+        name="Second Purge",
+        slug="second-purge",
+    )
+    with pytest.raises(CommandError, match="Retained recovery points"):
+        _purge(second, base_dir=tmp_path)
+
+    assert not journal_directory.exists()
+    assert Organization.objects.filter(pk=second.pk).exists()

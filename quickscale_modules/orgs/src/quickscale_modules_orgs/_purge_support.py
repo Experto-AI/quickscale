@@ -33,6 +33,8 @@ from quickscale_core.runtime import (
     PurgeAuthorityError,
     PurgeAuthorityPort,
     PurgeIntent,
+    configured_purge_authority_directory,
+    ensure_purge_authority_store,
     get_purge_authority,
     lifecycle_lease,
     lifecycle_lease_directory,
@@ -191,7 +193,11 @@ class _PurgeSupportMixin:
     def _durable_purge_authority(self) -> PurgeAuthorityPort:
         """Return the project's module-neutral purge-authority port."""
         try:
-            return get_purge_authority(self._base_dir())
+            directory = configured_purge_authority_directory()
+            return get_purge_authority(
+                self._base_dir(),
+                journal_directory=directory,
+            )
         except PurgeAuthorityError as exc:
             raise CommandError(
                 f"Cannot resolve the durable purge-authority directory: {exc}"
@@ -253,9 +259,12 @@ class _PurgeSupportMixin:
         first row is deleted.  A write failure raises before the transaction
         can commit, so the purge rolls back and nothing is deleted without a
         recorded intent.  The intent stays pending until the deferred file
-        effects complete and the terminal outcome is appended.
+        effects complete and the terminal outcome is appended.  The store is
+        prepared only when the project retains no recovery point: a missing
+        store while one exists is lost history, never a fresh project.
         """
         try:
+            ensure_purge_authority_store()
             intent = PurgeIntent(
                 intent_id=uuid.uuid4(),
                 organization_id=organization_id,

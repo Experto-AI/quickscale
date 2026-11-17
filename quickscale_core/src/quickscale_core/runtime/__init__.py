@@ -157,8 +157,12 @@ _LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
         "PurgeIntent",
         "PurgeIntentState",
         "PurgeTerminal",
+        "check_purge_authority_location",
+        "configured_purge_authority_directory",
+        "ensure_purge_authority_store",
         "get_purge_authority",
         "get_purge_authority_directory",
+        "register_purge_authority_check",
     }
 )
 
@@ -323,8 +327,12 @@ __all__ = [
     "PurgeIntent",
     "PurgeIntentState",
     "PurgeTerminal",
+    "check_purge_authority_location",
+    "configured_purge_authority_directory",
+    "ensure_purge_authority_store",
     "get_purge_authority",
     "get_purge_authority_directory",
+    "register_purge_authority_check",
 ]
 
 

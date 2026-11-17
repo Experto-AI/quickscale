@@ -90,6 +90,10 @@ environment variable from the per-environment list in the Railway guide.
   captured schema; a fully migrated capture is unchanged. The privileged backup URL must also name
   the same database as the running project, and a malformed backup URL reports only its variable and
   parse-error class, never the URL or its credentials.
+- **Purge authority requires a durable journal location.** Production serving refuses the
+  organization purge and backup capture unless `QS_PURGE_AUTHORITY_DIRECTORY` names an absolute
+  directory on a mounted persistent volume, and a missing journal store is never recreated
+  silently while a recovery point exists.
 - **Purge and recovery operations exclude each other.** The organization purge, a database
   restore and media sync take one project lifecycle lease for the whole operation, and restore and
   media sync re-run the purge-authority preflight after acquiring it, so a completed erasure is not

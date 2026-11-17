@@ -27,6 +27,7 @@ from quickscale_core.purge_authority import (
     FilesystemPurgeAuthority,
     PurgeIntent,
     get_purge_authority,
+    get_purge_authority_directory,
 )
 
 NOW = datetime(2026, 11, 6, 12, 0, tzinfo=timezone.utc)
@@ -47,7 +48,9 @@ _SECOND_OBLIGATION = PurgeReplayObligation(
 
 
 def _authority(tmp_path: Path) -> FilesystemPurgeAuthority:
-    return get_purge_authority(tmp_path)
+    authority = get_purge_authority(tmp_path)
+    authority.directory.mkdir(parents=True, exist_ok=True)
+    return authority
 
 
 def _record(
@@ -502,7 +505,7 @@ def test_unknown_recovery_point_blocks_recorded_history(tmp_path: Path) -> None:
 
 def test_unreadable_authority_blocks_as_unknown(tmp_path: Path) -> None:
     authority = _authority(tmp_path)
-    authority.directory.mkdir(parents=True)
+    authority.directory.mkdir(parents=True, exist_ok=True)
     (authority.directory / f"{uuid.uuid4()}.jsonl").write_text(
         "{not json\n",
         encoding="utf-8",
@@ -614,7 +617,7 @@ def test_ensure_purge_authority_store_refuses_retained_points(
     monkeypatch.setattr(
         _purge_barrier._conf, "settings", SimpleNamespace(BASE_DIR=tmp_path)
     )
-    with pytest.raises(PurgeAuthorityError, match="retained recovery points exist"):
+    with pytest.raises(PurgeAuthorityError, match="Retained recovery points exist"):
         _purge_barrier._ensure_purge_authority_store(
             retained_recovery_points_provider=lambda: True
         )
@@ -701,7 +704,7 @@ def test_ensure_purge_authority_store_creates_a_fresh_store(
     _purge_barrier._ensure_purge_authority_store(
         retained_recovery_points_provider=lambda: False
     )
-    assert _purge_barrier.get_purge_authority_directory(tmp_path).is_dir()
+    assert get_purge_authority_directory(tmp_path).is_dir()
 
 
 def test_ensure_purge_authority_store_skips_unconfigured_settings(

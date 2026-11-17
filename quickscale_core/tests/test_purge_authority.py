@@ -41,8 +41,15 @@ def _intent(
     )
 
 
-def _authority(tmp_path: Path) -> FilesystemPurgeAuthority:
-    return FilesystemPurgeAuthority(base_dir=tmp_path)
+def _authority(
+    tmp_path: Path,
+    *,
+    create_store: bool = True,
+) -> FilesystemPurgeAuthority:
+    authority = FilesystemPurgeAuthority(base_dir=tmp_path)
+    if create_store:
+        authority.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return authority
 
 
 def _journal(directory: Path, organization_id: uuid.UUID) -> Path:
@@ -297,7 +304,7 @@ def test_intent_validation_rejects_wrong_shapes(payload: dict[str, object]) -> N
 
 
 def test_existing_empty_journal_is_not_reinitialized(tmp_path: Path) -> None:
-    authority = _authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
     intent = _intent()
     journal = _journal(authority.directory, intent.organization_id)
     journal.parent.mkdir(parents=True)
@@ -314,7 +321,7 @@ def test_unreadable_directory_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    authority = _authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
     authority.directory.mkdir(parents=True)
 
     def fail_scandir(_path: object) -> object:
@@ -335,7 +342,7 @@ def test_unreadable_directory_fails_closed(
 
 
 def test_missing_directory_reads_empty(tmp_path: Path) -> None:
-    authority = _authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
 
     assert authority.read_pending() == ()
     assert authority.read_terminal() == ()
@@ -343,7 +350,7 @@ def test_missing_directory_reads_empty(tmp_path: Path) -> None:
 
 
 def test_unavailable_directory_fails_closed(tmp_path: Path) -> None:
-    authority = _authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
     authority.directory.parent.mkdir(parents=True, exist_ok=True)
     authority.directory.write_text("not a directory", encoding="utf-8")
 
@@ -560,7 +567,7 @@ def test_symlinked_journal_fails_closed(tmp_path: Path) -> None:
 
 
 def test_symlinked_directory_fails_closed(tmp_path: Path) -> None:
-    authority = _authority(tmp_path)
+    authority = _authority(tmp_path, create_store=False)
     real_directory = tmp_path / "real"
     real_directory.mkdir()
     authority.directory.parent.mkdir(parents=True, exist_ok=True)
@@ -568,7 +575,7 @@ def test_symlinked_directory_fails_closed(tmp_path: Path) -> None:
 
     with pytest.raises(PurgeAuthorityError, match="not a directory"):
         authority.read_pending()
-    with pytest.raises(PurgeAuthorityError, match="must not be a symlink"):
+    with pytest.raises(PurgeAuthorityError, match="not a directory"):
         authority.record_intent(_intent())
 
 
@@ -700,6 +707,51 @@ def test_port_protocol_conformance(tmp_path: Path) -> None:
         "read_legacy_provisional",
     ):
         assert callable(getattr(authority, name))
+
+
+def test_missing_store_refuses_to_recreate_the_journal(tmp_path: Path) -> None:
+    authority = _authority(tmp_path, create_store=False)
+    intent = _intent()
+
+    with pytest.raises(PurgeAuthorityError, match="store is missing"):
+        authority.record_intent(intent)
+
+    assert not authority.directory.exists()
+    assert not _journal(authority.directory, intent.organization_id).exists()
+
+
+def test_journal_write_hardens_an_existing_store(tmp_path: Path) -> None:
+    authority = _authority(tmp_path, create_store=False)
+    authority.directory.mkdir(parents=True)
+    os.chmod(authority.directory, 0o777)
+
+    authority.record_intent(_intent())
+
+    assert stat.S_IMODE(authority.directory.stat().st_mode) == 0o700
+
+
+def test_journal_directory_override_relocates_only_the_journal(
+    tmp_path: Path,
+) -> None:
+    journal_directory = tmp_path / "volume" / "purge-authority"
+    journal_directory.mkdir(parents=True)
+    authority = FilesystemPurgeAuthority(
+        base_dir=tmp_path,
+        journal_directory=journal_directory,
+    )
+    intent = _intent()
+
+    authority.record_intent(intent)
+
+    assert _journal(journal_directory, intent.organization_id).exists()
+    assert authority.legacy_directory == (
+        tmp_path / ".quickscale" / "backups" / "purge-records"
+    )
+
+
+def test_empty_journal_directory_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(PurgeAuthorityError, match="journal_directory"):
+        FilesystemPurgeAuthority(base_dir=tmp_path, journal_directory="  ")
 
 
 def test_short_writes_are_completed(

@@ -29,6 +29,9 @@ _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
 
 SECRET_KEY = suite_secret_key("orgs")
 DEBUG = True
+# The journal-location guard treats DEBUG=False as production; the suite
+# exercises command paths, not a deployment, so it uses the development flag.
+os.environ.setdefault("QS_ALLOW_LOCAL_PURGE_AUTHORITY", "1")
 ALLOWED_HOSTS = ["*"]
 BASE_DIR = Path(tempfile.mkdtemp(prefix="qs_orgs_test_state_"))
 

@@ -11,6 +11,26 @@
 - Capture refuses while the database has an unapplied migration; run `./predeploy.sh` on a deployment (or `quickscale manage migrate` locally), then capture again. The refusal happens before the dump, so no artifact is created.
 - `quickscale apply` does not rewrite user-owned Docker, CI, or E2E files in already-generated projects. Older projects adopt the PostgreSQL 18 tooling from the current Docker, CI and E2E templates manually.
 
+## Durable Purge-Authority Journal
+
+The purge journal records which organizations were erased, so a restore cannot
+resurrect them. On Railway the container filesystem is replaced on every
+deploy, so the journal must live on a persistent volume.
+
+- Create a Railway volume for the backend service and mount it at an absolute
+  path outside the application checkout, for example `/data/quickscale`.
+- Set `QS_PURGE_AUTHORITY_DIRECTORY` to the journal directory on that volume,
+  for example `/data/quickscale/purge-authority`.
+- Run `quickscale_orgs_purge_organization` and backup capture in the location
+  whose journal the restore reads. `quickscale dr` executes inside the local
+  backend container, so a production journal on Railway must be reachable from
+  every restore execution location that can read it.
+- While serving, purge, capture, restore and media sync refuse an undeclared or
+  container-local location. The first capture or purge creates the store only
+  when no recovery point exists; if the volume is lost while backups exist, the
+  command refuses and names the lost history instead of starting a new empty
+  journal.
+
 ## Disaster Recovery and Environment Promotion Workflows
 
 QuickScale exposes a route-aware DR surface on top of the backups module:

@@ -129,6 +129,16 @@ def test_production_settings_exempt_both_probes() -> None:
     assert 'config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)' in (production)
 
 
+def test_production_settings_declare_the_durable_journal_directory() -> None:
+    """Serving projects declare the journal volume, not the container default."""
+    production = _render("project_name/settings/production.py.j2")
+
+    assert "QS_PURGE_AUTHORITY_DIRECTORY" in production
+    declared = production.rsplit("QS_PURGE_AUTHORITY_DIRECTORY", 1)[1][:200]
+    assert 'default=""' in declared
+    assert "persistent volume" in production
+
+
 def _execute_email_block(
     production: str,
     *,

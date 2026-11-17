@@ -29,8 +29,10 @@ owner-only (``0700``) and each journal is owner-only (``0600``).  There is no
 pruning or removal method: records are retained until an explicit future
 retention decision establishes its own evidence across every retained recovery
 point.  The first backup capture creates the directory when it is absent and
-the project retains no recovery point, so a configured project that cannot
-locate the store treats it as unavailable rather than as a fresh project.
+the project retains no recovery point, and the orgs purge command creates it
+only when the project retains no recovery point; the adapter itself never
+creates a missing store, so a configured project that cannot locate one treats
+it as unavailable rather than as a fresh project.
 
 The existing ``.quickscale/backups/purge-records/`` records remain readable as
 legacy terminal history through :meth:`FilesystemPurgeAuthority.read_legacy_terminal`;
