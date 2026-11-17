@@ -67,12 +67,12 @@ dependencies:
   - quickscale-core
   - quickscale-ui
 
-# Frontend resource contract consumed by the managed theme hook
-# (frontend/src/quickscaleSeam.hooks.ts). Paths are module-relative API
-# subpaths appended to the module's moduleApiPaths base; a {parameter}
-# placeholder renders a typed builder. The payload types are the response
-# shapes those paths return, so a user-owned page imports both instead of
-# restating them.
+# Retired SPA frontend resource contract, retained for compatibility until the
+# naming release removes it. The managed theme hook that consumed these
+# declarations is gone; the field has no current consumer. Paths are
+# module-relative API subpaths appended to the module's moduleApiPaths base,
+# a {parameter} placeholder named a typed builder, and the payload types
+# describe the response shapes those paths return.
 frontend_resources:
   paths:
     detail: "{orgSlug}/"

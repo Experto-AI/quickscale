@@ -88,11 +88,11 @@ dependencies:
   - quickscale-core
   - quickscale-ui
 
-# Frontend resource contract consumed by the managed theme hook
-# (frontend/src/quickscaleSeam.hooks.ts). The schema path is the module API base
-# plus the visitor's form slug; the submit suffix is declared here, and the
-# payload types are the response shapes the renderer consumes, so a user-owned
-# page imports them instead of restating them.
+# Retired SPA frontend resource contract, retained for compatibility until the
+# naming release removes it. The managed theme hook that consumed these
+# declarations is gone; the field has no current consumer. The schema path is
+# the module API base plus the visitor's form slug, the submit suffix is
+# declared here, and the payload types describe the response shapes.
 frontend_resources:
   paths:
     schema: "{slug}/"

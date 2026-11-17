@@ -1594,3 +1594,9 @@ steps:
       - "Compare and manually adopt the current templates/base.html: render `{% qs_shell_banner %}` once at the top of the body, before the header. The kit renders the orgs VIEW-AS warning there while a superuser debug session is active, and emits nothing when the orgs module is not installed. Remove the duplicate include only from a project-owned page or template override that still carries `{% include \"quickscale_orgs/_debug_banner.html\" %}`; the shell owns the banner, so a page that keeps the include shows the warning twice. Commit these project-owned edits."
       - "Then run `quickscale update` (or `quickscale apply` when the modules are not embedded) from the clean tree: the shell target verifies, the embedded blog, CRM, listings and orgs bases arrive without their local includes, and the step is recorded. Do not edit an embedded module file by hand: the update refuses a module whose content no longer matches its recorded baseline."
       - "If the module refresh must come first, run `quickscale update --confirm-contract-adoption` from the clean tree; it proceeds while this step stays unrecorded and names templates/base.html. Adopt the shell tag and any project-owned override edits afterwards, commit, then run `quickscale apply` (or `quickscale update`) to record the step."
+  - id: sa424-retirement-reference-cleanup
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the runtime retirement-reference documentation cleanup"
+    adoption_steps:
+      - "No project edit is needed: this release only corrects retired SPA/rule-31 references in the shipped runtime docstrings and comments, and the runtime API is unchanged. Existing projects keep their behavior, and `quickscale apply`/`update` records this informational step automatically."

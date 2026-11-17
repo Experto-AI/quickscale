@@ -421,7 +421,7 @@ code before it works is not shippable.
   package files, required tests, README outline, option schema, tenant models, model basics,
   package root, signals, management commands, package tooling, authorization, email, write effects,
   analytics events, the service surface, constraint names, webhooks, `on_delete`, file names,
-  test names, shared settings, the theme seam, throttles, shared-name stems, references by name,
+  test names, shared settings, module UI paths, throttles, shared-name stems, references by name,
   secrets, type checking, module lists, README content, and dependencies follow
   §[Module Conventions](module_conventions.md#module-conventions)
 - ✅ A module's server-rendered templates **extend the project's `base.html`** and

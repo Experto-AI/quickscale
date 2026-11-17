@@ -93,9 +93,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA411, SA424 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA411 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -110,10 +109,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓ SA416 ─► ✓ SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► ✓ SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► ✓ SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA424 (Track 2), SA411 (Track 3).
+Next ready work: SA411 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -127,16 +126,16 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases were touched by SA417 (Track 1, landed) |
+| 2 | — (no queued task; SA400 joins at M5) | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases were touched by SA417 (Track 1, landed) |
 | 3 | SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA400 | no | yes | after its gate | after review, serialized queue | SA411, SA424 |
-| 2 | SA424 | yes | yes | after its gate | after review, serialized queue | — |
-| 3 | SA411 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA400 | no | — | after its gate | after review, serialized queue | SA411 |
+| 2 | — (no queued task) | no | — | — | — | SA400 (Track 1) |
+| 3 | SA411 (in progress) | no | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -150,9 +149,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
-**Parallelism.** Wave A runs on three tracks at once with disjoint ownership. Same-track edges
-serialize shared files: SA417 extended the kit shell fragment; SA424 edits manifests and the
-`url_prefixes` docstring after SA423 (landed). SA400 joins every wave-A sink; M5 is then one serial
+**Parallelism.** Wave A ran on three tracks at once with disjoint ownership. Same-track edges
+serialized shared files: SA417 extended the kit shell fragment; SA424 edited manifests and the
+`url_prefixes` docstring after SA423 landed. SA400 joins every wave-A sink; M5 is then one serial
 chain, each step consuming the green commit of the one before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -246,8 +245,8 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   **Scope:** after every wave-A fix (SA407–SA426) merges: `make ci-e2e` and `make release-gate`, fix
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
-  and JS-on.   **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA411, SA424.
+  and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
+  renders. **Dependencies:** SA411.
   **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -305,27 +304,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA421 — Derive the tenant M2M through-table classification.**
 - [x] **SA422 — Declare the orgs kit dependency and name real template answers.**
 - [x] **SA423 — Retire the inert `spa_routes` manifest field. Tier 2-fast; Track 2.**
-- [ ] **SA424 — Clean SPA-retirement residue and resolve rule references. Tier 2-full; Track 2.**
-  **Scope:** coherence `spa-retirement-residue`, option (a), gap 45. Remove the three seam-table
-  instructions; checklist names `_TEMPLATE_MODULE_URLS` only; add a retired-rule-31 stub; update the
-  five manifest comments, blog README and the core/orgs docstrings; add a docs check that resolves
-  rule numbers and rejects retired seam/client-hook identifiers in authoritative docs (historical
-  contract text exempt). Context: the coherence finding lists the exact stale lines. Find any
-  remaining ones with `git grep -nE "rule 31|SPA|client hook|spa_" -- docs quickscale_modules quickscale_core/src`.
-  **Files:**
-  - `docs/technical/module_conventions.md`
-  - the five `module.yml` files named in the finding
-  - `quickscale_modules/blog/README.md`
-  - the core `url_prefixes.py` and orgs docstrings
-  - the docs check, added to `scripts/module_conventions/_docs_readme.py` (or a sibling) with tests
-    in `scripts/tests_module_conventions/`
-
-  **Acceptance:**
-  - The check rejects a stale rule-31 citation and a retired seam identifier.
-  - It accepts the cleaned tree.
-
-  **Dependencies:** — (SA423 delivered). **Gate:** task tier plus docs checks.
-  **Why:** coherence-audit item 4.
+- [x] **SA424 — Clean SPA-retirement residue and resolve rule references. Tier 2-full; Track 2.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 

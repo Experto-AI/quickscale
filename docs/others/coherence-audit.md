@@ -12,7 +12,7 @@ Visibility is **public** (verified hosting metadata for `Experto-AI/quickscale`)
 
 QuickScale is a Python 3.14 / Django 6 generator, CLI, runtime library, first-party `quickscale_ui` kit, and workspace of twelve embedded Django modules. The generated frontend is now templates-first: Django templates on the kit, Tailwind 4, Alpine's CSP build, htmx, and declared React islands. Supported source contexts include the maintainer monorepo, installed core/CLI/kit, standalone module distributions, generated Docker development projects, and generated Railway/PostgreSQL 18 applications. Solo/SaaS mode, module enabled flags, local/cloud storage, provider integrations, and restricted/operator database roles affect applicability. Actual deployments, installed versions, credentials, retention obligations, and branch-protection requirements remain unknown.
 
-All twelve modules share the explicit module contract, not merely a directory: `module_conventions.md` rules 1–52 (rule 31 is retired and currently undefined), the four-surface `module-extension.md` contract, `module_architecture.md`, and `decisions.md`. Rule 52 now keeps `extension_surfaces`, the README answer, and the shipped extension files in agreement; rule 51 owns the `ui_contract` and kit-template contract. Versions are lockstep at 0.90.0; migration history is frozen from 0.89.0. No rolling-deploy or downgrade guarantee is invented.
+All twelve modules share the explicit module contract, not merely a directory: `module_conventions.md` rules 1–52 (rule 31 is a retired stub), the four-surface `module-extension.md` contract, `module_architecture.md`, and `decisions.md`. Rule 52 now keeps `extension_surfaces`, the README answer, and the shipped extension files in agreement; rule 51 owns the `ui_contract` and kit-template contract. Versions are lockstep at 0.90.0; migration history is frozen from 0.89.0. No rolling-deploy or downgrade guarantee is invented.
 
 ### Population register
 
@@ -35,7 +35,7 @@ All twelve modules share the explicit module contract, not merely a directory: `
 | kit-consuming-modules | Modules whose own templates load `qs_ui` | 7 / 7 / 0 | analytics excluded (no kit tags); auth, billing, blog, CRM, forms, listings, orgs |
 | template-declaring-modules | Manifests declaring `templates` in `extension_surfaces` | 9 / 9 / 0 | analytics, auth, billing, blog, CRM, forms, listings, notifications, orgs |
 | manifest-wiring-fields | Accepted `wiring_projections` fields | 5 / 5 / 0 | apps, middleware, url_includes, pre_home_url_includes, spa_routes |
-| retirement-surfaces | Current authoritative surfaces naming the retired rule-31/theme-seam/client-hook contract | 16 / 16 / 0 | Guide, index, harness comments, core docstrings, five manifests, blog README, orgs view docstring |
+| retirement-surfaces | Current authoritative surfaces inspected for the retired rule-31/theme-seam/client-hook contract | 16 / 16 / 0 | Guide, index, harness comments, core docstrings, five manifests, blog README, orgs view docstring |
 | generator-templates | Historical item population for generated template branches | 1 / 1 / 0 | Theme/template set inspected for per-module branches |
 
 Historical item-scoped populations (`tenant-admin-classes`, `tenant-isolation-suites`, `test-settings`, `tenant-models`, `inbound-webhooks`, `readonly-admin-classes`) remain as recorded subgroup labels in the index; they are not new census populations.
@@ -97,7 +97,7 @@ Complete means the **named source census**, never runtime success. `sampled` sta
 | kit-consuming-modules | C | active / complete | Seven template consumers; all seven declare the kit dependency |
 | template-declaring-modules | O | active / complete | Nine declarations and nine Structured answers |
 | manifest-wiring-fields | L | active / complete | Five wiring fields; one retired field still accepted |
-| retirement-surfaces | O | active / complete | Sixteen current stale-reference surfaces |
+| retirement-surfaces | O | active / complete | Sixteen surfaces inspected; current references cleaned or marked retired |
 | generator-templates | L | active / sampled | Current theme/template set; emitted-output guard unrun |
 
 The prior v2 index recorded no `runs_sampled`; this run records `1` for every sampled pair and `0` for complete, inert, and partial pairs. No pair reached `runs_sampled: 2`, so the §3c.3 promotion rule does not trigger. Full source-cell receipts and the prior-report copy are in `/tmp/opencode/quickscale-coherence-v4-20261115/`. They are local scratch evidence, not dependencies a future run may assume exist.
@@ -220,17 +220,19 @@ items:
     reopening_basis: "prior closure covered a different inert manifest switch; the current parsed-but-unread surface is spa_routes"
   - id: spa-retirement-residue
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: O
     cost: ["tax", "ambiguity"]
     population: retirement-surfaces
     members_affected: null
     rule_ref: "module-extension.md:764-771; module_conventions.md:818-820; module_architecture.md:376-385"
-    check: {kind: documentation, state: proposed, model: closed-world}
-    handoff: ["arch"]
+    check: {kind: documentation, state: observed-in-source, model: closed-world}
+    handoff: []
     first_seen: "2026-11-15"
-    last_verified: "2026-11-15"
+    last_verified: "2026-11-17"
+    verification_basis: "focused module-conventions suite and live-tree check ran 2026-11-17"
+    resolution: "The authoring checklist names only _TEMPLATE_MODULE_URLS; rule 31 is a retired stub; the five manifest comments describe frontend_resources as compatibility-only, the blog README lists only current managed files, and the core/orgs docstrings and harness comments describe the seam as retired; the docs-reference guard resolves every rule citation in the **A** documents and refuses the retired identifiers."
   - id: notifications-template-extension-answer
     kind: rule-violation
     status: resolved
@@ -456,20 +458,20 @@ gaps:
   - {id: 40, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 41, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 43, state: closed, evidence: observed-in-source, remedy: implemented}
+  - {id: 45, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 46, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 42, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 44, state: open, evidence: observed-in-source, remedy: proposed, linked_item: manifest-declared-surface}
-  - {id: 45, state: open, evidence: observed-in-source, remedy: proposed, linked_item: spa-retirement-residue}
 counts:
-  unique_confirmed_open: 2
+  unique_confirmed_open: 1
   cost_defect: 0
   cost_collision: 0
-  cost_tax: 2
-  cost_ambiguity: 2
+  cost_tax: 1
+  cost_ambiguity: 1
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 49
   prior_superseded: 2
-  open_enforcement_gaps: 2
+  open_enforcement_gaps: 1
   collisions: 0
 ```
 
@@ -477,15 +479,15 @@ counts:
 
 ## 3. Summary table
 
-Two unique confirmed open items. Overlapping cost totals: **defect 0, collision 0, tax 2, ambiguity 2**. One prior accepted item remains accepted. Forty-nine prior IDs retain last-known `resolved` with `verification: unknown`; two are superseded. Two enforcement gaps are open.
+One unique confirmed open item. Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**. One prior accepted item remains accepted. Forty-nine prior IDs retain last-known `resolved` with `verification: unknown`; two are superseded. One enforcement gap is open.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---:|---|---|
 | 1 · `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | tax, ambiguity | 1 divergent field of 5; `spa_routes` | open / high |
-| 2 · `spa-retirement-residue` | drift | O / retirement-surfaces | tax, ambiguity | 16 current surfaces | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; no trigger | accepted / source-confirmed |
 
-The remaining items are authoring/check integrity taxes, not runtime outages.
+The remaining item is an authoring/check integrity tax, not a runtime outage.
+
 
 ## 4. Aspect sections
 
@@ -682,11 +684,11 @@ All 17 package versions align at 0.90.0 and Python 3.14. Release classes: core/C
 | present required README headings and five Extending subsections | modules / 12 | Every README; conformance harness |
 | present current doc-index link | docs-content / 42 | `docs/index.md`; tracked-doc discovery |
 | present four-surface extension table and rule 52 | extension guide / 1 | `module-extension.md`; all manifests |
-| present authoring checklist | extension guide / 1 | `module-extension.md:548-771`; stale seam tables |
+| present authoring checklist | extension guide / 1 | `module-extension.md:548-771`; the current core edit list |
 | present declared README extension answers | template-declaring modules / 9 | Manifests and READMEs; all nine answers name their surface |
-| present stale rule-31/seam/client-hook references | retirement-surfaces / 16 | §5.4 |
+| absent stale rule-31/seam/client-hook references | retirement-surfaces / 16 | §5.4; guard in `scripts/module_conventions/_docs_references.py` |
 
-**Already consistent:** required outlines, indexed naming plan, generic loader admission, and the four-surface model. **Resolved:** `module-manifest-absence-guidance`. **Items:** `spa-retirement-residue` (§5.4). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run; historical navigation repair stays source-observed.
+**Already consistent:** required outlines, indexed naming plan, generic loader admission, and the four-surface model. **Resolved:** `module-manifest-absence-guidance`, `spa-retirement-residue`. **Items:** none. **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run; historical navigation repair stays source-observed.
 
 ### P/Q — Frontend policy and presentation
 
@@ -712,7 +714,7 @@ All 17 package versions align at 0.90.0 and Python 3.14. Release classes: core/C
 | region class | absent / 0 | Closed vocabulary permits it; no current step uses it |
 | retired SPA cleanup step present | `sa390-spa-retirement` / 1 | Project contract; release note |
 
-Denominator 119 IDs; no duplicate top-level ID. **Already consistent:** class vocabulary agrees across loader/gate; all manual steps declare a check; module manifests/pyprojects share the release stamp. **Items:** `manifest-declared-surface` (§5.3) and `spa-retirement-residue` (§5.4) are retirement-surface issues; the contract's own steps are correctly classed. **Unknowns:** whether every content/hash predicate proves all prose obligations; actual adoption, downgrade/restore results.
+Denominator 119 IDs; no duplicate top-level ID. **Already consistent:** class vocabulary agrees across loader/gate; all manual steps declare a check; module manifests/pyprojects share the release stamp. **Items:** `manifest-declared-surface` (§5.3) is a retirement-surface issue; the prior `spa-retirement-residue` (§5.4) is resolved. The contract's own steps are correctly classed. **Unknowns:** whether every content/hash predicate proves all prose obligations; actual adoption, downgrade/restore results.
 
 | Contract-step layout (L) / state | Count / value | Source |
 |---|---|---|
@@ -838,11 +840,11 @@ No current module manifest declares `spa_routes`; the loader still accepts it as
 
 ### Item 4: O — SPA retirement residue still speaks as if rule 31 and the client seam exist
 
-**ID / kind / status:** `spa-retirement-residue` · drift · open 2026-11-15. **Population/context:** sixteen current authoritative surfaces that name the retired rule-31/theme-seam/`quickscaleSeam.hooks.ts` contract. Historical project-contract adoption text that intentionally names retired artifacts for older projects is excluded.
+**ID / kind / status:** `spa-retirement-residue` · drift · resolved 2026-11-17 (SA424). **Population/context:** sixteen current authoritative surfaces that named the retired rule-31/theme-seam/`quickscaleSeam.hooks.ts` contract. Historical project-contract adoption text that intentionally names retired artifacts for older projects is excluded. All sixteen surfaces are now cleaned or explicitly marked retired.
 
-**Table / evidence.**
+The states below are the finding's evidence at 2026-11-15; the Landed note records the current tree.
 
-| Residue surface | Current claim / state | Source |
+| Residue surface | Original claim / state | Source |
 |---|---|---|
 | authoring checklist | add rows to `_SEAM_MODULE_PATHS`, `_SEAM_MODULE_API_PATHS`, `_SEAM_DOCUMENT_PATHS`; cites “rules 31, 41” | `module-extension.md:764-771` |
 | docs index | “numbered module conventions (rules 1–52)” while rule 31 is undefined | `docs/index.md:16` |
@@ -865,9 +867,11 @@ No current module manifest declares `spa_routes`; the loader still accepts it as
 
 **Recommended rule:** a retired rule, field or seam is removed from every current authoritative surface or explicitly labelled retired/compatibility-only; every `rule N` and backticked core identifier referenced by authoritative docs or the conformance harness resolves to a defined rule/symbol or a declared retired stub. Historical project-contract and release-note text may name retired artifacts when it instructs older projects.
 
-**Enforcement:** current docs checks verify tracked-doc index membership and link/anchor reachability, not backticked identifier existence or rule-number resolution. Proposed: a static reference check for `rule N` mentions and a small allowlist of retired identifiers (`_SEAM_MODULE_PATHS`, `_SEAM_MODULE_API_PATHS`, `_SEAM_DOCUMENT_PATHS`, `quickscaleSeam.hooks.ts`) in authoritative docs, plus a named review for prose. Accepting controls: the corrected guide/manifests and a historical project-contract step; rejecting controls: the current checklist line and one stale manifest comment. State proposed; no run.
+**Enforcement:** the docs-reference guard (`scripts/module_conventions/_docs_references.py`, run by `make check-module-conventions`) resolves every `rule N` citation in the **A** documents against `module_conventions.md` and refuses the retired identifiers (`_SEAM_MODULE_PATHS`, `_SEAM_MODULE_API_PATHS`, `_SEAM_DOCUMENT_PATHS`, `quickscaleSeam.hooks.ts`) unless the surrounding text marks them retired or compatibility-only. Accepting controls: the cleaned guide and a retirement statement; rejecting controls: a stale rule-31 citation and each retired identifier. State observed-in-source; the focused suite and live-tree check ran 2026-11-17.
 
 **Migration / acceptance:** documentation and comments only; no runtime API or persisted-name migration. If rule 31 is renumbered rather than stubbed, preserve the stable-ID history and update every reference. Acceptance: every current `rule N` reference resolves or is declared retired; the authoring checklist names only existing core symbols; the manifest comments describe `frontend_resources` as compatibility-only. **Confidence:** high; every surface was re-read and cold-verified. **Hand-off:** architectural audit for rule/field retirement governance.
+
+**Landed (SA424, 2026-11-17):** the authoring checklist names only `_TEMPLATE_MODULE_URLS`, rule 31 is a retired stub, the manifest comments describe `frontend_resources` as compatibility-only, the blog README lists only current managed files, the harness comments cite rule 41, and the docs-reference guard resolves rule citations and rejects retired identifiers in the **A** documents. Focused suite and live-tree check ran 2026-11-17.
 
 ### Item 5: O — A declared extension surface must be named by its real answer
 
@@ -906,14 +910,14 @@ The first, second and fifth items are **compliance with existing rules**; the th
 
 ## 7. Enforcement gaps
 
-Two new rule/check gaps remain open; prior gaps 32–41 remain closed, and 42, 43 and 46 closed on 2026-11-17 (SA417, SA422). Each new gap is counted once per rule, not per affected member.
+One new rule/check gap remains open; prior gaps 32–41 remain closed, and 42, 43, 45 and 46 closed on 2026-11-17 (SA417, SA422, SA424). Each new gap is counted once per rule, not per affected member.
+
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
 | 44 | open | No check rejects `spa_routes`; the tests accept the projection and assert it is ignored, so the architecture's no-inert-surface rule is unenforced. Proposed: closed-world wiring-field check or load-time refusal; accepting control: the four live fields | `manifest-declared-surface` |
-| 45 | open | No reference-resolution check for rule numbers or removed seam/client-hook identifiers; the docs suite only verifies tracked-doc index membership and link reachability. Proposed: rule-number resolution plus a retired-identifier allowlist in authoritative docs, with a named review for prose; historical contract text exempt | `spa-retirement-residue` |
 
-Prior gaps 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 retain historical closure; 32 and 34 closed on 2026-11-06; 35–41 closed by the focused controls recorded in the prior report. No broad waiver is inferred merely because this audit did not execute a station. Actual required branch statuses remain unknown.
+Prior gaps 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 retain historical closure; 32 and 34 closed on 2026-11-06; 35–41 closed by the focused controls recorded in the prior report; 45 closed by the docs-reference guard and its focused controls. No broad waiver is inferred merely because this audit did not execute a station. Actual required branch statuses remain unknown.
 
 ## 8. Consistent by design
 
@@ -941,8 +945,8 @@ Prior gaps 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 retain historical closure; 32 
 
 - **`view-as-banner-coverage`:** resolved 2026-11-17 (SA417). The shell owns the banner through a kit tag that is inert without orgs, so no module base duplicates it and a new page inherits it automatically.
 - **`manifest-declared-surface`:** `spa_routes` is a retired wiring field still accepted by the loader/resolver/assembler; the architecture's no-inert-surface rule needs a real retirement decision.
-- **`spa-retirement-residue`:** rule 31 and the client seam were retired without a reference-cleanup or retired-rule-stub policy; the authoring guide and harness vocabulary need governance.
 - **Standalone lead:** `theme-shell-orgs-coupling` — the shell can own the banner without hard-depending on orgs; `{% qs_shell_banner %}` checks the app registry and renders nothing when the module is absent. Closed by SA417.
+
 
 ### Companion reports
 
@@ -952,7 +956,8 @@ The current companion audits were opened after the fresh census. Their orientati
 
 No new aspect letter is needed: all findings fit A–V. The new populations make page-shell ownership, kit template consumption, extension-answer semantics, and retirement surfaces explicit rather than hiding them inside the twelve-module table.
 
-**Add-one-more probe (paper):** a module author now must add `ui_contract`, `extension_surfaces` (`settings` always; `templates` when the tree exists; `base_classes` when documented; `extension_class`/`signals` when the files exist), `required_modules`, and package-only `dependencies` including `quickscale-ui` when templates load the kit. The checklist still sends authors to three removed seam tables and a retired rule (Item 4); the kit dependency now follows from the checked template scan and the notifications answer names its override path (Items 2 and 5 resolved); a new view-as-aware page inherits the shell banner (Item 1 resolved); a new first-class list still needs the shared paginator; a new local+hosted gate still needs publish membership. No generator was run.
+**Add-one-more probe (paper):** a module author now must add `ui_contract`, `extension_surfaces` (`settings` always; `templates` when the tree exists; `base_classes` when documented; `extension_class`/`signals` when the files exist), `required_modules`, and package-only `dependencies` including `quickscale-ui` when templates load the kit. The checklist now names only `_TEMPLATE_MODULE_URLS`, and rule 31 is a retired stub (Item 4 resolved); the kit dependency now follows from the checked template scan and the notifications answer names its override path (Items 2 and 5 resolved); a new view-as-aware page inherits the shell banner (Item 1 resolved); a new first-class list still needs the shared paginator; a new local+hosted gate still needs publish membership. No generator was run.
+
 
 **Change/failure probes (source walkthroughs, no injection):** add/enable/disable/remove was traced through manifest discovery, settings registration, scheduled-off, and command capability source. SA390 add/remove/retire was traced through the project-contract `sa390-spa-retirement` step, the retired theme files, and the remaining references; the residue is the result. Upgrade/rollback was reviewed through lockstep, retired-name refusal, frozen migration constraints, and manual/package adoption; execution unknown. Lost reply/ack and duplicate/reordered provider events were source-walked in billing/notifications; outbound exactly-once behavior was not inferred. Permission/config/secret changes were reviewed through role/own-setting/snapshot responsibilities; deployment rotation/revocation behavior unknown. Delayed/cancelled operations were compared in the terminal CLI and provider batch; background recovery/deadlines/capacity remain partial.
 
@@ -978,7 +983,7 @@ The final adjacent searches added no further independently decidable rule. Deep 
 1. ~~Should the VIEW-AS banner be owned by the theme shell (one global include/tag) or remain a per-module-base include?~~ Answered 2026-11-17 (SA417): the shell owns it through `{% qs_shell_banner %}`; existing themes adopt `sa417-view-as-banner`, and the tag is inert when orgs is absent.
 2. Is `quickscale-ui` a project-level kit dependency that template-only module consumers need not declare, or a per-module runtime dependency under rule 39? Item 2 follows the current rule text; a project-level exception would need a recorded decision.
 3. Should `spa_routes` be refused immediately, or retained under a named compatibility window like `frontend_resources`? Item 3 currently has no recorded exception.
-4. Is rule 31 permanently retired (leave a numbered stub) or should the conventions be renumbered and every reference cleaned? Item 4 preserves stable IDs unless a renumbering decision is recorded.
+4. Is rule 31 permanently retired (leave a numbered stub) or should the conventions be renumbered and every reference cleaned? Item 4 preserves stable IDs unless a renumbering decision is recorded. **Resolved 2026-11-17:** rule 31 is a retired stub and its number stays reserved; no renumbering.
 5. Is notifications' generic email template an intended project override surface, or is the declared `templates` only for its own sender templates? Item 5 assumes the former; the latter would change the declaration.
 
 ## 12. Reconciliation log
@@ -1049,7 +1054,8 @@ The final adjacent searches added no further independently decidable rule. Deep 
 | 2026-11-15 — `contract-vintage-identity` | unverified — prior resolved retained; 119-step contract and module vintage IDs inspected; adoption/rollback unrun |
 | 2026-11-17 — `orgs-ui-kit-dependency` | resolved — orgs declares `quickscale-ui` in `module.yml` and `pyproject.toml`; rule 39 scans a module's template tree for `{% load qs_ui %}` and requires the dependency; controls reject the old orgs shape and accept the six peers; focused suite and live-tree check ran 2026-11-17 |
 | 2026-11-17 — `notifications-template-extension-answer` | resolved — notifications' answer names `templates/quickscale_notifications/`; rule 52 requires the module's project-override path or an explicit template-override/presentation-surface phrase; controls reject sender-only wording and another module's path; focused suite ran 2026-11-17 |
+| 2026-11-17 — `spa-retirement-residue` | resolved — the authoring checklist names only `_TEMPLATE_MODULE_URLS`; rule 31 is a retired stub; the manifest comments describe `frontend_resources` as compatibility-only and the blog README lists only current managed files; the core/orgs docstrings and harness comments cite rule 41; the docs-reference guard resolves every rule citation in the **A** documents and refuses the retired identifiers; focused suite and live-tree check ran 2026-11-17 |
 
 **New IDs this run:** `view-as-banner-coverage`, `orgs-ui-kit-dependency`, `spa-retirement-residue`, `notifications-template-extension-answer`; `manifest-declared-surface` reopened. No prior ID was dropped. The nominal historical 41-item census still has one unrecoverable, unitemized ID; no synthetic ID was invented for it.
 
-**Retained history:** the prior report's 2026-11-03/04/06 reconciliation entries, the 2026-11-11 v0.90 release note, the earlier 25-ID census, and the 2026-10-16 recovered IDs remain unchanged in the file content at commit `60e680ad` (`f6b94776…`). This run adds the 2026-11-15 entries above; the 2026-11-17 rows record the two resolved items. It does not certify any unrun guard.
+**Retained history:** the prior report's 2026-11-03/04/06 reconciliation entries, the 2026-11-11 v0.90 release note, the earlier 25-ID census, and the 2026-10-16 recovered IDs remain unchanged in the file content at commit `60e680ad` (`f6b94776…`). This run adds the 2026-11-15 entries above; the 2026-11-17 rows record the three resolved items. It does not certify any unrun guard.

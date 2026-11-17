@@ -10,8 +10,9 @@ provider change needs a core edit and does not reach an existing project.
 
 This detector reads every core generator template (``generator/templates/**``
 ending ``.j2``) outside the theme tree and reports a ``QUICKSCALE_<module>_*`` or
-``QS_<module>_*`` token.  The theme's own templates are rule 31's declared module surface: they
-read the live settings the seam publishes, so they are not core wiring.
+``QS_<module>_*`` token.  The theme's own templates are rule 41's declared module
+surface: they read the live settings the generated shell publishes, so they are
+not core wiring.
 Collected wiring itself is the passing control:
 ``globals().update(MODULE_SETTINGS)`` and ``compose_rest_framework(...)`` carry
 no module name.
@@ -27,7 +28,7 @@ from scripts.module_conventions.core import (
     module_setting_prefixes,
 )
 
-#: The theme tree under the generator templates; rule 31 owns its module surface.
+#: The theme tree under the generator templates; rule 41 owns its module surface.
 _THEME_TEMPLATE_ROOT = f"{GENERATOR_TEMPLATE_ROOT}themes/"
 
 #: A ``QUICKSCALE_<MODULE>_*`` or ``QS_<MODULE>_*`` setting token in template text.

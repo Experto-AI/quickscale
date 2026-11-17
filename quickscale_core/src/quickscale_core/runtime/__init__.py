@@ -10,9 +10,9 @@ adapters.  It re-exports all symbols from its sub-modules:
   symbol is requested.
 * ``runtime.manifest`` — manifest resolver, assembler, social-manifest path
   constants, renderers, and wiring types.
-* ``runtime.seam`` — the React seam's shipped-module inventory, server-resolved
-  route table, and flag/path resolution (Module Conventions rule 31).  Pure
-  functions over a settings-like object, loaded only when requested.
+* ``runtime.seam`` — the server-rendered module inventory and enabled-flag
+  resolution for generated pages.  Pure functions over a settings-like object,
+  loaded only when requested.
 * ``runtime.conventions`` — the shared module-convention helpers (capability
   collection, startup checks, the one DRF error shape, and the scheduled-off
   refusal helper).  Loaded only when one
@@ -388,7 +388,7 @@ def __getattr__(name: str) -> typing.Any:
     if hasattr(_manifest, name):
         return getattr(_manifest, name)
     if name == "seam":
-        # The seam producer is Django-free and served before the DR surface, so
+        # The seam module is Django-free and served before the DR surface, so
         # a Django-less process (the CLI's generation path included) can import
         # it without loading the eager DR sub-module.
         return importlib.import_module("quickscale_core.runtime.seam")

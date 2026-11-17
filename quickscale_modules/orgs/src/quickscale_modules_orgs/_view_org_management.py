@@ -398,11 +398,9 @@ class OrgDashboardView(
 
 
 class OrgSelectView(LoginRequiredMixin, OrgRoleMixin, OrganizationContextMixin, View):
-    """Record a document-navigation workspace selection before the SPA loads.
+    """Record a document-navigation workspace selection, then open the organization page.
 
-    The generated SaaS theme serves ``/orgs/<slug>/`` from its React shell, so
-    the dashboard's session write is not reachable by a document navigation.
-    This route accepts the same membership-scoped GET, records the selected
+    This route accepts a membership-scoped GET, records the selected
     organization as the session's active organization, and redirects to the
     organization page.  Flat module content then resolves the selected
     organization through the ordinary session authority.

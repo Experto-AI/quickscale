@@ -28,6 +28,15 @@ repository-population code, not a Module Conventions rule number, so it runs
 beside the numbered rules and carries its own control cases in
 ``scripts/tests_module_conventions/test_env_names.py``.
 
+The check also runs the retired-reference guard: each ``rule N`` citation in an
+authoritative document resolves to a heading in ``module_conventions.md`` (a
+retired rule is refused unless the line marks it retired), and the retired
+seam/client-hook identifiers are refused unless their paragraph marks them
+retired or compatibility-only.  The population is the **A**-marked documents
+``docs/index.md`` lists plus the index itself; historical contract text and
+release notes stay outside it.  Its control cases live in
+``scripts/tests_module_conventions/test_docs_references.py``.
+
 Exit codes:
     0: every covered rule's detector found no violation.
     1: one or more violations were found.
@@ -83,6 +92,9 @@ from scripts.module_conventions.rules_dependencies import (
     rule_39_module_dependencies,
 )
 from scripts.module_conventions.rules_docs import (
+    DOCS_INDEX_RELATIVE_PATH,
+    RETIRED_IDENTIFIERS,
+    docs_reference_violations,
     rule_38_readme_content,
 )
 from scripts.module_conventions.rules_extensions import (
@@ -153,15 +165,18 @@ __all__ = [
     "Corpus",
     "CONVENTIONS_DOC_RELATIVE_PATH",
     "DELEGATED_RULES",
+    "DOCS_INDEX_RELATIVE_PATH",
     "MODULE_LAYERS",
     "Module",
     "OPEN_RULES",
     "QS_ENV_VAR_DEFAULT_EXCEPTIONS",
+    "RETIRED_IDENTIFIERS",
     "RULES",
     "check_conventions",
     "core_capabilities",
     "conventions_layer_table",
     "conventions_rule_numbers",
+    "docs_reference_violations",
     "env_name_violations",
     "layer_table_findings",
     "load_corpus",
@@ -234,7 +249,8 @@ def main(argv: list[str] | None = None) -> int:
     delegated = "; ".join(f"{number} ({carrier})" for number, carrier in DELEGATED_RULES)
     print(
         f"All {len(RULES)} covered module conventions pass (rules {covered}); "
-        f"delegated: {delegated}; the ENV-naming guard passes."
+        f"delegated: {delegated}; the ENV-naming guard passes; the "
+        "retired-reference guard passes."
     )
     return 0
 
