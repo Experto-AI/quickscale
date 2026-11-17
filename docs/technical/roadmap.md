@@ -135,8 +135,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA417 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | SA424 | yes | — | after its gate | after review, serialized queue | — |
+| 1 | SA417 | yes | yes | after its gate | after review, serialized queue | — |
+| 2 | SA424 | yes | yes | after its gate | after review, serialized queue | — |
 | 3 | SA411 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
