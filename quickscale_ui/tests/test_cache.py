@@ -15,6 +15,7 @@ from quickscale_ui.cache import (
     PRIVATE_CACHE_CONTROL,
     PUBLIC_CACHE_CONTROL,
     PublicCacheMixin,
+    may_serve_public_cache,
     public_cache,
 )
 
@@ -259,3 +260,66 @@ def test_never_public_path_is_private(
     )
 
     assert cache_control(response) == PRIVATE_CACHE_CONTROL
+
+
+@override_settings(**CACHING_OFF)
+def test_marker_needs_the_setting_to_be_a_candidate(
+    request_factory: RequestFactory,
+) -> None:
+    request = anonymous_request(request_factory)
+    public_cache(lambda request: rendered())(request)
+
+    assert may_serve_public_cache(request) is False
+
+
+@override_settings(**CACHING_ON)
+def test_marked_function_view_is_a_public_candidate(
+    request_factory: RequestFactory,
+) -> None:
+    request = anonymous_request(request_factory)
+    public_cache(lambda request: rendered())(request)
+
+    assert may_serve_public_cache(request) is True
+
+
+@override_settings(**CACHING_ON)
+def test_unmarked_view_is_not_a_public_candidate(
+    request_factory: RequestFactory,
+) -> None:
+    assert may_serve_public_cache(anonymous_request(request_factory)) is False
+
+
+@override_settings(**CACHING_ON)
+def test_marked_class_view_is_a_public_candidate(
+    request_factory: RequestFactory,
+) -> None:
+    class PageView(PublicCacheMixin, View):
+        def get(self, request: HttpRequest) -> HttpResponse:
+            return rendered()
+
+    request = anonymous_request(request_factory)
+    PageView.as_view()(request)
+
+    assert may_serve_public_cache(request) is True
+
+
+@override_settings(**CACHING_ON)
+def test_authenticated_marked_request_is_not_a_public_candidate(
+    request_factory: RequestFactory,
+) -> None:
+    request = anonymous_request(request_factory)
+    request.user = SimpleNamespace(is_authenticated=True)
+    public_cache(lambda request: rendered())(request)
+
+    assert may_serve_public_cache(request) is False
+
+
+@override_settings(**CACHING_ON)
+def test_csrf_rendering_is_not_a_public_candidate(
+    request_factory: RequestFactory,
+) -> None:
+    request = anonymous_request(request_factory)
+    request.META["CSRF_COOKIE_NEEDS_UPDATE"] = True
+    public_cache(lambda request: rendered())(request)
+
+    assert may_serve_public_cache(request) is False

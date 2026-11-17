@@ -151,7 +151,8 @@ library `qs_ui` and tags `qs_<component>`, per
 - ✅ The SEO head partial is the `{% qs_head %}` tag; it emits the dark-mode bootstrap on SEO
   pages, and `{% qs_shell_head %}` emits the same fixed bootstrap on pages without an SEO head
   (round 12, SA392; SA415).
-- ❌ Meta tags, `hreflang`, or JSON-LD emitted anywhere but the head partial.
+- ❌ SEO meta tags, `hreflang`, or JSON-LD emitted anywhere but `{% qs_head %}`; the shell-owned
+  `csrf-token` meta is runtime wiring, not SEO metadata.
 - ✅ URLs in the default language carry no language prefix; when a second language is added,
   only it gets one (`i18n_patterns` with `prefix_default_language=False`).
 - ❌ A change that moves an existing public URL without a 301 from the old one.
@@ -178,8 +179,9 @@ log.
 - ❌ django-crispy-forms, django-widget-tweaks, or per-field classes written in templates.
 - ✅ Pages are cache-safe: a page is cacheable only if it is the same for every anonymous
   visitor and makes only GET requests. htmx requests are never served from the page cache. A page with a POST form, the logged-in header, or flash
-  messages is never cached. `base.html` renders no CSRF token; a static kit script copies the
-  CSRF cookie into htmx's `X-CSRFToken` header.
+  messages is never cached. The shell renders a `meta[name="csrf-token"]` on pages the public
+  caching helper cannot serve, so a cached page carries no token; a static kit script copies
+  that meta token, or the CSRF cookie when no meta is present, into htmx's `X-CSRFToken` header.
 - ✅ Public caching is off by default. `QS_PUBLIC_CACHING` turns it on, and a view is public only
   when it also carries the kit's marker (`quickscale_ui.cache.public_cache` or
   `PublicCacheMixin`). A marked view sends `Cache-Control: public, max-age=300,

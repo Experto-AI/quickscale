@@ -93,8 +93,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | — | Required |
-| SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
+| SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA423 | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
@@ -113,11 +112,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave A (audit fixes)                                         M5
-Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► SA416 ─► SA417 ─┐
+Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓ SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA416 (Track 1), SA423 (Track 2), SA410 (Track 3).
+Next ready work: SA417 (Track 1), SA423 (Track 2), SA410 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -130,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 1 | SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
@@ -138,7 +137,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA416 | yes | — | after its gate | after review, serialized queue | — |
+| 1 | SA417 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA423 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA410 | yes | yes | after its gate | after review, serialized queue | — |
 
@@ -231,28 +230,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA426 — Derive the closed-ticket and count pins.**
 - [x] **SA425 — Derive gate package roots and gate the kit version.**
 - [x] **SA415 — Move kit wiring into kit-owned shell fragments. Tier 2-full; Track 1.**
-- [ ] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
-  **Context:** production settings set `CSRF_COOKIE_HTTPONLY = True`, so `qs-csrf.js` cannot read the
-  cookie. Any htmx POST outside a `<form>` that carries `{% csrf_token %}` gets a 403. That includes
-  the documented extension path for module buttons.
-  **Scope:** tech `generated-htmx-csrf-http-only`.
-  - Keep `CSRF_COOKIE_HTTPONLY`.
-  - `qs_shell_head` renders `<meta name="csrf-token">`, but only on responses that are not marked
-    public-cacheable by the SA402 caching helper, so cached pages never carry a token.
-  - `qs-csrf.js` prefers the meta and falls back to the cookie.
-  - Add a browser test on the generated base with HttpOnly on.
-
-  **Files:**
-  - the SA415 shell fragment
-  - `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js`
-  - `quickscale_ui/tests/test_browser_csrf.py`
-
-  **Acceptance:**
-  - Under production settings, an unsafe htmx request outside a form succeeds.
-  - A public-cacheable page carries no token.
-
-  **Dependencies:** — (SA415 delivered). **Gate:** task tier plus the kit browser lane.
-  **Why:** the documented extension path currently returns 403.
+- [x] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
 - [ ] **SA417 — Render the VIEW-AS banner from the shell. Tier 2-full; Track 1.**
   **Context:** VIEW-AS is the orgs debug mode in which a staff user previews a page as another role.
   Its warning banner is included by four module bases only, so analytics and billing pages render

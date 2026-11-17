@@ -20,5 +20,6 @@ urlpatterns = [
     path("htmx-server-error/", views.server_error, name="htmx-server-error"),
     path("csrf-page/", views.csrf_page, name="csrf-page"),
     path("csrf-post/", views.csrf_post, name="csrf-post"),
+    path("generated-shell/", views.generated_shell, name="generated-shell"),
     path("login/", views.login, name="login"),
 ]

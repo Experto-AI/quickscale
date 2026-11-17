@@ -98,8 +98,9 @@ through `:checked`; island components express the same state through Radix's `da
 optional JSON-LD block and a noindex flag. The shell's `qs_shell_head` renders the pre-paint
 dark-mode bootstrap on pages without an SEO head; `qs_head` emits the same fixed script on SEO
 pages. A public page without the object is a template error; a noindex page may omit the title.
-Meta tags are emitted nowhere else. `qs_shell_scripts` renders the kit's module scripts in their
-required order, and `qs_shell_head` also loads the kit failure detector on every page.
+SEO meta tags are emitted nowhere else; the shell's `csrf-token` meta is runtime wiring.
+`qs_shell_scripts` renders the kit's module scripts in their required order, and `qs_shell_head`
+also loads the kit failure detector on every page.
 
 ## Widgets
 
@@ -250,10 +251,12 @@ starts Alpine after that registration. A project that loads the components witho
 renders the widget markup but never initializes it.
 
 `static/quickscale_ui/js/qs-csrf.js` fills htmx's `X-CSRFToken` header from the page's
-`meta[name="csrf-token"]` tag or, when it is absent, the `csrftoken` cookie. It skips safe methods
-and keeps a caller-supplied header, so the page itself can stay token-free and cache-safe. Load it
-after htmx on pages that make non-GET htmx requests; the browser suite proves that a POST carrying
-its header passes Django's CSRF check and that the same POST without the header is rejected.
+`meta[name="csrf-token"]` tag or, when it is absent, the `csrftoken` cookie. `{% qs_shell_head %}`
+renders that meta on pages the public caching helper cannot serve, so a cached page carries no
+token while an ordinary page still works with `CSRF_COOKIE_HTTPONLY = True`; the script skips safe
+methods and keeps a caller-supplied header. Load it after htmx on pages that make non-GET htmx
+requests; the browser suite proves that a POST carrying its header passes Django's CSRF check and
+that the same POST without the header is rejected.
 
 ## Public caching
 
