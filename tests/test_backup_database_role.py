@@ -534,6 +534,18 @@ def test_capture_refuses_the_runtime_role_before_dumping(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A NOBYPASSRLS role is refused while the database holds a FORCE-RLS table."""
+    parameters = _connection_parameters()
+    monkeypatch.setitem(
+        connections["default"].settings_dict,
+        "NAME",
+        scratch_database["database"],
+    )
+    monkeypatch.setitem(
+        connections["default"].settings_dict, "HOST", parameters["host"]
+    )
+    monkeypatch.setitem(
+        connections["default"].settings_dict, "PORT", parameters["port"]
+    )
     monkeypatch.setenv("QS_BACKUPS_DB_URL", scratch_database["runtime_url"])
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
