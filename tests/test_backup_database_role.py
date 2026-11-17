@@ -381,7 +381,6 @@ def test_privileged_dump_and_restore_preserve_every_force_rls_row(
 ) -> None:
     """The engine dumps and restores all rows under the superuser connection."""
     _configure_production_environment(monkeypatch, scratch_database)
-    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
     resolved = _resolve_backup_connection(connections["default"].settings_dict)
     assert resolved.source == "DATABASE_URL"
     assert resolved.settings["USER"] == "postgres"
@@ -425,6 +424,7 @@ def test_privileged_dump_and_restore_preserve_every_force_rls_row(
         artifact,
         confirmation=artifact.filename,
         dry_run=False,
+        allow_restore=True,
         shell_runner=recording_runner,
     )
 

@@ -712,8 +712,10 @@ def test_adapter_restore_backup_refuses_a_pending_intent(
 def test_management_command_refuses_a_pending_intent(
     tmp_path: Path,
     postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     artifact = postgresql_backup_artifact
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
     with override_settings(BASE_DIR=tmp_path):
         _record_pending_intent(tmp_path)
 
