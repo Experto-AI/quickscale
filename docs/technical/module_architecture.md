@@ -72,8 +72,10 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
   saga-model resume checkpoint, diagnostic progress, and the optional apply-intent
   identity (a nonsecret digest of the desired inputs and execution choices), and
   `.quickscale/update-journal.yml` holds only an interrupted update's pre-pull
-  commit and module targets; the next update resumes that set and applied state
-  stays in `.quickscale/state.yml`
+  commit, module targets and the digests of the tracking files and module trees
+  it writes; the next update resumes that set, refusing a commit or unrecorded
+  change it would restore over, and applied state stays in `.quickscale/state.yml`.
+  `quickscale remove` refuses while the journal is pending.
 - ✅ Resume progress is bound to intent: `quickscale apply` records the canonical
   desired/execution digest before step 1, refuses a changed, legacy, or
   newer-format recovery before any effect, and offers `--discard-recovery` as

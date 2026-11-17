@@ -25,12 +25,17 @@ from quickscale_cli.commands._module_update_flow import (
     _validate_update_preconditions as _validate_update_preconditions,
     update as update,
 )
+from quickscale_cli.commands._module_update_target import (
+    _module_matches_target as _module_matches_target,
+    _record_update_outputs as _record_update_outputs,
+)
 from quickscale_cli.commands._module_update_helpers import (
     _MODULE_UPDATE_REMOTE as _MODULE_UPDATE_REMOTE,
     _UpdateOutcome as _UpdateOutcome,
     _journal_baseline_package as _journal_baseline_package,
     _journal_dirty_paths as _journal_dirty_paths,
     _journal_seal_plan as _journal_seal_plan,
+    _journal_unowned_commits as _journal_unowned_commits,
     _report_module_update_error as _report_module_update_error,
     _restore_module_from_baseline as _restore_module_from_baseline,
     _resume_identity_guard as _resume_identity_guard,
@@ -38,10 +43,6 @@ from quickscale_cli.commands._module_update_helpers import (
 )
 from quickscale_cli.commands._module_update_flow import (
     _format_required_module_error as _format_required_module_error,
-)
-from quickscale_cli.commands._module_update_helpers import (
-    _baseline_migration_identity as _baseline_migration_identity,
-    _region_only_difference as _region_only_difference,
 )
 from quickscale_cli.commands._module_update_identity import (
     _collect_update_migration_identity,
@@ -57,7 +58,6 @@ from quickscale_cli.commands._module_update_journal import (
 
 import quickscale_core as _quickscale_core
 import quickscale_core.project_state_manager as _project_state_manager
-import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.git_subtree as _git_subtree
 import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_shared as _module_shared
@@ -73,7 +73,6 @@ from quickscale_cli.commands.contract_vintage import (
     apply_automatic_contract_adoption,
     apply_contract_adoption,
 )
-import quickscale_cli.utils.module_provenance as _module_provenance
 
 
 def _update_single_module(
@@ -273,29 +272,6 @@ def _update_all_modules(
     return failed_modules, updated_modules
 
 
-def _module_matches_target(
-    project_path: Path,
-    target: _ModuleUpdateTarget,
-) -> bool | None:
-    """Return whether the module tree matches the target, or ``None`` if unknown."""
-    drift = _module_provenance.detect_module_content_drift(
-        project_path, target.name, target.commit_sha
-    )
-    if not drift.verifiable:
-        try:
-            _module_update_seal._fetch_remote_commit(
-                _MODULE_UPDATE_REMOTE, target.commit_sha
-            )
-        except _git_errors.GitError:
-            return None
-        drift = _module_provenance.detect_module_content_drift(
-            project_path, target.name, target.commit_sha
-        )
-    if not drift.verifiable:
-        return None
-    return not drift.has_changes
-
-
 def _journal_transaction_complete(
     project_path: Path,
     journal: Any,
@@ -325,7 +301,16 @@ def _journal_transaction_complete(
         module_state = state.modules.get(target.name)
         if module_state is None or module_state.commit_sha != target.commit_sha:
             return False
-        if _module_matches_target(project_path, target) is not True:
+        if (
+            _module_matches_target(
+                project_path,
+                target,
+                tuple(journal.outputs.get(f"modules/{target.name}", ())),
+                journal.pre_update_head,
+                _MODULE_UPDATE_REMOTE,
+            )
+            is not True
+        ):
             return False
 
     status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
@@ -337,6 +322,11 @@ def _journal_transaction_complete(
     )
     if status.returncode != 0:
         return False
+    journal_path = str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH)
+    transient_paths = {
+        journal_path,
+        str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
+    }
     for line in status.stdout.splitlines():
         if not line.strip():
             continue
@@ -344,7 +334,7 @@ def _journal_transaction_complete(
         if " -> " in path:
             path = path.split(" -> ", 1)[1]
         path = path.strip('"')
-        if path == str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH):
+        if path in transient_paths:
             continue
         if path == str(Path(".quickscale") / "state.lock"):
             continue
@@ -398,7 +388,9 @@ def _resume_missing_target(
             "Reconcile .quickscale/state.yml and retry."
         )
     if not _restore_module_from_baseline(
-        project_path, journal.pre_update_head, target.name
+        project_path,
+        journal.pre_update_head,
+        target.name,
     ):
         raise _UpdateJournalError(
             f"{target.name!r} has committed content that differs from both "
@@ -413,7 +405,16 @@ def _resume_missing_target(
         seal_plan=_journal_seal_plan(target),
         resume=True,
     )
-    if result is not None and _module_matches_target(project_path, target) is not True:
+    if result is not None and (
+        _module_matches_target(
+            project_path,
+            target,
+            tuple(journal.outputs.get(f"modules/{target.name}", ())),
+            journal.pre_update_head,
+            _MODULE_UPDATE_REMOTE,
+        )
+        is not True
+    ):
         raise _UpdateJournalError(
             f"{target.name!r} did not reach its recorded target "
             f"{target.commit_sha[:12]}. Reconcile the module set manually."
@@ -470,6 +471,20 @@ def _resume_journaled_update(
             [], [target.name for target in journal.targets], False, False
         )
 
+    # A commit after the interruption belongs to this transaction only when it
+    # carries the journal's transaction id or is a recorded transport/region
+    # change.  Any other commit is operator work the restore below would
+    # overwrite, so refuse before any restoration runs.
+    unowned_commits = _journal_unowned_commits(project_path, journal)
+    if unowned_commits:
+        raise _UpdateJournalError(
+            "Commits made after the interrupted update are not part of its "  # noqa: S608 - operator diagnostic text, not SQL
+            "recorded transaction: " + "; ".join(unowned_commits) + ". "
+            "Resuming would restore the transaction's files over them. "
+            "Reconcile the module set manually, then remove "
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+        )
+
     package = _journal_baseline_package(project_path, journal.pre_update_head)
     if package is None:
         raise _UpdateJournalError(
@@ -490,9 +505,13 @@ def _resume_journaled_update(
     dirty_paths = _journal_dirty_paths(project_path, journal, package)
     if dirty_paths:
         raise _UpdateJournalError(
-            "Uncommitted changes outside the interrupted update's files block "
-            "its resume: " + ", ".join(dirty_paths) + ". Commit or stash "
-            "them, then re-run 'quickscale update'."
+            "Uncommitted changes block the interrupted update's resume: "
+            + ", ".join(dirty_paths)
+            + ". The resume cannot prove they are the transaction's recorded "
+            "output, so restoring its baseline would discard them. Stash or "
+            "revert them before resuming, or reconcile the module set "
+            "manually and remove "
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
         )
 
     # The interrupted run may have written tracking files before its commit.
@@ -519,7 +538,13 @@ def _resume_journaled_update(
     targets: list[_ModuleUpdateTarget] = []
     failed_modules: list[str] = []
     for target in journal.targets:
-        matches = _module_matches_target(project_path, target)
+        matches = _module_matches_target(
+            project_path,
+            target,
+            tuple(journal.outputs.get(f"modules/{target.name}", ())),
+            journal.pre_update_head,
+            _MODULE_UPDATE_REMOTE,
+        )
         if matches is None:
             raise _UpdateJournalError(
                 f"The recorded target {target.commit_sha[:12]} for "
@@ -576,7 +601,11 @@ def _finalize_update_set(
         module_name: (module_state.options if module_state else {})
         for module_name, module_state in state.modules.items()
     }
-    if not _module_embed._sync_module_dependencies(project_path, all_modules_options):
+    dependencies_synced = _module_embed._sync_module_dependencies(
+        project_path, all_modules_options
+    )
+    _record_update_outputs(project_path, state, targets)
+    if not dependencies_synced:
         return _UpdateOutcome(
             [],
             [target.name for target in targets],
@@ -584,9 +613,13 @@ def _finalize_update_set(
             False,
             "Failed to sync dependency entries for the updated module set",
         )
-    if not _module_update_io._refresh_update_lockfile(project_path):
+    lock_refreshed = _module_update_io._refresh_update_lockfile(project_path)
+    _record_update_outputs(project_path, state, targets)
+    if not lock_refreshed:
         return _UpdateOutcome([], [target.name for target in targets], True, False)
-    if not _regenerate_update_wiring(project_path, state):
+    wiring_regenerated = _regenerate_update_wiring(project_path, state)
+    _record_update_outputs(project_path, state, targets)
+    if not wiring_regenerated:
         return _UpdateOutcome([], [target.name for target in targets], False, True)
 
     # SA336b/c2/c4: the regenerated managed wiring and regions are the
@@ -604,6 +637,7 @@ def _finalize_update_set(
         else apply_automatic_contract_adoption(state, project_path)
     )
     _project_state_manager.ProjectStateManager(project_path).save_state(state)
+    _record_update_outputs(project_path, state, targets)
     _module_update_io._commit_module_update_set(
         [target.name for target in targets],
         state.project.package,

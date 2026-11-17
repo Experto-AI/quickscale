@@ -94,8 +94,12 @@ one-time scaffolding.
   target, pulls the rest, and finalizes the set (clearing a stale
   `.quickscale/state.lock` first, as for any killed command), so an interrupted
   update resumes to one coherent set instead of re-pulling an already merged
-  split commit. `quickscale apply` and `quickscale deploy railway` refuse while
-  the journal is pending.
+  split commit. The journal also records the digest of every tracking file and
+  module tree the transaction writes; a resume refuses a commit or an unrecorded
+  change to a path it would restore, so it never restores over later operator
+  work.
+  `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
+  while the journal is pending.
 - ✅ **A split tag becomes permanent at PyPI publication, not at push.** Before the
   core release for that version is published, `splits/<module>-module/<version>`
   has no external consumer, so a wrong tag is corrected by deleting it and

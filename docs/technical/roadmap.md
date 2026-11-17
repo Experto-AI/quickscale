@@ -93,8 +93,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA411 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | — | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -109,10 +108,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓ SA416 ─► ✓ SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► ✓ SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
-Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► ✓ SA410 ─► SA411 ─────────────────────┘
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► ✓ SA424 ─┴─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Cross-track: none.
-Next ready work: SA411 (Track 3); Tracks 1 and 2 are idle until SA411 lands and SA400 starts.
+Next ready work: SA400 (Track 1).
+
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -127,15 +126,15 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | — (no queued task; SA400 joins at M5) | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases were touched by SA417 (Track 1, landed) |
-| 3 | SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
+| 3 | — | — | — | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA400 | no | — | after its gate | after review, serialized queue | SA411 |
-| 2 | — (no queued task) | no | — | — | — | SA400 (Track 1) |
-| 3 | SA411 (in progress) | no | — | after its gate | after review, serialized queue | — |
+| 1 | SA400 | yes | yes | after its gate | after review, serialized queue | — |
+| 2 | — (no queued task) | no | — | — | — | — |
+| 3 | — | no | — | — | — | no queued item |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -146,7 +145,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | — | A |
-| SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
 **Parallelism.** Wave A ran on three tracks at once with disjoint ownership. Same-track edges
@@ -246,7 +244,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA411.
+  renders. **Dependencies:** — (SA411, SA417 and SA424 delivered).
   **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -317,21 +315,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA408 — Share one lifecycle lease between purge, restore and media sync.**
 - [x] **SA409 — Keep the purge completion time on a no-op heal.**
 - [x] **SA410 — Refuse ephemeral purge-journal locations.**
-- [ ] **SA411 — Refuse unsafe update resume; `remove` refuses an open journal. Tier 2-full; Track 3.**
-  **Scope:** tech `cli-update-resume-clobbers-later-work` (batch C). Resume refuses when any commit in
-  `pre_update_head..HEAD` lacks the transaction id; each restored path must match the baseline or a
-  recorded transaction output; `quickscale remove` refuses while an update journal exists.
-  Context: when `quickscale update` is interrupted, it writes a journal. Resuming from that journal
-  currently restores the baseline files, which reverts any commits or edits the user made after the
-  interruption.
-  **Files:** under `quickscale_cli/src/quickscale_cli/commands/`: `_module_update_helpers.py`,
-  `_module_update_io.py`, `_module_update.py` and `remove_command.py`. Also the CLI tests.
-  **Acceptance:**
-  - A dependency edited after the interruption is refused, not reverted.
-  - Remove-then-resume refuses.
-
-  **Dependencies:** —. **Gate:** task tier (CLI).
-  **Why:** tech-audit finding F8.
+- [x] **SA411 — Refuse unsafe update resume; `remove` refuses an open journal.**
 
 ## Out of scope for this release
 

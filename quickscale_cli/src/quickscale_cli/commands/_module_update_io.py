@@ -458,30 +458,38 @@ def _commit_module_update_set(
         )
 
 
+def _managed_update_paths(project_package: str | None) -> list[str]:
+    """Return the managed wiring paths a module update may rewrite."""
+    if not project_package:
+        return []
+    return [
+        f"{project_package}/settings/modules.py",
+        f"{project_package}/urls_modules.py",
+        f"{project_package}/quickscale_managed",
+        ISLAND_SHIM_DIRECTORY,
+        *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
+    ]
+
+
+def _update_tracking_paths(project_package: str | None) -> list[str]:
+    """Return the tracking paths a resume restores from its baseline."""
+    return [
+        *_managed_update_paths(project_package),
+        ".quickscale/state.yml",
+        ".quickscale/config.yml",
+        "pyproject.toml",
+        "poetry.lock",
+    ]
+
+
 def _build_restore_paths(
     updated_modules: list[str], project_package: str | None
 ) -> list[str]:
     """Return the module and tracking paths a rollback restores."""
-    restore_paths = [f"modules/{name}" for name in updated_modules]
-    if project_package:
-        restore_paths.extend(
-            [
-                f"{project_package}/settings/modules.py",
-                f"{project_package}/urls_modules.py",
-                f"{project_package}/quickscale_managed",
-                ISLAND_SHIM_DIRECTORY,
-                *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
-            ]
-        )
-    restore_paths.extend(
-        [
-            ".quickscale/state.yml",
-            ".quickscale/config.yml",
-            "pyproject.toml",
-            "poetry.lock",
-        ]
-    )
-    return restore_paths
+    return [
+        *(f"modules/{name}" for name in updated_modules),
+        *_update_tracking_paths(project_package),
+    ]
 
 
 def _prepare_region_restorations(
