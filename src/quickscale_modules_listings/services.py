@@ -14,13 +14,14 @@ caller's behalf; it never reads another module's settings.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.conf import settings
 from django.db import DatabaseError, DataError, transaction
-from django.db.models import Model
+from django.db.models import Field, Model
 from django.utils.text import slugify
 
 from .exceptions import (
@@ -83,8 +84,9 @@ def _price_bounds(model: type[Model]) -> tuple[Decimal, Decimal]:
     max_digits = getattr(field, "max_digits", None)
     decimal_places = getattr(field, "decimal_places", None)
     if not isinstance(max_digits, int) or not isinstance(decimal_places, int):
-        # A non-decimal column declares no finite range to enforce here; the
-        # write's defensive DataError handling below still prevents a 500.
+        # A non-decimal column declares no finite range to enforce here; a
+        # database rejection still surfaces through the write's DataError
+        # handling as the module's publish error, not an unhandled exception.
         return Decimal(0), Decimal("Infinity")
     quantum = Decimal(1).scaleb(-decimal_places)
     return Decimal(0), Decimal(10) ** (max_digits - decimal_places) - quantum
@@ -94,6 +96,13 @@ def _price_range_message(bounds: tuple[Decimal, Decimal]) -> str:
     """Return the shared field error for a price outside its column's range."""
     minimum, maximum = bounds
     return f"Must be between {minimum} and {maximum}"
+
+
+def _data_error_names_price_column(exc: DataError) -> bool:
+    """Return whether a database error's message names the price column."""
+    field = Listing._meta.get_field("price")
+    column = (field.column if isinstance(field, Field) else None) or "price"
+    return re.search(rf"\b{re.escape(column)}\b", str(exc), re.IGNORECASE) is not None
 
 
 def _parse_price(price: Any, errors: dict[str, str]) -> Decimal | None:
@@ -188,12 +197,21 @@ def create_published_listing_from_payload(
                 organization=organization,
             )
     except DataError as exc:
-        # The decimal price is the only numeric value this payload writes, so
-        # a range the database rejects is a field error rather than a 500.
-        logger.exception("Database rejected the listing price")
-        raise ListingPublishValidationError(
-            {"price": _price_range_message(_price_bounds(Listing))}
-        ) from exc
+        # Only a failure the payload's price explains is a field error: a
+        # parsed price outside its column's bounds, or an error naming the
+        # column. Every other DataError is an unexpected write failure, not a
+        # price validation failure, so it must not be reported as one.
+        bounds = _price_bounds(Listing)
+        price_outside_bounds = parsed_price is not None and (
+            parsed_price < bounds[0] or parsed_price > bounds[1]
+        )
+        if price_outside_bounds or _data_error_names_price_column(exc):
+            logger.exception("Database rejected the listing price")
+            raise ListingPublishValidationError(
+                {"price": _price_range_message(bounds)}
+            ) from exc
+        logger.exception("Unexpected database error while publishing listing")
+        raise ListingPublishError("Unable to publish listing") from exc
     except DatabaseError as exc:
         # The write ran in its own savepoint, so the conflict lookup below runs
         # on a usable transaction even when the caller is inside atomic().
