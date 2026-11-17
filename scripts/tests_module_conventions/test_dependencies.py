@@ -85,6 +85,57 @@ def test_dependency_manifest_surface_controls() -> None:
     )
 
 
+def _with_kit_dependency(module):
+    """Declare the kit in the manifest and its pyproject runtime table."""
+    return replace(
+        module,
+        manifest={
+            **module.manifest,
+            "dependencies": [*module.manifest["dependencies"], "quickscale-ui"],
+        },
+        root_files={
+            **module.root_files,
+            "pyproject.toml": module.root_files["pyproject.toml"].replace(
+                "quickscale-core = {path = '../../quickscale_core', develop = true}",
+                "quickscale-core = {path = '../../quickscale_core', develop = true}\n"
+                "quickscale-ui = {path = '../../quickscale_ui', develop = true}",
+            ),
+        },
+    )
+
+
+def test_kit_loading_template_needs_the_dependency() -> None:
+    """A module template loading ``qs_ui`` declares the kit (coherence item 2)."""
+    module = _with_files(
+        _golden_module(),
+        **{
+            "templates/quickscale_demo/kit.html": (
+                "{% load qs_ui %}\n{% qs_button %}OK{% end_qs_button %}\n"
+            )
+        },
+    )
+    violations = _violations(checker.rule_39_module_dependencies, module)
+    assert any("loads the qs_ui tag library" in violation for violation in violations)
+    assert any("quickscale-ui" in violation for violation in violations)
+
+
+def test_declared_kit_dependency_accepts_a_kit_loading_template() -> None:
+    """The six shipped peers' shape passes, including a multi-library load."""
+    module = _with_kit_dependency(
+        _with_files(
+            _golden_module(),
+            **{"templates/quickscale_demo/kit.html": "{% load django_vite qs_ui %}\n"},
+        )
+    )
+    assert _violations(checker.rule_39_module_dependencies, module) == []
+
+
+def test_declared_kit_dependency_without_kit_tags_passes() -> None:
+    """A module may declare the kit for its Python API without kit template tags."""
+    module = _with_kit_dependency(_golden_module())
+    assert _violations(checker.rule_39_module_dependencies, module) == []
+
+
 def test_upward_import_control() -> None:
     auth = _golden_module("auth")
     broken = _with_files(auth, views="from quickscale_modules_blog.models import Post\n")
