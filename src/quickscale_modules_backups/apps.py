@@ -8,6 +8,7 @@ from quickscale_core.runtime import (
     PersonalDataTreatment,
     register_module_checks,
     register_module_settings_check,
+    register_purge_authority_check,
 )
 
 
@@ -76,3 +77,8 @@ class QuickscaleBackupsConfig(AppConfig):
         # the generic check before the runtime check reads it.
         register_module_settings_check(self, "backups")
         register_module_checks(self, [check_private_remote_credentials])
+
+        # Capture, restore and media sync share the durable purge-authority
+        # store.  Report an undeclared production location through the normal
+        # system-check surface; each command refuses independently.
+        register_purge_authority_check()

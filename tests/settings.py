@@ -19,6 +19,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = suite_secret_key("backups")
 DEBUG = True
+# The journal-location guard treats DEBUG=False as production; the suite
+# exercises command paths, not a deployment, so it uses the development flag.
+os.environ.setdefault("QS_ALLOW_LOCAL_PURGE_AUTHORITY", "1")
 ALLOWED_HOSTS = ["*"]
 
 INSTALLED_APPS = [

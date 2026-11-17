@@ -57,9 +57,10 @@ requires a durable file-effects completion before the recovery point; a terminal
 not prove the captured set is free of purged objects. The refusal lists the
 affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations;
 production replay is not implemented, and isolated acceptance fixtures exercise those executors
-through the purge-authority port. The first capture creates the store when it is absent, so a configured
-project with no store refuses recovery; a pending attempt with a later terminal outcome is
-reconciled by it. A snapshot captured after the latest completed purge passes this preflight. Restore execution holds a lease keyed to the target database's connection identity
+through the purge-authority port. The first capture creates the store when it is absent and the project retains no recovery point,
+so a configured project with no store refuses recovery; a pending attempt with a later terminal
+outcome is reconciled by it. Production capture also requires
+`QS_PURGE_AUTHORITY_DIRECTORY` to name an absolute directory on a mounted persistent volume. A snapshot captured after the latest completed purge passes this preflight. Restore execution holds a lease keyed to the target database's connection identity
 in the runtime's temporary directory, so artifact- and file-backed entrypoints contend for the same
 database and two operators cannot replace it concurrently. Backup directories are created owner-only
 (0700), dump, media and sidecar files owner-only (0600), and filenames carry a short random token so
