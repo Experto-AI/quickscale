@@ -186,8 +186,9 @@ railway run --service myapp ./predeploy.sh
 
 This release retires every core, CLI and deploy `QUICKSCALE_*` and `RUNTIME_*` name. Values do not
 change; only the variable names do. Re-set the names on every deployed environment before deploying
-the renamed image, then delete the old ones. The renamed launcher reads no old name, so a
-deployment that keeps only the old names fails closed at boot.
+the renamed image, then delete the old ones. A generated project's settings load refuses a retired
+name still present in the environment or its `.env` and names the `QS_*` replacement, so a
+deployment that keeps only the old names fails closed at boot instead of silently ignoring them.
 
 | Environment | Old variable (delete) | New variable (set to the same value) |
 |---|---|---|
@@ -207,7 +208,8 @@ deployment that keeps only the old names fails closed at boot.
 
 Any other deployed environment follows the same mapping. `QUICKSCALE_PRIVILEGED_COMMAND` and
 `QUICKSCALE_NON_DB_COMMAND` are one-shot inline prefixes in `predeploy.sh` and the Dockerfile, never
-persistent Railway variables, so there is nothing to re-set for them. Module settings
+persistent Railway variables, so there is nothing to re-set for them; a persistent copy of either is
+refused at startup like every other retired name. Module settings
 (`QUICKSCALE_<MODULE>_*`) are re-set by their own 0.90.0 steps (`sa373-module-qs-settings-v2` in the
 project contract). The backups names are part of this release: the retired
 `QUICKSCALE_BACKUP_DATABASE_URL` and `QS_BACKUP_DATABASE_URL` are refused rather than read, so a

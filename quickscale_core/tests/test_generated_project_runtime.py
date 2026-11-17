@@ -2184,6 +2184,7 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    CorrelationIdFilter,\n"
         "    JsonFormatter,\n"
         "    compose_rest_framework,\n"
+        "    require_no_retired_env_vars,\n"
         ")"
     )
     adopted_import = (
@@ -2193,6 +2194,7 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    CorrelationIdMiddleware,\n"
         "    JsonFormatter,\n"
         "    compose_rest_framework,\n"
+        "    require_no_retired_env_vars,\n"
         ")"
     )
     assert facade_import in base_settings

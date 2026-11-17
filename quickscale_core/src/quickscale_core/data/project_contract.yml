@@ -1025,6 +1025,17 @@ steps:
       - "Before deploying the renamed image, re-set the Railway variables on every deployed environment: for bap-web and experto-ai-web, copy the existing RUNTIME_DATABASE_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD values to QS_RUNTIME_DB_URL, QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, then delete the old names; do the same for any QUICKSCALE_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA, QUICKSCALE_DEBUG or QUICKSCALE_ENVIRONMENT a service sets. The values do not change. Module settings (QUICKSCALE_<MODULE>_*) and backup names (QUICKSCALE_BACKUPS_*) are re-set by their own 0.90.0 steps (`sa373-module-qs-settings-v2` and `sa372b-backups-qs-settings`); leave them as they are in this step."
       - "Run `quickscale apply` (or `quickscale update` when modules are embedded) to regenerate managed regions and record this step once every target above carries the new name; rebuild the frontend with `pnpm build` if the project uses the React theme."
 
+  - id: sa434-retired-env-refusal
+    class: manual
+    content_check:
+      path: "{package}/settings/base.py"
+      contains: "require_no_retired_env_vars(BASE_DIR)"
+    minimum: "0.90.0"
+    title: "Adopt the retired-env-var startup refusal"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/base.py: import `require_no_retired_env_vars` from `quickscale_core.runtime.settings` and call `require_no_retired_env_vars(BASE_DIR)` immediately after `BASE_DIR` is defined. Every Django process then refuses a retired `QUICKSCALE_*` or unprefixed `RUNTIME_*` name, in the process environment or the project `.env`, and names the `QS_*` replacement; `DATABASE_URL` stays the one platform-provided exception, and a retired module setting keeps its module's own check and message."
+      - "Rename or delete each variable the refusal names: the deployment environment and every local `.env` must carry only current `QS_*` names. Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record this step once the call verifies; `quickscale deploy railway` refuses while the step is missing, so a deployment cannot keep a retired name silently."
+
   - id: sa372b-backups-qs-settings
     class: manual
     content_check:

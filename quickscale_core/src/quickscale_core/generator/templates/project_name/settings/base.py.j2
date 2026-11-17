@@ -15,6 +15,7 @@ from quickscale_core.runtime.settings import (
     CorrelationIdFilter,
     JsonFormatter,
     compose_rest_framework,
+    require_no_retired_env_vars,
 )
 from quickscale_ui.settings import KIT_APPS, KIT_MIDDLEWARE, kit_csp_script_sources
 
@@ -30,6 +31,12 @@ from .modules import (
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+# ENV rules 1-4: a retired QUICKSCALE_* or unprefixed RUNTIME_* name is refused
+# at startup, naming its QS_* replacement, instead of being silently ignored.
+# The check reads the process environment and this project's .env; DATABASE_URL
+# is the one platform-provided exception.
+require_no_retired_env_vars(BASE_DIR)
 
 
 # SECURITY WARNING: keep the secret key used in production secret!

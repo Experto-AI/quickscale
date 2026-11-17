@@ -536,6 +536,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     cannot explain answers the generic `publish_failed` server error and logs the unexpected
     database failure, while an out-of-range price or a price-column rejection stays a shaped
     `price` field error.
+  - **A retired environment name fails startup.** A generated project refuses a leftover
+    `QUICKSCALE_*` or unprefixed `RUNTIME_*` variable, in the process environment or its `.env`,
+    and names the `QS_*` replacement to set; `DATABASE_URL` stays the platform-provided exception.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

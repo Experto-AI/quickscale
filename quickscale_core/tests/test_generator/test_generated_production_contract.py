@@ -32,6 +32,7 @@ from quickscale_core.generator.runtime_pins import (
     QS_CORE_PIN,
     QS_UI_PIN,
 )
+from quickscale_core.runtime.settings import retired_env_var_replacements
 
 _TEMPLATE_DIR = (
     Path(quickscale_core.__file__).resolve().parent / "generator" / "templates"
@@ -261,6 +262,8 @@ def _generate_project(tmp_path: Path) -> tuple[str, Path]:
 def _boot_environment(project_name: str, **overrides: str) -> dict[str, str]:
     """Build a production boot environment with no ambient command modes."""
     environment = dict(os.environ)
+    for variable in retired_env_var_replacements(environment):
+        environment.pop(variable, None)
     for variable in (
         "PYTHONPATH",
         "MYPYPATH",
@@ -316,6 +319,55 @@ def test_generated_deployment_refuses_local_media_without_the_flag(
         _boot_environment(project_name, QS_ALLOW_LOCAL_MEDIA="1"),
     )
     assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+
+
+def test_generated_deployment_refuses_a_retired_env_name(
+    tmp_path: Path,
+) -> None:
+    """A leftover QUICKSCALE_* name fails settings load with its replacement."""
+    project_name, project_path = _generate_project(tmp_path)
+
+    refused = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QUICKSCALE_ENVIRONMENT="production",
+            QS_ALLOW_LOCAL_MEDIA="1",
+        ),
+    )
+    output = refused.stdout + refused.stderr
+    assert refused.returncode != 0, output
+    assert "QUICKSCALE_ENVIRONMENT" in output
+    assert "QS_ENVIRONMENT" in output
+
+    accepted = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ENVIRONMENT="production",
+            QS_ALLOW_LOCAL_MEDIA="1",
+        ),
+    )
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+
+
+def test_generated_deployment_refuses_a_retired_env_name_in_the_dotenv_file(
+    tmp_path: Path,
+) -> None:
+    """A stale .env entry is visible to the settings-load refusal."""
+    project_name, project_path = _generate_project(tmp_path)
+    (project_path / ".env").write_text(
+        "QUICKSCALE_ENVIRONMENT=production\n", encoding="utf-8"
+    )
+
+    refused = _boot(
+        project_path,
+        _boot_environment(project_name, QS_ALLOW_LOCAL_MEDIA="1"),
+    )
+    output = refused.stdout + refused.stderr
+    assert refused.returncode != 0, output
+    assert "QUICKSCALE_ENVIRONMENT" in output
+    assert "QS_ENVIRONMENT" in output
 
 
 def test_generated_deployment_bootstrap_modes_are_exempt_from_the_media_guard(
