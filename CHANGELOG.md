@@ -553,6 +553,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `quickscale_core` and `quickscale_ui` for a module's package, app label, template path or
     `QS_*` setting name in string form, and each remaining site records its reason, revisit
     trigger and conforming fix.
+  - **A purge records its history in the database.** A completed organization purge writes the
+    organization UUID, purge ID and completion time to a purge-history table that every QuickScale
+    database dump excludes, so restoring an older recovery point cannot overwrite it.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

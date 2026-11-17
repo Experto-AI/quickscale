@@ -358,6 +358,12 @@ caller-owned outer transaction or disabled autocommit is refused before any
 provider or destructive work. Existing `.quickscale/backups/purge-records/`
 entries remain readable as legacy terminal history.
 
+The same transaction also writes the organization UUID, purge ID and
+completion time to a database purge-history table. The owning module registers
+that table through `register_purge_history_table`, and the DR engine excludes
+every registered table from a database dump, so a restore of an older recovery
+point does not overwrite the live history.
+
 The shared core also exposes the module-neutral purge-authority port
 (`quickscale_core.runtime.PurgeAuthorityPort`) and its append-only filesystem
 journal under `.quickscale/backups/purge-authority/`. The journal records

@@ -42,6 +42,12 @@ rewrite, or prune the legacy records.  The orgs purge command is bound to this
 port, and the DR restore preflight reads the journal and both legacy readers
 before a destructive restore or media sync.
 
+The organizations module also records each completed purge in a database table
+beside the journal.  Its owner registers that table with
+:func:`register_purge_history_table`; the DR engine excludes every registered
+table from a database dump, and because ``pg_restore --clean`` drops only the
+objects present in the archive, the live history survives a restore.
+
 The port names no Django model, module setting, or ``dr_engine`` internal.  A
 future object-store adapter implements the same protocol; this slice ships only
 the local filesystem adapter.
@@ -62,6 +68,30 @@ from quickscale_core._purge_authority_types import (
     PurgeTerminal as PurgeTerminal,
 )
 
+_PURGE_HISTORY_TABLES: set[str] = set()
+
+
+def register_purge_history_table(table_name: str) -> None:
+    """Declare one database purge-history table the DR engine must exclude.
+
+    The module that owns the table calls this from its ``AppConfig.ready``, so
+    the DR engine excludes the history without naming another module's table.
+    Registration is idempotent, and a malformed name fails closed instead of
+    producing a dump exclusion that cannot match the table it preserves.
+    """
+    if not isinstance(table_name, str):
+        raise TypeError("a purge-history table name must be a string")
+    normalized = table_name.strip()
+    if not normalized:
+        raise ValueError("a purge-history table name must not be empty")
+    _PURGE_HISTORY_TABLES.add(normalized)
+
+
+def registered_purge_history_tables() -> tuple[str, ...]:
+    """Return every declared purge-history table in stable order."""
+    return tuple(sorted(_PURGE_HISTORY_TABLES))
+
+
 __all__ = [
     "PURGE_AUTHORITY_SCHEMA_VERSION",
     "FilesystemPurgeAuthority",
@@ -73,4 +103,6 @@ __all__ = [
     "PurgeTerminal",
     "get_purge_authority",
     "get_purge_authority_directory",
+    "register_purge_history_table",
+    "registered_purge_history_tables",
 ]

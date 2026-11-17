@@ -163,6 +163,8 @@ _LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
         "get_purge_authority",
         "get_purge_authority_directory",
         "register_purge_authority_check",
+        "register_purge_history_table",
+        "registered_purge_history_tables",
     }
 )
 
@@ -333,6 +335,8 @@ __all__ = [
     "get_purge_authority",
     "get_purge_authority_directory",
     "register_purge_authority_check",
+    "register_purge_history_table",
+    "registered_purge_history_tables",
 ]
 
 

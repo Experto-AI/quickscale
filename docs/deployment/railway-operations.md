@@ -30,6 +30,11 @@ deploy, so the journal must live on a persistent volume.
   when no recovery point exists; if the volume is lost while backups exist, the
   command refuses and names the lost history instead of starting a new empty
   journal.
+- A completed purge also records the organization UUID, purge ID and completion
+  time in a database purge-history table that QuickScale's PostgreSQL dumps
+  exclude, so restoring an older recovery point does not overwrite it. The
+  journal remains the restore preflight's authority until restore reads the
+  database history.
 
 ## Disaster Recovery and Environment Promotion Workflows
 
