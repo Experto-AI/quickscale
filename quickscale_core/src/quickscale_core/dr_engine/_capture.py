@@ -489,18 +489,15 @@ def _resume_backup_capture(
         database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         _primitives._ensure_private_directory(database_directory)
 
-        backup_connection = _connection._resolve_backup_connection(
-            django.db.connections["default"].settings_dict
-        )
-        engine = str(backup_connection.settings.get("ENGINE", ""))
-        database_name = str(backup_connection.settings.get("NAME", ""))
         artifact = snapshot.authoritative_dump
 
         if artifact is None:
-            _connection._ensure_backup_connection_is_privileged(
-                backup_connection,
+            backup_connection = _connection.resolve_guarded_backup_connection(
+                django.db.connections["default"].settings_dict,
                 operation="capture",
             )
+            engine = str(backup_connection.settings.get("ENGINE", ""))
+            database_name = str(backup_connection.settings.get("NAME", ""))
             artifact, local_path = _resume_new_artifact(
                 snapshot,
                 database_directory,
@@ -613,15 +610,12 @@ def create_backup(
     _primitives._ensure_private_directory(local_directory)
 
     with _lock._backup_creation_lock(local_directory, now=backup_started_at):
-        backup_connection = _connection._resolve_backup_connection(
-            django.db.connections["default"].settings_dict
+        backup_connection = _connection.resolve_guarded_backup_connection(
+            django.db.connections["default"].settings_dict,
+            operation="capture",
         )
         engine = str(backup_connection.settings.get("ENGINE", ""))
         database_name = str(backup_connection.settings.get("NAME", ""))
-        _connection._ensure_backup_connection_is_privileged(
-            backup_connection,
-            operation="capture",
-        )
         previous_failure_note = ""
         snapshot_id = _primitives._mint_snapshot_id()
         snapshot_root = _paths._build_snapshot_local_root(resolved_policy, snapshot_id)

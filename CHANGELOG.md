@@ -314,6 +314,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     names a different database than the running project, or reaches it through a different host or
     port unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy alias; a malformed backup URL
     reports its variable and parse-error class without echoing the URL or its credentials.
+  - **Restore refuses a backup URL that targets another database.** Restore and its post-restore
+    migration apply the same identity guard as capture: a different database name refuses, and a
+    different host or port refuses unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy
+    alias. The post-restore migration reuses the guarded connection instead of resolving it again.
   - **Forward restore migrates under the privileged role.** A DR snapshot restore runs its forward
     migration in a fresh privileged command bound to the restored target, so a backup behind the
     installed modules applies its schema while the serving connection stays restricted.

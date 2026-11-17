@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 
+from collections.abc import Callable
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -289,6 +290,9 @@ def _execute_restore_for_resolved_source(
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
     policy: BackupPolicySnapshot | None = None,
+    guarded_connection_observer: (
+        Callable[[_connection.ResolvedBackupConnection], None] | None
+    ) = None,
 ) -> RestoreResult:
     """Run the guarded restore pipeline — Django-backed wrapper around core.
 
@@ -298,6 +302,12 @@ def _execute_restore_for_resolved_source(
     recorded database-dump capture time.  The durable purge-authority
     preflight runs before any connection, lock, or destructive primitive and
     refuses an unreconciled recovery point.
+
+    The restore resolves its target through
+    :func:`resolve_guarded_backup_connection`, so the identity guard also
+    covers a dry run and the privilege guard covers execution.
+    *guarded_connection_observer* receives that resolved connection so a
+    caller can bind its post-restore work to the same database target.
     """
     restore_snapshot: Any = None
     if restore_source.artifact is not None:
@@ -321,14 +331,13 @@ def _execute_restore_for_resolved_source(
 
     default_connection_settings = django.db.connections["default"].settings_dict
     current_engine = str(default_connection_settings.get("ENGINE") or "").strip()
-    backup_connection = _connection._resolve_backup_connection(
-        default_connection_settings
+    backup_connection = _connection.resolve_guarded_backup_connection(
+        default_connection_settings,
+        operation="restore",
+        verify_role=not dry_run,
     )
-    if not dry_run:
-        _connection._ensure_backup_connection_is_privileged(
-            backup_connection,
-            operation="restore",
-        )
+    if guarded_connection_observer is not None:
+        guarded_connection_observer(backup_connection)
 
     media_warnings = _collect_media_restore_warnings(
         restore_source.artifact,
@@ -411,6 +420,9 @@ def restore_backup_source(
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
+    guarded_connection_observer: (
+        Callable[[_connection.ResolvedBackupConnection], None] | None
+    ) = None,
 ) -> RestoreResult:
     """Run guarded restore validation or execution for one restore source.
 
@@ -422,7 +434,10 @@ def restore_backup_source(
     project-owned apps.  *recovery_point* carries the capture time for a
     source that has no artifact row; an artifact-backed source derives it from
     the artifact.  Pass *allow_forward* only when the caller completes the
-    forward migration after the restore (the DR snapshot route does).
+    forward migration after the restore (the DR snapshot route does).  A
+    caller that runs post-restore work on the same target passes
+    *guarded_connection_observer* to receive the guarded connection instead of
+    resolving it again.
     """
     with _resolve_restore_source(
         artifact=artifact,
@@ -444,6 +459,7 @@ def restore_backup_source(
             recovery_point=recovery_point,
             allow_forward=allow_forward,
             policy=policy,
+            guarded_connection_observer=guarded_connection_observer,
         )
 
 

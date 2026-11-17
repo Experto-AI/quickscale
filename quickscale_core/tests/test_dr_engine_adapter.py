@@ -537,6 +537,56 @@ class TestExecuteDatabaseRestore:
         assert "system check output detail" in message
         assert "secret" not in message
 
+    def test_post_restore_target_reuses_the_restore_guarded_connection(self) -> None:
+        mock_orch = MagicMock()
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with patch.dict(
+            "sys.modules",
+            {
+                "quickscale_core.dr_engine.orchestration": mock_orch,
+                "quickscale_core.dr_engine.persistence": MagicMock(),
+                "quickscale_modules_backups": MagicMock(),
+                "quickscale_modules_backups.models": MagicMock(),
+            },
+        ):
+            with (
+                patch(
+                    "quickscale_core.dr_engine.adapter.subprocess.run",
+                    return_value=self._completed(0, stdout="migrated"),
+                ) as run,
+                patch("django.core.management.call_command"),
+            ):
+                execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        environment = run.call_args.kwargs["env"]
+        assert environment["DATABASE_URL"] == self._PRIVILEGED_URL
+
+    def test_post_restore_target_refuses_without_the_restore_connection(self) -> None:
+        mock_orch = MagicMock()
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True,
+            dry_run=False,
+            message="done",
+        )
+        with (
+            patch.dict(
+                "sys.modules",
+                {
+                    "quickscale_core.dr_engine.orchestration": mock_orch,
+                    "quickscale_core.dr_engine.persistence": MagicMock(),
+                    "quickscale_modules_backups": MagicMock(),
+                    "quickscale_modules_backups.models": MagicMock(),
+                },
+            ),
+            pytest.raises(BackupError, match="guarded connection"),
+        ):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
     def test_no_privileged_url_launches_a_fresh_child_with_inherited_settings(
         self,
     ) -> None:

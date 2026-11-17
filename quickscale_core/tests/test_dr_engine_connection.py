@@ -18,6 +18,7 @@ from quickscale_core.dr_engine._connection import (
     _open_connection,
     _postgresql_settings_from_url,
     _resolve_backup_connection,
+    resolve_guarded_backup_connection,
 )
 from quickscale_core.dr_engine.primitives import BackupConfigurationError
 
@@ -430,6 +431,77 @@ class TestBackupConnectionIdentity:
             _POSTGRESQL_DEFAULT,
             operation="capture",
         )
+
+
+class TestGuardedBackupConnectionResolution:
+    def test_capture_applies_the_identity_guard_before_the_role_query(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://backup@db/other")
+        monkeypatch.setattr(
+            connection_module,
+            "_open_connection",
+            lambda _connection: pytest.fail("no connection expected"),
+        )
+
+        with pytest.raises(BackupConfigurationError, match="names database 'other'"):
+            resolve_guarded_backup_connection(_POSTGRESQL_DEFAULT, operation="capture")
+
+    def test_dry_run_restore_checks_identity_without_a_role_query(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://backup@db/app")
+        monkeypatch.setattr(
+            connection_module,
+            "_open_connection",
+            lambda _connection: pytest.fail("no connection expected"),
+        )
+
+        resolved = resolve_guarded_backup_connection(
+            _POSTGRESQL_DEFAULT,
+            operation="restore",
+            verify_role=False,
+        )
+
+        assert resolved.settings["NAME"] == "app"
+        assert resolved.source == "QS_BACKUPS_DB_URL"
+
+    def test_dry_run_restore_still_refuses_a_mismatched_target(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://backup@db/other")
+
+        with pytest.raises(BackupConfigurationError, match="names database 'other'"):
+            resolve_guarded_backup_connection(
+                _POSTGRESQL_DEFAULT,
+                operation="restore",
+                verify_role=False,
+            )
+
+    @pytest.mark.parametrize("operation", ["capture", "restore"])
+    def test_execute_applies_the_role_guard(
+        self, monkeypatch: pytest.MonkeyPatch, operation: str
+    ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://backup@db/app")
+        _patch_connection(monkeypatch, [("runtime_role", False, False)])
+
+        with pytest.raises(
+            BackupConfigurationError,
+            match="never run under the restricted runtime role",
+        ):
+            resolve_guarded_backup_connection(
+                _POSTGRESQL_DEFAULT,
+                operation=operation,
+            )
+
+    @pytest.mark.parametrize("verify_role", [True, False])
+    def test_unknown_operation_is_refused(self, verify_role: bool) -> None:
+        with pytest.raises(ValueError, match="Unsupported backup connection"):
+            resolve_guarded_backup_connection(
+                _POSTGRESQL_DEFAULT,
+                operation="prune",
+                verify_role=verify_role,
+            )
 
 
 class TestPrivilegeGuard:

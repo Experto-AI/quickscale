@@ -15,6 +15,7 @@ import pytest
 from quickscale_core.purge_authority import get_purge_authority_directory
 
 from quickscale_core.dr_engine.primitives import (
+    BackupConfigurationError,
     BackupError,
     ShellCommandRunner,
 )
@@ -394,6 +395,7 @@ class TestRestoreResolutionAndGuards:
             recovery_point=None,
             allow_forward=False,
             policy=None,
+            guarded_connection_observer=None,
         )
 
     def test_restore_backup_source_passes_recorded_migration_hashes(self) -> None:
@@ -437,6 +439,87 @@ class TestRestoreResolutionAndGuards:
             )
         assert restore.call_args.kwargs["artifact"] is artifact
         assert restore.call_args.kwargs["confirmation"] == "trusted.dump"
+
+    def _expect_restore_refusal(
+        self,
+        tmp_path: Path,
+        match: str,
+        *,
+        dry_run: bool = False,
+    ) -> None:
+        from unittest.mock import patch
+
+        source = _source(tmp_path / "trusted.dump")
+        with (
+            patch(
+                "django.db",
+                SimpleNamespace(
+                    connections={
+                        "default": SimpleNamespace(
+                            settings_dict={
+                                "ENGINE": "django.db.backends.postgresql",
+                                "NAME": "serving",
+                                "HOST": "db.internal",
+                                "PORT": "5432",
+                            }
+                        )
+                    }
+                ),
+            ),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
+            patch("quickscale_core.dr_engine._lock.lifecycle_lease") as lifecycle_lease,
+            patch(
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source"
+            ) as core,
+        ):
+            with pytest.raises(BackupConfigurationError, match=match):
+                _restore._execute_restore_for_resolved_source(
+                    source,
+                    confirmation="trusted.dump",
+                    dry_run=dry_run,
+                    allow_production=False,
+                    shell_runner=None,
+                )
+        core.assert_not_called()
+        lifecycle_lease.assert_not_called()
+
+    def test_restore_refuses_a_backup_url_naming_another_database(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(
+            "QS_BACKUPS_DB_URL",
+            "postgresql://backup:secret@db.internal:5432/other",
+        )
+
+        self._expect_restore_refusal(tmp_path, "names database 'other'")
+
+    def test_restore_refuses_a_backup_host_without_the_alias(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_DB_HOST_ALIAS", raising=False)
+        monkeypatch.setenv(
+            "QS_BACKUPS_DB_URL",
+            "postgresql://backup:secret@proxy.internal:5432/serving",
+        )
+
+        self._expect_restore_refusal(tmp_path, "documented proxy aliases")
+
+    def test_dry_run_restore_still_refuses_a_different_database(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(
+            "QS_BACKUPS_DB_URL",
+            "postgresql://backup:secret@db.internal:5432/other",
+        )
+
+        self._expect_restore_refusal(
+            tmp_path,
+            "names database 'other'",
+            dry_run=True,
+        )
 
 
 class TestAdminUploadStaging:
@@ -1097,10 +1180,6 @@ class TestRestoreLockDirectory:
         monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
         monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
-        monkeypatch.setenv(
-            "DATABASE_URL",
-            "postgresql://backup_role:secret@db.internal:5432/app",
-        )
         observed: list[Path] = []
 
         @contextmanager
@@ -1109,6 +1188,10 @@ class TestRestoreLockDirectory:
             yield
 
         def run_with_serving_host(serving_host: str) -> None:
+            monkeypatch.setenv(
+                "DATABASE_URL",
+                f"postgresql://backup_role:secret@{serving_host}:5432/serving",
+            )
             source = _source(tmp_path / "file.dump")
             result = RestoreResult(executed=False, dry_run=False, message="ok")
             with (

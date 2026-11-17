@@ -104,8 +104,7 @@ scope, sizing, write ownership and acceptance.
 | SA434 | Wave B: refuse leftover retired env vars | 2 | — | Required |
 | SA436 | Wave B: DR path refuses an undurable journal regardless of DEBUG | 2 | — | Required |
 | SA437 | Wave B: journal device check; lease beside the journal | 2 | SA436 | Required |
-| SA435 | Wave B: guarded backup connection on restore and post-restore | 3 | — | Required |
-| SA438 | Wave B: restore gate as an explicit request parameter | 3 | SA435 | Required |
+| SA438 | Wave B: restore gate as an explicit request parameter | 3 | — | Required |
 | SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437, SA438 | Required |
 | SA440 | Wave B: open-world module-name detector over core and kit | 3 | SA439 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA431, SA432, SA433, SA434, SA440 | Required |
@@ -169,7 +168,7 @@ Wave A (SA407–SA426), SA400, SA427 and SA428 have landed. Wave B, from the SA4
 | SA436 | arch `media-ownership-unmodeled` (Finding 2, option 2: DR-path refusal) | 2-full | 2 | — | B |
 | SA437 | arch `media-ownership-unmodeled` (option 2: device check); tech watch `lifecycle-lease-host-local` | 2-full | 2 | SA436 | B |
 | SA435 | tech `dr-restore-target-identity-unchecked` (F12, S3); coherence `dr-backup-connection-guard-pairing`, gap 47 | 2-full | 3 | — | B |
-| SA438 | coherence `core-module-name-references` (restore-gate authority) | 2-full | 3 | SA435 | B |
+| SA438 | coherence `core-module-name-references` (restore-gate authority) | 2-full | 3 | — | B |
 | SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437, SA438 | B |
 | SA440 | coherence `core-module-name-references`, gaps 48 and 50 | 2-full | 3 | SA439 | B |
 | SA441 | third quality check and fresh base | 2-full | 1 | every wave-B sink | M5 |
@@ -434,20 +433,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
 
 #### Re-audit fixes — DR connection guards and module names in core (wave B)
 
-- [ ] **SA435 — Guard the backup connection on restore and post-restore. Tier 2-full; Track 3.**
-  **Scope:** tech `dr-restore-target-identity-unchecked` (F12) and coherence
-  `dr-backup-connection-guard-pairing` (option a): one entry point,
-  `resolve_guarded_backup_connection(operation)`, applies the privilege and identity guards; the
-  bare resolver becomes private to it. Restore (`_restore.py:322-346`) uses it; the post-restore
-  target (`adapter.py:310-323`) reuses the restore's guarded connection instead of re-resolving. Dry
-  run keeps its deliberate variant. Add the auto-discovering AST check (gap 47) and state the
-  invariant in `module_architecture.md:149-151`. **Files:** `dr_engine/_connection.py`,
-  `_restore.py`, `adapter.py`, `_capture.py` (call-site rename), the AST test, the SA407 integration
-  test, `module_architecture.md`. **Acceptance:** restore and post-restore refuse a mismatched NAME,
-  and a mismatched HOST/PORT without `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`; the AST check rejects today's
-  `_restore.py:324` and accepts capture and dry run. **Dependencies:** —. **Sizing:** medium risk
-  (destructive restore), contained, fails closed. **Gate:** task tier (PostgreSQL integration).
-  **Why:** restore accepts the target capture refuses.
+- [x] **SA435 — Guard the backup connection on restore and post-restore.**
 - [ ] **SA438 — Make the restore gate an explicit request parameter. Tier 2-full; Track 3.**
   **Scope:** coherence `core-module-name-references`, option (c) first part (Decisions locked):
   backups reads `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on the restore request; core
@@ -456,7 +442,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   `dr_engine/recovery.py`, `_restore.py` if the request type lives there, the backups restore
   command and admin path, tests, both docs. **Acceptance:** core holds no `QS_BACKUPS_ALLOW_RESTORE`
   read; restore with the env var unset still refuses from every entry point; the two docs agree.
-  **Dependencies:** SA435 (same restore files). **Sizing:** medium risk (a destructive-operation gate
+  **Dependencies:** —. **Sizing:** medium risk (a destructive-operation gate
   moves), fail-closed by default. **Gate:** task tier (backups integration). **Why:** the restore
   gate has two contradicting authorities.
 - [ ] **SA439 — Declare purge-journal applicability as a capability. Tier 2-full; Track 3.**
