@@ -308,19 +308,19 @@ def _combined_command_output(stdout: str, stderr: str) -> str:
     return "\n".join(part.strip() for part in (stdout, stderr) if part and part.strip())
 
 
-def _resolve_post_restore_target() -> Any:
-    """Resolve the connection the restore used for the post-restore steps.
+def _resolve_post_restore_target(guarded_connections: Sequence[Any]) -> Any:
+    """Return the guarded connection the restore used for the post-restore steps.
 
-    The backup connection carries the privileged credentials the destructive
-    tool needs; the default Django connection stays the restricted serving
-    role.  Resolving it again here keeps the migration bound to the same
-    database target the restore wrote.
+    The restore resolves its target through the one guarded entry point.  The
+    post-restore migration must run on that same database, so re-resolving the
+    environment here would let a changed ``QS_BACKUPS_DB_URL`` bind the
+    migration to another target after the restore already wrote the first one.
     """
-    from django.db import connections
-
-    import quickscale_core.dr_engine._connection as _connection
-
-    return _connection._resolve_backup_connection(connections["default"].settings_dict)
+    if not guarded_connections:
+        raise BackupError(
+            "Post-restore steps require the guarded connection the restore resolved."
+        )
+    return guarded_connections[0]
 
 
 def _restore_target_identity(connection: Any) -> str:
@@ -445,6 +445,7 @@ def execute_database_restore(
         recorded_manifest_version,
         recorded_project_migration_hashes,
     ) = _recorded_manifest_identity_from_report(snapshot_report)
+    guarded_connections: list[Any] = []
     restore_result = restore_backup_source(
         file_path=restore_file,
         confirmation=confirmation_value,
@@ -457,11 +458,12 @@ def execute_database_restore(
         recorded_project_migration_hashes=recorded_project_migration_hashes,
         recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
+        guarded_connection_observer=guarded_connections.append,
     )
 
     # Run the post-restore migration under the privileged role and the health
-    # check under the intended serving role.
-    target_connection = _resolve_post_restore_target()
+    # check under the intended serving role, both bound to the restored target.
+    target_connection = _resolve_post_restore_target(guarded_connections)
     target_identity = _restore_target_identity(target_connection)
     migrate_message = _run_post_restore_migration(
         target_connection,

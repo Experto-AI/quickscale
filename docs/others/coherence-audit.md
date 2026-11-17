@@ -36,7 +36,7 @@ Versions are lockstep at 0.90.0.
 | kit-consuming-modules | Modules whose templates load `qs_ui` | 7 / 7 / 0 | auth, billing, blog, CRM, forms, listings, orgs |
 | template-declaring-modules | Manifests that declare `templates` | 9 / 9 / 0 | Unchanged |
 | org-page-shells | Module page bases under the active-org shell | 6 / 6 / 0 | Banner now comes from the shell tag |
-| **dr-backup-connection-consumers** (new) | Production call sites of `dr_engine._connection._resolve_backup_connection` | 6 sites / 3 operations / 0 skipped | Capture (`_capture.py:492,616`, `_metadata.py:315,340`), restore (`_restore.py:324`), post-restore target (`adapter.py:323`) |
+| **dr-backup-connection-consumers** (new) | Production consumers of the DR backup connection; SA435 routes every resolution through `resolve_guarded_backup_connection` | 6 consumers / 3 operations / 0 skipped | Capture (`_capture.py`, `_metadata.py`), restore (`_restore.py`); the post-restore target (`adapter.py`) reuses the restore's guarded connection |
 | **core-module-name-sites** (new) | Non-docstring references to a module's identity: package name, app label, settings name, `QS_<MODULE>_` environment name, or template path. Scope is core runtime, `dr_engine` and the kit, outside rule 37's listed `module_options.py`/`social_manifest.py` constants | 11 / 11 / 0 | 1 listed (`runtime/urls.py` template-URL table), 8 core unlisted, 2 kit |
 | authoring-guides, docs-content, theme, saas-selection-ui, organization-creation-transports, retirement-surfaces, generator-templates | As in the prior run | carried | Delta did not touch their membership. SA424 cleaned retirement-surface text, recorded resolved on 2026-11-17 |
 
@@ -62,7 +62,7 @@ All namespace rows from the prior run hold. The delta added no new public name.
 - SA412 binds contract steps to their evidence.
 
 **Convention-breaking / observed residue:**
-- SA407 added the backup-database identity check to capture only. The restore and post-restore resolvers still skip it (Item 1).
+- SA407 added the backup-database identity check to capture only; at the audit basis the restore and post-restore resolvers still skipped it (Item 1, resolved by SA435).
 - SA410 added a new core predicate that names orgs and a backups setting (Item 2).
 - The SA413 redaction policy was copied into three generated `LOGGING` blocks, and its adoption check tests only for presence (gap 49).
 
@@ -175,18 +175,19 @@ coverage:
 items:
   - id: dr-backup-connection-guard-pairing
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: B
     secondary_aspects: [T]
     cost: ["defect", "ambiguity"]
     population: dr-backup-connection-consumers
-    members_affected: ["restore (_restore.py:324)", "post-restore target (adapter.py:323)"]
-    rule_ref: null # module_architecture.md:149-151 mandates the identity check for capture only; _connection.py:152-160 docstring names restore too
-    check: {kind: conformance, state: proposed, model: contract-based}
+    members_affected: null
+    rule_ref: "module_architecture.md:149-153 (capture and restore; the post-restore target reuses the guarded connection)"
+    check: {kind: conformance, state: observed-in-source, model: contract-based}
     handoff: ["tech:dr-restore-target-identity-unchecked"]
     first_seen: "2026-11-17"
     last_verified: "2026-11-17"
+    resolution: "SA435 adds resolve_guarded_backup_connection: capture and restore apply the identity guard (restore also on dry run) and the privilege guard before execution; the post-restore migration reuses the restore's guarded connection; test_dr_engine_connection_guards.py auto-discovers every resolver call and rejects the pre-fix form."
   - id: core-module-name-references
     kind: rule-violation
     status: open
@@ -479,41 +480,40 @@ items:
   - {id: contract-vintage-identity, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
 gaps:
   - {id: 44, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: manifest-declared-surface, note: "load-time refusal present; control not run by this audit"}
-  - {id: 47, state: open, evidence: observed-in-source, remedy: proposed, linked_item: dr-backup-connection-guard-pairing}
+  - {id: 47, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: dr-backup-connection-guard-pairing, note: "SA435 auto-discovering AST check; rejecting control is the pre-fix restore form, accepting controls capture and dry run"}
   - {id: 48, state: open, evidence: observed-in-source, remedy: proposed, linked_item: core-module-name-references}
   - {id: 49, state: open, evidence: observed-in-source, remedy: proposed, linked_item: null}
   - {id: 50, state: open, evidence: observed-in-source, remedy: proposed, linked_item: core-module-name-references}
 counts:
-  unique_confirmed_open: 2
-  cost_defect: 1
+  unique_confirmed_open: 1
+  cost_defect: 0
   cost_collision: 0
   cost_tax: 1
-  cost_ambiguity: 2
-  current_resolved_confirmed: 11
+  cost_ambiguity: 1
+  current_resolved_confirmed: 12
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 4
+  open_enforcement_gaps: 3
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Two unique confirmed open items.** Overlapping cost totals: **defect 1, collision 0, tax 1, ambiguity 2**.
-- Eleven current items are resolved and confirmed at source.
+**One unique confirmed open item.** Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**.
+- Twelve current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Four enforcement gaps are open.
+- Three enforcement gaps are open.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `dr-backup-connection-guard-pairing` | drift | B (T) / dr-backup-connection-consumers | defect, ambiguity | 2 of 3 operations (restore, post-restore target) / 6 sites | open / high |
-| 2 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | 10 of 11 sites unlisted (8 core, 2 kit) | open / high (cost: medium) |
+| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | 10 of 11 sites unlisted (8 core, 2 kit) | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Item 1 leads because it is the one item whose consequence is a destructive operation on a mismatched target.
+Item 1 is resolved by SA435; item 2 is the remaining open item.
 
 ## 4. Aspect sections
 
@@ -802,7 +802,7 @@ Two guards apply to a resolved connection:
 | Restore (`_restore.py:324`) | present, when not a dry run | **absent** | `_restore.py:322-331` |
 | Post-restore migration target (`adapter.py:323`) | absent; it reuses the restore's resolution | **absent** | `adapter.py:310-323` |
 
-Count: 3 of 3 capture paths carry both guards. 0 of 2 restore-side paths carry the identity guard.
+Count at the audit basis: 3 of 3 capture paths carry both guards; 0 of 2 restore-side paths carry the identity guard. SA435 resolved this: every resolution now goes through `resolve_guarded_backup_connection`, and the post-restore target reuses the restore's connection.
 
 **Already consistent (keep):** every path resolves the connection through one helper. Every path that executes a destructive tool applies the privilege guard. There is one documented proxy-alias opt-out, `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`.
 
@@ -839,11 +839,11 @@ Count: 1 of 11 sites is listed. 8 are unlisted core sites. 2 are kit sites that 
 
 ## 5. Coherence items
 
-The two items are ranked by evidenced consequence. Item 1 leads because, under a supported but uncommon configuration, a destructive restore writes a database that capture would have refused. Item 2 is a governance and enforcement ambiguity with no runtime fault.
+Item 1 is resolved by SA435. Item 2 is the remaining open item: a governance and enforcement ambiguity with no runtime fault.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
-**ID / kind / status:** `dr-backup-connection-guard-pairing` · drift · open (new, 2026-11-17).
+**ID / kind / status:** `dr-backup-connection-guard-pairing` · drift · resolved (new 2026-11-17; resolved by SA435).
 
 **Aspect / population / context:**
 - Aspects: B (validation placement), with T as secondary.
@@ -851,7 +851,7 @@ The two items are ranked by evidenced consequence. Item 1 leads because, under a
 - Context: PostgreSQL projects in which `QS_BACKUPS_DB_URL` or `DATABASE_URL` resolves.
 - Coverage: complete.
 
-**Table / evidence:** §4 delta table B. Capture applies both guards on all 3 paths. Restore applies only the privilege guard (`_restore.py:322-331`). The post-restore target re-resolves the connection with neither guard (`adapter.py:310-323`).
+**Table / evidence:** §4 delta table B. At the audit basis, capture applied both guards on all 3 paths, restore applied only the privilege guard (`_restore.py:322-331`), and the post-restore target re-resolved the connection with neither guard (`adapter.py:310-323`).
 
 **Difference and cost — defect, ambiguity.**
 - **Defect:** a destructive tool can be bound to a database that differs from the one the project serves. SA407 made capture refuse exactly that configuration, so the restore path now accepts what capture refuses.
@@ -863,7 +863,7 @@ Counterevidence checked:
 - A dry run skips both guards deliberately; that is a justified variant.
 
 **Declared rule:** ambiguous.
-- `module_architecture.md:149-151` makes the identity check a capture invariant only ("Capture MUST use a privileged connection that names the same database").
+- At the audit basis, `module_architecture.md:149-151` made the identity check a capture invariant only ("Capture MUST use a privileged connection that names the same database"); SA435 amends it to cover capture and restore and the post-restore reuse.
 - The guard's own docstring says the dump **and restore** child processes must name the same database (`_connection.py:152-160`).
 
 No approved exception exempts restore.
@@ -876,7 +876,7 @@ Option (a) removes the per-site decision. Option (b) keeps today's shape at the 
 
 **Recommended rule (proposal):** every non-dry-run DR operation that executes a tool against the resolved privileged connection applies both the privilege guard and the identity guard before the first destructive or recording step. The post-restore target reuses the guarded connection that the restore resolved; it does not re-resolve. The only exception is the documented `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` proxy alias, which relaxes host and port, never the database name.
 
-**Enforcement:** no existing check; state is proposed.
+**Enforcement at the audit basis:** no existing check; SA435 adds the auto-discovering AST check named below.
 - Proposed contract-based check: an AST test over `dr_engine/` that discovers every call to the resolver automatically. It requires the call to be the guarded entry point, or to be followed in the same function by both guards, or to sit on a dry-run branch.
 - Rejecting control: today's `_restore.py:324`.
 - Accepting control: `_capture.py:616`, and a dry-run restore.
@@ -887,9 +887,11 @@ The technical audit names the same tooling gap (`tech-audit.md:285`).
 - the restore and post-restore paths refuse a mismatched NAME, and refuse a mismatched HOST/PORT without the alias;
 - the AST check above passes on the tree and rejects its control.
 
+**Resolution (SA435, 2026-11-17):** `resolve_guarded_backup_connection(default_settings, *, operation, verify_role=True)` is the one entry point; capture and restore use it, restore passes `verify_role=not dry_run` so its dry run still applies the identity guard, and the post-restore migration receives the same connection through `guarded_connection_observer` instead of re-resolving. `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`, rejects the pre-fix restore form, and accepts capture and dry-run controls; the SA407 second-database integration test now also proves the restore refusal.
+
 Owner: core DR maintainers (role); `unassigned` beyond that.
 
-**Confidence / hand-off:** high. All six call sites and both guards were read and rechecked. Linked to the technical audit's `dr-restore-target-identity-unchecked` (F12). That finding is the live defect; this item is the sibling-conformance rule that would have prevented it.
+**Confidence / hand-off:** high. All six call sites and both guards were read and rechecked. Linked to the technical audit's `dr-restore-target-identity-unchecked` (F12); both are resolved by SA435.
 
 ### Item 2: C — Core and kit name modules outside rule 37's exception list; the restore-gate authority contradicts itself
 
@@ -976,12 +978,12 @@ Compliance work under settled rules: none outstanding. SA417, SA422, SA423 and S
 
 ## 7. Enforcement gaps
 
-Four gaps are open and one prior gap closed. Each is counted once per rule.
+Three gaps are open and two prior gaps closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
 | 44 | closed (source) | `spa_routes` refused at load (`loader_derivation_rules.py:57-66`). The negative control `test_manifest_loader.py:2727-2736` is observed in source and was not run | `manifest-declared-surface` |
-| 47 | open | No check ties a `_resolve_backup_connection` caller to both guards. Proposed: an auto-discovering AST check; controls in §5.1 | `dr-backup-connection-guard-pairing` |
+| 47 | closed (source) | SA435's `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`; the pre-fix restore form is the rejecting control, and capture and dry-run restore are accepting controls | `dr-backup-connection-guard-pairing` |
 | 48 | open | The rule 5 and rule 37 detectors miss string-form module references: `getattr`, `os.getenv`, `import_module`, `is_installed`, and environment-name constants. Proposed: the open-world detector in §5.2 | `core-module-name-references` |
 | 49 | open | The `sa413-log-redaction` adoption check (`project_contract.yml:1523-1532`) accepts a project when each settings file contains `"redaction": {`. A project that defines the filter but leaves a handler without it passes. The generator test (`test_templates.py:1252-1263`) checks presence too. Proposed: a contract check that every handler in every `LOGGING` block lists `redaction`. Accepting control: the current templates. Rejecting control: a production `mail_admins` handler without it | none: the three blocks agree today, so this is a guard weakness, not drift |
 | 50 | open | Rule 37's corpus excludes `quickscale_ui`, so kit source naming a module is ungoverned (`rules_identity.py:359-381`). Proposed: add the kit tree to the corpus with `_shell.py`'s orgs entries listed or replaced by registration | `core-module-name-references` |
@@ -1005,9 +1007,9 @@ All prior entries hold. The delta adds the following:
 
 ## 9. Hand-offs
 
-### To the technical audit: linked live defects
+### To the technical audit: linked defects (resolved)
 
-- **`dr-backup-connection-guard-pairing`** ↔ `dr-restore-target-identity-unchecked` (F12). The coherence rule generalises the fix to the post-restore target (`adapter.py:323`), which F12 does not list.
+- **`dr-backup-connection-guard-pairing`** ↔ `dr-restore-target-identity-unchecked` (F12). Both are resolved by SA435, which also binds the post-restore target that F12 did not list.
 
 ### To the architectural audit: structural roots and standalone leads
 
@@ -1034,14 +1036,14 @@ All prior entries hold. The delta adds the following:
 No new aspect letter is needed.
 
 **Add-one-more probe (paper):**
-- A new DR operation author finds two separate guard helpers and no rule tying them together (Item 1).
+- A new DR operation author now finds one guarded entry point and an AST check that refuses a bare resolver call (Item 1, resolved).
 - A new module that needs a purge-journal check, or a shell fragment, must edit core's predicate or the kit tag (Item 2).
 
 The rest of the prior probe holds. A new wiring field must join `_WIRING_FIELDS`, and a retired field is refused by name.
 
 **Change/failure probes:**
 - **Upgrade/rollback:** SA423 turns a stale `spa_routes` declaration into a load-time refusal that names its replacement. The upgrade path for an SPA-era project is the arch audit's SA395 walk. That walk was not repeated, and this audit records no divergence on it.
-- **Permission/config change:** pointing `QS_BACKUPS_DB_URL` at another database is refused by capture and accepted by restore (Item 1).
+- **Permission/config change:** pointing `QS_BACKUPS_DB_URL` at another database is refused by capture and by restore (Item 1, resolved).
 
 The other scenarios are carried from the prior run.
 
@@ -1058,13 +1060,15 @@ A continuation should start with those sampled pairs, then `packages/U`.
 ## 11. Questions that would change a rule
 
 1. Should the destructive-restore gate be the `QS_BACKUPS_ALLOW_RESTORE` environment variable (as `module_architecture.md:140-142` and the code have it) or an explicit request parameter (as `decisions.md:377-378` says)? Item 2 cannot close until one document is amended.
-2. Is the identity check meant to bind restore as well as capture? The architecture invariant names only capture. Item 1 assumes the guard's docstring states the intent.
+2. Answered for 0.90: the identity check binds restore as well as capture; `module_architecture.md` now states it, and the post-restore target reuses the guarded connection (SA435).
 3. Should shell fragments in the kit be registered by their owning module, or is orgs' VIEW-AS banner a permanent, listed exception? This affects gap 50.
 4. Prior question 2 (whether `quickscale-ui` is a project-level kit dependency) was answered by SA422: it is per-module, under rule 39. Prior question 3 (`spa_routes`) was answered by SA423: refused now. Prior question 5 (the notifications template surface) was answered on 2026-11-17: it is a project override surface.
 
 ## 12. Reconciliation log
 
 **2026-11-17 — current pass (basis `68d55acb`).** All 64 prior IDs are accounted for, and two new IDs were added (66 total).
+
+**2026-11-17 — post-delivery SA435.** `dr-backup-connection-guard-pairing` is resolved: one guarded entry point supplies capture and restore, the post-restore migration reuses the restore's connection, and the AST check closes gap 47. Counts: one open item (`core-module-name-references`), twelve current items resolved and confirmed, three open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

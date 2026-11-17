@@ -319,6 +319,37 @@ def _ensure_backup_connection_is_privileged(
                 )
 
 
+_SUPPORTED_OPERATIONS = frozenset({"capture", "restore"})
+
+
+def resolve_guarded_backup_connection(
+    default_settings: Mapping[str, Any],
+    *,
+    operation: str,
+    verify_role: bool = True,
+) -> ResolvedBackupConnection:
+    """Resolve the DR connection and apply the guards its operation requires.
+
+    Every production caller resolves through this function; the bare
+    ``_resolve_backup_connection`` name is private to it.  The identity guard
+    always runs, because a capture and a restore must both name the database
+    the project serves.  A dry-run restore passes *verify_role* ``False`` so it
+    keeps its deliberate no-role-query variant while still refusing a
+    mismatched target.  *operation* is ``"capture"`` or ``"restore"``.
+    """
+    if operation not in _SUPPORTED_OPERATIONS:
+        raise ValueError(f"Unsupported backup connection operation {operation!r}")
+    connection = _resolve_backup_connection(default_settings)
+    _ensure_backup_connection_matches_default_database(
+        connection,
+        default_settings,
+        operation=operation,
+    )
+    if verify_role:
+        _ensure_backup_connection_is_privileged(connection, operation=operation)
+    return connection
+
+
 def _refuse_retired_backup_db_url() -> None:
     """Refuse a retired backup URL instead of falling back to ``DATABASE_URL``.
 

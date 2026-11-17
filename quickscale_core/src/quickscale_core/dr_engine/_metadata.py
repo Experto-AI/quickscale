@@ -310,11 +310,13 @@ def _create_database_dump(
     preflight_connection = backup_connection
     if preflight_connection is None and "postgresql" in engine:
         # Resolve here so the preflight can prove it reads the database the
-        # dump will. The PostgreSQL branch below resolves again only when the
-        # caller supplied no connection and still owns the privilege check.
-        preflight_connection = _connection._resolve_backup_connection(
-            django.db.connections["default"].settings_dict
+        # dump will.  The guarded entry point applies the identity and role
+        # checks, so the same connection serves the dump below.
+        preflight_connection = _connection.resolve_guarded_backup_connection(
+            django.db.connections["default"].settings_dict,
+            operation="capture",
         )
+        backup_connection = preflight_connection
     _ensure_capture_migrations_applied(
         operation=operation,
         backup_connection=preflight_connection,
@@ -336,12 +338,9 @@ def _create_database_dump(
             executable="pg_dump",
             operation=operation,
         )
-        if backup_connection is None:
-            backup_connection = _connection._resolve_backup_connection(
-                django.db.connections["default"].settings_dict
-            )
-            _connection._ensure_backup_connection_is_privileged(
-                backup_connection,
+        if backup_connection is None:  # pragma: no cover - resolved above
+            backup_connection = _connection.resolve_guarded_backup_connection(
+                django.db.connections["default"].settings_dict,
                 operation="capture",
             )
         resolved_connection = backup_connection

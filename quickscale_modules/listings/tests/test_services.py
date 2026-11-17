@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import logging
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -299,7 +300,7 @@ class TestCreatePublishedListingFromPayload:
 
         assert listing.price == Decimal("9999999999.99")
 
-    def test_data_error_raises_the_price_field_error(
+    def test_data_error_naming_the_price_column_raises_the_price_field_error(
         self,
         org,
     ) -> None:
@@ -311,7 +312,7 @@ class TestCreatePublishedListingFromPayload:
             with patch.object(
                 Listing.objects,
                 "create",
-                side_effect=DjangoDataError("numeric field overflow"),
+                side_effect=DjangoDataError('column "price" is out of range'),
             ):
                 with pytest.raises(ListingPublishValidationError) as error:
                     services.create_published_listing_from_payload(
@@ -324,6 +325,45 @@ class TestCreatePublishedListingFromPayload:
                     )
 
         assert error.value.errors == {"price": "Must be between 0 and 9999999999.99"}
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"title": "Broken Write", "description": "Body text"},
+            {"title": "Broken Write", "description": "Body text", "price": "1.00"},
+        ],
+        ids=["without-price", "with-in-range-price"],
+    )
+    def test_other_data_error_raises_the_module_error_with_an_accurate_log(
+        self,
+        org,
+        payload,
+        caplog,
+    ) -> None:
+        """A DataError the price cannot explain is not reported as a price error."""
+        from django.db import DataError as DjangoDataError
+
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with (
+            org_scope(org),
+            caplog.at_level(logging.ERROR, logger=services.__name__),
+            patch.object(
+                Listing.objects,
+                "create",
+                side_effect=DjangoDataError(
+                    "value too long for type character varying(200)"
+                ),
+            ),
+        ):
+            with pytest.raises(ListingPublishError):
+                services.create_published_listing_from_payload(
+                    payload,
+                    organization=org,
+                )
+
+        assert "Unexpected database error while publishing listing" in caplog.text
+        assert "rejected the listing price" not in caplog.text
 
     def test_conflict_race_inside_a_transaction_raises_the_module_conflict_error(
         self,

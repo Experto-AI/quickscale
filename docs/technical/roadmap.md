@@ -99,15 +99,13 @@ scope, sizing, write ownership and acceptance.
 | SA430 | Wave B: CI and install stations read the roster | 1 | — | Required |
 | SA431 | Wave B: key kit Bandit suppressions by file and test ID | 1 | SA430 | Required |
 | SA432 | Wave B: contract check that every LOGGING handler redacts | 1 | — | Required |
-| SA433 | Wave B: listing DataError attribution | 2 | — | Required |
 | SA434 | Wave B: refuse leftover retired env vars | 2 | — | Required |
 | SA436 | Wave B: DR path refuses an undurable journal regardless of DEBUG | 2 | — | Required |
 | SA437 | Wave B: journal device check; lease beside the journal | 2 | SA436 | Required |
-| SA435 | Wave B: guarded backup connection on restore and post-restore | 3 | — | Required |
-| SA438 | Wave B: restore gate as an explicit request parameter | 3 | SA435 | Required |
+| SA438 | Wave B: restore gate as an explicit request parameter | 3 | — | Required |
 | SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437, SA438 | Required |
 | SA440 | Wave B: open-world module-name detector over core and kit | 3 | SA439 | Required |
-| SA441 | M5: third quality check and fresh base project | 1 | SA431, SA432, SA433, SA434, SA440 | Required |
+| SA441 | M5: third quality check and fresh base project | 1 | SA431, SA432, SA434, SA440 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA441 | Required |
 | SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Required |
 | SA397 | M5: release v0.90 | 1 | SA396 | Required |
@@ -122,11 +120,11 @@ Wave A ✓ ─► ✓ SA400 ─► ✓ SA427 (re-audit) ─► ✓ SA428 (schedu
 
          Wave B (re-audit fixes)                               M5
 Track 1: ✓ SA429 ─► SA430 ─► SA431 ─► SA432 ──────────────┐
-Track 2: SA433 ─► SA434 ─► SA436 ─► SA437 ───┐          │
+Track 2: ✓ SA433 ─► SA434 ─► SA436 ─► SA437 ───┐          │
                                              ▼          │
-Track 3: SA435 ─► SA438 ───────────────► SA439 ─► SA440 ┴─► SA441 ─► SA395 ─► SA396 ─► SA397
+Track 3: ✓ SA435 ─► SA438 ──────────────► SA439 ─► SA440 ┴─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (Track 2) ─► SA439 (Track 3), shared `runtime/purge_authority.py`.
-Next ready work: SA430 (Track 1), SA433 (Track 2), SA435 (Track 3).
+Next ready work: SA430 (Track 1), SA434 (Track 2), SA438 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -140,16 +138,16 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA430 → SA431 → SA432 → SA441 → SA395 → SA396 → SA397 | SA441 waits for Tracks 2 and 3 | SA441 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
-| 2 | SA433 → SA434 → SA436 → SA437 | — | SA439 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the CLI `_dr_adapter.py`, `runtime/purge_authority.py` path rules and `dr_engine/_lock.py` until SA437 lands |
-| 3 | SA435 → SA438 → SA439 → SA440 | SA439 after SA437 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
+| 2 | SA434 → SA436 → SA437 | — | SA439 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the CLI `_dr_adapter.py`, `runtime/purge_authority.py` path rules and `dr_engine/_lock.py` until SA437 lands |
+| 3 | SA438 → SA439 → SA440 | SA439 after SA437 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA430 | yes | yes | after its gate | after review, serialized queue | — |
-| 2 | SA433 | yes | yes | after its gate | after review, serialized queue | — |
-| 3 | SA435 | yes | yes | after its gate | after review, serialized queue | — |
+| 2 | SA434 | yes | yes | after its gate | after review, serialized queue | — |
+| 3 | SA438 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -162,12 +160,10 @@ Wave A (SA407–SA426), SA400, SA427 and SA428 have landed. Wave B, from the SA4
 | SA430 | arch `package-roster-hand-enumerated` (CI/install half) | 2-fast | 1 | — | B |
 | SA431 | arch `package-roster-hand-enumerated` (line-pinned kit suppressions) | 2-fast | 1 | SA430 | B |
 | SA432 | coherence gap 49 (`sa413-log-redaction` presence-only check) | 2-fast | 1 | — | B |
-| SA433 | tech `listing-dataerror-misattributed-to-price` (S4) | 1 | 2 | — | B |
 | SA434 | arch watch `env-retirement-no-generic-refusal` (trigger: SA395/SA396; arch red-flag note) | 2-full | 2 | — | B |
 | SA436 | arch `media-ownership-unmodeled` (Finding 2, option 2: DR-path refusal) | 2-full | 2 | — | B |
 | SA437 | arch `media-ownership-unmodeled` (option 2: device check); tech watch `lifecycle-lease-host-local` | 2-full | 2 | SA436 | B |
-| SA435 | tech `dr-restore-target-identity-unchecked` (F12, S3); coherence `dr-backup-connection-guard-pairing`, gap 47 | 2-full | 3 | — | B |
-| SA438 | coherence `core-module-name-references` (restore-gate authority) | 2-full | 3 | SA435 | B |
+| SA438 | coherence `core-module-name-references` (restore-gate authority) | 2-full | 3 | — | B |
 | SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437, SA438 | B |
 | SA440 | coherence `core-module-name-references`, gaps 48 and 50 | 2-full | 3 | SA439 | B |
 | SA441 | third quality check and fresh base | 2-full | 1 | every wave-B sink | M5 |
@@ -185,8 +181,8 @@ watches stay with the audits (see Deferred and monitored).
 
 **Parallelism.** Wave B runs on three tracks with disjoint ownership. Same-track edges serialize
 shared files: SA430–SA431 share `ci.yml` and the security scripts; SA436 and SA437
-share `purge_authority.py` and `_dr_adapter.py`; SA435 and SA438 share `_restore.py` and
-`recovery.py`. The one cross-track edge is SA437 → SA439 (`purge_authority.py`). SA432 and SA433 are
+share `purge_authority.py` and `_dr_adapter.py`; SA438 follows the landed SA435 on `_restore.py` and
+`recovery.py`. The one cross-track edge is SA437 → SA439 (`purge_authority.py`). SA432 is
 independent. SA441 joins every wave-B sink; M5 is then one serial chain, each step consuming the
 green commit of the one before it. These are the complete task dependencies.
 
@@ -314,7 +310,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA431, SA432, SA433, SA434, SA440 (with their predecessors, every
+  renders. **Dependencies:** SA431, SA432, SA434, SA440 (with their predecessors, every
   wave-B task). **Gate:** release tier.
   **Why:** the M5 entry gate again, on the wave-B commit SA395 starts from.
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full; Track 1.**
@@ -361,14 +357,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
 
 #### Re-audit fixes — listings, env retirement, recovery location (wave B)
 
-- [ ] **SA433 — Report only price errors as price errors on listing publish. Tier 1; Track 2.**
-  **Scope:** tech `listing-dataerror-misattributed-to-price`: in `listings/services.py:190-196` map a
-  `DataError` to the `price` field only when the parsed price is outside the derived bounds or the
-  error names the column; otherwise raise the generic `ListingPublishError` with an accurate log.
-  **Files:** `quickscale_modules/listings/src/quickscale_modules_listings/services.py`, its tests.
-  **Acceptance:** a text-column `DataError` on a request without a price returns the generic error;
-  an out-of-range price still returns the price error. **Dependencies:** —. **Gate:** task tier.
-  **Why:** misleading 400s and log causes.
+- [x] **SA433 — Report only price errors as price errors on listing publish. Tier 1; Track 2.**
 - [ ] **SA434 — Refuse leftover retired QuickScale env vars at startup. Tier 2-full; Track 2.**
   **Scope:** arch watch `env-retirement-no-generic-refusal`, whose trigger is SA395/SA396: a
   generated project that still sets a retired `QUICKSCALE_*` name (for example
@@ -419,20 +408,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
 
 #### Re-audit fixes — DR connection guards and module names in core (wave B)
 
-- [ ] **SA435 — Guard the backup connection on restore and post-restore. Tier 2-full; Track 3.**
-  **Scope:** tech `dr-restore-target-identity-unchecked` (F12) and coherence
-  `dr-backup-connection-guard-pairing` (option a): one entry point,
-  `resolve_guarded_backup_connection(operation)`, applies the privilege and identity guards; the
-  bare resolver becomes private to it. Restore (`_restore.py:322-346`) uses it; the post-restore
-  target (`adapter.py:310-323`) reuses the restore's guarded connection instead of re-resolving. Dry
-  run keeps its deliberate variant. Add the auto-discovering AST check (gap 47) and state the
-  invariant in `module_architecture.md:149-151`. **Files:** `dr_engine/_connection.py`,
-  `_restore.py`, `adapter.py`, `_capture.py` (call-site rename), the AST test, the SA407 integration
-  test, `module_architecture.md`. **Acceptance:** restore and post-restore refuse a mismatched NAME,
-  and a mismatched HOST/PORT without `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`; the AST check rejects today's
-  `_restore.py:324` and accepts capture and dry run. **Dependencies:** —. **Sizing:** medium risk
-  (destructive restore), contained, fails closed. **Gate:** task tier (PostgreSQL integration).
-  **Why:** restore accepts the target capture refuses.
+- [x] **SA435 — Guard the backup connection on restore and post-restore.**
 - [ ] **SA438 — Make the restore gate an explicit request parameter. Tier 2-full; Track 3.**
   **Scope:** coherence `core-module-name-references`, option (c) first part (Decisions locked):
   backups reads `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on the restore request; core
@@ -441,7 +417,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   `dr_engine/recovery.py`, `_restore.py` if the request type lives there, the backups restore
   command and admin path, tests, both docs. **Acceptance:** core holds no `QS_BACKUPS_ALLOW_RESTORE`
   read; restore with the env var unset still refuses from every entry point; the two docs agree.
-  **Dependencies:** SA435 (same restore files). **Sizing:** medium risk (a destructive-operation gate
+  **Dependencies:** —. **Sizing:** medium risk (a destructive-operation gate
   moves), fail-closed by default. **Gate:** task tier (backups integration). **Why:** the restore
   gate has two contradicting authorities.
 - [ ] **SA439 — Declare purge-journal applicability as a capability. Tier 2-full; Track 3.**

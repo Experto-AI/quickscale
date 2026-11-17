@@ -88,14 +88,14 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
   - The same shape was reproduced with standalone copies of the patterns.
   - No test, service, migration or generator was run.
 - **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream, ML/LLM, firmware, native/FFI · archetypes: generator, CLI, library, frontend, service/webhook, multi-tenant, deploy-config · produced: I, IX`.
-- **Variant analysis.** The SA407 identity check was searched for siblings. It is wired into capture only, and restore is the unfixed sibling (`dr-restore-target-identity-unchecked`). The SA419 DataError mapping was searched too; listings is the only site that maps a bare `DataError` to one field (`listing-dataerror-misattributed-to-price`).
+- **Variant analysis.** The SA407 identity check was searched for siblings; that pass found restore as the unfixed sibling, and SA435 closed it (see the reconciliation log). The SA419 DataError mapping search found listings as the only site that mapped a bare `DataError` to one field; SA433 closed it.
 - **Fix-regression pass.** Every fix was read adversarially. Survivors are fail-closed wedges and latent cells, recorded as watch items. None is a fail-open regression.
 - **Test-diff pass:**
   - No weakened test was found.
   - The `test_media_purge.py` inversion in `d4a9ef14` matches the new SA409 semantics.
   - The global `QS_ALLOW_LOCAL_PURGE_AUTHORITY=1` in the backups test settings (`1f0ecc9f`) leaves the production refusal covered by `test_purge_authority_location.py`.
   - The removed literal-hash, banner and `spa_routes` asserts each have a structural replacement or went away with the retired field.
-- **Chains.** `dr-restore-target-identity-unchecked` combined with `lifecycle-lease-host-local` gives no worse outcome than the first alone, since both concern the operator's restore target. No other pairing raises a severity.
+- **Chains.** The resolved `dr-restore-target-identity-unchecked` no longer pairs with `lifecycle-lease-host-local`; the remaining lease watch concerns the operator's restore target. No other pairing raises a severity.
 - **Failure scenarios (§3b):**
   - Interrupted between steps: the SA411 resume fails closed (`update-resume-fail-closed-wedges`).
   - Old work resumes: the SA408 lease is held by flock, and its owner-token release was verified clean.
@@ -130,8 +130,6 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: 68d55acb}
     - {id: failure-scenarios, state: sampled, runs_sampled: 2, last_basis: 68d55acb, note: "justified: paper traces only; live interleavings need a scratch PostgreSQL drill"}
 items:
-  - {id: dr-restore-target-identity-unchecked, status: open, severity: S3, category: I, title: "Restore writes the privileged URL's database without the SA407 identity check", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_core/src/quickscale_core/dr_engine/_connection.py], depends_on: [], chain: [], first_seen: 2026-11-17, last_verified: 2026-11-17}
-  - {id: listing-dataerror-misattributed-to-price, status: open, severity: S4, category: VI, title: "Any DataError on listing publish is reported as a price-range error", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_modules/listings/src/quickscale_modules_listings/services.py], depends_on: [], chain: [], first_seen: 2026-11-17, last_verified: 2026-11-17}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-17}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-17}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-17}
@@ -169,59 +167,20 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 1 · S4 1**.
-- **New:** 2 (the S3 is a Trivial-effort quick win).
+Open: **S1 0 · S2 0 · S3 0 · S4 0**.
+- **New:** 2 (both resolved by SA433 and SA435).
 - **Resolved this pass:** 1 (`kit-report-sink-unthrottled-unredacted`).
 - **Watchlist:** 34 (26 carried, 8 new). No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
-| `dr-restore-target-identity-unchecked` | S3 (quick win) | I | Restore writes the privileged URL's database without the SA407 identity check | Trivial | High | new |
-| `listing-dataerror-misattributed-to-price` | S4 | VI | Any DataError on listing publish is reported as a price-range error | Trivial | High | new |
 
 ## Findings
 
 Earlier finding numbers 1–11 are retired. Their IDs are all resolved; see the reconciliation log.
 
-### Finding 12: Restore writes the privileged URL's database without the SA407 identity check (S3)
-
-`dr-restore-target-identity-unchecked`
-
-**Severity:** S3. The rubric cell is High impact × Rare reachability.
-- **Impact:** the wrong database is overwritten, and it is overwritten outside the lease and purge preflight that guard the intended one.
-- **Reachability:** an operator-held privilege plus a misconfigured `QS_BACKUPS_DB_URL` that names another database on a server the role can write to.
-- **Oracle violated:** "the backup URL must name the default database", which is enforced for capture but not for restore.
-
-**Location:**
-- `quickscale_core/src/quickscale_core/dr_engine/_restore.py:322-346`: the `connection_settings=backup_connection.settings` goes to `pg_restore`;
-- `_restore.py:380`: the lease is keyed on `default_connection_settings`;
-- `_connection.py:145` defines `_ensure_backup_connection_matches_default_database`, whose only caller is `_metadata.py:267` (capture).
-
-**Defect:** restore resolves the privileged backup connection and checks only its role (`_ensure_backup_connection_is_privileged`). It never checks that the connection names the default database. Meanwhile the purge preflight, the migration-hash comparison and the lifecycle lease are all evaluated against the default connection.
-
-**Failure scenario:**
-1. `QS_BACKUPS_DB_URL` names database `B` on the same server.
-2. The app serves database `A`.
-3. `quickscale dr restore <artifact> --confirm …` passes the role check and the purge barrier (both judged on `A`), takes `A`'s lease, and runs `pg_restore --single-transaction` into `B`.
-4. `A` is untouched, `B` is overwritten, and the artifact row records a successful restore.
-
-This was traced on paper. The same misconfiguration is refused at capture time, so the operator meets it only on restore-first recovery, such as a fresh host or a copied environment.
-
-**Refutation:** the capture refusal blocks a misconfigured URL before any artifact is made from it. But restore can consume an artifact captured elsewhere (an upload or a remote), and the URL can change between capture and restore. The `_connection.py:152-155` docstring itself names the "dump and restore child processes" as the pair that must agree. No test pins the restore behaviour.
-
-**Fix:** call `_ensure_backup_connection_matches_default_database(backup_connection, default_connection_settings, operation="restore")` in `_restore.py`, next to the privilege check, also on dry-run. **Effort:** Trivial.
-
-**Verification:** extend the SA407 two-scratch-database integration test to cover the restore refusal.
-
-**Fix risk:** a deployment using a proxy host alias without `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` will start refusing restores. That is the documented contract.
-
-**Deliberate?** None found. The restore code is long-standing (`db53a750`); SA407 added the check only to capture.
-
-### S4
-
-- `listing-dataerror-misattributed-to-price` · `quickscale_modules/listings/src/quickscale_modules_listings/services.py:190-196`.
-  - **Defect:** every `DataError` from `Listing.objects.create` becomes a `price` field error and is logged as "Database rejected the listing price". That includes text-column errors, and errors on requests that sent no price, so the client gets a misleading 400 and the log a misleading cause.
-  - **Fix:** map to `price` only when `parsed_price` is outside the derived bounds or the error names the column. Otherwise re-raise as the generic `ListingPublishError`.
+Finding 12 (`dr-restore-target-identity-unchecked`) is resolved by SA435; its section is removed and the
+surviving number stays reserved so existing cross-references keep resolving.
 
 ## Safeguard matrix
 
@@ -231,29 +190,27 @@ V = verified at the named layer; U = unverified (missing evidence named); N/A = 
 |---|---|---|---|---|
 | Kit report endpoint | N/A anonymous by design; CSRF exemption deliberate | V allowlists, bounded fields, token-stripped URLs (SA413) | V 10-entry cap and per-user/IP cache throttle on a shared cache | V redaction filter + JSON formatter; watch quadratic regex |
 | Generated htmx / shell | V page auth reused | V CSRF meta only on never-public pages (SA416); watch render-time decision | V `get_token` forces private | V VIEW-AS banner only for superuser session |
-| DR restore | V privileged role | **F12 target identity** | V lifecycle lease (flock, owner token) | V single-transaction; V preflight inside lease |
+| DR restore | V privileged role | V target identity (SA435) | V lifecycle lease (flock, owner token) | V single-transaction; V preflight inside lease |
 | DR capture | V privileged role | V identity NAME/HOST/PORT (SA407); V URL redaction | V lease | V migration identity |
 | Orgs purge | V exact confirmation | V journal at declared location (SA410) | V shared lease; U cross-host (watch) | V heal keeps completion time (SA409) |
 | CLI update/remove | N/A local operator | V digest-bound resume (SA411) | V journal lock | V refuses unowned commits; watch fail-closed wedges |
 | Tenant M2M | V derived classification (SA421) | N/A | N/A | U mixed tenant/non-tenant through tables (watch) |
-| CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); F-S4 error attribution | V | V conditional saves, 409 (SA418) |
+| CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); V price-error attribution (SA433) | V | V conditional saves, 409 (SA418) |
 | Gates / CI | V roster fails closed on parse error (SA425) | N/A | N/A | U Make recipes not roster-derived (watch) |
 
 All other rows (public pages, auth/org pages, forms public, contract/UI package, CI/publish) are carried unchanged from the 2026-11-15 matrix, because the delta did not touch their controls.
 
 ## Fix order and batching
 
-- **Batch F (DR):** `dr-restore-target-identity-unchecked`. Independent; land it with its integration test.
-- **Batch G (listings):** `listing-dataerror-misattributed-to-price`. Independent.
-
-The two batches have no ordering constraint and can run in parallel.
+- **Batch F (DR):** `dr-restore-target-identity-unchecked` is resolved by SA435; the letter stays reserved so existing references keep resolving.
+- **Batch G (listings):** `listing-dataerror-misattributed-to-price` is resolved by SA433; the letter stays reserved so existing references keep resolving.
 
 ## Per-subsystem verdicts
 
 - **Kit/UI:** clean.
   - SA413 closes the report sink, and SA416 closes the htmx CSRF gap.
   - The shell fragments (SA415), the VIEW-AS banner (SA417), the CSP sources and the middleware order were all read clean.
-- **DR/backups:** produced F12. The lease, the heal time, the journal location and URL redaction were verified.
+- **DR/backups:** F12 is resolved by SA435: capture and restore resolve through the guarded identity entry point, the post-restore target reuses that connection, and an AST guard rejects the pre-fix form. The lease, the heal time, the journal location and URL redaction were verified.
 - **Orgs/tenancy:** clean at the inspected anchors. SA420 and SA421 were verified, with a latent mixed-M2M cell on the watchlist.
 - **CLI:** clean. The SA411 closure was verified, and its fail-closed wedges are watched.
 - **CRM / forms / blog:** clean. The SA418 and SA419 closures were verified.
@@ -282,7 +239,7 @@ The two batches have no ordering constraint and can run in parallel.
 
 ## Tooling gaps
 
-- **The single-parameter-site pattern of F12:** a test asserting that every `_resolve_backup_connection` caller also calls the identity check would have caught it.
+- **The single-parameter-site pattern of F12 (resolved):** `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/` and requires the guarded entry point, with the pre-fix restore form as its rejecting control.
 - **Long-input timing guards:** a pytest benchmark or timeout guard on `redact_sensitive_text` with long input would catch the quadratic regex before a log site feeds it large text.
 
 ## Watchlist and accepted trade-offs
@@ -328,14 +285,13 @@ No team-accepted items. Not fired means the mechanism remains and no trigger evi
 ## Questions that would change severity
 
 1. Is a cross-container purge/restore (Railway web replica vs `railway run`) a supported operator path? A yes promotes `lifecycle-lease-host-local` to a finding (about S2, since it reopens the SA408 race).
-2. Can `QS_BACKUPS_DB_URL` legitimately point at a server that hosts other databases the privileged role can write? A yes raises `dr-restore-target-identity-unchecked` toward S2.
+2. (Answered for 0.90; enforced by SA435.) `QS_BACKUPS_DB_URL` must name the default database at capture and restore; a different host or port needs `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`.
 3. Carried: is `SCRIPT_NAME`/subpath mounting supported? (`script-name-path-prefix-gaps`)
 4. Carried: are generated logs centralized and retained beyond the operator? This affects `log-redaction-email-regex-quadratic` only as a cost and availability question now that redaction exists.
 
 ## Coherence hand-offs
 
-- **Identity check membership:** `_resolve_backup_connection` has three consumers (capture, restore, media sync), but only capture applies the identity check (F12 is the live member).
-- **Error attribution:** the listings service maps every `DataError` to one field, while the blog service maps it to a generic error. The two siblings diverge.
+- **Identity check membership:** capture, restore and the post-restore target resolve through `resolve_guarded_backup_connection`; media sync does not resolve the connection. F12 is resolved by SA435.
 - **Lease docstrings:** `_lock.py`'s "beside the durable journal" no longer matches SA410's journal location.
 
 ## Reconciliation log
@@ -366,6 +322,7 @@ Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in gi
 - 2026-11-17 — the 18 earlier-resolved IDs and the v8 log IDs listed in the 2026-11-15 entries are carried unchanged. The delta does not touch their anchors except where SA407–SA411 extended the same files, and those extensions were read.
 - 2026-11-17 — watchlist: **carried** (26), with no trigger fired. `restore-lock-tmp-predictable` is further narrowed by SA410.
 - 2026-11-17 — **new open (2):** `dr-restore-target-identity-unchecked` (S3) and `listing-dataerror-misattributed-to-price` (S4).
+- 2026-11-17 — **post-delivery resolved (1):** `dr-restore-target-identity-unchecked` **resolved** by SA435 — capture and restore resolve through `resolve_guarded_backup_connection`, which applies the identity guard on every operation (dry run included) and the privilege guard before execution; the post-restore migration reuses the restore's guarded connection instead of re-resolving it, and the auto-discovering AST guard rejects the pre-fix bare-resolver form while accepting capture and dry run. A restore targeting a second scratch database is refused before `pg_restore`, and the SA407 capture refusal remains.
 - 2026-11-17 — **new watchlist (8):** `log-redaction-email-regex-quadratic`, `lifecycle-lease-host-local`, `purge-authority-check-blocks-manage-commands`, `update-resume-records-disk-not-writes`, `update-resume-fail-closed-wedges`, `kit-csrf-meta-render-time-decision`, `tenant-m2m-mixed-through-unclassified`, `gate-recipes-not-roster-derived`.
 - 2026-11-17 — **counts:**
   - prior open: 1;
@@ -374,4 +331,12 @@ Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in gi
   - regressed: 0;
   - withdrawn: 0;
   - new: 2.
-  Total open is **2** (S3 1 · S4 1); the watchlist is **34**.
+  Total open is **0** (S3 0 · S4 0); the watchlist is **34**.
+- 2026-11-17 — `listing-dataerror-misattributed-to-price`: **resolved** (SA433), verified in code:
+  - only a parsed price outside its column's bounds or a database error that names the column
+    becomes a `price` field error;
+  - every other `DataError` raises the module's generic `ListingPublishError` and logs the
+    unexpected write failure;
+  - the publish API answers an unattributed write error with its 500 `publish_failed` shape, while
+    an out-of-range price still answers the shaped `price` field error.
+  Total open after SA433 was **1** (S3 1 · S4 0); SA435 then resolved the S3, so the current total is **0** and the watchlist stays **34**.

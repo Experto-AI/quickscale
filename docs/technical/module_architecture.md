@@ -146,9 +146,11 @@ files.
   `QS_BACKUPS_DB_URL` when a dedicated backup role is configured,
   otherwise `DATABASE_URL` — never the restricted runtime role; the engine refuses
   a `NOBYPASSRLS` role
-- ✅ Capture MUST use a privileged connection that names the same database as the
-  default connection; a different NAME, HOST or PORT refuses unless
-  `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a documented proxy alias
+- ✅ Capture and restore MUST use a privileged connection that names the same
+  database as the default connection; a different NAME refuses, and a different
+  HOST or PORT refuses unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a
+  documented proxy alias. The post-restore migration reuses the restore's guarded
+  connection; it MUST NOT resolve the target again
 - ✅ Capture MUST refuse while the database has an unapplied migration, so the
   recorded module and project migration identity describes the dumped schema
 - ✅ Private-remote credentials are referenced by environment-variable **name**

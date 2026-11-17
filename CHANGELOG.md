@@ -314,6 +314,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     names a different database than the running project, or reaches it through a different host or
     port unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy alias; a malformed backup URL
     reports its variable and parse-error class without echoing the URL or its credentials.
+  - **Restore refuses a backup URL that targets another database.** Restore and its post-restore
+    migration apply the same identity guard as capture: a different database name refuses, and a
+    different host or port refuses unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy
+    alias. The post-restore migration reuses the guarded connection instead of resolving it again.
   - **Forward restore migrates under the privileged role.** A DR snapshot restore runs its forward
     migration in a fresh privileged command bound to the restored target, so a backup behind the
     installed modules applies its schema while the serving connection stays restricted.
@@ -528,6 +532,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     distribution list from `scripts/gate_registry.json` through
     `scripts/workspace_packages.py --format=shell|json`, so adding or removing a released
     distribution edits the roster only; a release test refuses a reintroduced hand-written list.
+  - **Listing publish errors keep their cause.** A listings publish write that the payload price
+    cannot explain answers the generic `publish_failed` server error and logs the unexpected
+    database failure, while an out-of-range price or a price-column rejection stays a shaped
+    `price` field error.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
