@@ -445,7 +445,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1f495c2bca3cb85e7ceacd566b9d38caa6087eac70e17a1c40dbec94ba4980e2"
+      "sha256": "1b02da8284f94b0361097a1ee81331b627d16a6e132b80452d36eb632307ed19"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -799,7 +799,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1f495c2bca3cb85e7ceacd566b9d38caa6087eac70e17a1c40dbec94ba4980e2"
+      "sha256": "1b02da8284f94b0361097a1ee81331b627d16a6e132b80452d36eb632307ed19"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1157,7 +1157,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1f495c2bca3cb85e7ceacd566b9d38caa6087eac70e17a1c40dbec94ba4980e2"
+      "sha256": "1b02da8284f94b0361097a1ee81331b627d16a6e132b80452d36eb632307ed19"
     },
     "testproject/settings/local.py": {
       "mode": "644",

@@ -43,10 +43,12 @@ class TestFacadePublicSurface:
             "correlation_id_var",
             "num_proxies_for",
             "redact_sensitive_text",
+            "require_no_retired_env_vars",
             "require_production_media_backend",
             "require_production_secret_key",
             "require_redis_cache_client",
             "resolve_runtime_database_url",
+            "retired_env_var_replacements",
             "secure_proxy_ssl_header",
             "validated_proxy_settings",
         }
@@ -152,6 +154,107 @@ class TestProductionMediaBackendGuard:
                 allow_local_media=False,
                 serving=True,
             )
+
+
+class TestRetiredEnvVarRefusal:
+    """The ENV rename map refuses a leftover name and names its replacement."""
+
+    @pytest.mark.parametrize(
+        ("retired", "replacement"),
+        [
+            ("QUICKSCALE_ENVIRONMENT", "QS_ENVIRONMENT"),
+            ("QUICKSCALE_DEBUG", "QS_DEBUG"),
+            ("QUICKSCALE_ALLOW_BYPASSRLS", "QS_ALLOW_BYPASSRLS"),
+            ("QUICKSCALE_LISTINGS_PER_PAGE", "QS_LISTINGS_PER_PAGE"),
+            ("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "QS_BACKUPS_ALLOW_RESTORE"),
+            ("QUICKSCALE_BACKUP_DATABASE_URL", "QS_BACKUPS_DB_URL"),
+            ("QS_BACKUP_DATABASE_URL", "QS_BACKUPS_DB_URL"),
+            ("RUNTIME_DATABASE_URL", "QS_RUNTIME_DB_URL"),
+            ("RUNTIME_DB_ROLE", "QS_RUNTIME_DB_ROLE"),
+            ("RUNTIME_DB_PASSWORD", "QS_RUNTIME_DB_PASSWORD"),
+            ("QUICKSCALE_FOO_DATABASE_URL", "QS_FOO_DB_URL"),
+            ("QS_FOO_DATABASE_URL", "QS_FOO_DB_URL"),
+        ],
+    )
+    def test_retired_name_maps_to_its_replacement(
+        self, retired: str, replacement: str
+    ) -> None:
+        assert facade.retired_env_var_replacements({retired: "value"}) == {
+            retired: replacement
+        }
+
+        with pytest.raises(ImproperlyConfigured, match=replacement):
+            facade.require_no_retired_env_vars(environ={retired: "value"})
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "DATABASE_URL",
+            "DEBUG",
+            "QS_ENVIRONMENT",
+            "QS_RUNTIME_DB_URL",
+            "QS_BACKUPS_DB_URL",
+            "QS_ORGS_MODE",
+            "SECRET_KEY",
+        ],
+    )
+    def test_current_and_platform_names_pass(self, name: str) -> None:
+        assert facade.retired_env_var_replacements({name: "value"}) == {}
+        facade.require_no_retired_env_vars(environ={name: "value"})
+
+    def test_names_every_leftover_at_once(self) -> None:
+        with pytest.raises(ImproperlyConfigured) as excinfo:
+            facade.require_no_retired_env_vars(
+                environ={
+                    "QUICKSCALE_ENVIRONMENT": "production",
+                    "RUNTIME_DATABASE_URL": "postgresql://db/app",
+                }
+            )
+
+        message = str(excinfo.value)
+        assert "QUICKSCALE_ENVIRONMENT" in message
+        assert "QS_ENVIRONMENT" in message
+        assert "RUNTIME_DATABASE_URL" in message
+        assert "QS_RUNTIME_DB_URL" in message
+
+    @pytest.mark.parametrize("value", ["", "   "])
+    def test_empty_value_is_still_refused(self, value: str) -> None:
+        assert facade.retired_env_var_replacements(
+            {"QUICKSCALE_ENVIRONMENT": value}
+        ) == {"QUICKSCALE_ENVIRONMENT": "QS_ENVIRONMENT"}
+
+        with pytest.raises(ImproperlyConfigured, match="QS_ENVIRONMENT"):
+            facade.require_no_retired_env_vars(
+                environ={"QUICKSCALE_ENVIRONMENT": value}
+            )
+
+    def test_dotenv_leftover_is_refused(self, tmp_path: Path) -> None:
+        (tmp_path / ".env").write_text(
+            "QUICKSCALE_ENVIRONMENT=production\n", encoding="utf-8"
+        )
+
+        assert facade.retired_env_var_replacements({}, base_dir=tmp_path) == {
+            "QUICKSCALE_ENVIRONMENT": "QS_ENVIRONMENT"
+        }
+        with pytest.raises(ImproperlyConfigured, match="QS_ENVIRONMENT"):
+            facade.require_no_retired_env_vars(tmp_path, environ={})
+
+    def test_empty_dotenv_entry_is_refused(self, tmp_path: Path) -> None:
+        (tmp_path / ".env").write_text("QUICKSCALE_ENVIRONMENT=\n", encoding="utf-8")
+
+        assert facade.retired_env_var_replacements({}, base_dir=tmp_path) == {
+            "QUICKSCALE_ENVIRONMENT": "QS_ENVIRONMENT"
+        }
+
+    def test_current_dotenv_names_pass(self, tmp_path: Path) -> None:
+        (tmp_path / ".env").write_text(
+            "QS_ENVIRONMENT=production\n"
+            "DATABASE_URL=postgresql://db/app\n"
+            "QS_RUNTIME_DB_URL=postgresql://runtime:pass@db/app\n",
+            encoding="utf-8",
+        )
+
+        facade.require_no_retired_env_vars(tmp_path, environ={})
 
 
 class TestProxyTrustDerivation:
