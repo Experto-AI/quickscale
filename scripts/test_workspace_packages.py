@@ -296,13 +296,14 @@ def test_guard_exempts_the_e2e_region_only_in_the_e2e_workflow(tmp_path: Path) -
         "      - 'quickscale_ui/src/**'\n"
         "      # END GENERATED: e2e-trigger-paths\n"
     )
-    outside_list = "      - ./quickscale_cli/coverage.xml\n      - ./quickscale_core/coverage.xml\n"
     e2e = _workflow_under(tmp_path / "e2e")
     e2e.write_text(generated_region, encoding="utf-8")
     assert _literal_distribution_lists(e2e) == []
 
+    # Only the marker-paired region is present, so this assertion fails if a
+    # marker-name-only exemption ever returns.
     ci = _workflow_under(tmp_path / "ci", "ci.yml")
-    ci.write_text(generated_region + outside_list, encoding="utf-8")
+    ci.write_text(generated_region, encoding="utf-8")
     assert _literal_distribution_lists(ci)
 
 
