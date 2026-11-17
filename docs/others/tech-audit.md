@@ -131,7 +131,6 @@ continuation:
     - {id: failure-scenarios, state: sampled, runs_sampled: 2, last_basis: 68d55acb, note: "justified: paper traces only; live interleavings need a scratch PostgreSQL drill"}
 items:
   - {id: dr-restore-target-identity-unchecked, status: open, severity: S3, category: I, title: "Restore writes the privileged URL's database without the SA407 identity check", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_core/src/quickscale_core/dr_engine/_connection.py], depends_on: [], chain: [], first_seen: 2026-11-17, last_verified: 2026-11-17}
-  - {id: listing-dataerror-misattributed-to-price, status: open, severity: S4, category: VI, title: "Any DataError on listing publish is reported as a price-range error", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_modules/listings/src/quickscale_modules_listings/services.py], depends_on: [], chain: [], first_seen: 2026-11-17, last_verified: 2026-11-17}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-17}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-17}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-17}
@@ -169,7 +168,7 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 1 · S4 1**.
+Open: **S1 0 · S2 0 · S3 1 · S4 0**.
 - **New:** 2 (the S3 is a Trivial-effort quick win).
 - **Resolved this pass:** 1 (`kit-report-sink-unthrottled-unredacted`).
 - **Watchlist:** 34 (26 carried, 8 new). No accepted items.
@@ -177,7 +176,6 @@ Open: **S1 0 · S2 0 · S3 1 · S4 1**.
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-restore-target-identity-unchecked` | S3 (quick win) | I | Restore writes the privileged URL's database without the SA407 identity check | Trivial | High | new |
-| `listing-dataerror-misattributed-to-price` | S4 | VI | Any DataError on listing publish is reported as a price-range error | Trivial | High | new |
 
 ## Findings
 
@@ -217,12 +215,6 @@ This was traced on paper. The same misconfiguration is refused at capture time, 
 
 **Deliberate?** None found. The restore code is long-standing (`db53a750`); SA407 added the check only to capture.
 
-### S4
-
-- `listing-dataerror-misattributed-to-price` · `quickscale_modules/listings/src/quickscale_modules_listings/services.py:190-196`.
-  - **Defect:** every `DataError` from `Listing.objects.create` becomes a `price` field error and is logged as "Database rejected the listing price". That includes text-column errors, and errors on requests that sent no price, so the client gets a misleading 400 and the log a misleading cause.
-  - **Fix:** map to `price` only when `parsed_price` is outside the derived bounds or the error names the column. Otherwise re-raise as the generic `ListingPublishError`.
-
 ## Safeguard matrix
 
 V = verified at the named layer; U = unverified (missing evidence named); N/A = inapplicable. This updates the prior grid; rows the delta did not touch keep their 2026-11-15 basis.
@@ -236,7 +228,7 @@ V = verified at the named layer; U = unverified (missing evidence named); N/A = 
 | Orgs purge | V exact confirmation | V journal at declared location (SA410) | V shared lease; U cross-host (watch) | V heal keeps completion time (SA409) |
 | CLI update/remove | N/A local operator | V digest-bound resume (SA411) | V journal lock | V refuses unowned commits; watch fail-closed wedges |
 | Tenant M2M | V derived classification (SA421) | N/A | N/A | U mixed tenant/non-tenant through tables (watch) |
-| CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); F-S4 error attribution | V | V conditional saves, 409 (SA418) |
+| CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); V price-error attribution (SA433) | V | V conditional saves, 409 (SA418) |
 | Gates / CI | V roster fails closed on parse error (SA425) | N/A | N/A | U Make recipes not roster-derived (watch) |
 
 All other rows (public pages, auth/org pages, forms public, contract/UI package, CI/publish) are carried unchanged from the 2026-11-15 matrix, because the delta did not touch their controls.
@@ -244,9 +236,6 @@ All other rows (public pages, auth/org pages, forms public, contract/UI package,
 ## Fix order and batching
 
 - **Batch F (DR):** `dr-restore-target-identity-unchecked`. Independent; land it with its integration test.
-- **Batch G (listings):** `listing-dataerror-misattributed-to-price`. Independent.
-
-The two batches have no ordering constraint and can run in parallel.
 
 ## Per-subsystem verdicts
 
@@ -335,7 +324,6 @@ No team-accepted items. Not fired means the mechanism remains and no trigger evi
 ## Coherence hand-offs
 
 - **Identity check membership:** `_resolve_backup_connection` has three consumers (capture, restore, media sync), but only capture applies the identity check (F12 is the live member).
-- **Error attribution:** the listings service maps every `DataError` to one field, while the blog service maps it to a generic error. The two siblings diverge.
 - **Lease docstrings:** `_lock.py`'s "beside the durable journal" no longer matches SA410's journal location.
 
 ## Reconciliation log
@@ -375,3 +363,11 @@ Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in gi
   - withdrawn: 0;
   - new: 2.
   Total open is **2** (S3 1 · S4 1); the watchlist is **34**.
+- 2026-11-17 — `listing-dataerror-misattributed-to-price`: **resolved** (SA433), verified in code:
+  - only a parsed price outside its column's bounds or a database error that names the column
+    becomes a `price` field error;
+  - every other `DataError` raises the module's generic `ListingPublishError` and logs the
+    unexpected write failure;
+  - the publish API answers an unattributed write error with its 500 `publish_failed` shape, while
+    an out-of-range price still answers the shaped `price` field error.
+  Total open is now **1** (S3 1 · S4 0); the watchlist is unchanged at **34**.
