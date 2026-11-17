@@ -1,267 +1,377 @@
-Audited: ce5933b7aeed799ebd6537a134d9c277a1c4f6dc (v90) · 2026-11-15 · working tree dirty (only the companion `docs/others/arch-audit.md` and this audit's own deliverable) · repository public · prompt: deep-technical-audit v9 · run: complete
+Audited: 68d55acb62c451a7e372ee5e50e086adf34cefd2 (v90) · 2026-11-17 · working tree dirty (only the companion `docs/others/arch-audit.md` and this audit's own deliverable) · repository public · prompt: deep-technical-audit v9 · run: complete
 
-Source snapshot: HEAD `ce5933b7`; staged source diff empty; unstaged source diff excluding both audit deliverables SHA-256 `e3b0c442…b855` (empty); no untracked inputs. The source tree is clean; the dirty flag is the audit deliverables. The shared orientation artifact for this snapshot is `/tmp/quickscale-arch-v12/orientation.md` (architecture audit v12, complete); its archetype, deployment, populations, configuration axes, measurements, and declared architecture were reused. This pass re-did the technical-specific exposure/crown-jewel analysis, oracle list, data-sensitivity line, and audit-tool runs. Scratch ledgers and the private companion are under `/tmp/quickscale-tech-v9/`.
+Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source diff, excluding both audit deliverables, is empty (SHA-256 `e3b0c442…b855`). There are no untracked inputs. No same-snapshot orientation artifact existed, because the companion architecture pass at `68d55acb` left none on disk. The prior orientation (`/tmp/quickscale-tech-v9/orientation.md`, at `ce5933b7`) was used as a lead only, and its facts were re-checked against the delta. Scratch ledgers are in the session scratchpad, outside the repository. No private companion was needed: no open finding is an exploitable security defect.
 
 ## Orientation summary
 
-QuickScale is a Python 3.14 / Django 6 code generator, CLI, runtime library, first-party UI-kit distribution (`quickscale_ui`), and monorepo of twelve embedded Django modules. Two deployment realities: (a) the maintainer release toolchain and generated-project support; (b) generated applications — templates-first Django on the UI kit, Tailwind 4, Alpine CSP build, htmx, React 19 islands, PostgreSQL 18 with FORCE RLS, Railway production or Docker development. Generated projects are user-owned after generation. Repository visibility is public (unauthenticated GitHub hosting metadata); no `SECURITY.md` was found. Entry points include CLI plan/apply/update/remove/up/deploy/DR, generated HTTP routes (public module pages, org/account/admin, htmx fragments, islands, SEO), the kit CSP-report endpoint, Stripe/Resend webhooks, management/admin commands, and CI/publish. Actors are anonymous visitors, members/admins/owners, operators, host-library consumers, and release maintainers. Crown jewels are tenant data, credentials/keys, billing/provider payloads, notification recipients, uploaded media, full database/media backups, local project files, and the release pipeline.
+**What QuickScale is.** A Python 3.14 / Django 6 code generator, plus a CLI, a runtime library, a first-party UI kit (`quickscale_ui`), and a monorepo of twelve embedded Django modules.
 
-**Declared oracles checked:** the public cache is off by default and only a kit-marked anonymous, session-free, CSRF-free, htmx-free, cookie-free, non-app-area 200 GET/HEAD may be public; templates are first, CSP is enforced, React only in declared islands, SEO head on every public page; the four-surface module extension resolves only a deployment setting that subclasses the manifest default and fails closed at startup; tenant isolation uses marker-derived managers, FORCE RLS, a restricted runtime role, and an eager boot guard; a purge is recorded in an independent journal outside the DB, and restore refuses an unreconciled pre-journal purge point; apply/update is serialized and bound to a canonical intent before effects; a changed contract step gets a new ID; DR capture refuses unapplied migrations and records the dump's identity; every QuickScale-defined env name is `QS_*` and retired `QUICKSCALE_*` names are refused; module conventions 1–52 and the gate registry are executable; auth is session+CSRF with object-level org scope, webhooks verify raw bytes with event dedup, forms validate schema, CSV exports neutralize formulas, and retention anonymizes IP/user-agent.
+**Deployment realities (two):**
+- (a) the developer CLI and the maintainer release toolchain;
+- (b) the generated applications: templates-first Django on the UI kit, with htmx, React islands, PostgreSQL 18 with FORCE RLS, and Railway production or Docker development.
 
-**Data sensitivity:** accounts/emails, organization membership, CRM content, form content and IP/user-agent, billing/provider payloads, notification recipients, uploaded media, full DB/media snapshots, and deployment secrets by env-var name. The kit reporter receives browser URL/stack/user-agent; forms logs recipient addresses. No provider-side erasure, immediate media-row erasure, or backup-erasure obligation was invented.
+**Visibility.** The repository is public, and there is no `SECURITY.md`.
 
-**Guarantees/platforms:** Python 3.14.6 (local), Django 6.0.x, DRF 3.18.3, PostgreSQL 18, Poetry, Node 24/pnpm for the generated frontend. Tenant FORCE-RLS assumes a restricted runtime role. PostgreSQL restore is `--single-transaction`; capture/restore locks are same-host filesystem mechanisms; no cross-host lock, exact mail delivery, or recovery-time objective is inferred. Platform claims use the installed framework/version source; no claim depends solely on remembered folklore.
+**Entry points:**
+- CLI plan/apply/update/remove/up/deploy/DR;
+- generated HTTP routes (public module pages, org/account/admin, htmx fragments, islands);
+- the kit's CSP/client-report endpoint;
+- Stripe/Resend webhooks;
+- management commands;
+- CI/publish.
 
-**Measurements (reused from the same-snapshot orientation):** 2,449 retained non-merge commits, 1,568 source files; churn×size leaders `Makefile` 98×1,648, `scripts/test_gate_parity.py` 44×3,491, `project_contract.yml` 90×1,510, `tests/test_publish_module.py` 21×2,208, hosted `ci.yml` 47×980, `apply_command.py` 79×409, backups `services.py` 33×771, `current_org.py` 29×799, blog `views.py` 36×530, `generator.py` 34×502, generated `settings/base.py.j2` 31×400, `manifest/entry_point.py` 33×366. Fix density: `project_contract.yml` 32/90, `apply_command.py` 17/79, `generator.py` 14/34, `entry_point.py` 14/33, `module_wiring_manager.py` 12/26. History is not thin.
+**Actors.** Anonymous visitors, org members/admins/owners, operators, host-library consumers, and release maintainers.
 
-**Rerun delta:** prior header `e885a107` (2026-11-04) to HEAD: 333 commits (210 non-merge, 123 merges; 154 first-parent), 1,196 files, +81,490/−33,944. Behavioural core is the v0.90 templates-first/kit/islands/caching/extension migration (SA376–406), SA339 c1/c2 purge barrier, the SA372/373 `QS_*` env rename, SA347b apply intent, and SA345/346/350–362 fixes. Generic-message commits were sampled (`Refactor documentation…` touched only docs; `833b254d` is docs-only; the WIP purge checkpoint `49cb2185` is labelled and reviewed); no unlabeled-behavioural commit was found. The delta is the least-soaked code and replaced the churn ranking for reading depth.
+**Crown jewels.** Tenant data, credentials and keys, billing payloads, uploaded media, full database/media backups, the purge-authority journal, local project files, and the release pipeline.
+
+**Configuration axes:**
+- the module selection;
+- solo vs SaaS;
+- local vs S3 media;
+- local vs remote backups;
+- the Redis vs database cache;
+- `QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` (new in SA410);
+- `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`;
+- `CSRF_COOKIE_HTTPONLY` (on in production).
+
+**Tooling baseline.** ruff, mypy, Bandit, gitleaks, and the gate registry. `quickscale_ui` now joins every section (SA425).
+
+**Scope.** The whole delta since `ce5933b7`, re-verification of every prior closure, and a trigger check on every watchlist item.
+
+**Declared oracles checked:**
+- The public cache stores only anonymous, session-free, CSRF-free responses.
+- The client-report sink is bounded and redacted, and generated logs redact tokens, query strings and email addresses (SA413).
+- `QS_BACKUPS_DB_URL` must name the default database; a different host or port needs `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` (answered question 2 of the prior pass).
+- Purge, restore and media sync share one lifecycle lease and re-run the purge preflight inside it (SA408).
+- The purge journal must live at a declared durable location (SA410).
+- A changed contract step gets a new ID, and adopted IDs are bound to their evidence (SA412).
+- An update resume never restores over later operator work (SA411).
+- The tenant M2M through-table classification is derived, not hand-listed (SA421).
+- The orgs-scope cleanup preserves the original error (SA420).
+
+**Data sensitivity.** The previous pass's line still holds. The kit report sink now keeps only allowlisted, token-stripped fields, and the forms log records a recipient count instead of addresses.
+
+**Guarantees and platforms.** Unchanged from the previous pass: Django 6.0.x, PostgreSQL 18, single-transaction restore, and same-host filesystem leases. Cross-host coordination is outside the supported path (answered question 3).
+
+**Measurements.** In re-run mode the delta replaces the churn ranking.
+
+**Rerun delta:** `ce5933b7..68d55acb` has 35 non-merge commits, about 227 non-doc files and +11.3k/−1.7k lines.
+- Nearly every commit is review-tracked: SA407–SA426 fixes the prior pass's findings and the companions' hand-offs.
+- `3b3ab136` ("Update roadmap and tests…") touches only the roadmap, the audit docs and the roadmap-consistency test, so it is housekeeping.
+- 17 merges carry resolutions of their own. They were read with `--cc`: they touch only CHANGELOG, roadmap and audit docs, plus union additions of contract steps (`17106cca`, `e7981a76`, `26aa523d`).
+- No unreviewed behavioural commit was found.
 
 ### Coverage and residual risk
 
-- **Full reads:** kit `cache.py`, `middleware.py`, `reporting.py`, `htmx.py`, `forms.py`, `theme.py`, `urls.py`, the template-tag modules and JS assets; generated `urls.py.j2`, `settings/base.py.j2`, `settings/production.py.j2`, theme base/error templates, generated public-caching tests; social/listings/blog/billing public views and cache-marked mixins; extension runtime, notifications extension and manifest; DR `_metadata`, `_capture`, `_restore`, `_media`, `_paths`, `_purge_barrier`, `purge_barrier`, `adapter`, `_remote`, `primitives`, `_lock`, `_connection`; purge authority journal/files/events/types, `purge_records`, runtime purge/dr; orgs purge support and purge command; apply intent/ledger/executor; CLI apply/update/remove helpers, dependency sync, module wiring; orgs/CRM/forms service and serializer/view delta; generated contract/vintage scripts and generator emission/island/UI-contract modules; CI/publish/Make/gate scripts. “Full” applies to the named files, not every file of those subsystems.
-- **Sampled/partial:** remaining module business logic, historical migrations, large test files, React theme components outside island paths, docs, maintainer migration internals, full static import graph. Performance (§4.V) and dependency/pipeline (§4.VII) were sampled by design; no runtime performance or CVE clearance is claimed.
-- **Skipped runtime/external:** live PostgreSQL concurrency/restore drills, Docker/Railway/build/install/migration/deploy, browser E2E, real Stripe/Resend/cloud calls, current CVE feeds, gateway/log-retention settings, multi-host restore topology, non-superuser staff policy. No dependency advisory is asserted. No project test, service, generator, migration, or installation was run.
-- **Tools:** `bandit 1.9.4` read-only over `quickscale_ui/src`, `quickscale_core/dr_engine`, `quickscale_core/apply`, `quickscale_core/runtime`, and CLI commands: 137 hits, dominated by `subprocess`/`assert`/`mark_safe`. The 11 `mark_safe` hits were opened: attribute values are escaped, JSON-LD `<`/`>`/`&` escaped, the theme bootstrap is static repository text, and `render_to_string` is autoescaped; no new XSS finding. `zizmor 1.30.1` over `.github/workflows`: 59 findings (3 informational, 1 low, 35 medium, 5 high), chiefly `artipacked` and `cache-poisoning`; these remain pending leads because no concrete attacker path through the release-triggered cache was established. `ruff 0.16.3`, `mypy 2.3.0`, `vulture`, and `zizmor` are installed; `pip-audit`/`npm audit` are not available and no advisory was invented.
-- **Empirical checks:** (1) `psycopg2.extensions.parse_dsn` on synthetic malformed URLs showed the parse error echoes the full URI for an unmatched IPv6 bracket and the password fragment for an invalid percent escape; no real credential was used. (2) The generator emission mapping was invoked read-only and emits `frontend/src/test/islands.test.tsx` and `kitcomponents.test.tsx`, with no `frontend/src/islands/**/*.test` file. (3) A pure size calculation showed a 64 KiB `reports+json` body can carry thousands of minimal entries. No database, service, or test was started.
-- **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream engine, ML/LLM/agentic, firmware, native/unsafe/FFI (no first-party runtime surface found) · archetypes: generator, CLI, library, frontend, service/webhook, multi-tenant, deploy-config · produced: I, II, III, IV, VI, IX, X`. V, VII, and VIII supplied evidence/tooling and clean results, not stand-alone quotas.
-- **Sibling/variant/chain passes:** all twelve modules were signature-searched in the prior pass; this pass's delta unit re-read the changed module services. Variant analysis of SA342–SA360 fixes produced three survivors: `dr-capture-verifies-wrong-database` (SA342's preflight uses the wrong connection identity), `crm-update-full-row-clobbers-concurrent-fields` (SA354b's conditional note update was not applied to the contact/deal edit services), and `org-scope-restored-cleanup-masks-error` (SA345's transaction-usable guard was not applied to `org_scope_restored`). `publication-partial-save-derived-fields` is the SA356a sibling for blog/listings. Chains: `kit-report-sink-unthrottled-unredacted` + `dr-backup-url-error-leaks-password` share the log/error boundary; `purge-restore-no-mutual-exclusion` + `purge-heal-advances-completion-time` share the purge/restore lifecycle; the two CRM findings share service atomicity/error shape. No confirmed pair raises a finding above its individual severity.
-- **Failure scenarios (§3b):** reply-lost/retry: webhook/credit guards unchanged and still read; interrupted steps: `cli-update-resume-clobbers-later-work` (update resume), `purge-restore-no-mutual-exclusion` (restore interleaving); old work: the same purge pair; authority/data withdrawn: the purge pair; dependency slow: no new evidence; versions/environments: `dr-capture-verifies-wrong-database`, `generated-vitest-collects-zero-tests`, `generated-htmx-csrf-http-only`. Runtime interleavings and cross-host recovery remain unverified; no runtime consistency proof is claimed.
+- **Delegation.** Enumeration ran on four parallel workers: update-resume (SA411); purge/DR lifecycle (SA407–410); kit shell (SA415–417, SA422–424); and contract, gates and modules (SA412, SA414, SA418–421, SA425–426). Every severity, status and kill was decided by the main agent. Both new open findings were re-read by the main agent at their anchors (§1b).
+- **Read in full:**
+  - the fix diffs of all 35 commits and their test hunks;
+  - `quickscale_ui/reporting.py`, `cache.py` and `templatetags/_shell.py`;
+  - the redaction section of `runtime/settings.py`;
+  - `dr_engine/_lock.py` and `runtime/purge_authority.py`;
+  - the update-journal, ownership and target modules;
+  - `scripts/_vintage_identity.py` and `_gate_registry_packages.py`.
+- **Sampled:**
+  - `_restore.py`, `_media.py`, `_connection.py` and `_metadata.py`;
+  - the orgs purge support and command;
+  - the CRM, listings and forms services;
+  - the orgs tenancy and checks modules;
+  - the Makefile and CI;
+  - the generated settings and base template.
+- **Skipped (runtime/external):**
+  - live PostgreSQL, Docker, Railway, browser and CI runs;
+  - CVE feeds;
+  - multi-host topology.
+- **Tools.** No new scanner run. The prior zizmor leads remain pending: the delta changed only the section flags in `ci.yml` and `publish.yml`.
+- **Empirical checks:**
+  - The production redaction function `redact_sensitive_text` was timed on synthetic input with no `@`. It took 0.18 s at 16 KB and 2.88 s at 64 KB, so its cost grows quadratically with input length (watchlist `log-redaction-email-regex-quadratic`).
+  - The same shape was reproduced with standalone copies of the patterns.
+  - No test, service, migration or generator was run.
+- **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream, ML/LLM, firmware, native/FFI · archetypes: generator, CLI, library, frontend, service/webhook, multi-tenant, deploy-config · produced: I, IX`.
+- **Variant analysis.** The SA407 identity check was searched for siblings. It is wired into capture only, and restore is the unfixed sibling (`dr-restore-target-identity-unchecked`). The SA419 DataError mapping was searched too; listings is the only site that maps a bare `DataError` to one field (`listing-dataerror-misattributed-to-price`).
+- **Fix-regression pass.** Every fix was read adversarially. Survivors are fail-closed wedges and latent cells, recorded as watch items. None is a fail-open regression.
+- **Test-diff pass:**
+  - No weakened test was found.
+  - The `test_media_purge.py` inversion in `d4a9ef14` matches the new SA409 semantics.
+  - The global `QS_ALLOW_LOCAL_PURGE_AUTHORITY=1` in the backups test settings (`1f0ecc9f`) leaves the production refusal covered by `test_purge_authority_location.py`.
+  - The removed literal-hash, banner and `spa_routes` asserts each have a structural replacement or went away with the retired field.
+- **Chains.** `dr-restore-target-identity-unchecked` combined with `lifecycle-lease-host-local` gives no worse outcome than the first alone, since both concern the operator's restore target. No other pairing raises a severity.
+- **Failure scenarios (§3b):**
+  - Interrupted between steps: the SA411 resume fails closed (`update-resume-fail-closed-wedges`).
+  - Old work resumes: the SA408 lease is held by flock, and its owner-token release was verified clean.
+  - Authority withdrawn: the purge barrier is re-run inside the lease.
+  - Versions differ: a v1 update journal from the old CLI wedges the resume (watch), and the SA412 `-v2` step renames need re-adoption (documented).
+  - Not run: cross-host runtime interleavings.
+- **What this silence does not license.** No claim about runtime concurrency on a live database, cross-container lease behaviour on Railway, CI cache poisoning, or dependency advisories.
 
 ## Machine-readable index
 
 ```yaml
 schema: tech-audit/v7
-audited: ce5933b7aeed799ebd6537a134d9c277a1c4f6dc
+audited: 68d55acb62c451a7e372ee5e50e086adf34cefd2
 run: complete
 continuation:
   units:
-    - {id: I-correctness, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: II-concurrency, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: III-security, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: IV-resources, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "delta paths read; full-category sweep not repeated"}
-    - {id: V-performance, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "no new evidenced hot path; prior N+1 fix re-read"}
-    - {id: VI-error-handling, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: VII-dependencies-pipeline, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "zizmor pending; no CVE feed"}
-    - {id: VIII-tests, state: complete, runs_sampled: 0, last_basis: ce5933b7, note: "delta test hunks and generated lanes read"}
-    - {id: IX-data-handling, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: X-archetypes, state: complete, runs_sampled: 0, last_basis: ce5933b7, note: "generator/CLI/library/frontend/service/multi-tenant/deploy; inert rest"}
-    - {id: matrix, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: variant-analysis, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: closure-reconciliation, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: ce5933b7}
-    - {id: failure-scenarios, state: sampled, runs_sampled: 1, last_basis: ce5933b7, note: "paper traces; runtime interleavings unverified"}
+    - {id: I-correctness, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: II-concurrency, state: complete, runs_sampled: 0, last_basis: 68d55acb, note: "lease/flock and resume ownership read"}
+    - {id: III-security, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: IV-resources, state: complete, runs_sampled: 0, last_basis: 68d55acb, note: "delta is fix-scoped; promoted from sampled — no unread resource path in the delta"}
+    - {id: V-performance, state: sampled, runs_sampled: 2, last_basis: 68d55acb, note: "justified: delta adds no hot path except the redaction regex, measured"}
+    - {id: VI-error-handling, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: VII-dependencies-pipeline, state: sampled, runs_sampled: 2, last_basis: 68d55acb, note: "justified: workflows changed only section flags; zizmor leads carried pending; no CVE feed available"}
+    - {id: VIII-tests, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: IX-data-handling, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: X-archetypes, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: matrix, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: variant-analysis, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: closure-reconciliation, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: fix-regression, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: test-diff, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: 68d55acb}
+    - {id: failure-scenarios, state: sampled, runs_sampled: 2, last_basis: 68d55acb, note: "justified: paper traces only; live interleavings need a scratch PostgreSQL drill"}
 items:
-  - {id: kit-report-sink-unthrottled-unredacted, status: open, severity: S2, category: III, title: "Unauthenticated report sink logs unbounded, unredacted client data", effort: Medium, confidence: High, reality: generated-application, anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
-  - {id: generated-htmx-csrf-http-only, status: resolved, severity: S3, category: III, title: "HttpOnly CSRF cookie defeats the kit htmx fallback in production", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js, quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2, quickscale_ui/src/quickscale_ui/templatetags/_shell.py, quickscale_ui/src/quickscale_ui/cache.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-17}
-  - {id: cli-update-resume-clobbers-later-work, status: resolved, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-17}
-  - {id: purge-heal-advances-completion-time, status: resolved, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-17}
-  - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, title: "`--yes` takes destructive prompt defaults", last_verified: 2026-11-15}
-  - {id: orgs-role-mixin-checks-request-org, status: watchlist, title: "Role mixin checks request org, not URL slug", last_verified: 2026-11-15}
-  - {id: backups-upload-restore-by-model-permission, status: watchlist, title: "Upload restore needs model permission plus env gate", last_verified: 2026-11-15}
-  - {id: single-sync-worker-vendor-calls, status: watchlist, title: "One sync worker plus vendor latency", last_verified: 2026-11-15}
-  - {id: social-config-error-served-200, status: watchlist, title: "Social config errors served as 200", last_verified: 2026-11-15}
-  - {id: account-deletion-hook-exception-text, status: watchlist, title: "Deletion hook exception text flashed", last_verified: 2026-11-15}
-  - {id: deploy-existing-settings-module-never-corrected, status: watchlist, title: "Deploy keeps an existing settings module", last_verified: 2026-11-15}
-  - {id: orgs-provider-id-check-blocks-migrate, status: watchlist, title: "Provider-id conformance error blocks migrate", last_verified: 2026-11-15}
-  - {id: crm-stage-seed-lost-on-commit-failure, status: watchlist, title: "CRM stage seed lost on commit failure", last_verified: 2026-11-15}
-  - {id: development-workflow-intermittent-root-500, status: watchlist, title: "Unreproduced root 500 in E2E", last_verified: 2026-11-15}
-  - {id: core-e2e-poetry-cache-install-candidates, status: watchlist, title: "Poetry cache install candidates failure", last_verified: 2026-11-15}
-  - {id: orgs-personal-membership-not-owner, status: watchlist, title: "Any membership in a personal org is treated as personal", last_verified: 2026-11-15}
-  - {id: orgs-purge-unclassified-models, status: watchlist, title: "Purge plan misses plain organization_id models", last_verified: 2026-11-15}
-  - {id: tenant-admin-org-selector, status: watchlist, title: "TenantModelAdmin trusts a POST/GET org UUID", last_verified: 2026-11-15}
-  - {id: billing-webhook-payload-retention, status: watchlist, title: "Webhook payloads retain full customer PII", last_verified: 2026-11-15}
-  - {id: billing-provider-erasure, status: watchlist, title: "No Stripe Customer/invoice deletion after removal", last_verified: 2026-11-15}
-  - {id: billing-refunds-disputes, status: watchlist, title: "Refund/dispute/void events ignored", last_verified: 2026-11-15}
-  - {id: auth-email-verification-none, status: watchlist, title: "Open registration with no email verification", last_verified: 2026-11-15}
-  - {id: auth-account-deletion-no-reauth, status: watchlist, title: "Account deletion needs no re-authentication", last_verified: 2026-11-15}
-  - {id: notifications-pre-signature-db-read, status: watchlist, title: "Webhook settings lookup precedes signature verification", last_verified: 2026-11-15}
-  - {id: media-storage-orphans, status: watchlist, title: "Direct media-row deletion leaves objects behind", last_verified: 2026-11-15}
-  - {id: backups-artifact-path-trust, status: watchlist, title: "Download/restore/purge trust a restored row's paths", last_verified: 2026-11-15}
-  - {id: media-sync-secrets-on-argv, status: watchlist, title: "Media-sync command accepts target secrets on argv", last_verified: 2026-11-15}
-  - {id: restore-lock-tmp-predictable, status: watchlist, title: "Unconfigured-process lifecycle lease keeps the predictable host-temp path", last_verified: 2026-11-16}
-  - {id: script-name-path-prefix-gaps, status: watchlist, title: "Subpath deployment breaks hardcoded redirects/cache-prefix checks", last_verified: 2026-11-15}
-  - {id: kit-version-lockstep-ungated, status: resolved, title: "UI `__version__` is not updated or checked", last_verified: 2026-11-16}
+  - {id: dr-restore-target-identity-unchecked, status: open, severity: S3, category: I, title: "Restore writes the privileged URL's database without the SA407 identity check", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_core/src/quickscale_core/dr_engine/_connection.py], depends_on: [], chain: [], first_seen: 2026-11-17, last_verified: 2026-11-17}
+  - {id: listing-dataerror-misattributed-to-price, status: open, severity: S4, category: VI, title: "Any DataError on listing publish is reported as a price-range error", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_modules/listings/src/quickscale_modules_listings/services.py], depends_on: [], chain: [], first_seen: 2026-11-17, last_verified: 2026-11-17}
+  - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-17}
+  - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-17}
+  - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-17}
+  - {id: single-sync-worker-vendor-calls, status: watchlist, last_verified: 2026-11-17}
+  - {id: social-config-error-served-200, status: watchlist, last_verified: 2026-11-17}
+  - {id: account-deletion-hook-exception-text, status: watchlist, last_verified: 2026-11-17}
+  - {id: deploy-existing-settings-module-never-corrected, status: watchlist, last_verified: 2026-11-17}
+  - {id: orgs-provider-id-check-blocks-migrate, status: watchlist, last_verified: 2026-11-17}
+  - {id: crm-stage-seed-lost-on-commit-failure, status: watchlist, last_verified: 2026-11-17}
+  - {id: development-workflow-intermittent-root-500, status: watchlist, last_verified: 2026-11-17}
+  - {id: core-e2e-poetry-cache-install-candidates, status: watchlist, last_verified: 2026-11-17}
+  - {id: orgs-personal-membership-not-owner, status: watchlist, last_verified: 2026-11-17}
+  - {id: orgs-purge-unclassified-models, status: watchlist, last_verified: 2026-11-17}
+  - {id: tenant-admin-org-selector, status: watchlist, last_verified: 2026-11-17}
+  - {id: billing-webhook-payload-retention, status: watchlist, last_verified: 2026-11-17}
+  - {id: billing-provider-erasure, status: watchlist, last_verified: 2026-11-17}
+  - {id: billing-refunds-disputes, status: watchlist, last_verified: 2026-11-17}
+  - {id: auth-email-verification-none, status: watchlist, last_verified: 2026-11-17}
+  - {id: auth-account-deletion-no-reauth, status: watchlist, last_verified: 2026-11-17}
+  - {id: notifications-pre-signature-db-read, status: watchlist, last_verified: 2026-11-17}
+  - {id: media-storage-orphans, status: watchlist, last_verified: 2026-11-17}
+  - {id: backups-artifact-path-trust, status: watchlist, last_verified: 2026-11-17}
+  - {id: media-sync-secrets-on-argv, status: watchlist, last_verified: 2026-11-17}
+  - {id: restore-lock-tmp-predictable, status: watchlist, last_verified: 2026-11-17}
+  - {id: script-name-path-prefix-gaps, status: watchlist, last_verified: 2026-11-17}
+  - {id: log-redaction-email-regex-quadratic, status: watchlist, last_verified: 2026-11-17}
+  - {id: lifecycle-lease-host-local, status: watchlist, last_verified: 2026-11-17}
+  - {id: purge-authority-check-blocks-manage-commands, status: watchlist, last_verified: 2026-11-17}
+  - {id: update-resume-records-disk-not-writes, status: watchlist, last_verified: 2026-11-17}
+  - {id: update-resume-fail-closed-wedges, status: watchlist, last_verified: 2026-11-17}
+  - {id: kit-csrf-meta-render-time-decision, status: watchlist, last_verified: 2026-11-17}
+  - {id: tenant-m2m-mixed-through-unclassified, status: watchlist, last_verified: 2026-11-17}
+  - {id: gate-recipes-not-roster-derived, status: watchlist, last_verified: 2026-11-17}
 ```
 
 ## Summary table
 
-Open: **S1 0 · S2 1 · S3 0 · S4 0**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
+Open: **S1 0 · S2 0 · S3 1 · S4 1**.
+- **New:** 2 (the S3 is a Trivial-effort quick win).
+- **Resolved this pass:** 1 (`kit-report-sink-unthrottled-unredacted`).
+- **Watchlist:** 34 (26 carried, 8 new). No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
-| `kit-report-sink-unthrottled-unredacted` | S2 | III | Unauthenticated report sink logs unbounded, unredacted client data | Medium | High | new |
+| `dr-restore-target-identity-unchecked` | S3 (quick win) | I | Restore writes the privileged URL's database without the SA407 identity check | Trivial | High | new |
+| `listing-dataerror-misattributed-to-price` | S4 | VI | Any DataError on listing publish is reported as a price-range error | Trivial | High | new |
 
 ## Findings
 
-Findings 7 and 11 (`crm-update-full-row-clobbers-concurrent-fields`, `crm-protected-delete-500`) are resolved by SA418; finding 4 (`generated-vitest-collects-zero-tests`) is resolved by SA414; findings 9 and 10 (`listing-publish-price-range-500`, `forms-submission-date-filter-500`) and the S4 one-liner `publication-partial-save-derived-fields` are resolved by SA419. Their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving; number 4 stays reserved for the SA427 re-audit.
+Earlier finding numbers 1–11 are retired. Their IDs are all resolved; see the reconciliation log.
 
-Findings 3 and 5 (`dr-backup-url-error-leaks-password`, `dr-capture-verifies-wrong-database`) are resolved by SA407; their sections are removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+### Finding 12: Restore writes the privileged URL's database without the SA407 identity check (S3)
 
-Finding 2 (`purge-restore-no-mutual-exclusion`) is resolved by SA408; its section is removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+`dr-restore-target-identity-unchecked`
 
-The S4 one-liner `org-scope-restored-cleanup-masks-error` is resolved by SA420; its section is removed and the surviving numbers are unchanged.
+**Severity:** S3. The rubric cell is High impact × Rare reachability.
+- **Impact:** the wrong database is overwritten, and it is overwritten outside the lease and purge preflight that guard the intended one.
+- **Reachability:** an operator-held privilege plus a misconfigured `QS_BACKUPS_DB_URL` that names another database on a server the role can write to.
+- **Oracle violated:** "the backup URL must name the default database", which is enforced for capture but not for restore.
 
-The S4 one-liner `purge-heal-advances-completion-time` is resolved by SA409; its section is removed and the surviving numbers are unchanged.
+**Location:**
+- `quickscale_core/src/quickscale_core/dr_engine/_restore.py:322-346`: the `connection_settings=backup_connection.settings` goes to `pg_restore`;
+- `_restore.py:380`: the lease is keyed on `default_connection_settings`;
+- `_connection.py:145` defines `_ensure_backup_connection_matches_default_database`, whose only caller is `_metadata.py:267` (capture).
 
-The finding `generated-htmx-csrf-http-only` is resolved by SA416; its section is removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+**Defect:** restore resolves the privileged backup connection and checks only its role (`_ensure_backup_connection_is_privileged`). It never checks that the connection names the default database. Meanwhile the purge preflight, the migration-hash comparison and the lifecycle lease are all evaluated against the default connection.
 
-The finding `cli-update-resume-clobbers-later-work` is resolved by SA411; its section is removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+**Failure scenario:**
+1. `QS_BACKUPS_DB_URL` names database `B` on the same server.
+2. The app serves database `A`.
+3. `quickscale dr restore <artifact> --confirm …` passes the role check and the purge barrier (both judged on `A`), takes `A`'s lease, and runs `pg_restore --single-transaction` into `B`.
+4. `A` is untouched, `B` is overwritten, and the artifact row records a successful restore.
 
-### Finding 1: Unauthenticated report sink logs unbounded, unredacted client data
+This was traced on paper. The same misconfiguration is refused at capture time, so the operator meets it only on restore-first recovery, such as a fresh host or a copied environment.
 
-**ID:** `kit-report-sink-unthrottled-unredacted` · **Status:** open
+**Refutation:** the capture refusal blocks a misconfigured URL before any artifact is made from it. But restore can consume an artifact captured elsewhere (an upload or a remote), and the URL can change between capture and restore. The `_connection.py:152-155` docstring itself names the "dump and restore child processes" as the pair that must agree. No test pins the restore behaviour.
 
-- **Severity:** S2 · High impact (sensitive token/PII in logs, log/error-tracker flooding) × Common reachability (every generated page loads the reporter; any JS/CSP error; an anonymous POST) · generated-application reality · violates the §2i data-handling line and the reporting/logging boundary. The CSRF exemption is deliberate; the absence of a throttle, entry cap, and redaction is not.
-- **Category:** III (secondary IV/VI) · **Confidence:** High: the view, JS payload, generated URLconf, logging settings, and forms log were read end to end; the 64 KiB capacity and the absence of a throttle were checked; the parse/size behavior was verified with a pure calculation.
-- **Location:** `quickscale_ui/src/quickscale_ui/reporting.py:26,38-40,54,66-80,86-105`; `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js:31-47`; generated `project_name/urls.py.j2:64-70`; `quickscale_modules/forms/src/quickscale_modules_forms/_email.py:126-131`; generated `settings/base.py.j2:343-377`.
-- **Defect:** the CSRF-exempt, POST-only `csp_report` view caps one body at 64 KiB but accepts a `reports+json` array and logs *every* entry at WARNING; it has no rate limit, per-request entry cap, field allowlist, or redaction. The kit reporter sends the full token-bearing `window.location.href`, stack, and user agent; forms logs the recipient list on every queued notification.
-- **Failure scenario:** held in the private companion (`/tmp/quickscale-tech-v9/private-companion.md`).
-- **Evidence:** held in the private companion.
-- **Refutation:** held in the private companion. The generated settings have no redaction filter; no throttle is installed on the view; the `reports+json` batch branch is intentional and unbounded in entry count; the reporter is loaded on every page.
-- **Fix:** add a server-side allowlist/schema (kind, bounded message/source/stack, no full URL or a token-stripped path), a per-request entry cap, and a per-IP/user throttle; add a shared log-redaction filter for token/email shapes and change the forms log to submission/form identifiers. **Effort:** Medium.
-- **Fix files:** `quickscale_ui/src/quickscale_ui/reporting.py`, `.../qs-errors.js`, `quickscale_modules/forms/src/quickscale_modules_forms/_email.py`, generated `settings/base.py.j2`/`production.py.j2`, tests. **Depends on:** none.
-- **Verification:** a test posting many minimal entries asserts a bounded count and no token/email in captured logs; a browser test reports a reset/invitation URL and asserts redaction; a throttle test asserts 429/backoff.
-- **Fix risk:** dropping URL/stack detail reduces debugging; keep a redacted path. A shared redaction filter must not strip normal fields. Coordinate with the companion architecture finding `log-redaction-absent` to avoid two policies.
-- **Detection signal:** `/csp-report/` request volume and WARNING records per request; token patterns or email addresses in logs; rotated-file growth.
-- **Deliberate?** CSRF exemption is deliberate and sound; no throttle/redaction justification found. The endpoint is recent (SA379, `ccd78d0b`, 2026-11-12).
+**Fix:** call `_ensure_backup_connection_matches_default_database(backup_connection, default_connection_settings, operation="restore")` in `_restore.py`, next to the privilege check, also on dry-run. **Effort:** Trivial.
+
+**Verification:** extend the SA407 two-scratch-database integration test to cover the restore refusal.
+
+**Fix risk:** a deployment using a proxy host alias without `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` will start refusing restores. That is the documented contract.
+
+**Deliberate?** None found. The restore code is long-standing (`db53a750`); SA407 added the check only to capture.
+
+### S4
+
+- `listing-dataerror-misattributed-to-price` · `quickscale_modules/listings/src/quickscale_modules_listings/services.py:190-196`.
+  - **Defect:** every `DataError` from `Listing.objects.create` becomes a `price` field error and is logged as "Database rejected the listing price". That includes text-column errors, and errors on requests that sent no price, so the client gets a misleading 400 and the log a misleading cause.
+  - **Fix:** map to `price` only when `parsed_price` is outside the derived bounds or the error names the column. Otherwise re-raise as the generic `ListingPublishError`.
 
 ## Safeguard matrix
 
-V = verified at the named layer; U = unverified with the missing evidence; N/A = inapplicable with the reason. This is a safeguard population table, not a claim that every method in a partially read population is clean.
+V = verified at the named layer; U = unverified (missing evidence named); N/A = inapplicable. This updates the prior grid; rows the delta did not touch keep their 2026-11-15 basis.
 
 | Population | Auth / object scope | Input / output / CSRF | Resource / cache | Atomicity / audit / errors |
 |---|---|---|---|---|
-| Generated public pages (blog/listings/social/billing pricing) | V public System/active-org mixins; unmarked private | V autoescape, sanitized Markdown, JSON-LD escaped; N/A ambient CSRF on reads | V cache helper + browser tests; U `SCRIPT_NAME` prefix cell (watch); V pagination/throttles | V read-only; U gateway limits |
-| Kit report endpoint | N/A anonymous by design; CSRF exemption deliberate | F1 unbounded batch/fields; V content-type/JSON checks | F1 no throttle/entry cap; U early body cap on chunked encoding | F1 logging/redaction; V `no-store` |
-| Generated auth/org pages | V allauth/session + org role/object scope | V hidden CSRF tokens; U subpath redirect cell (watch) | U external auth/provider throttles; V session rotation | V deletion/last-owner guards; V audit |
-| Generated htmx extension path | V page auth reused by fragments | V shell CSRF meta under HttpOnly; V hidden-token forms | V fragment Vary/HX handling | V response/message semantics |
-| CRM API/services | V session + role + explicit org filter | V serializers/allowlists; V JSON | V page sizes/query annotations; U gateway | V partial-update/atomic tag writes; V protected-delete 409; V bulk query updates |
-| Forms public/admin | V System org for public; V viewer/member for admin | V schema/choices/required; V CSV formula neutralization | V submit throttle/body cap; V date filters | V submission/value atomicity; V retention; V on_commit |
-| DR capture/restore/media | V privileged role + exact confirmation | V URL/credential redaction; V checksums/content identity | V process timeout and shared lifecycle lease | V DB identity; V single-transaction restore; V report checksums |
-| Orgs purge | V exact ID/confirmation; V reserved-org guards | N/A transport; V provider-terminal checks | V media delete + retry; V shared lifecycle lease; watch 12 lifecycle | V journal-before-delete/tombstone/heal completion; U cross-host |
-| CLI apply/update/remove | N/A remote auth; local operator | V argv/no-shell; V prompts | V subprocess deadlines; V journal ownership | V apply intent/staging; V removal rollback; V resume/remove |
-| Generated contract / UI package | N/A | U step-identity binding (arch); V `QS_*` refusal | V generated frontend lane collects and passes coverage; U UI vintage watch | V content/pin checks; U UI adoption step |
-| CI / publish | V SHA-pinned actions/OIDC | V no untrusted interpolation in inspected steps | U zizmor cache-poisoning/artipacked pending | V same-run build→artifact→publish; V scanner gates |
+| Kit report endpoint | N/A anonymous by design; CSRF exemption deliberate | V allowlists, bounded fields, token-stripped URLs (SA413) | V 10-entry cap and per-user/IP cache throttle on a shared cache | V redaction filter + JSON formatter; watch quadratic regex |
+| Generated htmx / shell | V page auth reused | V CSRF meta only on never-public pages (SA416); watch render-time decision | V `get_token` forces private | V VIEW-AS banner only for superuser session |
+| DR restore | V privileged role | **F12 target identity** | V lifecycle lease (flock, owner token) | V single-transaction; V preflight inside lease |
+| DR capture | V privileged role | V identity NAME/HOST/PORT (SA407); V URL redaction | V lease | V migration identity |
+| Orgs purge | V exact confirmation | V journal at declared location (SA410) | V shared lease; U cross-host (watch) | V heal keeps completion time (SA409) |
+| CLI update/remove | N/A local operator | V digest-bound resume (SA411) | V journal lock | V refuses unowned commits; watch fail-closed wedges |
+| Tenant M2M | V derived classification (SA421) | N/A | N/A | U mixed tenant/non-tenant through tables (watch) |
+| CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); F-S4 error attribution | V | V conditional saves, 409 (SA418) |
+| Gates / CI | V roster fails closed on parse error (SA425) | N/A | N/A | U Make recipes not roster-derived (watch) |
 
-Additional negative-space cells: the kit public cache correctly refuses authenticated requests, session cookies, CSRF use, htmx, pending messages, response cookies, non-200, and the app-area prefixes in the tested cells; a subpath (`SCRIPT_NAME`) cell is unverified because no supported deployment was evidenced (watch). Outbound vendor SDK deadlines and fleet capacity remain U; no cross-host restore lock or exact mail-delivery guarantee was invented. The report endpoint's body cap is verified in bytes, not in entry count.
+All other rows (public pages, auth/org pages, forms public, contract/UI package, CI/publish) are carried unchanged from the 2026-11-15 matrix, because the delta did not touch their controls.
 
 ## Fix order and batching
 
-- **Batch A — secrets/logging/lifecycle (land first):** `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter). The lifecycle lease of `purge-restore-no-mutual-exclusion` has landed (SA408), so the purge barrier is safe to rely on in a recovery run.
-- **Batch B — generated output:** `generated-htmx-csrf-http-only` is resolved by SA416; the shell carries the token where the page may not be public-cached, and the generated-project lane stays green.
-- **Batch C — CLI:** `cli-update-resume-clobbers-later-work` is resolved by SA411: the journal records the digest of every tracking file and module tree the transaction writes, a resume refuses an unowned commit or an unrecorded change to a path it would restore, and `quickscale remove` refuses while the journal is pending.
-- **Batch E — DR identity/heal:** `purge-heal-advances-completion-time` is resolved by SA409; the identity check it followed landed with SA407.
-- **Independent:** none; no cross-batch ordering constraint. No two open findings touch the same lines except the DR pair named above.
+- **Batch F (DR):** `dr-restore-target-identity-unchecked`. Independent; land it with its integration test.
+- **Batch G (listings):** `listing-dataerror-misattributed-to-price`. Independent.
 
-Batch D held the CRM pair resolved by SA418; Batch B held the generated frontend lane resolved by SA414, its module-local pair plus the `publication-partial-save-derived-fields` one-liner resolved by SA419, and the htmx CSRF finding resolved by SA416; the letters stay reserved so existing references keep resolving.
-Batch A's `dr-backup-url-error-leaks-password` and Batch E's `dr-capture-verifies-wrong-database` are resolved by SA407; the letters stay reserved so existing references keep resolving.
+The two batches have no ordering constraint and can run in parallel.
 
 ## Per-subsystem verdicts
 
-- **Kit/UI (`quickscale_ui`):** `kit-report-sink-unthrottled-unredacted`; the previous `generated-htmx-csrf-http-only` gap is closed by SA416, where the shell emits the CSRF meta only on pages the public-cache helper cannot serve and a generated-base browser test proves the HttpOnly path. The public-cache helper, htmx middleware, extension resolver, template escaping, cache tests, and the generated frontend lane were read and are clean for the tested cells. The UI package is outside several quality stations (tooling gaps).
-- **DR/backups:** the purge-heal completion-time fix has landed (SA409); capture/restore atomicity, checksums, migration identity, privileged-role preflight, URL/credential redaction, database-identity verification, media path normalization, and the purge barrier were read; the shared purge/restore/media-sync lease has landed (SA408). The remaining capture/report/admin internals were sampled.
-- **Orgs/tenancy:** the prior `orgs-contextvar-leak-on-db-error` fix is still present at `current_org.py:371-438`, and `org_scope_restored`/`_tenant_context` now guard their cleanup the same way so a database error stays the exception that surfaces (SA420). Purge authority/journal/media tests were read as intent, and the purge now takes the shared lifecycle lease (SA408).
-- **CRM:** no open CRM finding at the inspected layers; the N+1, note-recency, partial-update and error-shape fixes are present.
-- **Forms:** no open forms finding at the inspected layers; public schema validation, CSV neutralization, retention, submission atomicity and date filters are clean at inspected anchors; the recipient log is in F1.
-- **Blog/listings:** no open blog/listings finding at the inspected layers; the prior publication-bounds and media-cache fixes are still present; partial saves persist derived values and publish validates the price range.
-- **CLI/generator:** the resume ownership boundary is closed by SA411: a resume refuses an unowned commit or an unrecorded change to a path it would restore, and `quickscale remove` refuses while the update journal is pending. Apply intent, removal rollback, own-port reconciliation, contract adoption checks and the generated frontend lane were read.
-- **Auth/billing/social/notifications/analytics/storage:** no new qualifying defect in the inspected delta paths; the prior watchlist items remain carried. Notification recipient/log behavior is F1; billing/social erasure and refunds remain policy-dependent watches.
-- **CI/release:** no new confirmed finding from source; zizmor leads are pending, and the package/gate inventory gaps are tooling gaps owned conceptually by the architecture companion.
+- **Kit/UI:** clean.
+  - SA413 closes the report sink, and SA416 closes the htmx CSRF gap.
+  - The shell fragments (SA415), the VIEW-AS banner (SA417), the CSP sources and the middleware order were all read clean.
+- **DR/backups:** produced F12. The lease, the heal time, the journal location and URL redaction were verified.
+- **Orgs/tenancy:** clean at the inspected anchors. SA420 and SA421 were verified, with a latent mixed-M2M cell on the watchlist.
+- **CLI:** clean. The SA411 closure was verified, and its fail-closed wedges are watched.
+- **CRM / forms / blog:** clean. The SA418 and SA419 closures were verified.
+- **Listings:** produced the S4.
+- **Contract/gates:** clean.
+  - The SA412 binding has no bypass found. The 31 `-v2` re-adoptions are documented.
+  - The SA425 roster fails closed.
 
 ## Clean sweeps and rejected candidates
 
-- **Public cache cannot serve authenticated/tenant/CSRF content** in the tested cells: user/session/CSRF/HX/message/cookie/status/path checks, eager rendering, HEAD, and Vary were read; tests exist. The only latent cell is `SCRIPT_NAME` path-prefix handling (watch), with no current marked view under an app-area prefix.
-- **HX-Current-URL → `next=` is not an open redirect**: the value is URL-encoded and allauth/Django's `url_has_allowed_host_and_scheme` validates the downstream redirect; no header injection found.
-- **Extension resolution cannot be request-tainted**: `get_extension` reads only Django settings, imports the manifest default and the configured subclass, validates `issubclass`, caches per module, and fails closed at startup/use.
-- **JSON-LD, island props, messages, SEO head, and Markdown** are escaped at the inspected layers; the 11 Bandit `mark_safe` hits are escaped/static/autoescaped.
-- **htmx fragments reuse the page's authorization and queryset**; no new IDOR or private-page fragment was found.
-- **`qsToast`/`qsAvatar` multi-instance candidate killed**: `root`/`paused` are closure locals inside the Alpine factory, not module-scope globals; each component instance calls the factory.
-- **CRM races killed:** invitation acceptance and last-owner deletion serialize on the model row; personal-org creation is protected by the slug uniqueness plus recheck; slug TOCTOU is backed by the DB constraint; owner-transfer behavior is documented.
-- **SA352 `install_global.sh` backup clobber candidate not promoted**: the script and `prepare_publish.py` are separate operator workflows; no concurrent publish/install use was evidenced.
-- **`_media.py` path normalization, S3 key construction, symlink checks, and backup permissions** were read; no concrete traversal or world-readable artifact was found in the inspected paths.
-- **Bandit** triage: subprocess/assert hits sampled; `mark_safe` inspected; no new finding. **zizmor** `cache-poisoning`/`artipacked` leads remain pending in residual risk, not findings.
-- **Dependency advisories:** no `pip-audit`/`npm audit` available and no current advisory feed consulted; no claim is made. The prior withdrawn `braces`/`postcss` items remain withdrawn/retired.
-- **Prior closures:** all 18 post-delivery closures re-verified at current anchors (see the log); none regressed. The 22 prior watchlist items were re-read; none fired.
+- **Public cache vs CSRF meta:** the shell and the cache share one request predicate, and `get_token` sets `CSRF_COOKIE_NEEDS_UPDATE`, which `cache.py:185` refuses. No path lets a token reach a public response.
+- **Lease stale-theft and successor deletion:** killed. A live owner holds a flock; the stale check tries a non-blocking lock first; release verifies the inode and the owner token.
+- **`QS_ALLOW_LOCAL_PURGE_AUTHORITY` fail-open:** killed. It never bypasses the inside-checkout or missing-store refusals.
+- **pg_dump/pg_restore stderr echoing the DSN:** killed. The database is passed by name and the credentials through the environment.
+- **Keyword-DSN redaction gap (`primitives.py:66-82`):** rejected. No emitting path was found.
+- **SA412 binding bypass:** killed. Removing and re-adding an ID is a violation, and merges are compared against every parent.
+- **SA420 cleanup logs leaking SQL parameters:** killed. The messages are fixed strings.
+- **SA418 409 mapping being too broad:** killed. It is scoped to `ProtectedError` and a compare-and-set miss.
+- **Weakened tests in the delta:** none (see coverage).
+- **Prior closures:** all re-verified at current anchors (see the log); none regressed.
 
 ## Structural smells
 
-- **Contract step identity is not bound to evidence:** an adopted step ID can survive a semantic rewrite of its check/targets/class. The architecture companion owns `contract-step-identity-unbound`; the technical audit did not duplicate it as a finding.
-- **The UI package is outside the generated-contract vintage watch:** UI-only template/tag changes can reach generated pages through the lockstep `quickscale_ui` pin without an adoption step. This is a contract-ownership decision, not a local bug.
-- **Logging/reporting has no field classification or redaction policy:** F1 fixes the current sink; every new report field or log site inherits the absence. A shared policy is the structural fix; the companion architecture audit records this as `log-redaction-absent`.
-- **The generated frontend test population had no single owner after the SPA retirement:** the theme, Vitest config, and CI lane disagreed (`generated-vitest-collects-zero-tests`). SA414 names `src/test/` in the include, pins the emitted tests, and makes the generated-project lane run the coverage command, so the population and the lane now agree.
+- **Lease and journal live in different failure domains.** SA410 moved the purge journal to a declared durable volume, but the lifecycle lease stays host-local under `BASE_DIR`. Whether the coordination boundary is the host or the shared volume is a structural decision (see the watch `lifecycle-lease-host-local`).
+- **The gate roster drives the section list but not the per-section recipes.** Make and CI still enumerate sections by hand (see the watch `gate-recipes-not-roster-derived`). The architecture companion owns the station inventory.
 
 ## Tooling gaps
 
-- **Resolved by SA425: `quickscale_ui` now joins the default lint/typecheck/unit/coverage sections, the local and hosted CI lanes, the CSRF-exempt AST gate, and the Bandit roots.** The one workspace-package roster in `scripts/gate_registry.json` derives every root, and the kit's CSP-report exemption is recorded by name.
-- **Resolved by SA425: `version_tool.sh` updates and checks the UI `pyproject.toml` and `quickscale_ui.__version__`.** The lockstep assertion is part of `version_tool.sh check` and the roster test suite.
-- **The gate registry does not cover seven `scripts/check_*.py` files and pre-commit has no registry context** (architecture companion's station inventory). This pass confirms the UI-package and CSRF-gate omissions as the concrete cases; it does not re-file the structural finding.
+- **The single-parameter-site pattern of F12:** a test asserting that every `_resolve_backup_connection` caller also calls the identity check would have caught it.
+- **Long-input timing guards:** a pytest benchmark or timeout guard on `redact_sensitive_text` with long input would catch the quadratic regex before a log site feeds it large text.
 
 ## Watchlist and accepted trade-offs
 
-No team-accepted current items. The 22 prior IDs are carried with their triggers; “not fired” means the source mechanism remains and no current trigger evidence was supplied, not that an external safeguard was verified. Four new near-findings were added.
+No team-accepted items. Not fired means the mechanism remains and no trigger evidence was found or supplied.
 
-| ID | Concern / why not a finding today | Trigger | This pass |
+| ID | Concern / why not a finding | Trigger | This pass |
 |---|---|---|---|
-| `apply-yes-auto-confirms-destructive-remote` | `--yes` takes destructive/remote prompt defaults | automation uses `--yes` expecting only non-destructive prompts | **not fired**: behavior documented; no new incident/policy. |
-| `orgs-role-mixin-checks-request-org` | `OrgRoleMixin.dispatch` checks `resolve_request_org()` while `get_organization()` prefers the URL slug | a new path sets `request.org` on `/orgs/<slug>/` for a non-superuser | **not fired**: shipped management routes exempt; no ordinary-user setter traced. |
-| `backups-upload-restore-by-model-permission` | uploaded-dump restore needs `change_backuppolicy` + `QS_BACKUPS_ALLOW_RESTORE=true` | permission granted to non-superuser staff with restore enabled | **not fired / external**: mechanism remains; no new evidence. |
-| `single-sync-worker-vendor-calls` | one sync worker plus Stripe's default stalls requests | evidenced capacity exhaustion at the one-worker default | **not fired / runtime unknown**: default remains. |
-| `social-config-error-served-200` | DRF social payload views return 200 with `str(exc)` | a new `SocialConfigurationError` raise site | **not fired**: service catches; no current raise site. |
-| `account-deletion-hook-exception-text` | undeclared reconcile hooks flash `str(exc)` | a documented host extension point for that hook | **not fired / external**: mechanism remains. |
-| `deploy-existing-settings-module-never-corrected` | deploy keeps an existing `DJANGO_SETTINGS_MODULE` | an older Railway service fails to boot | **not fired / external**. |
-| `orgs-provider-id-check-blocks-migrate` | conformance ERROR blocks `check`/`migrate` (deliberate) | a contract-vintage step that does not list it | **not fired / external**. |
-| `crm-stage-seed-lost-on-commit-failure` | an `on_commit` seed failure leaves an org without stages | a report of an org without stages | **not fired / external**. |
-| `development-workflow-intermittent-root-500` | one unreproduced 500 on `/` in E2E | recurrence with a traceback | **not fired**: no new traceback. |
-| `core-e2e-poetry-cache-install-candidates` | Poetry “Unable to find installation candidates” | recurrence with a fresh cache | **not fired**: no new traceback. |
-| `orgs-personal-membership-not-owner` | any membership in an `is_personal` org is treated as personal | an invitee in a personal org plus a switch to solo | **not fired / external**. |
-| `orgs-purge-unclassified-models` | purge plan covers marker-derived models; a plain `organization_id` model survives | a project adds such a model and bypasses the CI isolation check | **not fired / external**. |
-| `tenant-admin-org-selector` | `TenantModelAdmin` trusts a POST/GET org UUID | a non-superuser staff account is created | **not fired / deployment unknown**. |
-| `billing-webhook-payload-retention` | `WebhookEvent.payload` stores full customer/invoice PII; org purge declares `SKIP` | an erasure/retention policy covers webhook payloads | **not fired / external**, narrowed by the anonymization path. |
-| `billing-provider-erasure` | no Stripe Customer/invoice deletion after removal | a privacy policy/contract requires provider-side erasure | **not fired / external**. |
-| `billing-refunds-disputes` | `charge.refunded`/`dispute.created`/`invoice.voided` ignored | refunds/disputes become part of the billing contract | **not fired / external**. |
-| `auth-email-verification-none` | `ACCOUNT_EMAIL_VERIFICATION="none"` with open registration | a capability is granted on an unverified email match | **not fired / external**. |
-| `auth-account-deletion-no-reauth` | deletion POST needs only session + CSRF | a threat model requires elevation for irreversible deletion | **not fired / external**. |
-| `notifications-pre-signature-db-read` | settings lookup precedes signature verification; mirror path may sync fields | sustained unauthenticated traffic to the webhook | **not fired / traffic unknown**; deliberate no-throttle convention. |
-| `media-storage-orphans` | direct media-row deletion leaves objects; org purge now deletes owner prefixes | an erasure/retention obligation covers media objects | **not fired / obligation unknown**. |
-| `backups-artifact-path-trust` | download/restore/purge trust a restored row's paths; download guarded, delete unguarded | a crafted/restored DB row reaches the backup admin | **not fired / external**. |
-| `media-sync-secrets-on-argv` | `quickscale_backups_sync_media --target-runtime-json` can carry cloud secrets on argv | a multi-user host or shared CI runner uses the command with credentials | **new watch**: fails the live actor gate today; the DR path itself is in-process. Fix: stdin/env or a file descriptor. |
-| `restore-lock-tmp-predictable` | a configured project keeps its lifecycle lease under the private `.quickscale/backups/lifecycle/` state area; only an unconfigured process with no project state area keeps the predictable `/tmp/quickscale-backup-restore/<hash>` path | a supported deployment runs a restore or purge without Django settings or a project state area | **narrowed by SA408**: the deployed paths no longer use the host-temp directory; the remaining fallback is a unit-harness convenience, and the purge preflight refuses a configured project without `BASE_DIR`. |
-| `script-name-path-prefix-gaps` | public-cache `_NEVER_PUBLIC_PREFIXES` uses `request.path`; SaaS post-login/signup return hardcoded `/orgs/new/` and `/`; org middleware already normalizes `path_info` | a supported `SCRIPT_NAME`/subpath deployment or a marked view under an app-area prefix | **new watch**: no supported subpath deployment was evidenced; the mechanisms are real. |
-| `kit-version-lockstep-ungated` | `version_tool.sh` updates `quickscale_ui/pyproject.toml` but not `quickscale_ui.__version__` | — | **resolved by SA425**: the version tool and the roster test assert both surfaces. |
+| `apply-yes-auto-confirms-destructive-remote` | `--yes` takes destructive prompt defaults | automation expecting only non-destructive prompts | not fired |
+| `orgs-role-mixin-checks-request-org` | role mixin checks request org, not URL slug | a path setting `request.org` on `/orgs/<slug>/` for a non-superuser | not fired: orgs views are untouched in the delta |
+| `backups-upload-restore-by-model-permission` | upload restore needs a model permission plus an env gate | the permission is granted to non-superuser staff | not fired |
+| `single-sync-worker-vendor-calls` | one sync worker plus vendor latency | evidenced capacity exhaustion | not fired |
+| `social-config-error-served-200` | config errors served as 200 | a new raise site | not fired: social delta is `spa_routes` removal only |
+| `account-deletion-hook-exception-text` | hook exception text is flashed | a documented host hook | not fired |
+| `deploy-existing-settings-module-never-corrected` | deploy keeps an existing settings module | an old Railway service fails to boot | not fired |
+| `orgs-provider-id-check-blocks-migrate` | conformance ERROR blocks migrate | a step not listing it | not fired |
+| `crm-stage-seed-lost-on-commit-failure` | stage seed lost if `on_commit` fails | an org without stages is reported | not fired |
+| `development-workflow-intermittent-root-500` | unreproduced root 500 | recurrence with a traceback | not fired |
+| `core-e2e-poetry-cache-install-candidates` | Poetry install-candidates failure | recurrence | not fired |
+| `orgs-personal-membership-not-owner` | any membership in a personal org is treated as personal | an invitee in a personal org | not fired |
+| `orgs-purge-unclassified-models` | a plain `organization_id` model survives purge | a project adds one | not fired; SA421 covers through tables only |
+| `tenant-admin-org-selector` | admin trusts a POST/GET org UUID | non-superuser staff | not fired |
+| `billing-webhook-payload-retention` | full PII in webhook payloads | a retention policy covers payloads | not fired |
+| `billing-provider-erasure` | no provider-side erasure | a policy requires it | not fired |
+| `billing-refunds-disputes` | refund, dispute and void events ignored | they enter the billing contract | not fired |
+| `auth-email-verification-none` | no email verification | a capability is granted on an email match | not fired |
+| `auth-account-deletion-no-reauth` | deletion needs no re-authentication | the threat model requires elevation | not fired |
+| `notifications-pre-signature-db-read` | settings read before signature verification | sustained abusive traffic | not fired |
+| `media-storage-orphans` | direct row deletion orphans objects | an erasure obligation | not fired |
+| `backups-artifact-path-trust` | trusts a restored row's paths | a crafted row reaches the admin | not fired |
+| `media-sync-secrets-on-argv` | cloud secrets on argv | a shared host or CI runner | not fired |
+| `restore-lock-tmp-predictable` | an unconfigured process falls back to a predictable `/tmp` lease | a supported run without project state | not fired: SA410 refuses ephemeral journal roots for configured projects |
+| `script-name-path-prefix-gaps` | cache and redirect prefixes break under `SCRIPT_NAME` | a supported subpath deployment | not fired |
+| `log-redaction-email-regex-quadratic` | `redact_sensitive_text` costs about 2.9 s on 64 KB of input with no `@` (measured); every generated log record passes through it, but no log site was found carrying unbounded attacker text, because the report view bounds its fields first | a log message or traceback carrying tens of KB of request-controlled text | **new** |
+| `lifecycle-lease-host-local` | the lease lives under host-local `BASE_DIR` while the SA410 journal is on a durable volume, so purge and restore in different containers do not exclude each other; the `_lock.py` docstring "beside the journal" is stale | a supported cross-container or cross-host recovery topology (question 3 says same-host only) | **new** |
+| `purge-authority-check-blocks-manage-commands` | the Error-level `quickscale_purge_authority.E001` fails every checked management command when the variable is unset; it is deliberate and fails closed with a clear fix message | an upgrade note omits it, or a scheduled job wedges silently | **new** |
+| `update-resume-records-disk-not-writes` | SA411 records on-disk digests, not the bytes it wrote, so an editor save made during `poetry lock`, followed by a crash, is restored away on resume | two rare preconditions line up, or a report of lost edits | **new** |
+| `update-resume-fail-closed-wedges` | a v1 journal from the old CLI, a kill during wiring or lock, `apply`/`embed` after an interrupted update, and symlinked tracked paths all leave the resume refusing, so a manual reconcile is needed | users hit it; no recovery doc yet | **new** |
+| `kit-csrf-meta-render-time-decision` | the shell drops the CSRF meta before the response exists, so a page that ends up private (a marked view's 404, or an `hx-post` page with no form token) has no token and its htmx POST gets a 403; this fails safe | a marked view with an htmx unsafe action outside a form | **new** |
+| `tenant-m2m-mixed-through-unclassified` | an implicit M2M between a tenant model and a non-tenant model (for example to `User`) keeps link rows with no org column or RLS and gets no W008 warning; no shipped module has one | a module or project adds such an M2M | **new** |
+| `gate-recipes-not-roster-derived` | a new roster package passes `--check` but has no Make recipe block or CI flag, so it is never linted or tested; all five current sections have blocks | a sixth workspace package | **new** |
 
 ## Questions that would change severity
 
-1. Are generated/hosted logs or error trackers centralized, retained, or visible beyond the operator? This raises `kit-report-sink-unthrottled-unredacted` (credential/PII exposure) and may promote `media-sync-secrets-on-argv`.
-2. (Answered for 0.90.) `QS_BACKUPS_DB_URL` must name the default database; a different host or port requires `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`. A future supported different-database deployment would need a new decision and would reopen `dr-capture-verifies-wrong-database`.
-3. (Answered for 0.90.) Operators can run `quickscale dr restore`/media sync and an org purge on the same host against the same database; the shared project lifecycle lease excludes them (SA408). Cross-host coordination remains outside the supported path.
-4. Is `SCRIPT_NAME`/subpath mounting a supported deployment cell? This settles `script-name-path-prefix-gaps` and the cache-prefix cell.
+1. Is a cross-container purge/restore (Railway web replica vs `railway run`) a supported operator path? A yes promotes `lifecycle-lease-host-local` to a finding (about S2, since it reopens the SA408 race).
+2. Can `QS_BACKUPS_DB_URL` legitimately point at a server that hosts other databases the privileged role can write? A yes raises `dr-restore-target-identity-unchecked` toward S2.
+3. Carried: is `SCRIPT_NAME`/subpath mounting supported? (`script-name-path-prefix-gaps`)
+4. Carried: are generated logs centralized and retained beyond the operator? This affects `log-redaction-email-regex-quadratic` only as a cost and availability question now that redaction exists.
 
 ## Coherence hand-offs
 
-- **`request.path` vs `path_info`:** the orgs middleware normalizes `SCRIPT_NAME` (`middleware.py:57-70`), while the kit cache helper checks `request.path.startswith(_NEVER_PUBLIC_PREFIXES)`; under a subpath the cache guard diverges from the tenant middleware's convention. Companion coherence audit owns the sibling consistency decision; the technical watch is `script-name-path-prefix-gaps`.
-- **Tenant-scope cleanup shape:** `org_scope` restores the GUC through its savepoint-protected cleanup; `org_scope_restored` and `_tenant_context` retain caller-managed transaction boundaries but now apply the same `_scope_transaction_usable` guard and log a skipped or failed cleanup, so the original error is preserved (SA420). The remaining savepoint distinction is intentional.
-- **Generated frontend test population:** the theme tests live in `src/test`, while the Vitest include and its guard asserted `src/islands` (`generated-vitest-collects-zero-tests`); SA414 aligned the include, the guard, and the generated-project lane, and the generator owns the naming/population convention.
-- **UI package station membership:** `quickscale_ui` now shares the Make/CI/version stations through the one roster (SA425); the wheel and release stations remain a separate release concern.
-- **Log/report redaction:** the report endpoint and forms logger use different conventions; a shared redaction policy would align them (F1; architecture `log-redaction-absent`).
+- **Identity check membership:** `_resolve_backup_connection` has three consumers (capture, restore, media sync), but only capture applies the identity check (F12 is the live member).
+- **Error attribution:** the listings service maps every `DataError` to one field, while the blog service maps it to a generic error. The two siblings diverge.
+- **Lease docstrings:** `_lock.py`'s "beside the durable journal" no longer matches SA410's journal location.
 
 ## Reconciliation log
 
-Earlier v8 log entries (2026-11-03/04, audited `e885a107`) remain in git history; the resolved IDs below are the closures re-verified this pass.
+Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in git history at commit `68d55acb`.
 
-- 2026-11-15 — **prior resolved, still resolved (18):** `dr-capture-records-unapplied-migrations` (`_metadata.py:249-298`), `dr-forward-migrate-restricted-role` (`adapter.py:337-389`), `dr-restore-dispatch-before-commit` (`backups/services.py:487-594`), `orgs-contextvar-leak-on-db-error` (`current_org.py:337-366`), `cli-remove-leaves-path-dependency` (`_remove_dependency.py:31-78`; `remove_command.py:497-599`), `apply-resume-unbound-intent` (`_apply_intent.py:53-114,145-161`), `spa-org-selection-session-stale` (`_view_org_management.py:377-434`; SPA retired), `cli-up-rejects-own-running-port` (`docker_utils.py:507-567`), `publish-prepare-overwrites-recovery-backup` (`prepare_publish.py:346-428`; `publish.sh:66-103`), `optional-blank-form-fields` (Zod path retired; server `services.py:516-521`), `crm-list-n-plus-one` (`crm/views.py:248-433`), `crm-contact-timestamp-regresses` (`crm/models.py:244-267`), `publication-model-bounds` (blog/listings services), `social-save-update-fields-derived-state` (`social/models.py:178-212,286-352`), `social-cache-bulk-invalidation` (`social/admin.py:45-59`), `dr-password-whitespace-stripped` (`primitives.py:298-315`), `region-drift-hint-bulk-adopts-manual-steps` (`_contract_vintage_support.py:232-260,465-500`), `contract-content-check-unread` (`adoption_checks.py:238-343`). No regression found in the delta.
-- 2026-11-15 — **earlier v8 log IDs carried without change (resolved/withdrawn/retired):** `react-shell-route-capturing-group`, `notifications-admin-recipient-count`, `notifications-webhook-unmatched-event`, `generated-email-fallback-domain`, `tenant-admin-default-org`, `generated-project-automation-local-only`, `billing-subscription-checkout-metadata-key-too-long`, `crm-deal-owner-cross-tenant`, `media-s3-fixed-path-overwrite`, `orgs-admin-can-demote-owner`, `generated-compose-called-production-runs-debug`, `generated-redis-cache-missing-client`, `forms-null-optional-field-500`, `billing-webhook-status-applied-out-of-order`, `billing-invoice-payment-failed-unscoped`, `billing-credit-services-missing-org-scope`, `billing-debit-not-idempotent`, `billing-checkout-double-submit`, `backups-restore-drops-own-artifact-row`, `backups-prune-no-keep-last`, `backups-restore-not-atomic`, `backups-creation-lock-expires-live`, `auth-profile-email-change-desync`, `cli-remove-accepts-path-traversal`, `dockerignore-bakes-local-backups`, `cli-apply-force-never-forces`, `e2e-generated-ci-contract-stale-grep`, `publish-pypi-no-skip-existing`, `media-image-decode-before-dimension-cap`, `orgs-bulk-delete-leaves-zero-owners`, `orgs-admin-org-delete-blocked`, `orgs-slug-new-shadows-route`, `backups-validate-action-view-permission`, `backups-dump-files-world-readable`, `backups-filename-second-resolution-collision`, `forms-csv-export-materializes-all-values`, `forms-option-values-not-validated`, `generated-readme-examples-invalid`, `billing-zero-credit-plan-webhook-loop`, `auth-deletion-logs-pii`, `beta-migrate-existing-recipient-no-dirty-guard`, `notifications-message-status-aggregate-race`, `forms-retention-skips-null-ip-rows`, `backups-run-under-runtime-role`, `allow-bypassrls-serving-undetected`, `migrate-runs-per-replica`, `templates-local-media-production`, `templates-healthcheck-liveness`, `media-sync-manifest-traversal`, `cli-headless-gap`, `generated-contract-adoption-unverified`, `braces-build-time-advisory` (withdrawn), `postcss-selector-parser-build-time-advisory` (retired). These remain resolved/withdrawn/retired at the current anchors; no re-open is claimed.
-- 2026-11-15 — **prior watchlist carried (22):** `apply-yes-auto-confirms-destructive-remote`, `orgs-role-mixin-checks-request-org`, `backups-upload-restore-by-model-permission`, `single-sync-worker-vendor-calls`, `social-config-error-served-200`, `account-deletion-hook-exception-text`, `deploy-existing-settings-module-never-corrected`, `orgs-provider-id-check-blocks-migrate`, `crm-stage-seed-lost-on-commit-failure`, `development-workflow-intermittent-root-500`, `core-e2e-poetry-cache-install-candidates`, `orgs-personal-membership-not-owner`, `orgs-purge-unclassified-models`, `tenant-admin-org-selector`, `billing-webhook-payload-retention`, `billing-provider-erasure`, `billing-refunds-disputes`, `auth-email-verification-none`, `auth-account-deletion-no-reauth`, `notifications-pre-signature-db-read`, `media-storage-orphans`, `backups-artifact-path-trust`. Trigger evaluations are in the table; the retired `QUICKSCALE_BACKUPS_ALLOW_RESTORE` reference is corrected to `QS_BACKUPS_ALLOW_RESTORE`. No item fired.
-- 2026-11-15 — **new open (14):** `kit-report-sink-unthrottled-unredacted` (S2), `purge-restore-no-mutual-exclusion` (S2), `dr-backup-url-error-leaks-password` (S2), `generated-vitest-collects-zero-tests` (S2), `dr-capture-verifies-wrong-database` (S3), `generated-htmx-csrf-http-only` (S3), `crm-update-full-row-clobbers-concurrent-fields` (S3), `cli-update-resume-clobbers-later-work` (S3), `listing-publish-price-range-500` (S3), `forms-submission-date-filter-500` (S3), `crm-protected-delete-500` (S3), `purge-heal-advances-completion-time` (S4), `publication-partial-save-derived-fields` (S4), `org-scope-restored-cleanup-masks-error` (S4). All passed the four §0 gates, a falsification pass, and a quote-then-recheck at the current anchors.
-- 2026-11-15 — **new watchlist (4):** `media-sync-secrets-on-argv`, `restore-lock-tmp-predictable`, `script-name-path-prefix-gaps`, `kit-version-lockstep-ungated`.
-- 2026-11-16 — `kit-version-lockstep-ungated`: **resolved by SA425**; `version_tool.sh` and the roster tests now assert `quickscale_ui.__version__` against `VERSION`.
-- 2026-11-15 — **reconciliation counts:** prior open **0**; still-open **0**; newly resolved **0**; regressed **0**; withdrawn **0**; prior watchlist **22 carried**; new open **14**; new watchlist **4**; accepted **0**; retired **0**. Total open **14** (S1 0 · S2 4 · S3 7 · S4 3); watchlist **26**.
-- 2026-11-15 — **coverage basis:** delta `e885a107..ce5933b7` (333 commits; 210 non-merge; 123 merges; 1,196 files); source snapshot clean apart from the companion deliverable; a shared orientation artifact for the same snapshot was reused. The run is complete for the activated units; performance/pipeline and failure-scenario units are sampled, and their residual risk is named above.
-- 2026-11-15 — **post-delivery resolved (2):** `crm-update-full-row-clobbers-concurrent-fields` and `crm-protected-delete-500` **resolved** by SA418 — the contact and deal update services save only the submitted fields plus `updated_at` and commit the row with its tags in one transaction, so a stale edit keeps a newer `last_contacted_at` and a bulk stage/terminal move's `stage`/`probability`; `CrmConflictError` declares `409`/`crm_conflict`, and deleting a stage with deals answers that shaped conflict. Model interleaving regressions and a view regression under the composed generated settings cover both paths. Current open **12** (S1 0 · S2 4 · S3 5 · S4 3).
-- 2026-11-15 — **post-delivery resolved (1):** `generated-vitest-collects-zero-tests` **resolved** by SA414 — the generated `vitest.config.ts` includes `src/test/**/*.test.{ts,tsx}` alongside the island globs, so a fresh project collects and runs its island and kit component tests; the guard test pins both emitted test files and the include, and a generated-project regression renders a project and runs `pnpm install --frozen-lockfile` plus `pnpm test:coverage`, requiring a zero exit and at least one collected test. The rendered coverage lane passes its per-file thresholds; a project with no Node toolchain skips the regression rather than masking the config. The emitted theme change is declared as the informational contract step `sa414-generated-vitest-lane`, so an existing project records the config update without a manual flag. Current open **11** (S1 0 · S2 3 · S3 5 · S4 3).
-- 2026-11-15 — **post-delivery resolved (3):** `listing-publish-price-range-500`, `forms-submission-date-filter-500` and `publication-partial-save-derived-fields` **resolved** by SA419 — the publish service derives the price `[0, 9999999999.99]` range from the model's `max_digits`/`decimal_places`, answers `price` validation errors for out-of-range and defensively caught `DataError` writes, and the admin submission list parses `submitted_at__date__gte`/`lte` with `date.fromisoformat` and answers a shaped `400` for a malformed date. `Post.save` and `Listing.save` extend a caller-supplied `update_fields` with the slug or excerpt they derive when their source field is in the same write set, and an empty `update_fields` remains a no-op. Service, API, model and view regressions cover all three paths. Current open **8** (S1 0 · S2 3 · S3 3 · S4 2).
-- 2026-11-15 — **post-delivery resolved (2):** `dr-backup-url-error-leaks-password` and `dr-capture-verifies-wrong-database` **resolved** by SA407 — a malformed backup URL now reports only the variable name and parse-error class/reason, never the URL or its credentials, and the CLI and verification sidecar replace any database URL in free-form errors; capture compares the resolved connection's NAME/HOST/PORT to the default connection and refuses a different database, with `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` as the explicit proxy host/port exception. Synthetic-password tests cover the exception, CLI output and sidecar; a two-scratch-database integration test covers the refusal. Current open **6** (S1 0 · S2 2 · S3 2 · S4 2).
-- 2026-11-16 — **post-delivery resolved (1):** `org-scope-restored-cleanup-masks-error` **resolved** by SA420 — `org_scope_restored` and `_tenant_context` restore the tenant GUC only while the live transaction can accept SQL, and a skipped or failed cleanup is logged so a database error surfaces unchanged; the fail-closed `_tenant_context(None)` branch is covered too. Orgs integration regressions cover both scopes. Current open **5** (S1 0 · S2 2 · S3 2 · S4 1).
-- 2026-11-16 — **post-delivery resolved (1):** `purge-restore-no-mutual-exclusion` **resolved** by SA408 — the organization purge, database restore and media sync take one project lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for the whole operation; restore and media sync re-run the purge-authority preflight after acquiring it, so a purge that completes between the first preflight and the load refuses the restore. The existing stale-lease handling is reused, so a crashed owner's lease clears after the lock timeout; a refused operation reports that another lifecycle operation is running and asks the operator to wait. A disposable-PostgreSQL drill pauses a restore before its lease, runs a real purge, and asserts the restore is refused with the organization still absent; unit coverage asserts the lease file is present during the restore metadata write and that a competing lease is refused while media is being copied. The lease lives in the project's private state area for a configured project; the historical host-temporary path remains only for an unconfigured process, so `restore-lock-tmp-predictable` stays a watch. Current open **4** (S1 0 · S2 1 · S3 2 · S4 1).
-- 2026-11-17 — **post-delivery resolved (1):** `purge-heal-advances-completion-time` **resolved by SA409** — a tombstone heal keeps the tombstone's original purge completion as the terminal time and records its later effects completion, so a database restore accepts a recovery point captured between the purge and the heal while a media sync still requires the effects proof. The heal's new intent is its provenance. Current open **3** (S1 0 · S2 1 · S3 2 · S4 0).
-- 2026-11-17 — **post-delivery resolved (1):** `generated-htmx-csrf-http-only` **resolved by SA416** — the kit shell renders a `meta[name="csrf-token"]` on every page a marked view may not serve publicly, so an htmx request outside a form carries `X-CSRFToken` under production's `CSRF_COOKIE_HTTPONLY=True`, while a page the public-caching helper may cache carries no token; the cookie remains the fallback and a browser test renders the generated base with HttpOnly on. Current open **2** (S1 0 · S2 1 · S3 1 · S4 0).
-- 2026-11-17 — **post-delivery resolved (1):** `cli-update-resume-clobbers-later-work` **resolved by SA411** — the update journal now records the digest of every tracking file and module tree the transaction writes, and a resume refuses any commit after the interruption that is neither the transaction's set commit nor a recorded module transport, plus any worktree, staged or ignored change under a path it would restore that matches neither the pre-update baseline nor a recorded output; `quickscale remove` refuses while the journal is pending. CLI regressions cover a committed, uncommitted and staged dependency edit, a committed module edit, a real dependency-sync module rewrite, a real pin-preserving subtree pull, a pruned split object with only the squash commit retained, ignored files under a restored module or managed directory, and both removal refusals, each asserting the work is preserved rather than restored away. Current open **1** (S1 0 · S2 1 · S3 0 · S4 0).
+- 2026-11-17 — `kit-report-sink-unthrottled-unredacted`: **resolved** (SA413 `f8bbe6cb`, `868eee88`), verified in code:
+  - the kit-field allowlist refuses unknown fields;
+  - the CSP and Reporting API bodies are reduced to allowlists;
+  - every field is bounded, and URLs become token-stripped paths;
+  - one request logs at most 10 entries plus a summary line;
+  - a per-user/IP throttle on the shared production cache answers 429;
+  - the forms log records a recipient count;
+  - generated logging adds `RedactionFilter`, the redacting JSON formatter for tracebacks, and `RedactingAdminEmailHandler`.
+  The fix-regression pass found only the quadratic regex (new watch).
+- 2026-11-17 — the following stay **resolved**, with closures re-verified in code at `68d55acb` and the fix-regression pass done:
+  - `crm-update-full-row-clobbers-concurrent-fields` and `crm-protected-delete-500` (SA418);
+  - `generated-vitest-collects-zero-tests` (SA414); its only runtime proof skips without node or pnpm, but the static include and guard hold;
+  - `listing-publish-price-range-500`, `forms-submission-date-filter-500` and `publication-partial-save-derived-fields` (SA419);
+  - `dr-backup-url-error-leaks-password` and `dr-capture-verifies-wrong-database` (SA407), with the restore sibling filed as a new finding;
+  - `purge-restore-no-mutual-exclusion` (SA408);
+  - `org-scope-restored-cleanup-masks-error` (SA420);
+  - `purge-heal-advances-completion-time` (SA409);
+  - `generated-htmx-csrf-http-only` (SA416);
+  - `cli-update-resume-clobbers-later-work` (SA411);
+  - `kit-version-lockstep-ungated` (SA425).
+  None regressed.
+- 2026-11-17 — the 18 earlier-resolved IDs and the v8 log IDs listed in the 2026-11-15 entries are carried unchanged. The delta does not touch their anchors except where SA407–SA411 extended the same files, and those extensions were read.
+- 2026-11-17 — watchlist: **carried** (26), with no trigger fired. `restore-lock-tmp-predictable` is further narrowed by SA410.
+- 2026-11-17 — **new open (2):** `dr-restore-target-identity-unchecked` (S3) and `listing-dataerror-misattributed-to-price` (S4).
+- 2026-11-17 — **new watchlist (8):** `log-redaction-email-regex-quadratic`, `lifecycle-lease-host-local`, `purge-authority-check-blocks-manage-commands`, `update-resume-records-disk-not-writes`, `update-resume-fail-closed-wedges`, `kit-csrf-meta-render-time-decision`, `tenant-m2m-mixed-through-unclassified`, `gate-recipes-not-roster-derived`.
+- 2026-11-17 — **counts:**
+  - prior open: 1;
+  - still open: 0;
+  - resolved this pass: 1;
+  - regressed: 0;
+  - withdrawn: 0;
+  - new: 2.
+  Total open is **2** (S3 1 · S4 1); the watchlist is **34**.
