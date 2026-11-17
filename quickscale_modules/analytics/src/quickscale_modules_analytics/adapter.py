@@ -32,7 +32,6 @@ def _analytics_post_hook(
         settings=spec.settings,
         pre_home_url_includes=(),
         url_includes=(),
-        spa_routes=(),
         managed_files=spec.managed_files,
         throttle_scopes=spec.throttle_scopes,
     )

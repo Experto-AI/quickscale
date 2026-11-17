@@ -94,8 +94,7 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | — | Required |
-| SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
-| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA423 | Required |
+| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | — | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
 | SA400 | M5: full quality check again and fresh base project | 1 | SA410, SA411, SA417, SA424 | Required |
@@ -113,10 +112,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓ SA416 ─► SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA417 (Track 1), SA423 (Track 2), SA410 (Track 3).
+Next ready work: SA417 (Track 1), SA424 (Track 2), SA410 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -130,7 +129,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
+| 2 | SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
@@ -138,7 +137,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA417 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | SA423 | yes | — | after its gate | after review, serialized queue | — |
+| 2 | SA424 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA410 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
@@ -149,14 +148,14 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | — | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
-| SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA423 | A |
+| SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | — | A |
 | SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
 **Parallelism.** Wave A runs on three tracks at once with disjoint ownership. Same-track edges
 serialize shared files: SA416–SA417 share the kit shell fragment; SA424 edits manifests and the
-`url_prefixes` docstring after SA423. SA400 joins every wave-A sink; M5 is then one serial
+`url_prefixes` docstring after SA423 (landed). SA400 joins every wave-A sink; M5 is then one serial
 chain, each step consuming the green commit of the one before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -337,25 +336,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA420 — Keep the original error when tenant-scope cleanup fails.**
 - [x] **SA421 — Derive the tenant M2M through-table classification.**
 - [x] **SA422 — Declare the orgs kit dependency and name real template answers.**
-- [ ] **SA423 — Retire the inert `spa_routes` manifest field. Tier 2-fast; Track 2.**
-  **Scope:** coherence `manifest-declared-surface`, option (a), gap 44. Remove `spa_routes` from the
-  loader schema, resolver, assembler and `ModuleWiringSpec`; a manifest declaring it is refused with a
-  naming message. Context: SA390 retired the SPA, but manifests can still declare `spa_routes`, and
-  nothing consumes it.
-  **Files:**
-  - under `quickscale_core/src/quickscale_core/`: `manifest/` (the loader, `resolver.py`,
-    `resolver_wiring.py`, `assembler.py`, and the `loader_derivation*.py` and `derivation.py` that
-    `git grep spa_routes` hits), `module_wiring.py` and `url_prefixes.py`
-  - `quickscale_core/tests/test_url_prefixes.py` and `test_module_wiring.py`
-  - `quickscale_core/tests/fixtures/sa90_emission_manifests.json`, if it carries the field
-
-  **Acceptance:**
-  - A manifest with `spa_routes` is refused with a message naming the field.
-  - Every shipped manifest loads.
-  - `git grep spa_routes` leaves only the refusal, its test and historical docs.
-
-  **Dependencies:** —. **Gate:** task tier (core).
-  **Why:** no inert manifest surface.
+- [x] **SA423 — Retire the inert `spa_routes` manifest field. Tier 2-fast; Track 2.**
 - [ ] **SA424 — Clean SPA-retirement residue and resolve rule references. Tier 2-full; Track 2.**
   **Scope:** coherence `spa-retirement-residue`, option (a), gap 45. Remove the three seam-table
   instructions; checklist names `_TEMPLATE_MODULE_URLS` only; add a retired-rule-31 stub; update the
@@ -375,7 +356,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   - The check rejects a stale rule-31 citation and a retired seam identifier.
   - It accepts the cleaned tree.
 
-  **Dependencies:** SA423. **Gate:** task tier plus docs checks.
+  **Dependencies:** — (SA423 delivered). **Gate:** task tier plus docs checks.
   **Why:** coherence-audit item 4.
 
 ### Track 3 — Lifecycle, DR and CLI contracts

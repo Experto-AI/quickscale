@@ -49,7 +49,6 @@ def test_disabled_analytics_keeps_apps_and_drops_public_urls() -> None:
     assert result.apps == ("quickscale_modules_analytics",)
     assert result.url_includes == ()
     assert result.pre_home_url_includes == ()
-    assert result.spa_routes == ()
     assert result.settings["QS_ANALYTICS_ENABLED"] is False
     # The settings surface is retained, including the secret projections.
     assert (

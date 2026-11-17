@@ -159,7 +159,6 @@ class TestStorageManifestAdapter:
             ("markdownx/", "quickscale_modules_storage.markdownx_urls"),
         )
         assert spec.pre_home_url_includes == ()
-        assert spec.spa_routes == ()
         assert spec.settings["MARKDOWNX_MEDIA_PATH"] == "markdownx/"
 
     @pytest.mark.parametrize(
