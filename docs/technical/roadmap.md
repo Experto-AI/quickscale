@@ -100,8 +100,7 @@ scope, sizing, write ownership and acceptance.
 | SA436 | Wave B: record purge history in the database | 2 | — | Required |
 | SA437 | Wave B: in-place restore re-applies the database purge history | 2 | SA436 | Required |
 | SA442 | Wave B: advisory lock replaces the lifecycle lease file | 2 | SA437 | Required |
-| SA440 | Wave B: open-world module-name detector over core and kit | 3 | — | Required |
-| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437, SA440 | Required |
+| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437 | Required |
 | SA443 | Wave B: backups carry purge history; cross-database restore applies it | 3 | SA437 | Required |
 | SA444 | Wave B: retire the file purge journal | 3 | SA442, SA443 | Required |
 | SA448 | M5: full quality check and fix iteration after wave B | 1 | SA431, SA432, SA434, SA444 | Required |
@@ -159,8 +158,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA436 | arch `media-ownership-unmodeled` (Finding 2, option 1: history in the database) | 2-full | 2 | — | B |
 | SA437 | arch `media-ownership-unmodeled` (in-place restore) | 2-full | 2 | SA436 | B |
 | SA442 | arch `media-ownership-unmodeled` (lease); tech watch `lifecycle-lease-host-local` | 2-full | 2 | SA437 | B |
-| SA440 | coherence `core-module-name-references`, gaps 48 and 50 | 2-full | 3 | — | B |
-| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437, SA440 | B |
+| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437 | B |
 | SA443 | arch `media-ownership-unmodeled` (backup-carried history; production-to-staging copy) | 2-full | 3 | SA437 | B |
 | SA444 | arch `media-ownership-unmodeled` (retire the file journal) | 2-full | 3 | SA442, SA443 | B |
 | SA448 | full quality check and fix iteration (as SA394) | 2-full | 1 | every wave-B sink | M5 |
@@ -422,26 +420,10 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   `runtime/purge_authority.py`, orgs and backups `apps.py`, `module_conventions.md`, tests.
   **Acceptance:** core names no module in the predicate; SA440's temporary exception for it is
   dropped and the detector passes; with orgs and backups installed the check applies exactly as
-  today. **Dependencies:** SA437 (Track 2, same file), SA440 (exception list).
+  today. **Dependencies:** SA437 (Track 2, same file).
   **Gate:** task tier (orgs and backups integration). **Why:** a thirteenth purge
   consumer would otherwise edit core.
-- [ ] **SA440 — Detect string-form module names in core and kit. Tier 2-full; Track 3.**
-  **Scope:** gaps 48 and 50: an open-world detector over core and `quickscale_ui` for string
-  constants `quickscale_modules_<m>`, `quickscale_<m>/`, `QS_<M>_`, `getattr(settings, "QS_…")`,
-  `os.getenv("QS_<M>_…")` and `import_module`/`is_installed` arguments, keyed to rule 37's
-  allowlist. Add the kit tree to rule 37's corpus. List the remaining sites with reasons: storage
-  imports, the backup-connection env names, and `_shell.py`'s orgs entries (module-owned
-  registration stays the arch lead `kit-shell-fragment-registration`). Each new exception entry
-  states its reason, its revisit trigger and the conforming fix (the Deferred and monitored row
-  "Module names left in core and kit"), and the conformance harness fails on an entry without
-  them. **Files:**
-  `scripts/module_conventions/rules_identity.py`, `_core_ast.py`, their tests,
-  `module_conventions.md` (rule 37 list). **Acceptance:** rejecting controls (fixtures of the
-  pre-SA438 `recovery.py:373` and the `purge_authority.py:226` forms); accepting controls
-  `runtime/urls.py:127` and `module_options.py`; the tree passes with every remaining site listed,
-  the live purge predicate as a temporary exception whose trigger is SA439. **Dependencies:** —.
-  **Gate:** task tier (convention gate).
-  **Why:** the rule 5/37 detectors miss these forms.
+- [x] **SA440 — Detect string-form module names in core and kit. Tier 2-full; Track 3.**
 - [ ] **SA443 — Backups carry purge history; cross-database restore applies it. Tier 2-full; Track 3.**
   **Scope:** capture stores the source's purge history as of capture in the artifact's metadata,
   with the source database identity. A restore into a different database (production to staging or

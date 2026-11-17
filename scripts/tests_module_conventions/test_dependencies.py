@@ -264,6 +264,47 @@ def test_secrets_control() -> None:
         "uses os.getenv/os.environ" in violation
         for violation in _violations(checker.rule_35_secrets, other_variable)
     )
+    backups = _golden_module("backups")
+    restore_gate = _with_files(
+        backups,
+        **{
+            "_restore_gate.py": (
+                "import os\n\n"
+                'RESTORE_GATE_ENV_VAR = "QS_BACKUPS_ALLOW_RESTORE"\n\n\n'
+                'def allowed():\n    return os.getenv(RESTORE_GATE_ENV_VAR, "") == "true"\n'
+            )
+        },
+    )
+    assert _violations(checker.rule_35_secrets, restore_gate) == []
+    other_gate = _with_files(
+        backups,
+        **{
+            "_restore_gate.py": (
+                "import os\n\n"
+                'RESTORE_GATE_ENV_VAR = "QS_BACKUPS_OTHER_GATE"\n\n\n'
+                'def allowed():\n    return os.getenv(RESTORE_GATE_ENV_VAR, "") == "true"\n'
+            )
+        },
+    )
+    assert any(
+        "uses os.getenv/os.environ (QS_BACKUPS_OTHER_GATE)" in violation
+        for violation in _violations(checker.rule_35_secrets, other_gate)
+    )
+    other_module = _golden_module("demo")
+    copied_gate = _with_files(
+        other_module,
+        **{
+            "_restore_gate.py": (
+                "import os\n\n"
+                'RESTORE_GATE_ENV_VAR = "QS_BACKUPS_ALLOW_RESTORE"\n\n\n'
+                'def allowed():\n    return os.getenv(RESTORE_GATE_ENV_VAR, "") == "true"\n'
+            )
+        },
+    )
+    assert any(
+        "uses os.getenv/os.environ" in violation
+        for violation in _violations(checker.rule_35_secrets, copied_gate)
+    )
 
 
 def test_typecheck_config_controls() -> None:

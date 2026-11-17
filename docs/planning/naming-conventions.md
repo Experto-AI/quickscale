@@ -100,8 +100,8 @@ Rule 33 does not list CSS classes. Module stylesheets use generic names such as 
 ### To check: core reads a module-named variable (resolved 2026-11-17)
 
 `dr_engine/recovery.py` no longer reads `QS_BACKUPS_ALLOW_RESTORE`; the backups module reads it and
-passes `allow_restore` on the restore request. The remaining core and kit module-name sites stay
-tracked by `module_conventions.md` rule 37 and the roadmap's SA440 detector.
+passes `allow_restore` on the restore request. The remaining core and kit module-name sites are
+listed in `module_conventions.md` rule 37 with their revisit triggers and conforming fixes.
 
 ### Not gaps
 
