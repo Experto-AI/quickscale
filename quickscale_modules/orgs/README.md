@@ -249,7 +249,10 @@ append-only `.quickscale/backups/purge-authority/<organization-id>.jsonl` journa
 is deleted, appends its deferred-file-effects completion, and marks it terminal, so a failed write refuses the purge before
 deletion and an aborted purge is never read as complete. A terminal mark that fails may leave the
 intent pending or visible as terminal without a durable confirmation; the tombstone retry records a
-new intent and completes the outstanding effects. A destructive purge must
+new intent and completes the outstanding effects. The heal keeps the tombstone's original purge
+completion and records its later effects time, so a database restore accepts a recovery point
+captured between the purge and the heal while a media sync still requires the heal's effects.
+A destructive purge must
 be a top-level transaction; the command refuses a caller-owned outer transaction or disabled
 autocommit before any provider or destructive work. The journal is outside the database and
 `MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the DR restore preflight,

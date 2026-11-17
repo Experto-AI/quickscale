@@ -99,10 +99,9 @@ scope, sizing, write ownership and acceptance.
 | SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
-| SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | — | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA424 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA410, SA411, SA417, SA424 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -155,7 +154,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
-| SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | — | A |
 | SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
@@ -348,7 +346,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA409, SA410, SA411, SA417, SA424.
+  renders. **Dependencies:** SA410, SA411, SA417, SA424.
   **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -476,15 +474,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA413 — Redact logs and bound the client-report sink.**
 - [x] **SA407 — Redact DR URL errors and verify the backup database identity.**
 - [x] **SA408 — Share one lifecycle lease between purge, restore and media sync.**
-- [ ] **SA409 — Keep the purge completion time on a no-op heal. Tier 1; Track 3.**
-  **Scope:** tech `purge-heal-advances-completion-time`. A no-op tombstone heal preserves the original
-  terminal time and records heal provenance. Context: re-running purge on an already-purged org
-  rewrites the completion time to "now". The barrier then wrongly rejects valid backups taken
-  between the real purge and the heal.
-  **Files:** orgs `_purge_support.py`, `quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py`
-  and tests. **Acceptance:** a backup captured between the purge and the heal is accepted.
-  **Dependencies:** — (the shared purge/restore lifecycle area landed with SA408). **Gate:** task tier.
-  **Why:** tech-audit finding S4.
+- [x] **SA409 — Keep the purge completion time on a no-op heal. Tier 1; Track 3.**
 - [ ] **SA410 — Refuse ephemeral purge-journal locations. Tier 2-full; Track 3.**
   **Scope:** arch `media-ownership-unmodeled`, option 1 only; production replay stays in the SA339
   watch. In production settings, purge and backup refuse unless the journal path is a declared
