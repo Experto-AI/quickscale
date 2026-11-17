@@ -82,13 +82,6 @@ class ModuleWiringSpec:
     settings: Mapping[str, Any] = field(default_factory=dict)
     pre_home_url_includes: tuple[tuple[str, str], ...] = ()
     url_includes: tuple[tuple[str, str], ...] = ()
-    spa_routes: tuple[tuple[str, str], ...] = ()
-    """``(route, name)`` React shell routes for a module's UI paths (rule 41).
-
-    Each route is a root-anchored regex the project renders after the
-    module's own includes, and only while the module is installed and
-    enabled.
-    """
     managed_files: Mapping[str, str] = field(default_factory=dict)
     settings_schema: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
     """Compiled ``MODULE_SETTINGS_SCHEMA`` entry for this module (rule 3)."""

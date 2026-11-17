@@ -94,7 +94,7 @@ Complete means the **named source census**, never runtime success. `sampled` sta
 | packages | N | active / complete | Tooling/version metadata for 17 packages |
 | packages | U | active / partial | Version/lockstep/release order; artifacts not built |
 | org-page-shells | E | active / complete | Six module bases; four banner includes, two omissions |
-| kit-consuming-modules | C | active / complete | Seven template consumers; six declare the kit dependency, orgs does not |
+| kit-consuming-modules | C | active / complete | Seven template consumers; all seven declare the kit dependency |
 | template-declaring-modules | O | active / complete | Nine declarations and nine Structured answers |
 | manifest-wiring-fields | L | active / complete | Five wiring fields; one retired field still accepted |
 | retirement-surfaces | O | active / complete | Sixteen current stale-reference surfaces |
@@ -188,17 +188,19 @@ items:
     last_verified: "2026-11-15"
   - id: orgs-ui-kit-dependency
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: C
     cost: ["defect", "tax"]
     population: kit-consuming-modules
     members_affected: ["orgs"]
     rule_ref: "module_conventions.md:777-786; module_architecture.md:209"
-    check: {kind: dependency, state: proposed, model: contract-based}
-    handoff: ["tech"]
+    check: {kind: dependency, state: observed-in-source, model: contract-based}
+    handoff: []
     first_seen: "2026-11-15"
-    last_verified: "2026-11-15"
+    last_verified: "2026-11-17"
+    verification_basis: "focused module-conventions suite and live-tree check ran 2026-11-17"
+    resolution: "orgs declares quickscale-ui in module.yml and pyproject.toml; rule 39 scans module templates for the qs_ui tag library and requires the dependency; controls reject the old orgs shape and accept the six peers."
   - id: manifest-declared-surface
     kind: rule-violation
     status: open
@@ -229,7 +231,7 @@ items:
     last_verified: "2026-11-15"
   - id: notifications-template-extension-answer
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: O
     cost: ["tax", "ambiguity"]
@@ -239,7 +241,9 @@ items:
     check: {kind: documentation, state: observed-in-source, model: closed-world}
     handoff: []
     first_seen: "2026-11-15"
-    last_verified: "2026-11-15"
+    last_verified: "2026-11-17"
+    verification_basis: "focused module-conventions suite ran 2026-11-17"
+    resolution: "notifications' Structured extension points names templates/quickscale_notifications/; rule 52 requires the module's override path or an explicit template-override/presentation-surface phrase; controls reject sender-only wording and another module's path."
   - id: deploy-cancellation-exit-code
     kind: rule-violation
     status: resolved
@@ -449,21 +453,21 @@ gaps:
   - {id: 39, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 40, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 41, state: closed, evidence: observed-in-source, remedy: implemented}
+  - {id: 43, state: closed, evidence: observed-in-source, remedy: implemented}
+  - {id: 46, state: closed, evidence: observed-in-source, remedy: implemented}
   - {id: 42, state: open, evidence: observed-in-source, remedy: proposed, linked_item: view-as-banner-coverage}
-  - {id: 43, state: open, evidence: observed-in-source, remedy: proposed, linked_item: orgs-ui-kit-dependency}
   - {id: 44, state: open, evidence: observed-in-source, remedy: proposed, linked_item: manifest-declared-surface}
   - {id: 45, state: open, evidence: observed-in-source, remedy: proposed, linked_item: spa-retirement-residue}
-  - {id: 46, state: open, evidence: observed-in-source, remedy: proposed, linked_item: notifications-template-extension-answer}
 counts:
-  unique_confirmed_open: 5
-  cost_defect: 2
+  unique_confirmed_open: 3
+  cost_defect: 1
   cost_collision: 0
-  cost_tax: 4
-  cost_ambiguity: 4
+  cost_tax: 2
+  cost_ambiguity: 3
   prior_accepted_confirmed: 1
   prior_resolved_unverified: 49
   prior_superseded: 2
-  open_enforcement_gaps: 5
+  open_enforcement_gaps: 3
   collisions: 0
 ```
 
@@ -471,18 +475,16 @@ counts:
 
 ## 3. Summary table
 
-Five unique confirmed open items. Overlapping cost totals: **defect 2, collision 0, tax 4, ambiguity 4**. One prior accepted item remains accepted. Forty-nine prior IDs retain last-known `resolved` with `verification: unknown`; two are superseded. Five enforcement gaps are open.
+Three unique confirmed open items. Overlapping cost totals: **defect 1, collision 0, tax 2, ambiguity 3**. One prior accepted item remains accepted. Forty-nine prior IDs retain last-known `resolved` with `verification: unknown`; two are superseded. Three enforcement gaps are open.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---:|---|---|
 | 1 · `view-as-banner-coverage` | rule-violation | E / org-page-shells | defect, ambiguity | 2 divergent of 6 org shells; theme shell also absent | open / high |
-| 2 · `orgs-ui-kit-dependency` | rule-violation | C / kit-consuming-modules | defect, tax | 1 divergent of 7; standalone package install | open / high |
-| 3 · `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | tax, ambiguity | 1 divergent field of 5; `spa_routes` | open / high |
-| 4 · `spa-retirement-residue` | drift | O / retirement-surfaces | tax, ambiguity | 16 current surfaces | open / high |
-| 5 · `notifications-template-extension-answer` | rule-violation | O / template-declaring-modules | tax, ambiguity | 1 divergent of 9 | open / high |
+| 2 · `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | tax, ambiguity | 1 divergent field of 5; `spa_routes` | open / high |
+| 3 · `spa-retirement-residue` | drift | O / retirement-surfaces | tax, ambiguity | 16 current surfaces | open / high |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; no trigger | accepted / source-confirmed |
 
-The leading priority is the VIEW-AS banner gap: it is a supported operator path, the missing warning is visible only while impersonating, and both affected pages read active-organization data. The orgs dependency omission is the leading packaging item because it is a one-line contract violation hidden by generated-project defaults. The remaining items are authoring/check integrity taxes, not runtime outages.
+The leading priority is the VIEW-AS banner gap: it is a supported operator path, the missing warning is visible only while impersonating, and both affected pages read active-organization data. The remaining items are authoring/check integrity taxes, not runtime outages.
 
 ## 4. Aspect sections
 
@@ -519,10 +521,9 @@ The leading priority is the VIEW-AS banner gap: it is a supported operator path,
 
 | Kit dependency / state | Members / count | Source |
 |---|---|---|
-| present in manifest and pyproject | auth, billing, blog, CRM, forms, listings / 6 | `dependencies` and `pyproject.toml` |
-| absent while templates load `qs_ui` | orgs / 1 | `module.yml:63-67`; `pyproject.toml:14-20`; seven templates |
+| present in manifest and pyproject; seven templates load `qs_ui` | auth, billing, blog, CRM, forms, listings, orgs / 7 | `dependencies` and `pyproject.toml`; `templates/quickscale_orgs/*.html` |
 
-**Already consistent:** all twelve carry bare `required_modules` and package-only `dependencies`; every module declares `quickscale-core`; declared dependency names have pyproject specs; the layer table governs imports and capability vocabulary. **Items:** `orgs-ui-kit-dependency` (§5.2). **Accepted:** `core-cli-module-knowledge`, rule 37's reasoned exceptions; trigger remains a thirteenth module or new module-named apply step. **Unknowns:** dynamic imports/reference closure and inverse runtime-package equality; see residual work.
+**Already consistent:** all twelve carry bare `required_modules` and package-only `dependencies`; every module declares `quickscale-core`; declared dependency names have pyproject specs; the layer table governs imports and capability vocabulary. **Items:** none (the prior `orgs-ui-kit-dependency` is resolved). **Accepted:** `core-cli-module-knowledge`, rule 37's reasoned exceptions; trigger remains a thirteenth module or new module-named apply step. **Unknowns:** dynamic imports/reference closure and inverse runtime-package equality; see residual work.
 
 ### D — Public service semantics
 
@@ -673,7 +674,7 @@ Public command membership remains: backups create, dr_adapter_call, pin, prune, 
 
 All 26 partition 14+6+1+1+3+1; the local+hosted→publish implication holds. **Already consistent:** generated projections follow declared membership. **Resolved:** `publish-context-conformance`. **Exceptions:** local-only quality, hosted-only testimony, publish-only seals, and the publish+e2e visual/smoke lanes have different contexts. **Unknowns:** actual CI runs, required branch statuses, artifact provenance verification; no bad release established.
 
-All 17 package versions align at 0.90.0 and Python 3.14. Release classes: core/CLI/convenience/UI kit (4) use coordinated public wheel publication; devtools (1) is maintainer-only; modules (12) use immutable split tags/embed. The publish order is core → UI → CLI → convenience. **Items:** `orgs-ui-kit-dependency` is a packaging/dependency item, not a release-class drift. **Unknowns:** actual built-artifact binding and publication execution.
+All 17 package versions align at 0.90.0 and Python 3.14. Release classes: core/CLI/convenience/UI kit (4) use coordinated public wheel publication; devtools (1) is maintainer-only; modules (12) use immutable split tags/embed. The publish order is core → UI → CLI → convenience. **Items:** none (the prior `orgs-ui-kit-dependency` is resolved). **Unknowns:** actual built-artifact binding and publication execution.
 
 ### O — Documentation/governance
 
@@ -683,10 +684,10 @@ All 17 package versions align at 0.90.0 and Python 3.14. Release classes: core/C
 | present current doc-index link | docs-content / 42 | `docs/index.md`; tracked-doc discovery |
 | present four-surface extension table and rule 52 | extension guide / 1 | `module-extension.md`; all manifests |
 | present authoring checklist | extension guide / 1 | `module-extension.md:548-771`; stale seam tables |
-| present declared README extension answers | template-declaring modules / 9 | Manifests and READMEs; one semantic mismatch |
+| present declared README extension answers | template-declaring modules / 9 | Manifests and READMEs; all nine answers name their surface |
 | present stale rule-31/seam/client-hook references | retirement-surfaces / 16 | §5.4 |
 
-**Already consistent:** required outlines, indexed naming plan, generic loader admission, and the four-surface model. **Resolved:** `module-manifest-absence-guidance`. **Items:** `spa-retirement-residue` (§5.4), `notifications-template-extension-answer` (§5.5). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run; historical navigation repair stays source-observed.
+**Already consistent:** required outlines, indexed naming plan, generic loader admission, and the four-surface model. **Resolved:** `module-manifest-absence-guidance`. **Items:** `spa-retirement-residue` (§5.4). **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run; historical navigation repair stays source-observed.
 
 ### P/Q — Frontend policy and presentation
 
@@ -785,16 +786,16 @@ Denominator 119 IDs; no duplicate top-level ID. **Already consistent:** class vo
 
 ### Item 2: C — A template-only `qs_ui` consumer must declare the kit dependency
 
-**ID / kind / status:** `orgs-ui-kit-dependency` · rule-violation · open 2026-11-15. **Population/context:** seven modules whose own templates load `qs_ui`; six declare `quickscale-ui` in both the manifest and pyproject, orgs declares neither. The generated project always installs the kit and the orgs test settings add it manually, which hides the omission in those contexts.
+**ID / kind / status:** `orgs-ui-kit-dependency` · rule-violation · resolved 2026-11-17 (SA422). **Population/context:** seven modules whose own templates load `qs_ui`; six declare `quickscale-ui` in both the manifest and pyproject, orgs declared neither. The generated project always installs the kit and the orgs test settings added it manually, which hid the omission in those contexts.
 
 **Table / evidence.**
 
 | Effective dependency value / state | Members / count | Source |
 |---|---|---|
 | present in `module.yml` and `pyproject.toml` | auth, billing, blog, CRM, forms, listings / 6 | Respective declarations |
-| absent in both; seven templates load `qs_ui` | orgs / 1 | `module.yml:63-67`; `pyproject.toml:14-20`; `templates/quickscale_orgs/*.html` |
+| present in `module.yml` and `pyproject.toml`; seven templates load `qs_ui` | orgs / 1 | Respective declarations; `templates/quickscale_orgs/*.html` |
 
-**Difference and cost — defect, tax.** A standalone install of the orgs distribution does not pull the kit, so rendering any orgs page fails at `{% load qs_ui %}` unless the host happens to install `quickscale-ui`. Fresh generated projects mask this because their pyproject unconditionally pins the kit, and the orgs test settings add it; the published module contract is still incomplete. The rule is explicit and the six peer modules are the comparison.
+**Difference and cost — defect, tax.** A standalone install of the orgs distribution did not pull the kit, so rendering any orgs page failed at `{% load qs_ui %}` unless the host happened to install `quickscale-ui`. Fresh generated projects masked this because their pyproject unconditionally pins the kit, and the orgs test settings added it; the published module contract was incomplete. The rule was explicit and the six peer modules were the comparison.
 
 **Declared rule:** `module_conventions.md:777-786` — “every module declares `quickscale-core`, and a `qs_ui` consumer `quickscale-ui`”; rule 18's pyproject template carries the module's runtime packages. `generated_project_structure.md:183` also says a module loading `qs_ui` declares the kit dependency. No exception is recorded.
 
@@ -802,9 +803,11 @@ Denominator 119 IDs; no duplicate top-level ID. **Already consistent:** class vo
 
 **Recommended rule:** a module whose templates load a `quickscale_ui` tag library declares `quickscale-ui` in `dependencies` and carries the matching Poetry spec; the dependency is required even when the generated project also installs the kit. This is compliance with existing rule 39.
 
-**Enforcement:** rule 39 currently validates declared names against pyproject specs and imports, but not template tag use (`_dependencies_manifests.py:99-132`). Proposed: scan each module's template tree for `{% load qs_ui %}` (or an `extends "base.html"` that uses the kit) and require the dependency; accepting controls: the six declarations and a synthetic module with no kit tags; rejecting control: orgs in the current state. State observed-in-source; no run.
+**Enforcement:** rule 39 now validates declared names against pyproject specs and imports, and scans each module's template tree for `{% load qs_ui %}` and requires the dependency (`_dependencies_manifests.py`); accepting controls: the six declarations, a multi-library load, and a synthetic module with no kit tags; rejecting control: the old orgs shape. State observed-in-source; the focused suite and live-tree check ran 2026-11-17.
 
-**Migration / acceptance:** add `quickscale-ui` to `module.yml` and `pyproject.toml`; no runtime API or persisted-name migration. The split-package publish path already stages the kit before modules. Acceptance: a clean standalone install of the orgs distribution can render its templates with the kit resolvable; the dependency check accepts the fixed module and rejects the old shape. **Confidence:** high; source, seven templates, six peer declarations, generator pin and test settings were re-read and cold-verified. **Hand-off:** technical audit for the standalone packaging defect.
+**Migration / acceptance:** `quickscale-ui` is declared in `module.yml` and `pyproject.toml`; no runtime API or persisted-name migration. The split-package publish path already stages the kit before modules. Acceptance: a clean standalone install of the orgs distribution can render its templates with the kit resolvable; the dependency check accepts the fixed module and rejects the old shape. **Confidence:** high; source, seven templates, six peer declarations, generator pin and test settings were re-read and cold-verified. **Hand-off:** technical audit for the standalone packaging defect.
+
+**Landed (SA422, 2026-11-17):** orgs declares `quickscale-ui` in its manifest and Poetry dependency table, the lock entry carries it, and rule 39 rejects a module whose template loads `qs_ui` without the declaration.
 
 ### Item 3: L — A parsed manifest field must not be inert: `spa_routes`
 
@@ -866,16 +869,16 @@ No current module manifest declares `spa_routes`; the loader still accepts it as
 
 ### Item 5: O — A declared extension surface must be named by its real answer
 
-**ID / kind / status:** `notifications-template-extension-answer` · rule-violation · open 2026-11-15. **Population/context:** nine manifests declare `templates`; eight READMEs name project template overrides under `templates/quickscale_<module>/`; notifications' Structured extension points answer names a sender's “template key” and `NotificationTemplateDefinition`, a different mechanism.
+**ID / kind / status:** `notifications-template-extension-answer` · rule-violation · resolved 2026-11-17 (SA422). **Population/context:** nine manifests declare `templates`; all nine READMEs name project template overrides under `templates/quickscale_<module>/`; notifications' Structured extension points answer previously named a sender's “template key” and `NotificationTemplateDefinition`, a different mechanism.
 
 **Table / evidence.**
 
 | Effective Structured answer / state | Members / count | Source |
 |---|---|---|
 | names project overrides under `templates/quickscale_<module>/` | analytics, auth, billing, blog, CRM, forms, listings, orgs / 8 | Respective READMEs |
-| names a sender “template key” but not the module template override surface | notifications / 1 | `README.md:142-152` |
+| names the project override path `templates/quickscale_notifications/` | notifications / 1 | `README.md`; Structured extension points |
 
-**Difference and cost — tax, ambiguity.** A project author reading the authoritative answer cannot tell whether `templates/quickscale_notifications/` is an override surface or only the module's own email template. Rule 52's check accepts the answer because the word “template” appears in “template key,” so the declaration/README agreement is a false-green. The ambiguity is narrow but directly in the extension contract's discovery path.
+**Difference and cost — tax, ambiguity.** A project author reading the authoritative answer could not tell whether `templates/quickscale_notifications/` is an override surface or only the module's own email template. Rule 52's check accepted the answer because the word “template” appears in “template key,” so the declaration/README agreement was a false-green. The ambiguity is narrow but directly in the extension contract's discovery path.
 
 **Declared rule:** `module_conventions.md:951-965` — each declared `extension_surfaces` value is named in the README's `### Structured extension points` answer; `module-extension.md:498-500` — the answer names each surface the manifest declares. For `templates`, the surface is project overrides of `templates/<app label>/...`.
 
@@ -883,9 +886,11 @@ No current module manifest declares `spa_routes`; the loader still accepts it as
 
 **Recommended rule:** the Structured extension points answer names each declared surface by its actual extension point; for `templates`, it names the project override path (or explicitly states the module ships no project-overridable template). This is compliance with existing rule 52 and rule 38.
 
-**Enforcement:** `_SURFACE_NAMES["templates"]` is `\btemplates?\b` (`rules_extensions.py:35-42`); `_readme_violations` only searches for that substring. Proposed: accept either `templates/quickscale_<module>/` or the explicit phrase “template override”/“presentation surface” for `templates`; accepting controls: the eight current answers; rejecting control: notifications' current answer. State observed-in-source; no run.
+**Enforcement:** rule 52 now accepts either the module's project override path `templates/quickscale_<module>/` or the explicit phrase “template override”/“presentation surface” for `templates` (`rules_extensions.py`); accepting controls: the eight prior answers and the phrase form; rejecting controls: notifications' sender-only wording and another module's path. State observed-in-source; the focused suite ran 2026-11-17.
 
 **Migration / acceptance:** one README sentence; no runtime or package change. Acceptance: the tightened check accepts all nine fixed answers and rejects the sender-only wording. **Confidence:** high for the source divergence; medium for the exact wording policy. **Hand-off:** none; this is a documentation/check repair.
+
+**Landed (SA422, 2026-11-17):** notifications' answer names `templates/quickscale_notifications/` as its presentation surface, and rule 52 refuses a `templates` answer that names neither the module's override path nor an explicit override/presentation phrase.
 
 ## 6. Proposed rules
 
@@ -899,15 +904,13 @@ The first, second and fifth items are **compliance with existing rules**; the th
 
 ## 7. Enforcement gaps
 
-Five new rule/check gaps remain open; prior gaps 32–41 remain closed. Each new gap is counted once per rule, not per affected member.
+Three new rule/check gaps remain open; prior gaps 32–41 remain closed, and 43 and 46 closed on 2026-11-17 (SA422). Each new gap is counted once per rule, not per affected member.
 
 | Gap ID | State / scope | Evidence and proposed control | Linked item |
 |---|---|---|---|
 | 42 | open | The debug-banner test hard-codes CRM/blog/listings and does not discover every org-scoped module base or the theme shell. Proposed: discover bases whose views use `OrgRoleMixin`/`min_org_role` and render each under a debug session; accepting control for a public non-tenant page, rejecting controls for analytics/billing/theme | `view-as-banner-coverage` |
-| 43 | open | Rule 39 checks declared dependency names against pyproject specs but cannot see template `{% load qs_ui %}`; orgs passes with no kit dependency. Proposed: scan module template trees for kit tag use and require the dependency; accepting controls: the six peers; rejecting control: current orgs | `orgs-ui-kit-dependency` |
 | 44 | open | No check rejects `spa_routes`; the tests accept the projection and assert it is ignored, so the architecture's no-inert-surface rule is unenforced. Proposed: closed-world wiring-field check or load-time refusal; accepting control: the four live fields | `manifest-declared-surface` |
 | 45 | open | No reference-resolution check for rule numbers or removed seam/client-hook identifiers; the docs suite only verifies tracked-doc index membership and link reachability. Proposed: rule-number resolution plus a retired-identifier allowlist in authoritative docs, with a named review for prose; historical contract text exempt | `spa-retirement-residue` |
-| 46 | open | Rule 52's `templates` regex accepts “template key” as naming the templates surface, so notifications' answer is a false-green. Proposed: require a project-override path or explicit presentation-surface phrase; accepting controls: the eight current answers; rejecting control: current notifications | `notifications-template-extension-answer` |
 
 Prior gaps 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 retain historical closure; 32 and 34 closed on 2026-11-06; 35–41 closed by the focused controls recorded in the prior report. No broad waiver is inferred merely because this audit did not execute a station. Actual required branch statuses remain unknown.
 
@@ -932,7 +935,6 @@ Prior gaps 21, 22, 23, 25, 26, 28, 29, 30, 31, 33 retain historical closure; 32 
 ### To the technical audit — linked live defects
 
 - **`view-as-banner-coverage`:** a supported superuser VIEW-AS session reaches analytics and billing dashboards without the required warning; the theme shell has the same omission. This is a live trust/UI defect, not a privilege escalation. The four present module bases and both absent bases were source-verified.
-- **`orgs-ui-kit-dependency`:** a standalone install of the orgs distribution lacks a declared runtime package; generated projects mask it. The module package contract is incomplete.
 
 ### To the architectural audit — structural roots / standalone leads
 
@@ -949,7 +951,7 @@ The current companion audits were opened after the fresh census. Their orientati
 
 No new aspect letter is needed: all findings fit A–V. The new populations make page-shell ownership, kit template consumption, extension-answer semantics, and retirement surfaces explicit rather than hiding them inside the twelve-module table.
 
-**Add-one-more probe (paper):** a module author now must add `ui_contract`, `extension_surfaces` (`settings` always; `templates` when the tree exists; `base_classes` when documented; `extension_class`/`signals` when the files exist), `required_modules`, and package-only `dependencies` including `quickscale-ui` when templates load the kit. The checklist still sends authors to three removed seam tables and a retired rule (Item 4); the orgs package omits the kit dependency (Item 2); the notifications README answer does not name its template override surface (Item 5); a new view-as-aware page needs the banner decision (Item 1); a new first-class list still needs the shared paginator; a new local+hosted gate still needs publish membership. No generator was run.
+**Add-one-more probe (paper):** a module author now must add `ui_contract`, `extension_surfaces` (`settings` always; `templates` when the tree exists; `base_classes` when documented; `extension_class`/`signals` when the files exist), `required_modules`, and package-only `dependencies` including `quickscale-ui` when templates load the kit. The checklist still sends authors to three removed seam tables and a retired rule (Item 4); the kit dependency now follows from the checked template scan and the notifications answer names its override path (Items 2 and 5 resolved); a new view-as-aware page needs the banner decision (Item 1); a new first-class list still needs the shared paginator; a new local+hosted gate still needs publish membership. No generator was run.
 
 **Change/failure probes (source walkthroughs, no injection):** add/enable/disable/remove was traced through manifest discovery, settings registration, scheduled-off, and command capability source. SA390 add/remove/retire was traced through the project-contract `sa390-spa-retirement` step, the retired theme files, and the remaining references; the residue is the result. Upgrade/rollback was reviewed through lockstep, retired-name refusal, frozen migration constraints, and manual/package adoption; execution unknown. Lost reply/ack and duplicate/reordered provider events were source-walked in billing/notifications; outbound exactly-once behavior was not inferred. Permission/config/secret changes were reviewed through role/own-setting/snapshot responsibilities; deployment rotation/revocation behavior unknown. Delayed/cancelled operations were compared in the terminal CLI and provider batch; background recovery/deadlines/capacity remain partial.
 
@@ -1044,7 +1046,9 @@ The final adjacent searches added no further independently decidable rule. Deep 
 | 2026-11-15 — `ticket-ids-in-shipped-source` | unverified — prior resolved retained; rule 29 source detector present; whole-language/source acceptance unavailable |
 | 2026-11-15 — `constraint-purpose-tokens` | unverified — prior resolved retained; approved abstract/concrete naming and controls; all-name token recount unrun |
 | 2026-11-15 — `contract-vintage-identity` | unverified — prior resolved retained; 119-step contract and module vintage IDs inspected; adoption/rollback unrun |
+| 2026-11-17 — `orgs-ui-kit-dependency` | resolved — orgs declares `quickscale-ui` in `module.yml` and `pyproject.toml`; rule 39 scans a module's template tree for `{% load qs_ui %}` and requires the dependency; controls reject the old orgs shape and accept the six peers; focused suite and live-tree check ran 2026-11-17 |
+| 2026-11-17 — `notifications-template-extension-answer` | resolved — notifications' answer names `templates/quickscale_notifications/`; rule 52 requires the module's project-override path or an explicit template-override/presentation-surface phrase; controls reject sender-only wording and another module's path; focused suite ran 2026-11-17 |
 
 **New IDs this run:** `view-as-banner-coverage`, `orgs-ui-kit-dependency`, `spa-retirement-residue`, `notifications-template-extension-answer`; `manifest-declared-surface` reopened. No prior ID was dropped. The nominal historical 41-item census still has one unrecoverable, unitemized ID; no synthetic ID was invented for it.
 
-**Retained history:** the prior report's 2026-11-03/04/06 reconciliation entries, the 2026-11-11 v0.90 release note, the earlier 25-ID census, and the 2026-10-16 recovered IDs remain unchanged in the file content at commit `60e680ad` (`f6b94776…`). This run adds only the 2026-11-15 entries above; it does not certify any unrun guard.
+**Retained history:** the prior report's 2026-11-03/04/06 reconciliation entries, the 2026-11-11 v0.90 release note, the earlier 25-ID census, and the 2026-10-16 recovered IDs remain unchanged in the file content at commit `60e680ad` (`f6b94776…`). This run adds the 2026-11-15 entries above; the 2026-11-17 rows record the two resolved items. It does not certify any unrun guard.

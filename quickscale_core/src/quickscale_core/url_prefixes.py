@@ -122,8 +122,6 @@ def declared_url_includes(manifest: ModuleManifest) -> tuple[tuple[str, str], ..
 
     Pre-home includes come before post-home includes, matching the managed
     URLconf composition, and each field preserves its projection order.
-    ``spa_routes`` are React shell route regexes, not path mounts, and are
-    excluded.
     """
     schema = build_schema_from_manifest(
         manifest_name=manifest.name,

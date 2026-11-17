@@ -35,7 +35,6 @@ WIRING_LITERAL_FIELDS = (
     "middleware",
     "url_includes",
     "pre_home_url_includes",
-    "spa_routes",
 )
 
 

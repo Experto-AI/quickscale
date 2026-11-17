@@ -1140,17 +1140,17 @@ steps:
     adoption_steps:
       - "Update the QuickScale dependency and the embedded blog and listings modules (`quickscale update`, or `quickscale apply` when they are installed): `quickscale_core.runtime.seo` exposes `build_seo` and `default_seo`, the one SEO context builder public views and sitemaps share, and the modules pass that object to the kit's `{% qs_head %}` head tag. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; a project that renders its own head keeps ownership of its templates."
 
-  - id: sa388-ui-kit-lockstep
+  - id: sa388-ui-kit-lockstep-v2
     class: manual
     content_check:
       path: "{package}/settings/base.py"
-      contains: "\"quickscale_ui\""
+      contains: "*KIT_APPS"
     minimum: "0.90.0"
     title: "Adopt the quickscale-ui lockstep distribution"
     adoption_steps:
       - "Add the kit to the project's runtime dependencies: `quickscale-ui = \">=X.Y.Z,<X.Y+1.0\"` alongside the `quickscale-core` lockstep pin in pyproject.toml, then run `poetry lock` and `poetry install`. The kit is a declared dependency of every module whose templates load `qs_ui` (auth, billing, blog, crm, forms and listings), so an existing project that already renders those pages needs it after the next embedded-module update."
-      - "Add `\"quickscale_ui\"` to `INSTALLED_APPS` in `<package>/settings/base.py`. Without the app Django cannot find the `qs_ui` tag library or the kit partials, and every migrated module page fails with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
-      - "Update the embedded auth, billing, blog, crm, forms and listings modules (`quickscale update`, or `quickscale apply` when they are not embedded) so their pyproject and manifest declare the kit dependency; a plain `apply`/`update` records this step once the settings carry the app, and its dependency sync adds the lockstep pin when the project lacks it."
+      - "Import the kit app set in `<package>/settings/base.py` (`from quickscale_ui.settings import KIT_APPS`) and spread it into `INSTALLED_APPS`; the tuple installs `quickscale_ui` with the htmx build and django-vite its shell needs. Without the app Django cannot find the `qs_ui` tag library or the kit partials, and every migrated module page fails with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Update the embedded auth, billing, blog, crm, forms and listings modules (`quickscale update`, or `quickscale apply` when they are not embedded) so their pyproject and manifest declare the kit dependency; a plain `apply`/`update` records this step once the settings carry the kit import, and its dependency sync adds the lockstep pin when the project lacks it."
 
   - id: sa380d-spa-public-entry
     class: manual
@@ -1178,11 +1178,12 @@ steps:
         - path: "{package}/settings/base.py"
           contains: 'FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"'
     minimum: "0.90.0"
+    prose_only: true
     title: "Adopt the kit base shell and the QuickScale form renderer"
     adoption_steps:
       - "Compare and manually adopt the current templates/base.html: the shell renders its header, main region, flash messages and footer through the `qs_ui` kit tags (`{% qs_header %}`, `{% qs_main %}`, `{% qs_messages %}`, `{% qs_footer %}`) instead of an inline `<style>` block and module-specific navigation. Keep the blocks `title`, `extra_css`, `content`, `extra_js` and the new `head_extra`, `header`, `nav`, `footer` and `scripts` hooks, put the project's own navigation in the `nav` block, and add any Social or Embeds links by hand: a module no longer contributes a header or nav entry. This supersedes the shell-class part of `sa367-kit-component-classes` and the shell module-setting reads in `sa373-module-qs-settings-v2`."
       - "The public social pages are owned by the `sa384d-social-server-rendered-pages` step: adopt them there. They are server-rendered, carry no `<noscript>` notice, and no longer override the shell's `.qs-shell-main`."
-      - "Add `FORM_RENDERER = \"quickscale_ui.forms.QuickScaleFormRenderer\"` to `<package>/settings/base.py` so `{{ form }}`, `{{ field.as_field_group }}` and allauth's forms render on the kit field templates; the renderer ships with the `quickscale-ui` lockstep dependency added by `sa388-ui-kit-lockstep`."
+      - "Add `FORM_RENDERER = \"quickscale_ui.forms.QuickScaleFormRenderer\"` to `<package>/settings/base.py` so `{{ form }}`, `{{ field.as_field_group }}` and allauth's forms render on the kit field templates; the renderer ships with the `quickscale-ui` lockstep dependency added by `sa388-ui-kit-lockstep-v2`."
       - "Rebuild the frontend (`pnpm build`) after the edits: the kit classes come from the managed `frontend/src/quickscaleUi.css` that `quickscale apply`/`update` renders, and no inline style block remains in the shell."
 
   - id: sa384d-social-server-rendered-pages
@@ -1194,10 +1195,11 @@ steps:
         - path: "templates/social/embeds.html"
           contains: "social.embeds"
     minimum: "0.90.0"
+    prose_only: true
     title: "Adopt the server-rendered social public pages"
     adoption_steps:
       - "Compare and manually adopt the current templates/social/link_tree.html and templates/social/embeds.html: both extend base.html, load the `qs_ui` kit, and render the social module's payload (`social.links`, `social.embeds`, and its status/error states) in the first HTML response instead of mounting `#root`, writing `window.__QUICKSCALE__.publicPage`, and loading `frontend/assets/index.js`. Keep the installed-and-enabled fallback (the `QS_SOCIAL_ENABLED` guard and the `qs-social-card` inactive state) so a switched-off module still renders its reserved route."
-      - "Adopt the kit first (the `sa388-ui-kit-lockstep` step): both pages load `{% load qs_ui %}`, so a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Adopt the kit first (the `sa388-ui-kit-lockstep-v2` step): both pages load `{% load qs_ui %}`, so a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) after updating the embedded social module: it regenerates the managed `<package>/urls_modules.py` with the module's `social/` page mount ahead of the theme's inactive fallback, and the module's page views render the adopted templates with the curated payload."
 
   - id: sa380e-base-html-seo-head
@@ -1223,20 +1225,20 @@ steps:
       - "Compare and manually adopt the current frontend/package.json: add `@alpinejs/csp` to `dependencies` and regenerate `frontend/pnpm-lock.yaml` with `pnpm install`, then rebuild with `pnpm build`. The kit's widgets register through `Alpine.data()`, and the standard Alpine build evaluates expressions with `new Function`, which the strict Content Security Policy forbids."
       - "The `quickscale-ui` distribution ships `static/quickscale_ui/js/qs-csrf.js`, which copies the CSRF token from a `meta[name=\"csrf-token\"]` tag when present, otherwise from the `csrftoken` cookie, into the `X-CSRFToken` header of non-GET htmx requests. Load it after htmx on a page that makes such requests; the shell wiring lands with the base-template adoption step, and a page that renders no token stays cache-safe."
 
-  - id: sa377b-strict-csp-report-only-v2
+  - id: sa377b-strict-csp-report-only-v3
     class: manual
     content_check:
       targets:
         - path: "{package}/settings/base.py"
           contains: "SECURE_CSP"
         - path: "templates/base.html"
-          contains: "quickscale_ui/js/qs-csrf.js"
+          contains: "{% qs_shell_scripts %}"
     minimum: "0.90.0"
     title: "Adopt the report-only Content Security Policy"
     adoption_steps:
       - "Compare and manually adopt the current <package>/settings/base.py: import `CSP` from `django.utils.csp`, register `django.middleware.csp.ContentSecurityPolicyMiddleware` in `MIDDLEWARE`, and add the current `SECURE_CSP_REPORT_ONLY` policy. Its `script-src` allows only same-origin scripts plus the SHA-256 hash of the kit's fixed pre-paint theme bootstrap (`quickscale_ui.theme.theme_bootstrap_csp_sources()`), which the shell and `{% qs_head %}` emit as the same text — keep it in step with `quickscale_ui.theme.THEME_BOOTSTRAP_SCRIPT` — and `style-src` keeps `'unsafe-inline'` for Radix and the error pages; add analytics, CDN or payment origins to the policy a project uses. The header stays report-only until the emitted pages, the SPA shell and the admin report no violations; the `sa377c-strict-csp-enforcing` step switches it to enforcing."
       - "A project still on the retired SPA shell adopts the JSON seam as this step describes; the templates-first migration's `sa390-spa-retirement` step deletes that shell, so fresh projects carry neither the data block nor its reader. The shell and settings targets above are the lasting part of this step."
-      - "Compare and manually adopt the current templates/base.html: load `{% static 'quickscale_ui/js/qs-csrf.js' %}` after any htmx bundle so unsafe htmx requests carry the CSRF header. Rebuild the frontend (`pnpm build`) after the edits."
+      - "Compare and manually adopt the current templates/base.html: render the kit scripts through `{% qs_shell_scripts %}` after any htmx bundle so unsafe htmx requests carry the CSRF header. Rebuild the frontend (`pnpm build`) after the edits."
 
   - id: sa377c-strict-csp-enforcing
     class: manual
@@ -1276,25 +1278,25 @@ steps:
       - "Compare and manually adopt the current .github/workflows/ci.yml e2e job: it runs those checks against a PostgreSQL service database, a built frontend and the Chromium Playwright browser, with Django and Vite started in the background; a project without the frontend removes the job."
       - "The generated playwright.config.ts keeps its HTML report and failure traces under `frontend/node_modules/.cache/`, so a local run never leaves the project working tree dirty and `quickscale apply` can embed modules afterwards."
 
-  - id: sa379c-generated-shell-failure-detection-v2
+  - id: sa379c-generated-shell-failure-detection-v3
     class: manual
     content_check:
       targets:
         - path: "templates/base.html"
-          contains: "quickscale_ui/js/qs-errors.js"
+          contains: "{% qs_shell_head %}"
         - path: "templates/index.html"
           optional: true
           contains: "quickscale_ui/js/qs-errors.js"
         - path: "{package}/urls.py"
           contains: 'include("quickscale_ui.urls")'
         - path: "{package}/settings/base.py"
-          contains: "'sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o='"
+          contains: "*kit_csp_script_sources()"
     minimum: "0.90.0"
     title: "Adopt the kit failure-detection module, its report endpoint and head hash"
     adoption_steps:
-      - "Compare and manually adopt the current templates/base.html and templates/index.html: both load `{% static 'quickscale_ui/js/qs-errors.js' %}` as a module before any other page module, so the kit installs the uncaught-error, unhandled-rejection, CSP-violation and htmx failure handlers, shows the visible failure alert, gives islands the mount-failure state, and marks `<html data-qs-ready>` once the handlers are installed. The script posts to the kit's default `/csp-report/` path."
-      - "Compare and manually adopt the current <package>/urls.py: add `path(\"\", include(\"quickscale_ui.urls\")),` so the kit's `csp_report` view answers `/csp-report/`; a project that serves the report view elsewhere sets `data-qs-report-url` on `<html>`. Adopt the kit first (`sa388-ui-kit-lockstep`): a project without `quickscale_ui` in `INSTALLED_APPS` cannot import its URLconf. Connect the `quickscale_ui.reporting` logger to the project's error tracker."
-      - "Compare and manually adopt the current <package>/settings/base.py `script-src`: list only the kit `qs_head` theme bootstrap's hash `sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=` (the value `quickscale_ui.theme.theme_bootstrap_csp_sources()` returns for this release). The shell emits the same fixed text on pages without an SEO head, so one hash covers both; drop the retired shell fallback hash. A blog or listings page renders the SEO head through `{% qs_head %}`, which emits that fixed bootstrap; without its hash the enforcing policy blocks it. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces."
+      - "Compare and manually adopt the current templates/base.html and templates/index.html: the shell renders the kit failure detector through `{% qs_shell_head %}`, and a project that still carries the retired SPA document loads `{% static 'quickscale_ui/js/qs-errors.js' %}` there as a module before any other page module. The detector installs the uncaught-error, unhandled-rejection, CSP-violation and htmx failure handlers, shows the visible failure alert, gives islands the mount-failure state, and marks `<html data-qs-ready>` once the handlers are installed. The script posts to the kit's default `/csp-report/` path."
+      - "Compare and manually adopt the current <package>/urls.py: add `path(\"\", include(\"quickscale_ui.urls\")),` so the kit's `csp_report` view answers `/csp-report/`; a project that serves the report view elsewhere sets `data-qs-report-url` on `<html>`. Adopt the kit first (`sa388-ui-kit-lockstep-v2`): a project without `quickscale_ui` in `INSTALLED_APPS` cannot import its URLconf. Connect the `quickscale_ui.reporting` logger to the project's error tracker."
+      - "Compare and manually adopt the current <package>/settings/base.py `script-src`: import `kit_csp_script_sources()` from `quickscale_ui.settings` and spread it after `'self'`, so the one fixed pre-paint bootstrap is allowed by hash. The shell emits the same fixed text on pages without an SEO head and `{% qs_head %}` emits it on SEO pages, so one hash covers both; drop the retired shell fallback hash. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces."
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts, frontend/e2e/public-pages.spec.ts and frontend/playwright.config.ts: the checks wait for `<html data-qs-ready>` and fail on a `securitypolicyviolation` outside the development asset server, exempting only the configured `QS_FRONTEND_ORIGIN` (or the `QS_FRONTEND_HOST_PORT` fallback) under the report-only development policy and only for asset loads; the config reads the project root `.env` so `pnpm test:e2e` resolves the same origin Django and Vite use. Test-only beyond the shell and settings files."
 
   - id: sa381d-blog-public-page-state
@@ -1315,9 +1317,10 @@ steps:
         - path: "{package}/views.py"
           contains: 'render_to_string("500.html"'
     minimum: "0.90.0"
+    prose_only: true
     title: "Adopt the kit error pages and the database-free 500 handler"
     adoption_steps:
-      - "Compare and manually adopt the current templates/404.html and templates/500.html: both extend base.html, load the `qs_ui` kit, translate their copy, and render the message through the kit's card, alert and button partials with no inline `<style>` block. The module hints keep the `accounts/` and `billing/` guidance and render them as kit alerts. Adopt the kit first (`sa388-ui-kit-lockstep`): a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Compare and manually adopt the current templates/404.html and templates/500.html: both extend base.html, load the `qs_ui` kit, translate their copy, and render the message through the kit's card, alert and button partials with no inline `<style>` block. The module hints keep the `accounts/` and `billing/` guidance and render them as kit alerts. Adopt the kit first (`sa388-ui-kit-lockstep-v2`): a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Compare and manually adopt the current `<package>/views.py` `custom_500_view`: it renders `500.html` through `render_to_string` with only the project settings context and returns `HttpResponseServerError`, so the request context processors (and with them the session and messages database reads) never run while a failing request is explained. Keep the `request` parameter for Django's handler contract and the custom handler registration in urls.py."
       - "Compare and adopt the current `tests/test_example.py`: `test_unknown_url_returns_404` requests an undeclared URL with `DEBUG` off and asserts the custom 404 page's kit card and copy, and `test_error_handlers_render` asserts both handlers' kit markup. The browser suite cannot prove this page because its test settings run with `DEBUG=True`, where Django serves its technical 404 instead of `handler404`."
 
@@ -1329,24 +1332,22 @@ steps:
       - "Compare and optionally copy the current frontend/e2e/auth-flows.spec.ts: it drives the generated signup, login, logout, password-reset and email-confirmation pages with JavaScript disabled and enabled, fails when a kit form stops submitting or a redirect disappears, requires an invalid reset link to render the kit warning, requires an invalid confirmation link to render its invalid message without a confirm form, and skips the whole suite unless the runtime seam reports the auth module installed and enabled. Test-only: no project runtime behavior changes."
       - "A project whose test harness can mint a password-reset and an email-confirmation link exports QS_E2E_AUTH_RESET_PATH and QS_E2E_AUTH_CONFIRM_PATH (plus the _JS_ON names) to complete those token flows in the browser; without them only those checks skip, and the rest of the suite still runs. Each link is single-use, so the JavaScript-enabled run needs its own pair and only the Chromium project consumes a pair."
 
-  - id: sa378b-htmx-middleware
+  - id: sa378b-htmx-middleware-v2
     class: manual
     content_check:
       targets:
         - path: "{package}/settings/base.py"
-          contains: "django_htmx.middleware.HtmxMiddleware"
-        - path: "{package}/settings/base.py"
-          contains: "quickscale_ui.middleware.QuickScaleHtmxMiddleware"
+          contains: "*KIT_MIDDLEWARE"
         - path: "pyproject.toml"
           contains: "django-htmx"
     minimum: "0.90.0"
     title: "Adopt the htmx middleware and the django-htmx dependency"
     adoption_steps:
-      - "Compare and manually adopt the current <package>/settings/base.py: add `django_htmx.middleware.HtmxMiddleware` followed directly by `quickscale_ui.middleware.QuickScaleHtmxMiddleware` to `MIDDLEWARE`, after the session, authentication and messages middleware. The first sets `request.htmx`; the second swaps pending messages out-of-band into the shell's single `#qs-messages` region, turns an anonymous login redirect on an htmx request into `HX-Redirect` with `?next=` from `HX-Current-URL`, and answers a 403 with `HX-Reswap: none` plus an out-of-band permission message."
+      - "Compare and manually adopt the current <package>/settings/base.py: import `KIT_MIDDLEWARE` from `quickscale_ui.settings` and place `*KIT_MIDDLEWARE` after the session, authentication and messages middleware. The tuple keeps `HtmxMiddleware`, which sets `request.htmx`, directly before the kit middleware that swaps pending messages out-of-band into the shell's single `#qs-messages` region, turns an anonymous login redirect on an htmx request into `HX-Redirect` with `?next=` from `HX-Current-URL`, and answers a 403 with `HX-Reswap: none` plus an out-of-band permission message."
       - "Compare and manually adopt the current pyproject.toml: declare `django-htmx = \"^1.29.0\"` in `[tool.poetry.dependencies]` and refresh `poetry.lock` with `poetry lock`. The kit middleware imports `django_htmx`, so a project that registers it without the dependency fails to start."
       - "Keep the shell's single `#qs-messages` region rendered by `{% qs_messages %}`; the kit middleware appends its out-of-band copy to htmx responses, and views never write that markup themselves. A project that has not adopted the kit shell (the `sa376b-kit-base-shell-form-renderer` step) renders the region itself."
 
-  - id: sa382c-generated-widget-runtime-and-listings-checks
+  - id: sa382c-generated-widget-runtime-and-listings-checks-v2
     class: manual
     content_check:
       targets:
@@ -1355,17 +1356,17 @@ steps:
         - path: "templates/base.html"
           contains: "frontend/assets/alpine.js"
         - path: "templates/base.html"
-          contains: "quickscale_ui/js/qs-ui.js"
+          contains: "{% qs_shell_scripts %}"
         - path: "frontend/vite.config.ts"
           contains: "src/alpine.ts"
         - path: "frontend/src/vite-env.d.ts"
           contains: "declare module '@alpinejs/csp'"
         - path: "{package}/settings/base.py"
-          contains: "\"django_htmx\""
+          contains: "*KIT_APPS"
     minimum: "0.90.0"
     title: "Adopt the shell widget runtime and the listings browser checks"
     adoption_steps:
-      - "Compare and manually adopt the current templates/base.html and <package>/settings/base.py: the shell loads the htmx build (`django_htmx/htmx-2.min.js`), the theme's Alpine entry (`frontend/assets/alpine.js`), and the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules, and `django_htmx` joins `INSTALLED_APPS` so its static build is served; the kit registers its Alpine components and the boot module starts Alpine, so `hx-push-url` filters and the kit dialog widgets work on generated pages. Rebuild the frontend (`pnpm build`) after adopting."
+      - "Compare and manually adopt the current templates/base.html and <package>/settings/base.py: the shell loads the htmx build (`django_htmx/htmx-2.min.js`) and the theme's Alpine entry (`frontend/assets/alpine.js`), renders the kit's `qs-htmx.js`, `qs-ui.js`, `qs-boot.js` and `qs-csrf.js` modules through `{% qs_shell_scripts %}`, and imports `KIT_APPS` so the htmx build is served; the kit registers its Alpine components and the boot module starts Alpine, so `hx-push-url` filters and the kit dialog widgets work on generated pages. Rebuild the frontend (`pnpm build`) after adopting."
       - "Compare and manually adopt the current frontend/vite.config.ts, frontend/src/alpine.ts and frontend/src/vite-env.d.ts: the Vite build emits the stable `assets/alpine.js` entry that exposes the CSP Alpine build on `window.Alpine`, next to the React host entry, and `vite-env.d.ts` declares `@alpinejs/csp` because the package ships no declaration file — strict TypeScript compilation rejects the entry without it. Without the entry the shell's Alpine scripts do not load and the kit widgets never initialize."
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts, frontend/e2e/public-pages.spec.ts and frontend/package.json: the JavaScript-off public-page list carries the filtered /listings/?status=published state, and the browser suite observes the htmx filter response and URL push, checks that Back after the filtered URL returns the full page — a history-restore request answers with the full document, not the results fragment — and activates the featured-image gallery through its keyboard trigger before an axe scan and the native dialog keyboard pattern. Add the test-only `@axe-core/playwright` dev dependency and refresh frontend/pnpm-lock.yaml before running the suite."
 
@@ -1388,7 +1389,7 @@ steps:
       - "Delete the retired SPA sources the project still carries: `frontend/src/App.tsx`, `main.tsx`, `renderQuickScaleRoot.tsx`, `quickscaleSeam.*.ts`, `src/pages/`, `src/components/` except the island kit under `src/components/kit/`, `src/hooks/`, `src/lib/`, `src/stores/`, `src/test/` except the island/kit tests, `frontend/index.html`, and the SPA-only dependencies (`react-router-dom`, `@tanstack/react-query`, `zustand`, `react-hook-form`, `@hookform/resolvers`, `zod`, `motion`). Keep `src/index.css`, `src/alpine.ts`, `src/analytics.ts`, the design layer, `src/islands/`, `src/quickscaleIslands.ts` and the island kit; the orgs, forms and module pages are module-owned server-rendered templates."
       - "Adopt the module-side screens too: the orgs pages render on the `qs_ui` kit, the forms module renders its public form server-side through the same service the JSON API uses, and the blog, listings, CRM, analytics and social pages stay server-rendered. The API endpoints the SPA used remain as thin adapters over services. Rebuild the frontend (`pnpm build`) after adopting."
 
-  - id: sa391b-island-convention
+  - id: sa391b-island-convention-v2
     class: manual
     content_check:
       targets:
@@ -1399,7 +1400,7 @@ steps:
         - path: "frontend/src/components/kit/button.tsx"
           contains: "qs-btn-primary"
         - path: "{package}/settings/base.py"
-          contains: "\"django_vite\""
+          contains: "*KIT_APPS"
         - path: "pyproject.toml"
           contains: "django-vite"
         - path: "frontend/src/quickscaleIslands.ts"
@@ -1411,7 +1412,7 @@ steps:
     minimum: "0.90.0"
     title: "Adopt the island convention and per-page Vite loading"
     adoption_steps:
-      - "Compare and manually adopt the current pyproject.toml and <package>/settings/base.py: declare `django-vite = \"^3.2.0\"`, add `django_vite` to `INSTALLED_APPS`, and set `DJANGO_VITE` with the `static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix. `local.py` sets `dev_mode` and the validated `QS_FRONTEND_*` origin. Refresh `poetry.lock` with `poetry lock`."
+      - "Compare and manually adopt the current pyproject.toml and <package>/settings/base.py: declare `django-vite = \"^3.2.0\"`, import `KIT_APPS` from `quickscale_ui.settings` and spread it into `INSTALLED_APPS` so `django_vite` is installed, and set `DJANGO_VITE` with the `static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix. `local.py` sets `dev_mode` and the validated `QS_FRONTEND_*` origin. Refresh `poetry.lock` with `poetry lock`."
       - "Compare and manually adopt the current frontend/tsconfig.json `compilerOptions.paths`: add the `react`, `react/*`, `react-dom`, and `react-dom/*` mappings to the frontend `node_modules` type declarations. A module island entry lives under `../modules/<name>/`, outside the frontend workspace, so TypeScript's directory walk cannot find the frontend package's runtime declarations; without these mappings `pnpm build` (`tsc -b`) fails on the blog island with TS2307/TS2875."
       - "Compare and manually adopt the current Dockerfile runtime stage: it copies the built `static/frontend/.vite` manifest directory beside the assets. django-vite reads that manifest at startup to resolve each page's island entry, so an image without it fails the island page in production even though development works; rebuild and redeploy the image after the copy is in place."
       - "Compare and manually adopt the current frontend/vite.config.ts, frontend/src/islands/_defineIsland.tsx and frontend/src/components/kit/: the config builds one entry per declared module island from the generated `frontend/src/quickscaleIslands.ts`, auto-discovers project islands under `src/islands/`, resolves bare imports from module island sources through the frontend package, and allows the dev server to serve `../modules/`. The `defineIsland` helper mounts a React component in light DOM and hands a mount failure to the kit's `QuickScale.islandFailed`; the kit React components use the `qs-` component classes instead of shadcn utility strings."
@@ -1438,7 +1439,7 @@ steps:
       - "Compare and manually adopt the corrected frontend/vite.config.ts island dependency plugin: a bare import from an external module island resolves through `this.resolve(source, path.join(__dirname, 'src/main.tsx'), { skipSelf: true })` so Vite's dependency optimizer serves React as ESM, not as a raw CommonJS require path. Keep `frontend/tsconfig.json`'s `react` and `react-dom` path mappings so `tsc -b` compiles the external entry."
       - "Compare and optionally copy `frontend/e2e/island.spec.ts`: the generated browser check loads a seeded blog post through Django and the Vite dev server and requires the `qs-blog-reading-progress` island to render; it skips only when the project has no `island-check` post. Rebuild with `pnpm build` and run the generated browser suite; rerun `quickscale apply` or `quickscale update` to record this step once the targets verify."
 
-  - id: sa390-sa391b-merge-integration
+  - id: sa390-sa391b-merge-integration-v2
     class: manual
     content_check:
       targets:
@@ -1447,28 +1448,28 @@ steps:
         - path: "frontend/vite.config.ts"
           contains: "quickscaleModuleIslandInputs()"
         - path: "{package}/settings/base.py"
-          contains: "\"django_vite\""
+          contains: "*KIT_APPS"
     minimum: "0.90.0"
     title: "Adopt the templates-first theme together with the island build"
     adoption_steps:
-      - "Take the SPA-retirement and island steps together: the Vite build keeps the static `assets/analytics.js` entry and adds one entry per declared module or project island, and the generated settings keep `django_vite` while dropping the retired seam library. A project that adopts only one side loses either analytics or the per-page island loader."
+      - "Take the SPA-retirement and island steps together: the Vite build keeps the static `assets/analytics.js` entry and adds one entry per declared module or project island, and the generated settings keep the `*KIT_APPS` import (including `django_vite`) while dropping the retired seam library. A project that adopts only one side loses either analytics or the per-page island loader."
       - "Rebuild the frontend (`pnpm build`) and run the generated browser suite after adopting both steps; a page without an island must request no island bundle, and the dashboard/profile/settings pages must render without the SPA document."
 
-  - id: sa392b-dark-mode-shell
+  - id: sa392b-dark-mode-shell-v2
     class: manual
     content_check:
       targets:
         - path: "templates/base.html"
           contains: "{% qs_theme_toggle %}"
         - path: "templates/base.html"
-          contains: 'const key = "qs-theme";'
+          contains: "{% qs_shell_head %}"
         - path: "{package}/settings/base.py"
-          contains: "SHA-256 hash of the one fixed"
+          contains: "*kit_csp_script_sources()"
     minimum: "0.90.0"
     title: "Adopt the header dark-mode toggle and the kit's single pre-paint bootstrap"
     adoption_steps:
-      - "Compare and manually adopt the current templates/base.html: the header renders `{% qs_theme_toggle %}` inside `{% qs_header_actions %}` after the project-owned navigation, and the non-SEO head branch emits the kit's fixed pre-paint bootstrap instead of the retired SPA `theme-storage` fallback. Keep the bootstrap text byte-identical to `quickscale_ui.theme.THEME_BOOTSTRAP_SCRIPT`: the CSP allows it by hash, and a page with an SEO head receives the same text from `{% qs_head %}`. Keep the existing blocks and the project-owned navigation."
-      - "Compare and manually adopt the current <package>/settings/base.py `script-src`: list only `'self'` and the kit bootstrap hash `sha256-b5c8La061YJUMY5VggDD33axZNPhK6jQaZR0Ljj1B2o=` (the value `quickscale_ui.theme.theme_bootstrap_csp_sources()` returns for this release), and remove the retired shell fallback hash `sha256-0HyFNArB96mwiI1WNhI+pC0W0FUeLqEPSJZCHJVO4Z4=`. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces. Rebuild the frontend (`pnpm build`) and run the generated browser suite after adopting."
+      - "Compare and manually adopt the current templates/base.html: the header renders `{% qs_theme_toggle %}` inside `{% qs_header_actions %}` after the project-owned navigation, and the shell renders the kit's fixed pre-paint bootstrap through `{% qs_shell_head %}` instead of the retired SPA `theme-storage` fallback. The kit owns the bootstrap text: the CSP allows it by hash, and a page with an SEO head receives the same text from `{% qs_head %}`. Keep the existing blocks and the project-owned navigation."
+      - "Compare and manually adopt the current <package>/settings/base.py `script-src`: import `kit_csp_script_sources()` from `quickscale_ui.settings` and spread it after `'self'`; the function returns the kit bootstrap's one hash and removes the retired shell fallback hash. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces. Rebuild the frontend (`pnpm build`) and run the generated browser suite after adopting."
 
   - id: sa401a-generated-performance-budgets
     class: informational
@@ -1560,3 +1561,25 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current <package>/settings/production.py: it declares `QS_PURGE_AUTHORITY_DIRECTORY` from the environment, declares `QS_ALLOW_LOCAL_PURGE_AUTHORITY` for a development or test deployment that deliberately accepts an ephemeral journal, and reports through a normal system check when the backups or orgs module is installed and the value is missing; purge, capture, restore and media sync refuse an undeclared or container-local journal. Existing projects must set `QS_PURGE_AUTHORITY_DIRECTORY` before purge, capture, restore or media sync."
       - "Update the QuickScale dependency and refresh the embedded orgs and backups modules: the purge-authority adapter no longer creates a missing journal store, the orgs purge creates one only when the project retains no recovery point, backup resume refuses a missing store, and `quickscale_core.runtime` exposes the location resolver and system check. Keep the journal directory stable across redeploys; a lost store refuses while a recovery point exists."
+  - id: sa415-kit-shell-fragments
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/base.html"
+          contains: "{% qs_shell_head %}"
+        - path: "templates/base.html"
+          contains: "{% qs_shell_scripts %}"
+        - path: "{package}/settings/base.py"
+          contains: "from quickscale_ui.settings import"
+        - path: "{package}/settings/base.py"
+          contains: "*KIT_APPS"
+        - path: "{package}/settings/base.py"
+          contains: "*KIT_MIDDLEWARE"
+        - path: "{package}/settings/base.py"
+          contains: "*kit_csp_script_sources()"
+    minimum: "0.90.0"
+    title: "Adopt the kit-owned page-shell fragments"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/base.html: the shell renders its head wiring (the fixed pre-paint bootstrap on a page without an SEO head, and the kit failure detector) through `{% qs_shell_head %}`, and its kit module scripts through `{% qs_shell_scripts %}`. Keep the theme's own htmx build, Alpine entry, analytics module and every existing block; a project that edited its wiring block keeps its own text, and this step reports the file and stops instead of overwriting it."
+      - "Compare and manually adopt the current <package>/settings/base.py: import `KIT_APPS`, `KIT_MIDDLEWARE` and `kit_csp_script_sources` from `quickscale_ui.settings`, spread `*KIT_APPS` into `INSTALLED_APPS`, place `*KIT_MIDDLEWARE` after the session, authentication and messages middleware, and spread `*kit_csp_script_sources()` into the CSP `script-src`. A project without the kit fails at startup when the settings import the module; rebuild the frontend (`pnpm build`) after adopting."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) to record the step once both targets verify. A project whose edited wiring block cannot satisfy the checks stays unrecorded and the command names the failing file; adopt the fragment references by hand instead of overwriting the project's own shell."

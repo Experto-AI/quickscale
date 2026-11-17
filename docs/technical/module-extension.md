@@ -501,9 +501,11 @@ answer. Module Conventions rule 38's conformance test checks them.
 4. **Structured extension points**
 5. **Upgrade expectations**
 
-The `### Structured extension points` answer names each surface the manifest declares. Module
-Conventions rule 52 checks that answer against `extension_surfaces`, and rule 38 keeps the five
-`###` headings fixed.
+The `### Structured extension points` answer names each surface the manifest declares. For
+`templates`, it names the project override path (`templates/<app label>/`) or an explicit
+template-override/presentation-surface phrase; a sender's "template key" names a different
+mechanism. Module Conventions rule 52 checks that answer against `extension_surfaces`, and rule
+38 keeps the five `###` headings fixed.
 
 Suggested supporting material for those answers (not separately checked):
 

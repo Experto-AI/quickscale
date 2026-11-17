@@ -65,9 +65,16 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     stylesheets.
   - **The kit ships the dark-mode preference.** `{% qs_theme_toggle %}` renders an Alpine toggle
     that stores the light/dark choice in `localStorage` (defaulting to the OS setting),
-    `{% qs_head %}` and the generated shell's head emit the same pre-paint bootstrap whose one
-    CSP hash `quickscale_ui.theme.theme_bootstrap_csp_sources()` adds to a project's
-    `script-src`, and a fresh `showcase_react` project renders the toggle in its header.
+    `{% qs_shell_head %}` and `{% qs_head %}` emit the same pre-paint bootstrap whose one CSP
+    hash `quickscale_ui.settings.kit_csp_script_sources()` adds to a project's `script-src`, and
+    a fresh `showcase_react` project renders the toggle in its header.
+  - **The kit owns the page-shell wiring.** A generated project's `templates/base.html` renders
+    the pre-paint theme bootstrap, the failure detector and the kit script tags through
+    `{% qs_shell_head %}` and `{% qs_shell_scripts %}`, and `settings/base.py` imports `KIT_APPS`,
+    `KIT_MIDDLEWARE` and `kit_csp_script_sources()` from `quickscale_ui.settings`, so a kit
+    release updates its own shell through the lockstep pin; an existing project adopts the
+    fragments through one manual contract step that reports an edited wiring block instead of
+    overwriting it.
   - **The UI kit and generated pages guard component drift.** The kit's browser tests compare
     every component partial's DOM, state attributes and light/dark computed styles, plus the
     document head, against checked-in references, while `make ui-snapshots` compares light/dark PNG
@@ -438,7 +445,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     managed URLconf.
   - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
     `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
-    auth, billing, blog, CRM, forms and listings declare the kit because their templates load `qs_ui`.
+    auth, billing, blog, CRM, forms, listings and orgs declare the kit because their templates load
+    `qs_ui`.
+  - **Module surface answers are checked against the real dependency and override path.** The
+    conventions gate refuses a module whose templates load `qs_ui` without declaring
+    `quickscale-ui`, and a `templates` declaration whose README answer names no project override
+    path (`templates/<app label>/`) or explicit presentation surface; notifications' README names
+    `templates/quickscale_notifications/`.
   - **Module manifests declare their extension surfaces.** Every shipped `module.yml` lists the
     extension mechanisms its module documents — settings, templates, base classes, and, when
     shipped, an extension class or signals — and `make check-module-conventions` refuses an
@@ -496,6 +509,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/gate_registry.json` derives the lint, typecheck, unit, Bandit, CSRF-exempt, coverage
     and version roots, the kit suite runs in local and hosted CI, and `quickscale check` compares
     the managed stylesheet stamp with the kit version installed in the project's own environment.
+  - **A retired manifest wiring field is refused.** A `module.yml` that declares the retired
+    `spa_routes` wiring field fails to load with an error naming it and the server-rendered
+    `url_includes` / `pre_home_url_includes` replacement.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

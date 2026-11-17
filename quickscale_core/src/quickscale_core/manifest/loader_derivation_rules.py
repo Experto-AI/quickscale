@@ -55,8 +55,15 @@ _DERIVATION_SECTION_KEYS = frozenset(
 
 #: Executable wiring fields and derivation types a projection may declare.
 _WIRING_FIELDS = frozenset(
-    {"apps", "middleware", "url_includes", "pre_home_url_includes", "spa_routes"}
+    {"apps", "middleware", "url_includes", "pre_home_url_includes"}
 )
+#: Retired wiring fields refused by name, mapped to their replacement guidance.
+_RETIRED_WIRING_FIELDS = {
+    "spa_routes": (
+        "'spa_routes' is retired; declare server-rendered routes through "
+        "'url_includes' or 'pre_home_url_includes'"
+    ),
+}
 _DERIVATION_TYPES = frozenset({"static", "direct", "conditional", "computed"})
 
 #: Top-level derivation sections nothing executes.  A non-null declaration is

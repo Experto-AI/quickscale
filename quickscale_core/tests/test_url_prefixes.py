@@ -115,11 +115,6 @@ class TestDeclaredUrlIncludes:
         manifest = _manifest(
             "blog",
             _static("apps", ("quickscale_modules_blog",)),
-            {
-                "wiring_field": "spa_routes",
-                "derivation_type": "static",
-                "expression": {"value": [["^blog/?$", "shell"]]},
-            },
         )
 
         assert declared_url_includes(manifest) == ()

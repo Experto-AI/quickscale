@@ -14,30 +14,13 @@
     {% qs_head %}
     {% else %}
     <title>{% block title %}{%endraw%}{{ project_name }}{%raw%}{% endblock %}</title>
-    {% comment %}
-    The kit's fixed pre-paint theme bootstrap (quickscale_ui.theme
-    THEME_BOOTSTRAP_SCRIPT). Pages with an SEO head get the same fixed script
-    from qs_head; keep this text byte-identical so one CSP hash covers both.
-    {% endcomment %}
-    <script>(() => {
-  const key = "qs-theme";
-  let preference = null;
-  try {
-    preference = window.localStorage.getItem(key);
-  } catch (error) {
-    preference = null;
-  }
-  if (preference !== "light" && preference !== "dark") {
-    const prefersDark = typeof window.matchMedia === "function"
-      && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    preference = prefersDark ? "dark" : "light";
-  }
-  const root = document.documentElement;
-  root.classList.toggle("dark", preference === "dark");
-  root.style.colorScheme = preference;
-})();</script>
     {% endif %}
-    <script type="module" src="{% static 'quickscale_ui/js/qs-errors.js' %}"></script>
+    {% comment %}
+    The kit owns the head wiring: the fixed pre-paint theme bootstrap (on pages
+    without an SEO head), the kit failure detector and the CSP hash the
+    generated settings import from quickscale_ui.settings.
+    {% endcomment %}
+    {% qs_shell_head %}
     {% if settings.DEBUG %}
     <link rel="stylesheet" href="{{ settings.QS_FRONTEND_ORIGIN|default:'http://localhost:5173' }}/static/frontend/src/index.css" />
     {% else %}
@@ -77,10 +60,7 @@
     <script type="module" src="{% static 'frontend/assets/analytics.js' %}"></script>
     <script type="module" src="{% static 'frontend/assets/alpine.js' %}"></script>
     <script src="{% static 'django_htmx/htmx-2.min.js' %}" defer></script>
-    <script type="module" src="{% static 'quickscale_ui/js/qs-htmx.js' %}"></script>
-    <script type="module" src="{% static 'quickscale_ui/js/qs-ui.js' %}"></script>
-    <script type="module" src="{% static 'quickscale_ui/js/qs-boot.js' %}"></script>
-    <script type="module" src="{% static 'quickscale_ui/js/qs-csrf.js' %}"></script>
+    {% qs_shell_scripts %}
     {% block scripts %}{% endblock %}
 </body>
 </html>{%endraw%}

@@ -889,7 +889,7 @@ def _write_sa391b_targets(root: Path, *, tsconfig_paths: str) -> None:
         "qs-btn-primary\n", encoding="utf-8"
     )
     (root / "example" / "settings" / "base.py").write_text(
-        'INSTALLED_APPS = ["django_vite"]\n', encoding="utf-8"
+        "INSTALLED_APPS = [*KIT_APPS]\n", encoding="utf-8"
     )
     (root / "pyproject.toml").write_text('django-vite = "^3.2.0"\n', encoding="utf-8")
     (root / "frontend" / "src" / "quickscaleIslands.ts").write_text(
@@ -908,7 +908,7 @@ def test_sa391b_adoption_requires_the_island_typescript_paths(
     """A pre-island tsconfig keeps the island step outstanding."""
     declaration = load_project_contract_vintage()
     step = next(
-        step for step in declaration.steps if step.id == "sa391b-island-convention"
+        step for step in declaration.steps if step.id == "sa391b-island-convention-v2"
     )
 
     _write_sa391b_targets(

@@ -2719,6 +2719,25 @@ derivation:
         ):
             load_manifest(yaml_content, "mymod")
 
+    def test_derivation_retired_wiring_field_is_refused_by_name(self) -> None:
+        """A retired projection field is refused with its replacement named."""
+        yaml_content = (
+            "name: mymod\nversion: '1.0.0'\n"
+            "derivation:\n  wiring_projections:\n"
+            "    - wiring_field: spa_routes\n      derivation_type: static\n"
+            "      expression:\n        value:\n"
+            '          - ["^blog/?$", blog-shell]\n'
+        )
+        with pytest.raises(ManifestError) as exc_info:
+            load_manifest(yaml_content, "mymod")
+
+        message = str(exc_info.value)
+        assert "wiring_projections[0].wiring_field" in message
+        assert "spa_routes" in message
+        assert "retired" in message
+        assert "url_includes" in message
+        assert "pre_home_url_includes" in message
+
     def test_derivation_unknown_derivation_type_is_refused(self) -> None:
         """A misspelled derivation type cannot skip resolution silently."""
         yaml_content = (
@@ -3785,13 +3804,28 @@ class TestLoadProjectContractVintage:
             "sa373-module-qs-settings",
             "sa373c-orgs-mode-setting",
             "sa373c-sa372a-merged-theme-settings",
+            "sa378b-htmx-middleware",
+            "sa382c-generated-widget-runtime-and-listings-checks",
+            "sa388-ui-kit-lockstep",
+            "sa390-sa391b-merge-integration",
+            "sa391b-island-convention",
+            "sa392b-dark-mode-shell",
+        }
+        reissued_again = {
             "sa377b-strict-csp-report-only",
+            "sa377b-strict-csp-report-only-v2",
             "sa379c-generated-shell-failure-detection",
+            "sa379c-generated-shell-failure-detection-v2",
         }
         step_ids = {step.id for step in load_project_contract_vintage().steps}
 
         assert reissued.isdisjoint(step_ids)
         assert {f"{step_id}-v2" for step_id in reissued} <= step_ids
+        assert reissued_again.isdisjoint(step_ids)
+        assert {
+            "sa377b-strict-csp-report-only-v3",
+            "sa379c-generated-shell-failure-detection-v3",
+        } <= step_ids
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
         """A missing declaration file fails hard."""

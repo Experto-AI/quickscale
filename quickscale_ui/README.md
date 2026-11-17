@@ -40,6 +40,8 @@ estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 ```django
 {% load qs_ui %}
 {% qs_head %}
+{% qs_shell_head %}
+{% qs_shell_scripts %}
 {% qs_icon "check" size=16 %}
 {% qs_alert variant="info" %}{% qs_alert_title %}Notice{% endqs_alert_title %}{% endqs_alert %}
 {% qs_label for_id="id_email" %}Email{% endqs_label %}
@@ -93,9 +95,11 @@ through `:checked`; island components express the same state through Radix's `da
 
 `qs_head` renders the document head from the page's `seo` context object, built by
 `quickscale_core.runtime.seo.build_seo`: title, description, canonical link, Open Graph tags, an
-optional JSON-LD block and a noindex flag. It also emits the pre-paint dark-mode bootstrap
-described under [Dark mode](#dark-mode). A public page without the object is a template error; a
-noindex page may omit the title. Meta tags are emitted nowhere else.
+optional JSON-LD block and a noindex flag. The shell's `qs_shell_head` renders the pre-paint
+dark-mode bootstrap on pages without an SEO head; `qs_head` emits the same fixed script on SEO
+pages. A public page without the object is a template error; a noindex page may omit the title.
+Meta tags are emitted nowhere else. `qs_shell_scripts` renders the kit's module scripts in their
+required order, and `qs_shell_head` also loads the kit failure detector on every page.
 
 ## Widgets
 
@@ -126,26 +130,27 @@ class on `<html>`. The preference is stored under the `qs-theme` key as an expli
 `"dark"`; an absent or malformed value follows the OS setting (`prefers-color-scheme`). No cookie
 is set, so pages stay cache-safe.
 
-`{% qs_head %}` emits the one permitted inline script: a synchronous bootstrap that applies the
-stored or OS preference and sets `color-scheme` before first paint. The generated `showcase_react`
-shell also renders `{% qs_theme_toggle %}` in its header and repeats this fixed bootstrap text on
-pages without an SEO head, so one CSP hash covers every generated page. The script's hash is
-exposed for the project's policy:
+`{% qs_head %}` on SEO pages and `{% qs_shell_head %}` on pages without an SEO head emit the one
+permitted inline script: a synchronous bootstrap that applies the stored or OS preference and sets
+`color-scheme` before first paint. The generated `showcase_react` shell renders
+`{% qs_shell_head %}` and `{% qs_shell_scripts %}` and `{% qs_theme_toggle %}` in its header, so
+one CSP hash covers every generated page. The script's hash is exposed for the project's policy:
 
 ```python
 from django.utils.csp import CSP
-from quickscale_ui.theme import theme_bootstrap_csp_sources
+from quickscale_ui.settings import kit_csp_script_sources
 
 SECURE_CSP = {
-    "script-src": [CSP.SELF, *theme_bootstrap_csp_sources()],
+    "script-src": [CSP.SELF, *kit_csp_script_sources()],
     # …
 }
 ```
 
-`theme_bootstrap_hash()` returns the bare `sha256-…` value, and `THEME_BOOTSTRAP_SCRIPT` is the
-exact script text. Do not edit the script or the key by hand: the kit's test pins the hash, so a
-changed script fails until the hash and every project policy move with it. Projects load the kit's
-Alpine bundle so `{% qs_theme_toggle %}` can initialize.
+`theme_bootstrap_hash()` returns the bare `sha256-…` value, `theme_bootstrap_csp_sources()` the
+quoted CSP source, and `THEME_BOOTSTRAP_SCRIPT` is the exact script text. Do not edit the script or
+the key by hand: the kit's test pins the hash, so a changed script fails until the hash and every
+project policy move with it. Projects load the kit's Alpine bundle so `{% qs_theme_toggle %}` can
+initialize.
 
 ## Variants
 
@@ -207,10 +212,11 @@ starter theme imports from `lucide-react`, vendored under `src/quickscale_ui/ico
 ## htmx
 
 The kit implements the design-system htmx rulebook on `django-htmx`. A fresh generated project
-declares `django-htmx` and installs `django_htmx.middleware.HtmxMiddleware` and
-`quickscale_ui.middleware.QuickScaleHtmxMiddleware` in `MIDDLEWARE`, in that order and after the
-session, authentication and messages middleware. An existing project adds the same pair (the
-`sa378b-htmx-middleware` contract step). The kit middleware swaps
+declares `django-htmx` and spreads `KIT_MIDDLEWARE` from `quickscale_ui.settings` into
+`MIDDLEWARE`, which keeps `django_htmx.middleware.HtmxMiddleware` directly before
+`quickscale_ui.middleware.QuickScaleHtmxMiddleware` and after the session, authentication and
+messages middleware. An existing project adopts the same pair (the
+`sa378b-htmx-middleware-v2` contract step). The kit middleware swaps
 pending messages out-of-band into `#qs-messages`, turns a login redirect on an htmx request
 into `HX-Redirect` with `?next=` from `HX-Current-URL`, and turns a 403 into `HX-Reswap: none`
 plus an out-of-band permission message. A login redirect without `HX-Current-URL` is refused

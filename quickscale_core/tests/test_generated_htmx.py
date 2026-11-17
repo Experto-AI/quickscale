@@ -11,7 +11,6 @@ asserts the observed facts, and every rule carries its rejecting control.
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import subprocess
@@ -319,7 +318,10 @@ def _middleware(generated_project: Path) -> list[str]:
     source = (generated_project / "htmx_project" / "settings" / "base.py").read_text()
     start = source.index("MIDDLEWARE = [")
     end = source.index("]", start) + 1
-    return ast.literal_eval(source[start + len("MIDDLEWARE = ") : end])
+    return eval(  # noqa: S307 - evaluates the generated settings' own list literal
+        source[start + len("MIDDLEWARE = ") : end],
+        {"KIT_MIDDLEWARE": (HTMX_MIDDLEWARE, KIT_MIDDLEWARE)},
+    )
 
 
 def test_generated_pyproject_declares_django_htmx(generated_project: Path) -> None:
@@ -523,15 +525,14 @@ def _sa378b_step():
     return next(
         step
         for step in load_project_contract_vintage().steps
-        if step.id == "sa378b-htmx-middleware"
+        if step.id == "sa378b-htmx-middleware-v2"
     )
 
 
-@pytest.mark.parametrize("middleware", [HTMX_MIDDLEWARE, KIT_MIDDLEWARE])
 def test_contract_step_rejects_a_missing_middleware_entry(
-    generated_project: Path, tmp_path: Path, middleware: str
+    generated_project: Path, tmp_path: Path
 ) -> None:
-    """The adoption proof requires both middleware registrations."""
+    """The adoption proof requires the kit middleware pair."""
     import shutil
 
     from quickscale_core.contracts.adoption_checks import failed_content_checks
@@ -544,7 +545,7 @@ def test_contract_step_rejects_a_missing_middleware_entry(
 
     settings_path = project / "htmx_project" / "settings" / "base.py"
     settings_path.write_text(
-        settings_path.read_text().replace(f'    "{middleware}",\n', "", 1),
+        settings_path.read_text().replace("    *KIT_MIDDLEWARE,\n", "", 1),
         encoding="utf-8",
     )
     failures = failed_content_checks((step,), project, package="htmx_project")
