@@ -126,7 +126,7 @@ Track 2: ✓ SA433 ─► SA434 ─► SA436 ─► SA437 ─┐          │
                                              ▼          │
 Track 3: SA435 ─► SA438 ───────────────► SA439 ─► SA440 ┴─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (Track 2) ─► SA439 (Track 3), shared `runtime/purge_authority.py`.
-Next ready work: SA429 (Track 1), SA434 (Track 2), SA435 (Track 3).
+Next ready work: SA434 (Track 2). SA429 (Track 1) and SA435 (Track 3) are in progress.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -147,9 +147,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA429 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA429 (in progress) | no | — | after its gate | after review, serialized queue | — |
 | 2 | SA434 | yes | yes | after its gate | after review, serialized queue | — |
-| 3 | SA435 | yes | yes | after its gate | after review, serialized queue | — |
+| 3 | SA435 (in progress) | no | — | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
