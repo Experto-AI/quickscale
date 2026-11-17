@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, HttpResponseForbidden
 from django.shortcuts import render
+from django.template import engines
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
@@ -17,6 +20,9 @@ from quickscale_ui.htmx import (
 
 PAGE_TEMPLATE = "htmx/page.html"
 PAGE_PARTIAL = "page_content"
+
+#: Set by the browser CSRF test fixture to the generated starter base it serves.
+GENERATED_SHELL_BASE: Path | None = None
 
 
 def page(request: HttpRequest) -> HttpResponse:
@@ -109,3 +115,17 @@ def csrf_page(request: HttpRequest) -> HttpResponse:
 def csrf_post(request: HttpRequest) -> HttpResponse:
     """Answer a CSRF-protected POST the kit script enables."""
     return HttpResponse("csrf-ok")
+
+
+def generated_shell(request: HttpRequest) -> HttpResponse:
+    """Render the generated starter base for the shell CSRF browser test.
+
+    Rendering it through a real request binds the shell's CSRF meta token to
+    the response cookie the browser sends back with its POST.
+    """
+    if GENERATED_SHELL_BASE is None:
+        raise RuntimeError("the generated shell base is not configured")
+    template = engines["django"].from_string(
+        GENERATED_SHELL_BASE.read_text(encoding="utf-8")
+    )
+    return HttpResponse(template.render({"enabled_modules": []}, request))

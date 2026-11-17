@@ -93,8 +93,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | — | Required |
-| SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
+| SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | — | Required |
 | SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
 | SA400 | M5: full quality check again and fresh base project | 1 | SA411, SA417, SA424 | Required |
@@ -111,11 +110,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave A (audit fixes)                                         M5
-Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► SA416 ─► SA417 ─┐
+Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► ✓ SA416 ─► SA417 ─┐
 Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► ✓ SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► ✓ SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA416 (Track 1), SA424 (Track 2), SA411 (Track 3).
+Next ready work: SA417 (Track 1), SA424 (Track 2), SA411 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -128,7 +127,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
+| 1 | SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
 | 2 | SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
 | 3 | SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
@@ -136,7 +135,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA416 | yes | — | after its gate | after review, serialized queue | — |
+| 1 | SA417 | yes | — | after its gate | after review, serialized queue | — |
 | 2 | SA424 | yes | — | after its gate | after review, serialized queue | — |
 | 3 | SA411 | yes | yes | after its gate | after review, serialized queue | — |
 
@@ -146,14 +145,14 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | — | A |
-| SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
+| SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
 **Parallelism.** Wave A runs on three tracks at once with disjoint ownership. Same-track edges
-serialize shared files: SA416–SA417 share the kit shell fragment; SA424 edits manifests and the
+serialize shared files: SA417 extends the kit shell fragment; SA424 edits manifests and the
 `url_prefixes` docstring after SA423 (landed). SA400 joins every wave-A sink; M5 is then one serial
 chain, each step consuming the green commit of the one before it. These are the complete task dependencies.
 
@@ -228,28 +227,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA426 — Derive the closed-ticket and count pins.**
 - [x] **SA425 — Derive gate package roots and gate the kit version.**
 - [x] **SA415 — Move kit wiring into kit-owned shell fragments. Tier 2-full; Track 1.**
-- [ ] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
-  **Context:** production settings set `CSRF_COOKIE_HTTPONLY = True`, so `qs-csrf.js` cannot read the
-  cookie. Any htmx POST outside a `<form>` that carries `{% csrf_token %}` gets a 403. That includes
-  the documented extension path for module buttons.
-  **Scope:** tech `generated-htmx-csrf-http-only`.
-  - Keep `CSRF_COOKIE_HTTPONLY`.
-  - `qs_shell_head` renders `<meta name="csrf-token">`, but only on responses that are not marked
-    public-cacheable by the SA402 caching helper, so cached pages never carry a token.
-  - `qs-csrf.js` prefers the meta and falls back to the cookie.
-  - Add a browser test on the generated base with HttpOnly on.
-
-  **Files:**
-  - the SA415 shell fragment
-  - `quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js`
-  - `quickscale_ui/tests/test_browser_csrf.py`
-
-  **Acceptance:**
-  - Under production settings, an unsafe htmx request outside a form succeeds.
-  - A public-cacheable page carries no token.
-
-  **Dependencies:** — (SA415 delivered). **Gate:** task tier plus the kit browser lane.
-  **Why:** the documented extension path currently returns 403.
+- [x] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
 - [ ] **SA417 — Render the VIEW-AS banner from the shell. Tier 2-full; Track 1.**
   **Context:** VIEW-AS is the orgs debug mode in which a staff user previews a page as another role.
   Its warning banner is included by four module bases only, so analytics and billing pages render
@@ -276,7 +254,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
     exactly once.
   - An anonymous public page does not show it.
 
-  **Dependencies:** SA416. If the guarded shell include proves unsound, land option (a) instead
+  **Dependencies:** — (SA416 delivered). If the guarded shell include proves unsound, land option (a) instead
   (analytics/billing includes plus the discovery test) and keep (b) as a watch.
   **Gate:** task tier plus the generated-project lane.
   **Why:** the VIEW-AS banner entry in `decisions.md`.

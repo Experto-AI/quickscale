@@ -333,10 +333,11 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 - **One data-shaping function per page.** A page's view context, an island's props and its
   island endpoint all use the same selector output (plain dicts), so data is shaped once. DRF
   serializers exist only in the opt-in API and wrap the same selector (round 10).
-- **htmx setup lives in `base.html`.** A static kit script copies the CSRF cookie into the
-  `X-CSRFToken` header of unsafe htmx requests, so `base.html` itself renders no token
-  (cache-safe pages); views that answer both full and partial requests branch on `HX-Request`
-  and send `Vary: HX-Request`.
+- **htmx setup lives in `base.html`.** A static kit script copies the page's
+  `meta[name="csrf-token"]`, or the CSRF cookie when no meta is present, into the
+  `X-CSRFToken` header of unsafe htmx requests. The shell emits the meta only where the public
+  caching helper cannot serve the page, so a cached page carries no token; views that answer
+  both full and partial requests branch on `HX-Request` and send `Vary: HX-Request`.
 - **Strict CSP.** `@alpinejs/csp` build; the dark-mode bootstrap is allowed by hash; no `hx-on`
   inline handlers (see "CSP" under "UI kit inside the partials").
 - **Cache-safe pages.** A page is cacheable only if it is the same for every anonymous visitor
@@ -353,9 +354,10 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
 - **Server-formatted display values.** Dates, numbers, currencies, and plurals are formatted by
   Django. Serializers send display strings next to raw values (`published_at` +
   `published_display`) so islands show the same text as templates.
-- **One head partial.** `qs_head` is the only place that emits meta tags and `hreflang`; it emits
-  the fixed dark-mode bootstrap on SEO pages, and the shell repeats that same fixed script (never
-  a different bootstrap) when no SEO head renders.
+- **One head partial.** `qs_head` is the only place that emits SEO meta tags and `hreflang`; the
+  shell's fixed `csrf-token` meta is runtime wiring, not SEO metadata. It emits the fixed dark-mode
+  bootstrap on SEO pages, and the shell repeats that same fixed script (never a different
+  bootstrap) when no SEO head renders.
 - **Django owns language.** Once i18n is scheduled, `i18n_patterns` and `LocaleMiddleware` decide
   the language (v1 is single-language and does not install `LocaleMiddleware`, round 11); UI strings
   for islands come from Django catalogs served by `JavaScriptCatalog` at runtime (a build-time
@@ -608,7 +610,8 @@ with step 0's renames as a non-blocking parallel release, then 15 (rounds 11 and
    the inline `<style>` in `base.html.j2` with the header, main, and alert partials. Add the form
    renderer (Django `FORM_RENDERER` with field templates built on the partials, so `{{ form }}`
    and `{{ field.as_field_group }}` come out styled, allauth included). Add the static kit
-   script that copies the CSRF cookie into htmx's `X-CSRFToken` header. Ship `quickscale_ui` as a
+   script that copies the page's meta token or the CSRF cookie into htmx's `X-CSRFToken` header.
+Ship `quickscale_ui` as a
    lockstep distribution that generated projects and kit-using modules declare (SA388). Turn on the strict CSP
    (section 4) and ship the `@alpinejs/csp` build. Add the `{% qs_icon %}` tag (Lucide SVGs
    vendored from `lucide-static` into `quickscale_ui`, inlined, `currentColor`; same set as
