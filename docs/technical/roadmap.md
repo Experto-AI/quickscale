@@ -146,7 +146,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | — | A |
-| SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
+| SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
 | SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | — | A |
 | SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
@@ -154,7 +154,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
 **Parallelism.** Wave A runs on three tracks at once with disjoint ownership. Same-track edges
-serialize shared files: SA416–SA417 share the kit shell fragment; SA424 edits manifests and the
+serialize shared files: SA417 extends the kit shell fragment; SA424 edits manifests and the
 `url_prefixes` docstring after SA423 (landed). SA400 joins every wave-A sink; M5 is then one serial
 chain, each step consuming the green commit of the one before it. These are the complete task dependencies.
 
@@ -256,7 +256,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
     exactly once.
   - An anonymous public page does not show it.
 
-  **Dependencies:** SA416. If the guarded shell include proves unsound, land option (a) instead
+  **Dependencies:** — (SA416 delivered). If the guarded shell include proves unsound, land option (a) instead
   (analytics/billing includes plus the discovery test) and keep (b) as a watch.
   **Gate:** task tier plus the generated-project lane.
   **Why:** the VIEW-AS banner entry in `decisions.md`.
