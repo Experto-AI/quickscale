@@ -819,7 +819,8 @@ each foundation's published extension bases, and every listed exception live in 
 
 **41. Module UI paths.**
 - ✅ A module's UI path is an ordinary server-rendered route owned by that module's own URLconf;
-  the retired React shell routes and the manifest `spa_routes` field are no longer emitted.
+  the retired React shell routes are gone, and a manifest that declares the retired wiring field
+  is refused at load by name.
 - ✅ URL inclusion happens only through managed URLconfs: the module-derived includes and the
   public social fallbacks compose through
   `quickscale_core.runtime.urls.compose_managed_urlpatterns` into the managed

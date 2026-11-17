@@ -409,15 +409,6 @@ class TestStarterThemeGeneration:
         assert "_shell_urlpatterns(" not in runtime_urls
         assert 're_path(r"^(?:profile|settings)/?$"' not in runtime_urls
 
-    def test_module_manifests_no_longer_declare_spa_routes(self):
-        """No shipped module claims a React shell route after SA390."""
-        repo_root = Path(__file__).resolve().parents[2]
-        for module_name in ("blog", "crm", "listings"):
-            manifest = (
-                repo_root / "quickscale_modules" / module_name / "module.yml"
-            ).read_text()
-            assert "spa_routes" not in manifest, module_name
-
     def test_react_theme_analytics_support_stays_dormant_and_frontend_only(
         self, tmp_path
     ):

@@ -505,6 +505,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/gate_registry.json` derives the lint, typecheck, unit, Bandit, CSRF-exempt, coverage
     and version roots, the kit suite runs in local and hosted CI, and `quickscale check` compares
     the managed stylesheet stamp with the kit version installed in the project's own environment.
+  - **A retired manifest wiring field is refused.** A `module.yml` that declares the retired
+    `spa_routes` wiring field fails to load with an error naming it and the server-rendered
+    `url_includes` / `pre_home_url_includes` replacement.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

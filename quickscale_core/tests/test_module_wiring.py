@@ -883,7 +883,6 @@ class TestModuleWiringSpec:
         assert spec.settings == {}
         assert spec.pre_home_url_includes == ()
         assert spec.url_includes == ()
-        assert spec.spa_routes == ()
         assert spec.managed_files == {}
 
     def test_spec_with_all_fields(self) -> None:
@@ -982,7 +981,6 @@ def test_crm_module_serves_its_django_dashboard() -> None:
         / "crm"
         / "module.yml"
     ).read_text()
-    assert "wiring_field: spa_routes" not in crm_manifest
     assert "wiring_field: url_includes" in crm_manifest
 
     # The actual CRM module urls.py is module-relative: the manifest's

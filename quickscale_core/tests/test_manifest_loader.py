@@ -2719,6 +2719,25 @@ derivation:
         ):
             load_manifest(yaml_content, "mymod")
 
+    def test_derivation_retired_wiring_field_is_refused_by_name(self) -> None:
+        """A retired projection field is refused with its replacement named."""
+        yaml_content = (
+            "name: mymod\nversion: '1.0.0'\n"
+            "derivation:\n  wiring_projections:\n"
+            "    - wiring_field: spa_routes\n      derivation_type: static\n"
+            "      expression:\n        value:\n"
+            '          - ["^blog/?$", blog-shell]\n'
+        )
+        with pytest.raises(ManifestError) as exc_info:
+            load_manifest(yaml_content, "mymod")
+
+        message = str(exc_info.value)
+        assert "wiring_projections[0].wiring_field" in message
+        assert "spa_routes" in message
+        assert "retired" in message
+        assert "url_includes" in message
+        assert "pre_home_url_includes" in message
+
     def test_derivation_unknown_derivation_type_is_refused(self) -> None:
         """A misspelled derivation type cannot skip resolution silently."""
         yaml_content = (
