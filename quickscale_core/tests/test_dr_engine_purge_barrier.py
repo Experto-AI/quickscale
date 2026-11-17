@@ -314,6 +314,43 @@ def test_terminal_before_the_recovery_point_is_excluded(tmp_path: Path) -> None:
     assert decision.plan.excluded_organization_ids == (organization,)
 
 
+def test_healed_terminal_keeps_the_purge_completion_and_effects_proof(
+    tmp_path: Path,
+) -> None:
+    """A backdated heal terminal accepts a database point but not its media."""
+    authority = _authority(tmp_path)
+    organization = uuid.uuid4()
+    intent = PurgeIntent(
+        intent_id=uuid.uuid4(),
+        organization_id=organization,
+        recorded_at=_BEFORE,
+    )
+    authority.record_intent(intent)
+    authority.mark_effects_complete(intent, completed_at=_AFTER)
+    authority.mark_terminal(intent, completed_at=_BEFORE)
+
+    database_restore = evaluate_restore_purge_barrier(
+        authority,
+        recovery_point=_RECOVERY_POINT,
+    )
+
+    assert database_restore.allowed
+    assert database_restore.plan.excluded_organization_ids == (organization,)
+
+    media_sync = evaluate_restore_purge_barrier(
+        authority,
+        recovery_point=_RECOVERY_POINT,
+        require_effects_proof=True,
+    )
+
+    assert not media_sync.allowed
+    assert media_sync.plan.organizations[0].completed_at == _BEFORE
+    assert media_sync.plan.organizations[0].effects_completed_at == _AFTER
+    assert any(
+        "file effects for organization" in issue for issue in media_sync.blocking_issues
+    )
+
+
 def test_unrelated_organizations_stay_out_of_the_plan(tmp_path: Path) -> None:
     authority = _authority(tmp_path)
     reflected, _ = _record(

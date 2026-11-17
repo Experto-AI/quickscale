@@ -15,6 +15,12 @@ participates.  Every other organization is excluded by construction because the
 plan names only the organizations whose purge the recovery point does not
 already reflect.
 
+A tombstone heal keeps the original purge completion as its terminal time and
+records its later effects completion.  The terminal therefore decides a
+database recovery point, while the effects completion decides media proof: a
+snapshot captured between the purge and the heal is restorable, but its media
+still needs the heal's effects completion.
+
 This module is Django-free.  The Django-backed discovery of installed-app
 obligations, live purge tombstones, and the authority root lives in
 ``_purge_barrier``.
@@ -162,7 +168,10 @@ def _organization_terms(
     )
     completion_times = terminal_times + (effects_times if require_effects_proof else ())
     # A media recovery must also prove the captured set postdates the
-    # deferred file effects; a terminal alone is not that proof.
+    # deferred file effects; a terminal alone is not that proof.  A tombstone
+    # heal backdates its terminal to the original purge and keeps its later
+    # effects time, so the terminal bounds a database recovery point while the
+    # effects bound the media capture.
     unproven = require_effects_proof and not effects_times and bool(terminal_times)
     requires_replay = (
         pending
@@ -246,7 +255,10 @@ def build_restore_purge_plan(
     With *require_effects_proof* (media sync), an organization with a recorded
     purge but no durable file-effects completion is also kept: the captured
     media cannot be proven free of its objects even when the terminal predates
-    the recovery point.  Raises :class:`PurgeAuthorityError` when the
+    the recovery point.  A healed terminal keeps the original purge completion
+    and its later effects completion, so a database plan treats the purge as
+    predating the recovery point while a media plan still refuses a capture
+    that predates the heal.  Raises :class:`PurgeAuthorityError` when the
     authority cannot be read.
     """
     _require_aware(recovery_point, label="recovery point")

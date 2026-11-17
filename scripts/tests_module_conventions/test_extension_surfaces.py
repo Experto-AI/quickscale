@@ -83,7 +83,11 @@ def test_repeated_value_is_refused() -> None:
 
 def test_signals_declaration_needs_signals_file() -> None:
     module = _with_surfaces(_golden_module(), ["settings", "templates", "base_classes", "signals"])
-    module = _with_structured_answer(module, "Settings, templates, base classes, and signals.")
+    module = _with_structured_answer(
+        module,
+        "Settings, project template overrides under `templates/quickscale_demo/`, "
+        "base classes, and signals.",
+    )
     assert any(
         "declares signals but ships no signals.py" in violation
         for violation in _violations(checker.rule_52_extension_surfaces, module)
@@ -116,7 +120,9 @@ def test_signals_declaration_with_signal_passes() -> None:
         },
     )
     module = _with_structured_answer(
-        module, "Settings, templates, base classes, and the `organization_created` signal."
+        module,
+        "Settings, project template overrides under `templates/quickscale_demo/`, "
+        "base classes, and the `organization_created` signal.",
     )
     assert _violations(checker.rule_52_extension_surfaces, module) == []
 
@@ -124,7 +130,11 @@ def test_signals_declaration_with_signal_passes() -> None:
 def test_signals_file_without_a_signal_is_refused() -> None:
     module = _with_surfaces(_golden_module(), ["settings", "templates", "base_classes", "signals"])
     module = _with_files(module, **{"signals.py": "VALUE = 1\n"})
-    module = _with_structured_answer(module, "Settings, templates, base classes, and signals.")
+    module = _with_structured_answer(
+        module,
+        "Settings, project template overrides under `templates/quickscale_demo/`, "
+        "base classes, and signals.",
+    )
     assert any(
         "signals.py defines no Signal" in violation
         for violation in _violations(checker.rule_52_extension_surfaces, module)
@@ -136,7 +146,9 @@ def test_extension_class_declaration_needs_extension_file() -> None:
         _golden_module(), ["settings", "templates", "base_classes", "extension_class"]
     )
     module = _with_structured_answer(
-        module, "Settings, templates, base classes, and the extension class."
+        module,
+        "Settings, project template overrides under `templates/quickscale_demo/`, "
+        "base classes, and the extension class.",
     )
     assert any(
         "declares extension_class but ships no extension.py" in violation
@@ -161,7 +173,9 @@ def test_extension_file_needs_the_named_class() -> None:
     )
     module = _with_files(module, **{"extension.py": "class OtherExtension:\n    pass\n"})
     module = _with_structured_answer(
-        module, "Settings, templates, base classes, and the extension class."
+        module,
+        "Settings, project template overrides under `templates/quickscale_demo/`, "
+        "base classes, and the extension class.",
     )
     assert any(
         "extension.py does not define DemoExtension" in violation
@@ -175,7 +189,9 @@ def test_extension_class_declaration_with_class_passes() -> None:
     )
     module = _with_files(module, **{"extension.py": "class DemoExtension:\n    pass\n"})
     module = _with_structured_answer(
-        module, "Settings, templates, base classes, and the extension class."
+        module,
+        "Settings, project template overrides under `templates/quickscale_demo/`, "
+        "base classes, and the extension class.",
     )
     assert _violations(checker.rule_52_extension_surfaces, module) == []
 
@@ -207,7 +223,7 @@ def test_module_template_directory_needs_declaration() -> None:
 def test_singular_base_class_is_named() -> None:
     module = _with_structured_answer(
         module=_golden_module(),
-        answer="Settings, templates, and the admin base class.",
+        answer="Settings, template overrides, and the admin base class.",
     )
     assert _violations(checker.rule_52_extension_surfaces, module) == []
 
@@ -225,3 +241,22 @@ def test_unknown_value_cannot_hide_a_valid_surface() -> None:
     violations = _violations(checker.rule_52_extension_surfaces, module)
     assert len(violations) == 1
     assert "'bogus'" in violations[0]
+
+
+def test_sender_template_key_does_not_name_the_templates_surface() -> None:
+    """A sender's "template key" is not the module's template override surface."""
+    module = _with_structured_answer(
+        module=_golden_module(),
+        answer="Settings and the sender's template key (`quickscale_demo.purpose`).",
+    )
+    violations = _violations(checker.rule_52_extension_surfaces, module)
+    assert any("does not name 'templates'" in violation for violation in violations)
+
+
+def test_another_modules_override_path_does_not_name_the_templates_surface() -> None:
+    module = _with_structured_answer(
+        module=_golden_module(),
+        answer="Settings, base classes, and overrides under `templates/quickscale_other/`.",
+    )
+    violations = _violations(checker.rule_52_extension_surfaces, module)
+    assert any("does not name 'templates'" in violation for violation in violations)

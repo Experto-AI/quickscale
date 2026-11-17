@@ -11,7 +11,7 @@ ordering, and the dry-run path.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from django.db import connection, transaction
 from django.test import override_settings
 
 from quickscale_core import _purge_authority_journal, purge_records
+from quickscale_core.dr_engine import _purge_barrier
 from quickscale_core.runtime import (
     BackupError,
     FilesystemPurgeAuthority,
@@ -215,9 +216,52 @@ def test_tombstone_retry_records_a_terminal_intent(tmp_path: Path) -> None:
     state = terminal[0]
     assert state.intent.recorded_at == tombstone.purged_at
     assert state.terminal is not None
-    assert state.terminal.completed_at >= tombstone.purged_at
+    assert state.terminal.completed_at == tombstone.purged_at
     assert state.effects is not None
-    assert state.effects.completed_at <= state.terminal.completed_at
+    assert state.effects.completed_at >= state.terminal.completed_at
+
+
+@pytest.mark.django_db(transaction=True)
+def test_tombstone_heal_keeps_a_between_capture_restorable(tmp_path: Path) -> None:
+    """A capture after the purge but before the heal stays post-purge."""
+    organization_id = uuid.uuid4()
+    OrganizationTombstone.objects.create(organization_id=organization_id)
+    original_purged_at = datetime.now(timezone.utc) - timedelta(days=1)
+    OrganizationTombstone.objects.filter(organization_id=organization_id).update(
+        purged_at=original_purged_at
+    )
+
+    with pytest.raises(CommandError, match="already purged"):
+        _purge_by_id(organization_id, base_dir=tmp_path)
+
+    authority = _authority(tmp_path)
+    state = next(
+        state
+        for state in authority.read_terminal()
+        if state.intent.organization_id == organization_id
+    )
+    assert state.intent.recorded_at == original_purged_at
+    assert state.terminal is not None
+    assert state.terminal.completed_at == original_purged_at
+    assert state.effects is not None
+    assert state.effects.completed_at > state.terminal.completed_at
+
+    between_capture = original_purged_at + timedelta(hours=1)
+    with override_settings(BASE_DIR=tmp_path):
+        database_restore = _purge_barrier._build_restore_purge_barrier_decision(
+            recovery_point=between_capture,
+        )
+        media_sync = _purge_barrier._build_restore_purge_barrier_decision(
+            recovery_point=between_capture,
+            require_effects_proof=True,
+        )
+
+    assert database_restore.allowed
+    assert database_restore.plan.organizations == ()
+    assert not media_sync.allowed
+    assert any(
+        "file effects for organization" in issue for issue in media_sync.blocking_issues
+    )
 
 
 @pytest.mark.django_db(transaction=True)

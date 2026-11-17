@@ -289,6 +289,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     restore and media sync take one project lifecycle lease for the whole operation, and restore
     and media sync re-run the purge-authority preflight after acquiring it, so a completed erasure
     is not resurrected by an overlapping recovery point; a refused operation reports that another lifecycle operation is running and asks the operator to wait.
+  - **A no-op purge heal keeps the original completion time.** Re-running the organization purge on
+    an already-purged organization records the tombstone's original purge completion and the heal's
+    later effects completion, so a backup captured between the purge and the heal no longer reads as
+    predating a completed purge while a media sync still requires the heal's effects.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`
@@ -437,7 +441,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     managed URLconf.
   - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
     `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
-    auth, billing, blog, CRM, forms and listings declare the kit because their templates load `qs_ui`.
+    auth, billing, blog, CRM, forms, listings and orgs declare the kit because their templates load
+    `qs_ui`.
+  - **Module surface answers are checked against the real dependency and override path.** The
+    conventions gate refuses a module whose templates load `qs_ui` without declaring
+    `quickscale-ui`, and a `templates` declaration whose README answer names no project override
+    path (`templates/<app label>/`) or explicit presentation surface; notifications' README names
+    `templates/quickscale_notifications/`.
   - **Module manifests declare their extension surfaces.** Every shipped `module.yml` lists the
     extension mechanisms its module documents — settings, templates, base classes, and, when
     shipped, an extension class or signals — and `make check-module-conventions` refuses an

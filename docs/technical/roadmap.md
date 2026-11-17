@@ -52,7 +52,7 @@ references identify source findings, not evidence that their proposed checks hav
 - **Closeout.** Each task closes at the gate its **Gate:** line names, from the `change`/`task` tiers
   in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
   generated-project lane, not the release tier. The release gate (`make ci` or `make ci-e2e`, then
-  `make release-gate`) runs only in SA394, SA400, SA428 and SA397, and on a task that touches shared build,
+  `make release-gate`) runs only in SA400, SA428 and SA397, and on a task that touches shared build,
   CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
   reconciliation and one CHANGELOG line are part of that task.
 
@@ -95,13 +95,11 @@ scope, sizing, write ownership and acceptance.
 |---|---|---|---|---|
 | SA416 | Audit fix: htmx CSRF token under the HttpOnly cookie | 1 | — | Required |
 | SA417 | Audit fix: shell-owned VIEW-AS banner | 1 | SA416 | Required |
-| SA422 | Audit fix: module kit dependency and template-surface answers | 2 | — | Required |
 | SA423 | Audit fix: retire the inert `spa_routes` field | 2 | — | Required |
-| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA422, SA423 | Required |
-| SA409 | Audit fix: no-op purge heal keeps the completion time | 3 | — | Required |
+| SA424 | Audit fix: SPA-retirement residue and rule-reference check | 2 | SA423 | Required |
 | SA410 | Audit fix: refuse ephemeral purge-journal locations | 3 | — | Required |
 | SA411 | Audit fix: safe update resume; remove refuses an open journal | 3 | — | Required |
-| SA400 | M5: full quality check again and fresh base project | 1 | SA409, SA410, SA411, SA417, SA424 | Required |
+| SA400 | M5: full quality check again and fresh base project | 1 | SA410, SA411, SA417, SA424 | Required |
 | SA427 | M5: human-launched re-audit (arch/tech/coherence) | 1 | SA400 | Required |
 | SA428 | M5: fix the re-audit's blocking findings; quality check | 1 | SA427 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA428 | Required |
@@ -116,10 +114,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave A (audit fixes)                                         M5
 Track 1: ✓ SA414 ─► ✓ SA426 ─► ✓ SA425 ─► ✓ SA415 ─► SA416 ─► SA417 ─┐
-Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
-Track 3: ✓ SA407 ─► ✓ SA408 ─► SA409 ─► SA410 ─► SA411 ─────────────────────┘
+Track 2: ✓ SA418 ─► ✓ SA419 ─► ✓ SA420 ─► ✓ SA421 ─► ✓ SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
+Track 3: ✓ SA407 ─► ✓ SA408 ─► ✓ SA409 ─► SA410 ─► SA411 ─────────────────────┘
 Cross-track: none.
-Next ready work: SA416 (Track 1), SA422 (Track 2), SA409 (Track 3).
+Next ready work: SA416 (Track 1), SA423 (Track 2), SA410 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -133,16 +131,16 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
 | 1 | SA416 → SA417 → SA400 → SA427 → SA428 → SA395 → SA396 → SA397 | — | SA400 joins all tracks | Owns theme `e2e/`, `ci.yml.j2`, theme base, kit templatetags, the contract vintage gate, Make/CI lanes (SA425) |
-| 2 | SA422 → SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
-| 3 | SA409 → SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
+| 2 | SA423 → SA424 | — | SA400 | Owns `quickscale_ui/tests/snapshots/`, every `module.yml`, the extension-surfaces check, `runtime/extensions.py`, notifications, `module-extension.md`; module bases are touched by SA417 (Track 1) after SA424 merges or rebased onto it |
+| 3 | SA410 → SA411 | — | SA400 | Owns the generated pytest/conftest, generated settings, `dr_engine`, the orgs purge command, CLI update/remove, the `quickscale_ui` caching helper |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA416 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | SA422 | yes | — | after its gate | after review, serialized queue | — |
-| 3 | SA409 | yes | — | after its gate | after review, serialized queue | — |
+| 2 | SA423 | yes | — | after its gate | after review, serialized queue | — |
+| 3 | SA410 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -151,30 +149,16 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA415 | arch `kit-runtime-in-user-owned-files` | 2-full | 1 | — | A |
 | SA416 | tech `generated-htmx-csrf-http-only` | 2-full | 1 | SA415 | A |
 | SA417 | coherence `view-as-banner-coverage`, gap 42 | 2-full | 1 | SA416 | A |
-| SA422 | coherence `orgs-ui-kit-dependency`, `notifications-template-extension-answer`, gaps 43, 46 | 2-fast | 2 | — | A |
 | SA423 | coherence `manifest-declared-surface`, gap 44 | 2-fast | 2 | — | A |
-| SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA422, SA423 | A |
-| SA409 | tech `purge-heal-advances-completion-time` | 1 | 3 | — | A |
+| SA424 | coherence `spa-retirement-residue`, gap 45 | 2-full | 2 | SA423 | A |
 | SA410 | arch `media-ownership-unmodeled` (option 1 slice) | 2-full | 3 | — | A |
 | SA411 | tech `cli-update-resume-clobbers-later-work` | 2-full | 3 | — | A |
 | SA400, SA427, SA428 | second quality check and fresh base; re-audit; its fixes | 2-full / 1 / 2-full | 1 | SA400 joins wave A, then serial | M5 |
 
-**Tier 3 splits.** Three findings are Tier 3 as written and were split, never relabeled:
-`kit-runtime-in-user-owned-files` + `generated-htmx-csrf-http-only` + `view-as-banner-coverage` share
-the page shell and adoption step, so they run as SA415 → SA416 → SA417; `tenant-m2m-through-unprotected`
-(one-way schema change on frozen history) landed its derived check as SA421 and defers the
-database protection to the migration release; `media-ownership-unmodeled` takes its contained
-option 1 (SA410) and leaves production replay to the SA339 watch. `kit-report-sink-unthrottled-unredacted`
-and `log-redaction-absent` were one policy and one Tier 2-full task (SA413, delivered).
-
-**Parallelism.** Wave A runs on three tracks at once; the cross-track edge SA415 ← SA413
-(shared generated `settings/base.py.j2` and `quickscale_ui`) is cleared by SA413's delivery. Same-track edges serialize shared files:
-SA408's delivery clears the purge/restore file edge, so SA409 and SA410 are both ready and the
-track queue keeps their order; SA410's generated production settings change no longer overlaps
-in-flight work; SA415–SA417 share the kit shell fragment;
-SA424 edits manifests and the `url_prefixes` docstring after SA422/SA423. SA400 joins every wave-A
-sink; M5 is then one serial chain, each step consuming the green commit of the one before it. These
-are the complete task dependencies.
+**Parallelism.** Wave A runs on three tracks at once with disjoint ownership. Same-track edges
+serialize shared files: SA415–SA417 share the kit shell fragment; SA424 edits manifests and the
+`url_prefixes` docstring after SA423. SA400 joins every wave-A sink; M5 is then one serial
+chain, each step consuming the green commit of the one before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -242,9 +226,9 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Audit fixes — kit shell, generated frontend, gates (wave A)
 
-- [x] **SA412 — Gate per-step contract identity. Tier 2-full; Track 1.**
-- [x] **SA414 — Make the generated Vitest lane collect its tests. Tier 2-full; Track 1.**
-- [x] **SA426 — Derive the closed-ticket and count pins. Tier 2-fast; Track 1.**
+- [x] **SA412 — Gate per-step contract identity.**
+- [x] **SA414 — Make the generated Vitest lane collect its tests.**
+- [x] **SA426 — Derive the closed-ticket and count pins.**
 - [x] **SA425 — Derive gate package roots and gate the kit version.**
 - [x] **SA415 — Move kit wiring into kit-owned shell fragments. Tier 2-full; Track 1.**
 - [ ] **SA416 — Give htmx a CSRF token under the HttpOnly cookie. Tier 2-full; Track 1.**
@@ -303,7 +287,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 #### Milestone M5 — real-world check (step 15)
 
 The two website migrations are the last proof that everything works. Order: every task above
-lands, then SA398, SA399, the wave-A audit fixes (SA407–SA426), SA400, the re-audit (SA427) and
+lands, then the wave-A audit fixes (SA407–SA426), SA400, the re-audit (SA427) and
 its fixes (SA428), the two sites, the release. **Fix until pass:** a step is
 never closed red and the next never starts on a red one. A fault found
 in a site migration is fixed in QuickScale (with its test), not by a site-only workaround; the
@@ -318,7 +302,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   every failure in QuickScale with its test (a fix past Tier 2 splits into its own ticket before
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
-  renders. **Dependencies:** SA409, SA410, SA411, SA417, SA424.
+  renders. **Dependencies:** SA410, SA411, SA417, SA424.
   **Gate:** release tier.
   **Why:** the M5 entry gate.
 - [ ] **SA427 — Re-run the architecture, technical and coherence audits. Tier 1, human-launched; Track 1.**
@@ -374,28 +358,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA419 — Validate listing price and forms date filters; keep derived fields on partial saves.**
 - [x] **SA420 — Keep the original error when tenant-scope cleanup fails.**
 - [x] **SA421 — Derive the tenant M2M through-table classification.**
-- [ ] **SA422 — Declare the orgs kit dependency and name real template answers. Tier 2-fast; Track 2.**
-  **Scope:** coherence `orgs-ui-kit-dependency` and `notifications-template-extension-answer`, gaps
-  43 and 46. Add `quickscale-ui` to orgs `module.yml` and `pyproject.toml`; rule 39 scans module
-  templates for `{% load qs_ui %}` and requires the dependency; notifications' README names the
-  `templates/quickscale_notifications/` override path; rule 52 requires a project-override path or
-  presentation-surface phrase. Context: orgs templates `{% load qs_ui %}` but orgs does not declare
-  the kit, so a standalone install fails at render. The notifications README answers "how do I change
-  templates" with sender wording instead of a real path.
-  **Files:**
-  - `quickscale_modules/orgs/module.yml` and `pyproject.toml`
-  - `quickscale_modules/notifications/README.md`
-  - rules 39 and 52 in `module_conventions.md`, and their checks under `scripts/module_conventions/`
-    (find them by rule number)
-
-  **Acceptance:**
-  - Rejecting controls: a fixture of the old orgs manifest, and sender-only wording.
-  - Accepting controls: the six modules that already declare the kit, and the eight current
-    template answers.
-  - Orgs installs standalone with the kit resolvable.
-
-  **Dependencies:** —. **Gate:** task tier plus module conventions.
-  **Why:** coherence-audit items 2 and 5.
+- [x] **SA422 — Declare the orgs kit dependency and name real template answers.**
 - [ ] **SA423 — Retire the inert `spa_routes` manifest field. Tier 2-fast; Track 2.**
   **Scope:** coherence `manifest-declared-surface`, option (a), gap 44. Remove `spa_routes` from the
   loader schema, resolver, assembler and `ModuleWiringSpec`; a manifest declaring it is refused with a
@@ -434,7 +397,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
   - The check rejects a stale rule-31 citation and a retired seam identifier.
   - It accepts the cleaned tree.
 
-  **Dependencies:** SA422, SA423. **Gate:** task tier plus docs checks.
+  **Dependencies:** SA423. **Gate:** task tier plus docs checks.
   **Why:** coherence-audit item 4.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
@@ -446,15 +409,7 @@ rerun the SA428 checks before continuing. Every push, deploy, restore and deleti
 - [x] **SA413 — Redact logs and bound the client-report sink.**
 - [x] **SA407 — Redact DR URL errors and verify the backup database identity.**
 - [x] **SA408 — Share one lifecycle lease between purge, restore and media sync.**
-- [ ] **SA409 — Keep the purge completion time on a no-op heal. Tier 1; Track 3.**
-  **Scope:** tech `purge-heal-advances-completion-time`. A no-op tombstone heal preserves the original
-  terminal time and records heal provenance. Context: re-running purge on an already-purged org
-  rewrites the completion time to "now". The barrier then wrongly rejects valid backups taken
-  between the real purge and the heal.
-  **Files:** orgs `_purge_support.py`, `quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py`
-  and tests. **Acceptance:** a backup captured between the purge and the heal is accepted.
-  **Dependencies:** — (the shared purge/restore lifecycle area landed with SA408). **Gate:** task tier.
-  **Why:** tech-audit finding S4.
+- [x] **SA409 — Keep the purge completion time on a no-op heal.**
 - [ ] **SA410 — Refuse ephemeral purge-journal locations. Tier 2-full; Track 3.**
   **Scope:** arch `media-ownership-unmodeled`, option 1 only; production replay stays in the SA339
   watch. In production settings, purge and backup refuse unless the journal path is a declared

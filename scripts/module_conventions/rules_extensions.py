@@ -31,16 +31,23 @@ REQUIRED_EXTENSION_SURFACE = "settings"
 
 #: How each value is named in a README's Structured extension points answer.
 #: ``base_classes`` accepts the subclassing prose the shipped READMEs use; the
-#: other four use their own name.
+#: other three use their own name. ``templates`` is checked separately because
+#: its answer must name the module's project override path, not the word
+#: "template" (a sender's "template key" is a different mechanism).
 _SURFACE_NAMES: dict[str, re.Pattern[str]] = {
     "settings": re.compile(r"\bsettings?\b", re.IGNORECASE),
-    "templates": re.compile(r"\btemplates?\b", re.IGNORECASE),
     "base_classes": re.compile(
         r"\bbase[- ]class(?:es)?\b|\bsubclass(?:es|ed|ing)?\b", re.IGNORECASE
     ),
     "extension_class": re.compile(r"\bextension[- ]class(?:es)?\b", re.IGNORECASE),
     "signals": re.compile(r"\bsignals?\b", re.IGNORECASE),
 }
+
+#: How a ``templates`` answer names its surface: the module's project override
+#: path, or an explicit template-override/presentation-surface phrase.
+_TEMPLATES_SURFACE_PHRASE = re.compile(
+    r"\btemplate[- ]overrides?\b|\bpresentation[- ]surfaces?\b", re.IGNORECASE
+)
 
 #: The one file that carries a module's extension class.
 EXTENSION_FILE = "extension.py"
@@ -167,6 +174,20 @@ def _structured_extension_points(module: Module) -> str | None:
     return _subsections(extending).get("Structured extension points")
 
 
+def _names_templates_surface(module: Module, answer: str) -> bool:
+    """Return whether the answer names the module's project template overrides."""
+    stems = "|".join(re.escape(stem) for stem in module_stems(module.name))
+    override_path = re.compile(rf"templates/(?:{stems})/")
+    return bool(override_path.search(answer) or _TEMPLATES_SURFACE_PHRASE.search(answer))
+
+
+def _surface_is_named(module: Module, surface: str, answer: str) -> bool:
+    """Return whether the README answer names one declared extension surface."""
+    if surface == "templates":
+        return _names_templates_surface(module, answer)
+    return _SURFACE_NAMES[surface].search(answer) is not None
+
+
 def _readme_violations(module: Module, surfaces: list[str]) -> list[str]:
     """Rule 52: each declared surface is named in the README's answer."""
     answer = _structured_extension_points(module)
@@ -175,7 +196,7 @@ def _readme_violations(module: Module, surfaces: list[str]) -> list[str]:
     return [
         f"rule 52: {module.name}: Structured extension points does not name {surface!r}"
         for surface in surfaces
-        if _SURFACE_NAMES[surface].search(answer) is None
+        if not _surface_is_named(module, surface, answer)
     ]
 
 
