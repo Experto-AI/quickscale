@@ -4,31 +4,37 @@
 ``.quickscale/update-journal.yml`` before the first subtree pull.  The journal
 is recovery intent only — it names the pre-update commit and each module's
 target commit, never applied state.  ``.quickscale/state.yml`` stays the sole
-applied-state owner (SA317).
+applied-state owner (SA317).  It also records content digests of the tracking
+files the transaction itself writes, so a resume can prove that a changed path
+is the transaction's recorded output rather than operator work.
 
 A completed update clears the journal after its single set commit.  If the
 process dies mid-set, the next update restores the transaction's tracking
 files to the journal's pre-pull baseline, keeps every module already at its
 recorded target, pulls the remaining modules, and finalizes the set with a
 single state write and commit, so an interrupted run resumes without
-re-pulling an already merged split commit.
+re-pulling an already merged split commit.  A commit or an unrecorded change to
+a path the resume would restore refuses the resume instead of overwriting it.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Mapping
 from uuid import uuid4
 
 import yaml
 
 
 UPDATE_JOURNAL_RELATIVE_PATH = Path(".quickscale") / "update-journal.yml"
+UPDATE_JOURNAL_TEMP_RELATIVE_PATH = UPDATE_JOURNAL_RELATIVE_PATH.with_suffix(".tmp")
 
-_JOURNAL_VERSION = "1"
+_JOURNAL_VERSION = "2"
+_LEGACY_JOURNAL_VERSIONS = frozenset({"1"})
 _TOP_LEVEL_KEYS = frozenset(
-    {"version", "id", "pre_update_head", "started_at", "modules"}
+    {"version", "id", "pre_update_head", "started_at", "modules", "outputs"}
 )
 _MODULE_KEYS = frozenset({"name", "version", "branch", "commit_sha"})
 
@@ -49,17 +55,71 @@ class _ModuleUpdateTarget:
 
 @dataclass(frozen=True)
 class _UpdateJournal:
-    """The recorded intent of one interrupted update transaction."""
+    """The recorded intent of one interrupted update transaction.
+
+    ``outputs`` maps a project-relative tracking path to every content digest
+    the transaction wrote there.  A resume accepts a changed tracking path only
+    when its current digest matches the pre-update baseline or one of these
+    recorded outputs.
+    """
 
     transaction_id: str
     pre_update_head: str
     targets: tuple[_ModuleUpdateTarget, ...]
     started_at: str
+    outputs: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def _update_journal_path(project_path: Path) -> Path:
     """Return the journal path inside *project_path*."""
     return Path(project_path) / UPDATE_JOURNAL_RELATIVE_PATH
+
+
+def _journal_payload(journal: _UpdateJournal) -> dict[str, object]:
+    """Return the closed-schema YAML payload for *journal*."""
+    return {
+        "version": _JOURNAL_VERSION,
+        "id": journal.transaction_id,
+        "pre_update_head": journal.pre_update_head,
+        "started_at": journal.started_at,
+        "modules": [
+            {
+                "name": target.name,
+                "version": target.version,
+                "branch": target.branch,
+                "commit_sha": target.commit_sha,
+            }
+            for target in journal.targets
+        ],
+        "outputs": {
+            relative: list(digests)
+            for relative, digests in sorted(journal.outputs.items())
+        },
+    }
+
+
+def _save_update_journal(project_path: Path, journal: _UpdateJournal) -> None:
+    """Atomically replace the journal file with *journal*.
+
+    Raises:
+        _UpdateJournalError: When the journal cannot be written.
+    """
+    path = _update_journal_path(project_path)
+    temp_path = Path(project_path) / UPDATE_JOURNAL_TEMP_RELATIVE_PATH
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path.write_text(
+            yaml.safe_dump(
+                _journal_payload(journal), default_flow_style=False, sort_keys=False
+            )
+        )
+        temp_path.replace(path)
+    except OSError as error:
+        if temp_path.exists():
+            temp_path.unlink(missing_ok=True)
+        raise _UpdateJournalError(
+            f"Failed to write the update journal {path}: {error}"
+        ) from error
 
 
 def _write_update_journal(
@@ -80,42 +140,43 @@ def _write_update_journal(
         raise _UpdateJournalError(
             "Cannot write an update journal without a module target."
         )
-    path = _update_journal_path(project_path)
     recorded = _UpdateJournal(
         transaction_id=transaction_id or uuid4().hex,
         pre_update_head=pre_update_head,
         targets=targets,
         started_at=started_at or datetime.now(timezone.utc).isoformat(),
     )
-    payload = {
-        "version": _JOURNAL_VERSION,
-        "id": recorded.transaction_id,
-        "pre_update_head": pre_update_head,
-        "started_at": started_at or datetime.now(timezone.utc).isoformat(),
-        "modules": [
-            {
-                "name": target.name,
-                "version": target.version,
-                "branch": target.branch,
-                "commit_sha": target.commit_sha,
-            }
-            for target in targets
-        ],
-    }
-    temp_path = path.with_suffix(".tmp")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path.write_text(
-            yaml.safe_dump(payload, default_flow_style=False, sort_keys=False)
-        )
-        temp_path.replace(path)
-    except OSError as error:
-        if temp_path.exists():
-            temp_path.unlink(missing_ok=True)
-        raise _UpdateJournalError(
-            f"Failed to write the update journal {path}: {error}"
-        ) from error
+    _save_update_journal(project_path, recorded)
     return recorded
+
+
+def _append_update_journal_outputs(
+    project_path: Path, outputs: Mapping[str, str]
+) -> _UpdateJournal | None:
+    """Record content digests of files the interrupted transaction wrote.
+
+    A resume restores the transaction's tracking paths from the pre-update
+    baseline; a path whose current digest matches neither that baseline nor one
+    of these recorded outputs is refused, so the restore cannot discard
+    operator work as if it were the transaction's own.
+
+    Returns the updated journal, or ``None`` when no journal is pending.
+    """
+    journal = _load_update_journal(project_path)
+    if journal is None:
+        return None
+
+    merged = dict(journal.outputs)
+    for relative, digest in sorted(outputs.items()):
+        known = merged.get(relative, ())
+        if digest not in known:
+            merged[relative] = (*known, digest)
+    if merged == journal.outputs:
+        return journal
+
+    updated = replace(journal, outputs=merged)
+    _save_update_journal(project_path, updated)
+    return updated
 
 
 def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
@@ -149,10 +210,11 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
             f"{', '.join(sorted(unknown_keys))}. Fix or remove it before "
             "updating modules."
         )
-    if data.get("version") != _JOURNAL_VERSION:
+    version = data.get("version")
+    if version != _JOURNAL_VERSION and version not in _LEGACY_JOURNAL_VERSIONS:
         raise _UpdateJournalError(
             f"The update journal {path} has an unsupported version "
-            f"{data.get('version')!r}; expected {_JOURNAL_VERSION!r}."
+            f"{version!r}; expected {_JOURNAL_VERSION!r}."
         )
 
     transaction_id = data.get("id")
@@ -215,11 +277,37 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
             )
         )
 
+    raw_outputs = data.get("outputs", {})
+    if not isinstance(raw_outputs, dict):
+        raise _UpdateJournalError(
+            f"The update journal {path} records an invalid outputs section."
+        )
+    outputs: dict[str, tuple[str, ...]] = {}
+    for relative, raw_digests in raw_outputs.items():
+        if not isinstance(relative, str) or not relative.strip():
+            raise _UpdateJournalError(
+                f"The update journal {path} records an invalid output path."
+            )
+        if not isinstance(raw_digests, list) or not raw_digests:
+            raise _UpdateJournalError(
+                f"The update journal {path} records no digest for {relative!r}."
+            )
+        digests: list[str] = []
+        for digest in raw_digests:
+            if not isinstance(digest, str) or not digest.strip():
+                raise _UpdateJournalError(
+                    f"The update journal {path} records an invalid output "
+                    f"digest for {relative!r}."
+                )
+            digests.append(digest)
+        outputs[relative] = tuple(digests)
+
     return _UpdateJournal(
         transaction_id=transaction_id,
         pre_update_head=pre_update_head,
         targets=tuple(targets),
         started_at=started_at,
+        outputs=outputs,
     )
 
 

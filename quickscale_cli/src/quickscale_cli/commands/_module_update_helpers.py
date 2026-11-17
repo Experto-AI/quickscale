@@ -28,16 +28,12 @@ from quickscale_cli.commands._module_update_identity import (
 
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_core.manifest.loader_errors as _loader_errors
-import quickscale_core.project_state_hashes as _project_state_hashes
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.utils.git_errors as _git_errors
-from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
-from quickscale_core.generator.project_blocks import (
-    managed_region_paths,
-    strip_managed_region_content,
-)
+from quickscale_core.generator.project_blocks import managed_region_paths
 
 
 _MODULE_UPDATE_REMOTE = "https://github.com/Experto-AI/quickscale.git"
@@ -126,14 +122,28 @@ def _restore_module_from_baseline(
 
     Only a module whose pull did not commit can be restored to a clean tree:
     a committed pull would leave staged differences against HEAD, so a retry
-    cannot pull over it.  Returns ``False`` when the module path is not in the
-    baseline or the restoration is not clean.
+    cannot pull over it.  The worktree and stage must hold the pre-update
+    baseline; any other content is operator work (or an unrecorded change) the
+    resume must not delete.  Returns ``False`` when the module path is not in
+    the baseline or the restoration is not clean.
+
+    Raises:
+        _UpdateJournalError: When the module holds unrecorded content.
     """
     module_prefix = f"modules/{module_name}"
     if not _module_update_io._path_in_commit(
         project_path, pre_update_head, module_prefix
     ):
         return False
+    if not _module_update_ownership._module_matches_baseline(
+        project_path, module_prefix, pre_update_head
+    ):
+        raise _module_update_journal._UpdateJournalError(
+            f"{module_name!r} holds content other than its pre-update "  # noqa: S608 - operator diagnostic text, not SQL
+            "baseline; resuming would discard work done after the "
+            "interruption. Reconcile the module set manually, then remove "
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+        )
     _module_update_io._remove_update_path(project_path / module_prefix)
     restored = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         ["git", "checkout", pre_update_head, "--", module_prefix],  # noqa: S607 - PATH-resolved executable by design
@@ -154,51 +164,131 @@ def _restore_module_from_baseline(
     return status.returncode == 0 and not status.stdout.strip()
 
 
-def _region_only_difference(
-    project_path: Path, journal: Any, relative_path: str
-) -> bool:
-    """Return whether *relative_path* differs only inside managed regions."""
-    baseline = _module_update_io._read_commit_path(
-        project_path, journal.pre_update_head, relative_path
+def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
+    """Return commits after the interruption that the transaction does not own.
+
+    A commit belongs to the interrupted transaction when it carries the
+    journal's transaction id, when it is a transport commit for a recorded
+    module target, or when it only touches managed-region files (recovery
+    preserves their content outside the markers) or the journal and its lock.
+    Any other commit is operator work the resume must not restore over.  Only
+    the first-parent chain is inspected: a squash merge's side-branch commits
+    carry the merge's module content, which that merge already covers.
+    """
+    commits = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "rev-list",
+            "--first-parent",
+            "--reverse",
+            f"{journal.pre_update_head}..HEAD",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    if baseline is None:
-        return False
-    current_path = project_path / relative_path
-    if not current_path.is_file():
-        return False
-    current = current_path.read_text(encoding="utf-8")
-    return strip_managed_region_content(current) == strip_managed_region_content(
-        baseline
+    if commits.returncode != 0:
+        raise _module_update_journal._UpdateJournalError(
+            "Cannot inspect the commits made after the interrupted update; "
+            "fix the repository state and retry."
+        )
+
+    target_prefixes = tuple(f"modules/{target.name}" for target in journal.targets)
+    journal_path = str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH)
+    owned_paths = set(managed_region_paths())
+    owned_paths.update(
+        {
+            journal_path,
+            str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
+        }
     )
+    owned_paths.add(str(Path(".quickscale") / "state.lock"))
+
+    unowned: list[str] = []
+    for commit in commits.stdout.split():
+        body = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "log", "-1", "--format=%B", commit],  # noqa: S607 - PATH-resolved executable by design
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if body.returncode != 0:
+            raise _module_update_journal._UpdateJournalError(
+                f"Cannot read commit {commit[:12]} while resuming the "
+                "interrupted update; fix the repository state and retry."
+            )
+        if f"QS-Update-Transaction: {journal.transaction_id}" in body.stdout:
+            continue
+        changed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "git",
+                "diff-tree",
+                "--name-only",
+                "-r",
+                "-z",
+                f"{commit}^1",
+                commit,
+            ],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if changed.returncode != 0:
+            raise _module_update_journal._UpdateJournalError(
+                f"Cannot inspect commit {commit[:12]} while resuming the "
+                "interrupted update; fix the repository state and retry."
+            )
+        paths = [path for path in changed.stdout.split("\0") if path]
+        if not paths:
+            continue
+        if all(
+            path in owned_paths
+            or any(
+                path == prefix or path.startswith(prefix + "/")
+                for prefix in target_prefixes
+            )
+            for path in paths
+        ):
+            continue
+        named = ", ".join(paths[:5])
+        if len(paths) > 5:
+            named += ", …"
+        unowned.append(f"{commit[:12]} ({named})")
+    return unowned
 
 
 def _journal_dirty_paths(
     project_path: Path, journal: Any, package: str | None
 ) -> list[str]:
-    """Return dirty paths outside the interrupted transaction's own outputs."""
-    allowed_prefixes = {f"modules/{target.name}" for target in journal.targets}
-    allowed_prefixes.update(
-        {
-            str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH),
-            # The advisory lock is created while this check runs; it is a
-            # transient QuickScale artifact, not operator work.
-            str(Path(".quickscale") / "state.lock"),
-            ".quickscale/state.yml",
-            ".quickscale/config.yml",
-            "pyproject.toml",
-            "poetry.lock",
-        }
-    )
-    if package:
-        allowed_prefixes.update(
-            {
-                f"{package}/settings/modules.py",
-                f"{package}/urls_modules.py",
-                f"{package}/quickscale_managed",
-                ISLAND_SHIM_DIRECTORY,
-                *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
-            }
-        )
+    """Return changed paths the resume cannot prove are the transaction's own.
+
+    Every path the resume would overwrite is checked by content: a module tree
+    may hold the pre-update baseline, its recorded target, or a digest the
+    interrupted run recorded; a tracking path's worktree and stage may hold the
+    baseline, a recorded output, or be absent (its mid-restore state, whose
+    recreation discards no content).  Ignored files under a recursively
+    restored path are inspected separately because ``git status`` hides them,
+    and a region file may only be staged when its outside-region content
+    already matches the worktree.
+    """
+    target_prefixes = {
+        f"modules/{target.name}": target.commit_sha for target in journal.targets
+    }
+    target_names = {f"modules/{target.name}": target.name for target in journal.targets}
+    tracking_paths = _module_update_io._update_tracking_paths(package)
+    recorded_outputs = getattr(journal, "outputs", {}) or {}
+    region_paths = set(managed_region_paths())
+    journal_path = str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH)
+    skip_paths = {
+        journal_path,
+        str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
+        # The advisory lock is created while this check runs; it is a
+        # transient QuickScale artifact, not operator work.
+        str(Path(".quickscale") / "state.lock"),
+    }
     status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         [  # noqa: S607 - PATH-resolved executable by design
             "git",
@@ -216,8 +306,41 @@ def _journal_dirty_paths(
             "Cannot inspect the working tree while resuming the interrupted "
             "update; fix the repository state and retry."
         )
-    region_paths = set(managed_region_paths())
+
+    index_tree = _module_update_ownership._write_index_tree(project_path)
     dirty: list[str] = []
+    seen: set[str] = set()
+
+    def add(path: str) -> None:
+        if path not in seen:
+            seen.add(path)
+            dirty.append(path)
+
+    # Tracking paths are checked even when their status is clean: an ignored
+    # file under a managed directory is invisible to ``git status`` but would
+    # be deleted by the recursive restore.
+    for entry in tracking_paths:
+        if not _module_update_ownership._tracking_path_owned(
+            project_path, journal, entry, index_tree
+        ):
+            add(entry)
+
+    # Ignored files under a module tree are likewise invisible and would be
+    # deleted when that tree is restored from the baseline.
+    for prefix in target_prefixes:
+        for ignored in _module_update_ownership._ignored_files_under(
+            project_path, prefix
+        ):
+            add(ignored)
+
+    # Region files keep worktree content outside the markers; only a staged
+    # copy that differs there would be lost when recovery stages the file.
+    for relative in sorted(region_paths):
+        if not _module_update_ownership._region_restore_safe(project_path, relative):
+            add(relative)
+
+    module_verdicts: dict[str, bool] = {}
+    target_trees: dict[str, str | None] = {}
     for line in status.stdout.splitlines():
         if not line.strip():
             continue
@@ -225,16 +348,45 @@ def _journal_dirty_paths(
         if " -> " in path:
             path = path.split(" -> ", 1)[1]
         path = path.strip('"')
+        if path in skip_paths:
+            continue
+        if path in region_paths:
+            continue
+        module_prefix = next(
+            (
+                prefix
+                for prefix in target_prefixes
+                if path == prefix or path.startswith(prefix + "/")
+            ),
+            None,
+        )
+        if module_prefix is not None:
+            if module_prefix not in target_trees:
+                target_trees[module_prefix] = (
+                    _module_update_ownership._resolve_target_tree(
+                        project_path,
+                        target_names[module_prefix],
+                        target_prefixes[module_prefix],
+                    )
+                )
+            if module_prefix not in module_verdicts:
+                module_verdicts[module_prefix] = (
+                    _module_update_ownership._module_matches_baseline_or_target(
+                        project_path,
+                        module_prefix,
+                        journal.pre_update_head,
+                        target_trees[module_prefix],
+                        recorded_outputs.get(module_prefix, ()),
+                    )
+                )
+            if not module_verdicts[module_prefix]:
+                add(path)
+            continue
         if any(
-            path == prefix or path.startswith(prefix + "/")
-            for prefix in allowed_prefixes
+            path == entry or path.startswith(entry + "/") for entry in tracking_paths
         ):
             continue
-        if path in region_paths and _region_only_difference(
-            project_path, journal, path
-        ):
-            continue
-        dirty.append(path)
+        add(path)
     return dirty
 
 

@@ -53,7 +53,7 @@ continuation:
 items:
   - {id: kit-report-sink-unthrottled-unredacted, status: open, severity: S2, category: III, title: "Unauthenticated report sink logs unbounded, unredacted client data", effort: Medium, confidence: High, reality: generated-application, anchors: [quickscale_ui/src/quickscale_ui/reporting.py, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-errors.js, quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
   - {id: generated-htmx-csrf-http-only, status: resolved, severity: S3, category: III, title: "HttpOnly CSRF cookie defeats the kit htmx fallback in production", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_ui/src/quickscale_ui/static/quickscale_ui/js/qs-csrf.js, quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/base.html.j2, quickscale_ui/src/quickscale_ui/templatetags/_shell.py, quickscale_ui/src/quickscale_ui/cache.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-17}
-  - {id: cli-update-resume-clobbers-later-work, status: open, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-15}
+  - {id: cli-update-resume-clobbers-later-work, status: resolved, severity: S3, category: I, title: "Interrupted-update resume restores over later operator work", effort: Medium, confidence: High, reality: developer-cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_module_update_io.py, quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py, quickscale_cli/src/quickscale_cli/commands/remove_command.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-17}
   - {id: purge-heal-advances-completion-time, status: resolved, severity: S4, category: I, title: "No-op tombstone heal advances the purge completion time", effort: Small, confidence: High, reality: generated-application, anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_core/src/quickscale_core/dr_engine/purge_barrier.py], depends_on: [], chain: [], first_seen: 2026-11-15, last_verified: 2026-11-17}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, title: "`--yes` takes destructive prompt defaults", last_verified: 2026-11-15}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, title: "Role mixin checks request org, not URL slug", last_verified: 2026-11-15}
@@ -85,12 +85,11 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 1 · S3 1 · S4 0**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
+Open: **S1 0 · S2 1 · S3 0 · S4 0**. Fourteen new IDs this pass; no prior open item; watchlist **26** (22 carried, 4 new); no accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `kit-report-sink-unthrottled-unredacted` | S2 | III | Unauthenticated report sink logs unbounded, unredacted client data | Medium | High | new |
-| `cli-update-resume-clobbers-later-work` | S3 | I | Interrupted-update resume restores over later operator work | Medium | High | new |
 
 ## Findings
 
@@ -105,6 +104,8 @@ The S4 one-liner `org-scope-restored-cleanup-masks-error` is resolved by SA420; 
 The S4 one-liner `purge-heal-advances-completion-time` is resolved by SA409; its section is removed and the surviving numbers are unchanged.
 
 The finding `generated-htmx-csrf-http-only` is resolved by SA416; its section is removed and the surviving numbers are unchanged so existing cross-references keep resolving.
+
+The finding `cli-update-resume-clobbers-later-work` is resolved by SA411; its section is removed and the surviving numbers are unchanged so existing cross-references keep resolving.
 
 ### Finding 1: Unauthenticated report sink logs unbounded, unredacted client data
 
@@ -124,10 +125,6 @@ The finding `generated-htmx-csrf-http-only` is resolved by SA416; its section is
 - **Detection signal:** `/csp-report/` request volume and WARNING records per request; token patterns or email addresses in logs; rotated-file growth.
 - **Deliberate?** CSRF exemption is deliberate and sound; no throttle/redaction justification found. The endpoint is recent (SA379, `ccd78d0b`, 2026-11-12).
 
-### Finding 8: Interrupted-update resume restores over later operator work
-
-**ID:** `cli-update-resume-clobbers-later-work` · **S3 (High × Rare)** · I · `quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py:175-201`; `_module_update_io.py:538-567`; `_module_update.py:299-334,487-501`; `remove_command.py:617-711` · Resume restores `pyproject.toml`, `poetry.lock`, state/config, and module trees from `pre_update_head`; the dirty-path guard explicitly excludes those paths, so uncommitted operator edits are treated as the transaction's own and `git rm`/`checkout`ed away. Committed changes after the interruption are not refused unless they carry the transaction id; an unrelated commit falls through to resume. `quickscale remove` takes the advisory lock but does not check the journal, so a later update resume can restore the pre-removal baseline and undo the removal. **Failure:** interrupt an update; edit/commit a dependency; rerun update → the edit is reverted and committed as rollback. Or interrupt update, remove a module, rerun update → the module returns. **Fix:** refuse resume when any commit in `pre_update_head..HEAD` lacks the transaction id; require each restored path to match the baseline or a recorded transaction output; make `remove` refuse while a journal exists. **Effort:** Medium. **Confidence:** High. **Depends on:** none.
-
 ## Safeguard matrix
 
 V = verified at the named layer; U = unverified with the missing evidence; N/A = inapplicable with the reason. This is a safeguard population table, not a claim that every method in a partially read population is clean.
@@ -142,7 +139,7 @@ V = verified at the named layer; U = unverified with the missing evidence; N/A =
 | Forms public/admin | V System org for public; V viewer/member for admin | V schema/choices/required; V CSV formula neutralization | V submit throttle/body cap; V date filters | V submission/value atomicity; V retention; V on_commit |
 | DR capture/restore/media | V privileged role + exact confirmation | V URL/credential redaction; V checksums/content identity | V process timeout and shared lifecycle lease | V DB identity; V single-transaction restore; V report checksums |
 | Orgs purge | V exact ID/confirmation; V reserved-org guards | N/A transport; V provider-terminal checks | V media delete + retry; V shared lifecycle lease; watch 12 lifecycle | V journal-before-delete/tombstone/heal completion; U cross-host |
-| CLI apply/update/remove | N/A remote auth; local operator | V argv/no-shell; V prompts | V subprocess deadlines; F8 journal ownership | V apply intent/staging; V removal rollback; F8 resume/remove |
+| CLI apply/update/remove | N/A remote auth; local operator | V argv/no-shell; V prompts | V subprocess deadlines; V journal ownership | V apply intent/staging; V removal rollback; V resume/remove |
 | Generated contract / UI package | N/A | U step-identity binding (arch); V `QS_*` refusal | V generated frontend lane collects and passes coverage; U UI vintage watch | V content/pin checks; U UI adoption step |
 | CI / publish | V SHA-pinned actions/OIDC | V no untrusted interpolation in inspected steps | U zizmor cache-poisoning/artipacked pending | V same-run build→artifact→publish; V scanner gates |
 
@@ -152,7 +149,7 @@ Additional negative-space cells: the kit public cache correctly refuses authenti
 
 - **Batch A — secrets/logging/lifecycle (land first):** `kit-report-sink-unthrottled-unredacted` (allowlist/redaction/throttle; coordinate the shared filter). The lifecycle lease of `purge-restore-no-mutual-exclusion` has landed (SA408), so the purge barrier is safe to rely on in a recovery run.
 - **Batch B — generated output:** `generated-htmx-csrf-http-only` is resolved by SA416; the shell carries the token where the page may not be public-cached, and the generated-project lane stays green.
-- **Batch C — CLI:** `cli-update-resume-clobbers-later-work` (journal ownership + remove interlock). Land before the next module-set update.
+- **Batch C — CLI:** `cli-update-resume-clobbers-later-work` is resolved by SA411: the journal records the digest of every tracking file and module tree the transaction writes, a resume refuses an unowned commit or an unrecorded change to a path it would restore, and `quickscale remove` refuses while the journal is pending.
 - **Batch E — DR identity/heal:** `purge-heal-advances-completion-time` is resolved by SA409; the identity check it followed landed with SA407.
 - **Independent:** none; no cross-batch ordering constraint. No two open findings touch the same lines except the DR pair named above.
 
@@ -167,7 +164,7 @@ Batch A's `dr-backup-url-error-leaks-password` and Batch E's `dr-capture-verifie
 - **CRM:** no open CRM finding at the inspected layers; the N+1, note-recency, partial-update and error-shape fixes are present.
 - **Forms:** no open forms finding at the inspected layers; public schema validation, CSV neutralization, retention, submission atomicity and date filters are clean at inspected anchors; the recipient log is in F1.
 - **Blog/listings:** no open blog/listings finding at the inspected layers; the prior publication-bounds and media-cache fixes are still present; partial saves persist derived values and publish validates the price range.
-- **CLI/generator:** `cli-update-resume-clobbers-later-work`; apply intent, removal rollback, own-port reconciliation, contract adoption checks and the generated frontend lane were read; the resume ownership boundary is the gap.
+- **CLI/generator:** the resume ownership boundary is closed by SA411: a resume refuses an unowned commit or an unrecorded change to a path it would restore, and `quickscale remove` refuses while the update journal is pending. Apply intent, removal rollback, own-port reconciliation, contract adoption checks and the generated frontend lane were read.
 - **Auth/billing/social/notifications/analytics/storage:** no new qualifying defect in the inspected delta paths; the prior watchlist items remain carried. Notification recipient/log behavior is F1; billing/social erasure and refunds remain policy-dependent watches.
 - **CI/release:** no new confirmed finding from source; zizmor leads are pending, and the package/gate inventory gaps are tooling gaps owned conceptually by the architecture companion.
 
@@ -267,3 +264,4 @@ Earlier v8 log entries (2026-11-03/04, audited `e885a107`) remain in git history
 - 2026-11-16 — **post-delivery resolved (1):** `purge-restore-no-mutual-exclusion` **resolved** by SA408 — the organization purge, database restore and media sync take one project lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for the whole operation; restore and media sync re-run the purge-authority preflight after acquiring it, so a purge that completes between the first preflight and the load refuses the restore. The existing stale-lease handling is reused, so a crashed owner's lease clears after the lock timeout; a refused operation reports that another lifecycle operation is running and asks the operator to wait. A disposable-PostgreSQL drill pauses a restore before its lease, runs a real purge, and asserts the restore is refused with the organization still absent; unit coverage asserts the lease file is present during the restore metadata write and that a competing lease is refused while media is being copied. The lease lives in the project's private state area for a configured project; the historical host-temporary path remains only for an unconfigured process, so `restore-lock-tmp-predictable` stays a watch. Current open **4** (S1 0 · S2 1 · S3 2 · S4 1).
 - 2026-11-17 — **post-delivery resolved (1):** `purge-heal-advances-completion-time` **resolved by SA409** — a tombstone heal keeps the tombstone's original purge completion as the terminal time and records its later effects completion, so a database restore accepts a recovery point captured between the purge and the heal while a media sync still requires the effects proof. The heal's new intent is its provenance. Current open **3** (S1 0 · S2 1 · S3 2 · S4 0).
 - 2026-11-17 — **post-delivery resolved (1):** `generated-htmx-csrf-http-only` **resolved by SA416** — the kit shell renders a `meta[name="csrf-token"]` on every page a marked view may not serve publicly, so an htmx request outside a form carries `X-CSRFToken` under production's `CSRF_COOKIE_HTTPONLY=True`, while a page the public-caching helper may cache carries no token; the cookie remains the fallback and a browser test renders the generated base with HttpOnly on. Current open **2** (S1 0 · S2 1 · S3 1 · S4 0).
+- 2026-11-17 — **post-delivery resolved (1):** `cli-update-resume-clobbers-later-work` **resolved by SA411** — the update journal now records the digest of every tracking file and module tree the transaction writes, and a resume refuses any commit after the interruption that is neither the transaction's set commit nor a recorded module transport, plus any worktree, staged or ignored change under a path it would restore that matches neither the pre-update baseline nor a recorded output; `quickscale remove` refuses while the journal is pending. CLI regressions cover a committed, uncommitted and staged dependency edit, a committed module edit, a real dependency-sync module rewrite, a real pin-preserving subtree pull, a pruned split object with only the squash commit retained, ignored files under a restored module or managed directory, and both removal refusals, each asserting the work is preserved rather than restored away. Current open **1** (S1 0 · S2 1 · S3 0 · S4 0).

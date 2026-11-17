@@ -17,7 +17,9 @@ from quickscale_core.manifest import ProjectContractStep
 from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_cli.commands import _context
+from quickscale_cli.commands import _module_embed
 from quickscale_cli.commands import _module_update
+from quickscale_cli.commands import _module_update_ownership
 import quickscale_cli.commands.contract_vintage as contract_vintage
 from quickscale_cli.commands import _module_update_guard
 import quickscale_cli.commands._module_update_seal as _module_update_seal
@@ -74,7 +76,7 @@ def _write_project(tmp_path: Path) -> Path:
     (project / "pyproject.toml").write_text(
         '[tool.poetry.dependencies]\npython = "^3.14"\n'
     )
-    (project / ".gitignore").write_text(".quickscale/*.lock\n")
+    (project / ".gitignore").write_text(".quickscale/*.lock\n*.bak\n")
     (project / "quickscale.yml").write_text(
         "\n".join(
             [
@@ -166,8 +168,15 @@ def _pull_side_effect(project: Path, *, kill_on: str | None = None, probe=None):
     return _pull
 
 
-def _fake_content_matcher(project: Path, target: _ModuleUpdateTarget) -> bool:
+def _fake_content_matcher(
+    project: Path,
+    target: _ModuleUpdateTarget,
+    recorded_digests: tuple[str, ...] = (),
+    pre_update_head: str = "",
+    remote: str = "",
+) -> bool:
     """The fake pulls write this marker instead of a real split commit."""
+    del recorded_digests, pre_update_head, remote
     return (
         project / _PREFIX / target.name / "pulled.py"
     ).read_text() == "# updated content\n"
@@ -377,7 +386,9 @@ def test_resume_reloads_state_after_a_crash_between_the_state_write_and_commit(
         ),
     )
     # Simulate the interrupted run: one pull landed and state.yml was saved
-    # for the whole set before the process died.
+    # for the whole set before the process died.  The real finalize records
+    # the digest of every tracking file it rewrites, so the resume can prove
+    # this write is the transaction's own.
     _commit_pull(project, f"{_PREFIX}/backups")
     state_path = project / ".quickscale" / "state.yml"
     state_document = yaml.safe_load(state_path.read_text())
@@ -385,8 +396,9 @@ def test_resume_reloads_state_after_a_crash_between_the_state_write_and_commit(
         state_document["modules"][name]["version"] = CORE_VERSION
         state_document["modules"][name]["commit_sha"] = "a" * 40
     state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
-    _git(project, "add", "-A", "--", ".quickscale/state.yml")
-    _git(project, "commit", "-qm", "interrupted state write")
+    _module_update_ownership._record_update_journal_outputs(
+        project, [".quickscale/state.yml"]
+    )
 
     state = ProjectStateManager(project).load_state()
     assert state is not None
@@ -429,7 +441,7 @@ def test_resume_reloads_state_after_a_crash_between_the_state_write_and_commit(
     assert journal._update_journal_path(project).exists() is False
 
 
-def test_public_update_resumes_with_uncommitted_transaction_outputs(
+def test_public_update_resumes_with_recorded_transaction_outputs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -454,6 +466,16 @@ def test_public_update_resumes_with_uncommitted_transaction_outputs(
     # Git reports it as an individual untracked file, not a collapsed dir.
     (project / ".github").mkdir()
     (project / ".github" / "quickscale-ci-env").write_text("POSTHOG_API_KEY=ph_test\n")
+    # The finalize records each path it writes; only recorded content may be
+    # restored away by the resume.
+    _module_update_ownership._record_update_journal_outputs(
+        project,
+        [
+            ".quickscale/state.yml",
+            "pyproject.toml",
+            ".github/quickscale-ci-env",
+        ],
+    )
 
     with (
         patch(
@@ -504,6 +526,12 @@ def _write_two_split_branches(
         _git(work, "checkout", "-b", f"splits/{name}-module")
         (work / "module.yml").write_text(f'name: {name}\nversion: "{CORE_VERSION}"\n')
         (work / "pulled.py").write_text("# old content\n")
+        (work / "pyproject.toml").write_text(
+            f'[project]\nname = "quickscale-module-{name}"\n'
+            f'version = "{CORE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            'quickscale-core = {path = "../../quickscale_core"}\n'
+        )
         _git(work, "add", "-A")
         _git(work, "commit", "-qm", "initial module content")
         initials[name] = _git(work, "rev-parse", "HEAD")
@@ -609,6 +637,129 @@ def test_real_subtree_resume_skips_completed_pulls_and_finishes_the_set(
     assert _git(project, "status", "--porcelain") == ""
 
 
+def test_resume_keeps_a_pull_that_preserves_the_dependency_pin(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real pull that keeps the committed pin is owned, not refused."""
+    from quickscale_core.utils.git_subtree import run_git_subtree_pull
+
+    remote, initials, targets = _write_two_split_branches(tmp_path)
+    project = _write_real_project(tmp_path, remote, initials)
+    assert _module_embed._sync_module_dependencies(
+        project, {name: {} for name in _MODULES}
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "dependency pins")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(
+                name, CORE_VERSION, f"splits/{name}-module", targets[name]
+            )
+            for name in _MODULES
+        ),
+    )
+    run_git_subtree_pull(
+        prefix=f"{_PREFIX}/backups",
+        remote=str(remote),
+        branch=targets["backups"],
+        squash=True,
+        path=project,
+    )
+    pinned = 'quickscale-core = ">=0.90.0,<0.91.0"'
+    assert pinned in (project / _PREFIX / "backups" / "pyproject.toml").read_text()
+    assert (
+        project / _PREFIX / "backups" / "pulled.py"
+    ).read_text() == "# updated content\n"
+
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
+        patch(
+            "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch("click.confirm", return_value=True),
+    ):
+        monkeypatch.chdir(project)
+        result = CliRunner().invoke(
+            update, ["--no-preview", "--acknowledge-contract-vintage"]
+        )
+
+    assert result.exit_code == 0, result.output
+    assert journal._update_journal_path(project).exists() is False
+    for name in _MODULES:
+        assert pinned in (project / _PREFIX / name / "pyproject.toml").read_text()
+    assert _git(project, "status", "--porcelain") == ""
+
+
+def test_resume_refuses_an_operator_edit_when_only_the_squash_commit_remains(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pruned split object does not let an operator module edit through."""
+    from quickscale_core.utils.git_subtree import run_git_subtree_pull
+
+    remote, initials, targets = _write_two_split_branches(tmp_path)
+    project = _write_real_project(tmp_path, remote, initials)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    target_specs = tuple(
+        _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", targets[name])
+        for name in _MODULES
+    )
+    journal._write_update_journal(
+        project, pre_update_head=pre_update_head, targets=target_specs
+    )
+    run_git_subtree_pull(
+        prefix=f"{_PREFIX}/backups",
+        remote=str(remote),
+        branch=targets["backups"],
+        squash=True,
+        path=project,
+    )
+    (project / _PREFIX / "backups" / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = {path = "../../operator-core"}\n'
+    )
+    _git(project, "add", "-A", "--", f"{_PREFIX}/backups")
+    _git(project, "commit", "-qm", "operator dependency edit")
+
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--no-local", str(project), str(clone)],
+        check=True,
+        capture_output=True,
+    )
+    journal._write_update_journal(
+        clone, pre_update_head=pre_update_head, targets=target_specs
+    )
+
+    with (
+        patch.object(
+            _module_update, "_MODULE_UPDATE_REMOTE", str(tmp_path / "no-remote")
+        ),
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+    ):
+        result = _invoke_update(clone, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "holds content other than its pre-update baseline" in result.output
+    mock_pull.assert_not_called()
+    assert (
+        "../../operator-core"
+        in (clone / _PREFIX / "backups" / "pyproject.toml").read_text()
+    )
+    assert journal._update_journal_path(clone).exists()
+
+
 def test_resume_refuses_unrelated_staged_work_before_restoring(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -634,12 +785,374 @@ def test_resume_refuses_unrelated_staged_work_before_restoring(
         result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
 
     assert result.exit_code != 0
-    assert "Uncommitted changes outside the interrupted update's files" in result.output
+    assert "Uncommitted changes block the interrupted update's resume" in result.output
     mock_pull.assert_not_called()
     assert _git(project, "rev-parse", "HEAD") == pre_update_head
     assert "operator-note.txt" in _git(project, "diff", "--cached", "--name-only")
     assert (project / "operator-note.txt").read_text() == "keep me\n"
     assert journal._update_journal_path(project).exists()
+
+
+def test_resume_refuses_a_committed_dependency_edit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dependency commit after the interruption is preserved, not reverted."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    (project / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\npython = "^3.14"\nrequests = "^2.32"\n'
+    )
+    _git(project, "add", "pyproject.toml")
+    _git(project, "commit", "-qm", "operator adds a dependency")
+    operator_head = _git(project, "rev-parse", "HEAD")
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "not part of its recorded transaction" in result.output
+    assert "pyproject.toml" in result.output
+    mock_pull.assert_not_called()
+    assert _git(project, "rev-parse", "HEAD") == operator_head
+    assert "requests" in (project / "pyproject.toml").read_text()
+    assert journal._update_journal_path(project).exists()
+
+
+def test_resume_refuses_an_uncommitted_dependency_edit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unrecorded dependency edit is refused instead of restored away."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    (project / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\npython = "^3.14"\nrequests = "^2.32"\n'
+    )
+
+    with patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull:
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "Uncommitted changes block the interrupted update's resume" in result.output
+    assert "pyproject.toml" in result.output
+    mock_pull.assert_not_called()
+    assert "requests" in (project / "pyproject.toml").read_text()
+    assert _git(project, "rev-parse", "HEAD") == pre_update_head
+    assert journal._update_journal_path(project).exists()
+
+
+def test_resume_refuses_a_staged_dependency_edit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A staged-only dependency edit is not discarded by the restore either."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    pyproject = project / "pyproject.toml"
+    baseline = pyproject.read_text()
+    pyproject.write_text(
+        '[tool.poetry.dependencies]\npython = "^3.14"\nrequests = "^2.32"\n'
+    )
+    _git(project, "add", "pyproject.toml")
+    pyproject.write_text(baseline)
+
+    with patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull:
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "Uncommitted changes block the interrupted update's resume" in result.output
+    assert "pyproject.toml" in result.output
+    mock_pull.assert_not_called()
+    assert pyproject.read_text() == baseline
+    assert _git(project, "diff", "--cached", "--name-only") == "pyproject.toml"
+    assert journal._update_journal_path(project).exists()
+
+
+def test_resume_refuses_a_committed_module_edit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A module commit after the interruption is preserved, not restored."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    edited = project / _PREFIX / _MODULES[0] / "pulled.py"
+    edited.write_text("# operator change\n")
+    _git(project, "add", "-A", "--", f"{_PREFIX}/{_MODULES[0]}")
+    _git(project, "commit", "-qm", "operator edits a module")
+    operator_head = _git(project, "rev-parse", "HEAD")
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "holds content other than its pre-update baseline" in result.output
+    mock_pull.assert_not_called()
+    assert edited.read_text() == "# operator change\n"
+    assert _git(project, "rev-parse", "HEAD") == operator_head
+    assert journal._update_journal_path(project).exists()
+
+
+def test_resume_accepts_a_recorded_module_rewrite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dependency sync's module pyproject rewrite is the transaction's output."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    # The interrupted run's pulls landed, dependency sync rewrote the first
+    # module's pyproject.toml, and the set commit was staged before the
+    # process died.
+    for name in _MODULES:
+        (project / _PREFIX / name / "pulled.py").write_text("# updated content\n")
+    _git(project, "add", "-A", "--", _PREFIX)
+    _git(project, "commit", "-qm", "subtree pulls")
+    rewritten = project / _PREFIX / _MODULES[0] / "pyproject.toml"
+    rewritten.write_text('[tool.poetry.dependencies]\nquickscale-core = "^0.90"\n')
+    _git(project, "add", "--", f"{_PREFIX}/{_MODULES[0]}/pyproject.toml")
+    _module_update_ownership._record_update_journal_outputs(
+        project, [f"{_PREFIX}/{_MODULES[0]}"]
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code == 0, result.output
+    assert journal._update_journal_path(project).exists() is False
+    assert rewritten.exists()
+    assert _git(project, "status", "--porcelain") == ""
+
+
+def _write_real_split_module(tmp_path: Path, name: str, *, pulled: str) -> str:
+    """Create a split-shaped module commit and return its SHA."""
+    work = tmp_path / f"split-{name}"
+    work.mkdir()
+    _git(work, "init", "-q")
+    _git(work, "config", "user.name", "Test User")
+    _git(work, "config", "user.email", "test@example.invalid")
+    _git(work, "checkout", "-q", "-b", f"splits/{name}-module")
+    (work / "module.yml").write_text(f'name: {name}\nversion: "{CORE_VERSION}"\n')
+    (work / "pulled.py").write_text(pulled)
+    (work / "pyproject.toml").write_text(
+        f'[project]\nname = "quickscale-module-{name}"\n'
+        f'version = "{CORE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        'quickscale-core = {path = "../../quickscale_core"}\n'
+    )
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", f"split {name}")
+    return _git(work, "rev-parse", "HEAD")
+
+
+def test_resume_runs_real_dependency_sync_and_refuses_an_unrecorded_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real sync rewrite resumes; an unrecorded path change is preserved."""
+    project = _write_project(tmp_path)
+    for name in _MODULES:
+        (project / _PREFIX / name / "pyproject.toml").write_text(
+            f'[project]\nname = "quickscale-module-{name}"\n'
+            f'version = "{CORE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            'quickscale-core = {path = "../../quickscale_core"}\n'
+        )
+    _git(project, "add", "-A", "--", _PREFIX)
+    _git(project, "commit", "-qm", "module pyproject baselines")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    targets = {
+        name: _write_real_split_module(tmp_path, name, pulled="# updated content\n")
+        for name in _MODULES
+    }
+    for name, target in targets.items():
+        _git(project, "fetch", str(tmp_path / f"split-{name}"), target)
+    recorded_journal = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(
+                name, CORE_VERSION, f"splits/{name}-module", targets[name]
+            )
+            for name in _MODULES
+        ),
+    )
+    for name in _MODULES:
+        (project / _PREFIX / name / "pulled.py").write_text("# updated content\n")
+        _git(project, "add", "-A", "--", f"{_PREFIX}/{name}")
+        _git(project, "commit", "-qm", f"subtree pull {name}")
+
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    with patch(
+        "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+        return_value=False,
+    ):
+        outcome = _module_update._finalize_update_set(
+            project,
+            state,
+            [
+                _ModuleUpdateTarget(
+                    name, CORE_VERSION, f"splits/{name}-module", targets[name]
+                )
+                for name in _MODULES
+            ],
+            confirm_contract_adoption=False,
+            transaction_id=recorded_journal.transaction_id,
+        )
+    assert outcome.lock_failed is True
+    synced: dict[str, str] = {}
+    for name in _MODULES:
+        path = project / _PREFIX / name / "pyproject.toml"
+        synced[name] = path.read_text()
+        assert "quickscale-core = " in synced[name]
+        assert "../../quickscale_core" not in synced[name]
+
+    # An unrecorded operator path change is refused and preserved.
+    (project / _PREFIX / _MODULES[0] / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = {path = "../../operator-core"}\n'
+    )
+    with patch.object(
+        _module_update, "_missing_required_module_error", return_value=None
+    ):
+        refused = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+    assert refused.exit_code != 0
+    assert "Uncommitted changes block the interrupted update's resume" in (
+        refused.output
+    )
+    assert (
+        "../../operator-core"
+        in (project / _PREFIX / _MODULES[0] / "pyproject.toml").read_text()
+    )
+    assert journal._update_journal_path(project).exists()
+
+    (project / _PREFIX / _MODULES[0] / "pyproject.toml").write_text(synced[_MODULES[0]])
+    with (
+        patch(
+            "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code == 0, result.output
+    assert journal._update_journal_path(project).exists() is False
+    for name in _MODULES:
+        assert (
+            "../../quickscale_core"
+            not in (project / _PREFIX / name / "pyproject.toml").read_text()
+        )
+    assert _git(project, "status", "--porcelain") == ""
+
+
+def test_journal_dirty_paths_refuses_an_ignored_module_file(
+    tmp_path: Path,
+) -> None:
+    """An ignored file under a module tree would be deleted by its restore."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    (project / _PREFIX / _MODULES[0] / "operator.bak").write_text("keep me\n")
+
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert _module_update._journal_dirty_paths(project, recorded, "myapp") == [
+        f"{_PREFIX}/{_MODULES[0]}/operator.bak"
+    ]
+
+
+def test_journal_temp_file_is_not_operator_work(tmp_path: Path) -> None:
+    """A half-written journal temp file does not block the resume."""
+    assert journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH.as_posix() == (
+        ".quickscale/update-journal.tmp"
+    )
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    (project / journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH).write_text("partial\n")
+
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert _module_update._journal_dirty_paths(project, recorded, "myapp") == []
 
 
 def test_local_guard_refusal_never_creates_a_journal(
@@ -852,9 +1365,6 @@ def test_noop_transaction_is_not_mistaken_for_an_already_committed_set(
             for name in _MODULES
         ),
     )
-    (project / "operator-note.txt").write_text("unrelated\n")
-    _git(project, "add", "operator-note.txt")
-    _git(project, "commit", "-qm", "operator note")
 
     monkeypatch.setattr(
         contract_vintage,
@@ -1062,8 +1572,25 @@ def test_journal_round_trip_and_closed_schema(tmp_path: Path) -> None:
     assert recorded is not None
     assert recorded.pre_update_head == "b" * 40
     assert recorded.targets == targets
+    assert recorded.outputs == {}
+
+    digest = "blob256:" + "a" * 64
+    journal._append_update_journal_outputs(tmp_path, {"pyproject.toml": digest})
+    journal._append_update_journal_outputs(tmp_path, {"pyproject.toml": digest})
+    recorded = journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert recorded.outputs == {"pyproject.toml": (digest,)}
 
     payload = yaml.safe_load(journal._update_journal_path(tmp_path).read_text())
+    assert payload["version"] == "2"
+    assert payload["outputs"] == {"pyproject.toml": [digest]}
+    payload["version"] = "1"
+    payload.pop("outputs")
+    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
+    legacy = journal._load_update_journal(tmp_path)
+    assert legacy is not None
+    assert legacy.outputs == {}
+
     payload["unknown"] = "value"
     journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
     with pytest.raises(_UpdateJournalError, match="unknown keys"):

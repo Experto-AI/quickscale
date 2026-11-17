@@ -513,6 +513,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A retired manifest wiring field is refused.** A `module.yml` that declares the retired
     `spa_routes` wiring field fails to load with an error naming it and the server-rendered
     `url_includes` / `pre_home_url_includes` replacement.
+  - **Interrupted module updates resume safely.** `quickscale update` refuses to resume over a
+    commit or file change the interrupted transaction did not record, and `quickscale remove`
+    refuses while an update journal is pending, so recovery never restores over later operator work.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

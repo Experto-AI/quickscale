@@ -246,6 +246,59 @@ class TestRemoveCommand:
         # Legacy config.yml is no longer mutated by remove; auth remains as-is.
         assert "auth" in legacy_config.get("modules", {})
 
+    def test_remove_refuses_while_an_update_journal_is_pending(
+        self,
+        cli_runner: CliRunner,
+        project_with_module: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A later update resume would restore the pre-removal baseline."""
+        journal_path = project_with_module / ".quickscale" / "update-journal.yml"
+        journal_path.write_text("version: '1'\nmodules: []\n")
+        monkeypatch.chdir(project_with_module)
+
+        result = cli_runner.invoke(
+            remove,
+            ["auth", "--force"],
+            catch_exceptions=False,
+        )
+
+        assert result.exit_code != 0
+        assert "interrupted module update is pending" in result.output
+        assert (project_with_module / "modules" / "auth").exists()
+        assert journal_path.exists()
+
+    def test_remove_refuses_a_journal_created_after_its_early_check(
+        self,
+        cli_runner: CliRunner,
+        project_with_module: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The lock-held re-check closes the update/remove race."""
+        from quickscale_core.advisory_lock import AdvisoryLock
+
+        journal_path = project_with_module / ".quickscale" / "update-journal.yml"
+        real_acquire = AdvisoryLock.acquire
+
+        def acquire_after_journal(lock: AdvisoryLock):
+            metadata = real_acquire(lock)
+            journal_path.write_text("version: '1'\nmodules: []\n")
+            return metadata
+
+        monkeypatch.setattr(AdvisoryLock, "acquire", acquire_after_journal)
+        monkeypatch.chdir(project_with_module)
+
+        result = cli_runner.invoke(
+            remove,
+            ["auth", "--force"],
+            catch_exceptions=False,
+        )
+
+        assert result.exit_code != 0
+        assert "interrupted module update is pending" in result.output
+        assert (project_with_module / "modules" / "auth").exists()
+        assert not (project_with_module / ".quickscale" / "state.lock").exists()
+
     def test_remove_refuses_a_module_a_remaining_module_requires(
         self,
         cli_runner: CliRunner,

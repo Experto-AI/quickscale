@@ -14,6 +14,7 @@ from __future__ import annotations
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._module_update as _module_update
 import quickscale_core.project_state_manager as _project_state_manager
 
@@ -1001,7 +1002,8 @@ def test_journal_dirty_paths_allows_only_region_changes(
         text=True,
     ).stdout.strip()
     journal = SimpleNamespace(
-        targets=[SimpleNamespace(name="auth")], pre_update_head=head
+        targets=[SimpleNamespace(name="auth", commit_sha="a" * 40)],
+        pre_update_head=head,
     )
 
     makefile.write_text(
@@ -1022,16 +1024,39 @@ def test_journal_dirty_paths_allows_only_region_changes(
     )
     assert _journal_dirty_paths(tmp_path, journal, "myapp") == ["Makefile"]
 
+    # A staged outside-region edit the worktree no longer shows would be
+    # replaced when recovery stages the restored file.
+    makefile.write_text(
+        "USER_LINE := staged-operator\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := new\n"
+        "# End QuickScale module make targets\n"
+        "USER_TAIL := keep-me-too\n"
+    )
+    subprocess.run(
+        ["git", "add", "Makefile"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    makefile.write_text(
+        "USER_LINE := keep-me\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := newer\n"
+        "# End QuickScale module make targets\n"
+        "USER_TAIL := keep-me-too\n"
+    )
+    assert _journal_dirty_paths(tmp_path, journal, "myapp") == ["Makefile"]
 
-def test_journal_dirty_paths_allows_regenerated_island_files(
+
+def test_journal_dirty_paths_allows_recorded_island_outputs(
     tmp_path: Path,
 ) -> None:
-    """A resumed update accepts its own island registry and shim rewrites."""
-    from types import SimpleNamespace
-
+    """A resumed update accepts its own recorded island registry and shims."""
     from quickscale_cli.commands._module_update import _journal_dirty_paths
 
     (tmp_path / "README.md").write_text("baseline\n")
+    (tmp_path / ".gitignore").write_text("*.bak\n")
     for command in (
         ["git", "init", "-q"],
         ["git", "config", "user.name", "Test User"],
@@ -1047,8 +1072,14 @@ def test_journal_dirty_paths_allows_regenerated_island_files(
         capture_output=True,
         text=True,
     ).stdout.strip()
-    journal = SimpleNamespace(
-        targets=[SimpleNamespace(name="auth")], pre_update_head=head
+    _module_update_journal._write_update_journal(
+        tmp_path,
+        pre_update_head=head,
+        targets=(
+            _module_update_journal._ModuleUpdateTarget(
+                "auth", CORE_VERSION, "splits/auth-module", "a" * 40
+            ),
+        ),
     )
 
     shim = (
@@ -1063,13 +1094,42 @@ def test_journal_dirty_paths_allows_regenerated_island_files(
     shim.write_text("// regenerated shim\n")
     registry = tmp_path / "frontend" / "src" / "quickscaleIslands.ts"
     registry.write_text("// regenerated registry\n")
-    assert _journal_dirty_paths(tmp_path, journal, "myapp") == []
+    _module_update_ownership._record_update_journal_outputs(
+        tmp_path,
+        ["frontend/src/quickscaleIslands.ts", "frontend/src/islands/quickscale"],
+    )
+    recorded = _module_update_journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert _journal_dirty_paths(tmp_path, recorded, "myapp") == []
 
     (tmp_path / "frontend" / "src" / "islands" / "operator.ts").write_text(
         "// operator island\n"
     )
-    assert _journal_dirty_paths(tmp_path, journal, "myapp") == [
+    recorded = _module_update_journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert _journal_dirty_paths(tmp_path, recorded, "myapp") == [
         "frontend/src/islands/operator.ts"
+    ]
+
+    # An ignored backup is invisible to ``git status`` but is still operator
+    # content the recursive restore would delete.
+    (tmp_path / "frontend" / "src" / "islands" / "operator.ts").unlink()
+    ignored = (
+        tmp_path / "frontend" / "src" / "islands" / "quickscale" / "operator.ts.bak"
+    )
+    ignored.write_text("// operator backup\n")
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "operator.ts.bak" not in status
+    recorded = _module_update_journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert _journal_dirty_paths(tmp_path, recorded, "myapp") == [
+        "frontend/src/islands/quickscale"
     ]
 
 
@@ -1105,7 +1165,8 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
         text=True,
     ).stdout.strip()
     journal = SimpleNamespace(
-        targets=[SimpleNamespace(name="auth")], pre_update_head=baseline
+        targets=[SimpleNamespace(name="auth", commit_sha="a" * 40)],
+        pre_update_head=baseline,
     )
 
     makefile.write_text(

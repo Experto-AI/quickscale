@@ -181,13 +181,16 @@ update before any module is touched, so a fixed version label cannot silently ch
 the pulls, it refreshes `poetry.lock` once for the whole updated set.
 
 An update journals the whole set before the first pull: `.quickscale/update-journal.yml` records
-the pre-update commit and every module's target while the update writes `.quickscale/state.yml`
-once and commits the set once. If the process is killed mid-set, the next `quickscale update`
-restores the transaction's tracking files to the recorded baseline, keeps any module already at its
-target, pulls the rest, and finalizes the set; it never re-pulls an already merged split commit.
-Clear a stale `.quickscale/state.lock` first, as for any interrupted QuickScale command. While the
-journal exists, `quickscale apply` and `quickscale deploy railway` refuse and ask you to update
-first.
+the pre-update commit, every module's target and the digest of each tracking file and module tree
+the update writes, while the update writes `.quickscale/state.yml` once and commits the set once. If the
+process is killed mid-set, the next `quickscale update` restores the transaction's tracking files
+to the recorded baseline, keeps any module already at its target, pulls the rest, and finalizes
+the set; it never re-pulls an already merged split commit. The resume refuses a commit or an
+unrecorded change to a file it would restore, so later operator work is never overwritten. A crash
+that lands between a tracking-file write and its recorded digest makes the next resume refuse that
+path rather than guess; reconcile or revert it manually. Clear a stale `.quickscale/state.lock`
+first, as for any interrupted QuickScale command. While the journal exists, `quickscale apply`,
+`quickscale deploy railway` and `quickscale remove` refuse and ask you to update first.
 
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |

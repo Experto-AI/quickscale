@@ -40,6 +40,7 @@ from quickscale_cli.commands.remove_output import (
     _show_removal_warning,
     _show_success_message,
 )
+import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._remove_dependency as _remove_dependency
 import quickscale_cli.commands.interaction as _interaction
 from quickscale_core.project_state import ProjectStateManager
@@ -365,6 +366,23 @@ def _update_quickscale_yml(
     config_path.write_text(generate_yaml(updated_config))
 
 
+def _refuse_pending_update_journal(project_path: Path) -> None:
+    """Refuse removal while an interrupted update owns the module set.
+
+    The next ``quickscale update`` restores the journal's pre-removal baseline,
+    so a removal that ran while the journal was pending would be silently
+    undone by that resume.
+
+    Raises:
+        click.ClickException: When an update journal is pending.
+    """
+    if _module_update_journal._update_journal_path(project_path).exists():
+        raise click.ClickException(
+            "An interrupted module update is pending. Run 'quickscale update' "
+            "to restore the recorded module set before removing modules."
+        )
+
+
 def _remove_module_directory(project_path: Path, module_name: str) -> tuple[bool, str]:
     """Remove the module directory from the project"""
     module_path = _validated_module_path(project_path, module_name)
@@ -640,6 +658,10 @@ def remove(
     """
     project_path = Path.cwd()
 
+    # An interrupted update's resume restores the full pre-removal baseline;
+    # refuse before the prompt so a removal never races that recovery.
+    _refuse_pending_update_journal(project_path)
+
     # CR-SA94-REV-A-003: Run read-only theme preflight before any
     # state loading, filesystem probe, or mutation.  The shared
     # regenerate_managed_wiring guard also runs preflight internally.
@@ -697,6 +719,10 @@ def remove(
         raise click.Abort() from error
 
     try:
+        # An update that started before this command acquired the shared lock
+        # leaves a journal; re-check under the lock before rebuilding the plan.
+        _refuse_pending_update_journal(project_path)
+
         # Rebuild the removal plan after acquiring the lock so that
         # state reads and plan computations use fresh authoritative
         # data, not a stale pre-lock snapshot.
