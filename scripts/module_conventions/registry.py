@@ -22,7 +22,10 @@ from scripts.module_conventions.rules_dependencies import (
     rule_36_typecheck_config,
     rule_39_module_dependencies,
 )
-from scripts.module_conventions.rules_docs import rule_38_readme_content
+from scripts.module_conventions.rules_docs import (
+    docs_reference_violations,
+    rule_38_readme_content,
+)
 from scripts.module_conventions.rules_extensions import rule_52_extension_surfaces
 from scripts.module_conventions.rules_identity import (
     rule_2_identity_names,
@@ -156,14 +159,16 @@ OPEN_RULES: tuple[tuple[int, str], ...] = (
 
 
 # Rules with no detector of their own, listed with the carrier that enforces
-# them: rule 40 is the conformance-test rule this harness and its control cases
-# are; 41's and 46's clauses ride the covered rules named; 49's gate is the
-# closed-world inventory test and orgs' W006 check.  The partition test keeps
-# covered, open, and delegated a partition of the rule headings module_conventions.md
-# declares, so no rule can be silently omitted.
+# them or the recorded retirement that removed their obligation: rule 31 is
+# retired; rule 40 is the conformance-test rule this harness and its control
+# cases are; 41's and 46's clauses ride the covered rules named; 49's gate is
+# the closed-world inventory test and orgs' W006 check.  The partition test
+# keeps covered, open, and delegated a partition of the rule headings
+# module_conventions.md declares, so no rule can be silently omitted.
 DELEGATED_RULES: tuple[tuple[int, str], ...] = (
+    (31, "retired by SA390 (the React client seam); rule 41 carries module UI paths"),
     (40, "this harness"),
-    (41, "rules 7, 31 and 37"),
+    (41, "rules 7 and 37"),
     (46, "rules 19 and 28"),
     (49, "the inventory test and orgs' W006 check"),
 )
@@ -228,6 +233,10 @@ def check_conventions(repo_root: Path) -> list[str]:
     # Module Conventions rule number: module_conventions.md declares no ENV
     # rule heading, so it runs beside the numbered rules.
     violations.extend(env_name_violations(corpus))
+    # The retired-reference guard reads the authoritative documents the docs
+    # index marks **A**; like the ENV guard it is repository-population code,
+    # not a numbered Module Conventions rule.
+    violations.extend(docs_reference_violations(repo_root))
     for rule in RULES:
         try:
             violations.extend(rule.detector(corpus))

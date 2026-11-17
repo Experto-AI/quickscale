@@ -769,14 +769,9 @@ Conventions rule 37):
 - [ ] `make manifest-sync` — materialize the bundled manifests under
       `quickscale_core/src/quickscale_core/data/manifests/` from the new module's root
       `module.yml`; the wheel build derives them from the module manifests
-- [ ] `quickscale_core/src/quickscale_core/runtime/seam.py` — add the module's rows to the seam
-      tables its theme surface needs: `_SEAM_MODULE_PATHS` for a shell route or public page the
-      theme links to, `_SEAM_MODULE_API_PATHS` for a theme-visible API base, and
-      `_SEAM_DOCUMENT_PATHS` for a server-rendered document the launcher pages link to. Each
-      table is server-resolved presentation data and a recorded rule 37 exception (rules 31, 41)
 - [ ] `quickscale_core/src/quickscale_core/runtime/urls.py` — add the module's
-      `_TEMPLATE_MODULE_URLS` row when the Django-rendered shell links the module's named routes,
-      the server-side sibling of the seam's path table (rule 41)
+      `_TEMPLATE_MODULE_URLS` row when the Django-rendered shell links the module's named routes
+      (rule 41)
 
 Every other per-module constant or module-name branch in core or the CLI is rejected by the
 conformance harness; the recorded exceptions are each listed with their reason in

@@ -1583,3 +1583,9 @@ steps:
       - "Compare and manually adopt the current templates/base.html: the shell renders its head wiring (the fixed pre-paint bootstrap on a page without an SEO head, and the kit failure detector) through `{% qs_shell_head %}`, and its kit module scripts through `{% qs_shell_scripts %}`. Keep the theme's own htmx build, Alpine entry, analytics module and every existing block; a project that edited its wiring block keeps its own text, and this step reports the file and stops instead of overwriting it."
       - "Compare and manually adopt the current <package>/settings/base.py: import `KIT_APPS`, `KIT_MIDDLEWARE` and `kit_csp_script_sources` from `quickscale_ui.settings`, spread `*KIT_APPS` into `INSTALLED_APPS`, place `*KIT_MIDDLEWARE` after the session, authentication and messages middleware, and spread `*kit_csp_script_sources()` into the CSP `script-src`. A project without the kit fails at startup when the settings import the module; rebuild the frontend (`pnpm build`) after adopting."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) to record the step once both targets verify. A project whose edited wiring block cannot satisfy the checks stays unrecorded and the command names the failing file; adopt the fragment references by hand instead of overwriting the project's own shell."
+  - id: sa424-retirement-reference-cleanup
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the runtime retirement-reference documentation cleanup"
+    adoption_steps:
+      - "No project edit is needed: this release only corrects retired SPA/rule-31 references in the shipped runtime docstrings and comments, and the runtime API is unchanged. Existing projects keep their behavior, and `quickscale apply`/`update` records this informational step automatically."

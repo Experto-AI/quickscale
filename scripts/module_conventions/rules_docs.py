@@ -24,6 +24,11 @@ from scripts.module_conventions._docs_readme import (
     _readme_violations,
     _uses_org_roles,
 )
+from scripts.module_conventions._docs_references import (
+    DOCS_INDEX_RELATIVE_PATH,
+    RETIRED_IDENTIFIERS,
+    docs_reference_violations,
+)
 from scripts.module_conventions.core import (
     Corpus,
 )
@@ -36,12 +41,15 @@ from scripts.module_conventions.core import (
 #: ``check_module_conventions``, the control cases) keep resolving through this
 #: facade.
 __all__ = (
+    "DOCS_INDEX_RELATIVE_PATH",
+    "RETIRED_IDENTIFIERS",
     "_ORG_ROLE_TOKENS",
     "_ROLE_LISTING",
     "_ROLE_TABLE_HEADER",
     "_ROLE_TABLE_VALUE",
     "_lists_role_requirement",
     "_uses_org_roles",
+    "docs_reference_violations",
     "rule_38_readme_content",
 )
 

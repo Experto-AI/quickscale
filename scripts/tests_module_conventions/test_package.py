@@ -759,7 +759,7 @@ def test_shared_test_support_core_tree_control() -> None:
 
 
 def test_shared_test_support_skips_an_empty_corpus() -> None:
-    """An empty synthetic corpus skips the clause, as rule 31 does."""
+    """An empty synthetic corpus skips the clause."""
     module = _shared_test_support_module(settings="SECRET_KEY = 'test'\n", conftest=None)
     assert checker.rule_18_package_tooling(_corpus(module)) == []
 

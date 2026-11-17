@@ -160,10 +160,10 @@ RULE_28_ALLOWED_NON_PYTHON = frozenset({"py.typed"})
 # Rule 37's allowed literal collections: core's declared release inventory and
 # two recorded presentation catalogs (the `.env.example` managed-block specs,
 # whose per-module prose and block order are presentation data pinned by the
-# env-example conformance suite, and the theme seam's server-resolved path
+# env-example conformance suite, and the theme's server-resolved template URL
 # table), plus the rule-40 harness package itself, which is the test-owned
-# mapping the rule names as an exception.  The theme's TypeScript module
-# surfaces are rule 31's, outside this corpus.
+# mapping the rule names as an exception.  The theme's module surfaces are
+# rule 41's, outside this corpus.
 RULE_37_ALLOWED_LITERAL_FILES: frozenset[tuple[str, str]] = frozenset(
     {
         ("scripts", "check_module_conventions.py"),

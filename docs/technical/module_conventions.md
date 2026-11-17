@@ -191,9 +191,10 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
 
 **7. URLs.**
 - ✅ The manifest's `url_includes` — or `pre_home_url_includes` when the module's page must win
-  ahead of the shell or fallback — sets a module's mount (`blog/`, `accounts/`, `orgs/`,
+  ahead of the home page or fallback — sets a module's mount (`blog/`, `accounts/`, `orgs/`,
   `social/`) and is the only place; a module's `urls.py` holds no prefix and `adapter.py` declares
-  no URL include. The site root belongs to the project; no module mounts at `""`; React shell routes are rule 41.
+  no URL include. The site root belongs to the project; no module mounts at `""`; a module's UI
+  path is rule 41.
 - ✅ Moving a public URL is a breaking change recorded in the release notes, with the operator
   step it needs (webhook endpoints registered with Stripe and Resend move with their module).
 - ✅ APIs at `<mount>api/<resource>/`; webhooks at `<mount>webhooks/<vendor>/`.
@@ -652,6 +653,13 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   that order is fixed by the module set and no module selects it; the composition offers no
   `before`/`after` override.
 - ✅ Core generator templates carry no module's setting: a template that reads `QS_<MODULE>_*` or the retired `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
+
+**31. Retired: the React client seam.**
+Rule 31 is retired and its number stays reserved, so existing rule IDs and references remain
+stable. The retired SPA's client seam, its seam tables, and the managed hooks file no longer
+exist; a module's UI path is an ordinary server-rendered route under rule 41, and no such
+obligation remains.
+
 **32. Throttles.**
 - ✅ A DRF throttle scope is `quickscale_<module>_<purpose>` (rule 2); its rate is the module's
   `_RATE_LIMIT` option (rule 1), declared in the manifest's `throttle_scopes` projection
@@ -788,7 +796,7 @@ action in its README's Public surface (rule 19).
   package spec in the module `pyproject.toml`.
 
 **40. Enforcement.** A conformance test over every `module.yml`, every module's source, and core's
-and the CLI's option handling fails on each of rules 1–39, 42–48, and 50–52 (rule 21 stays a review rule
+and the CLI's option handling fails on each of rules 1–30, 32–39, 42–48, and 50–52 (rule 21 stays a review rule
 with each module's write-effect rollback test; rule 27 through the user-FK conformance gate; rule 30
 in `apply` itself; rules 41 and 46 through the covered rules that carry their clauses; rule 49
 through the closed-world inventory test and orgs' `W006` check): names, suffixes and types, `_ENABLED`
@@ -807,7 +815,7 @@ event names, and `session_key` reads, `services.py` `__all__` and keyword-only s
 cache-key prefixes, constraint and index names and `unique_together`, webhook view bases, empty
 authentication and throttle classes, a signature-verifying service call in every such view (taking
 over from the CSRF pairing gate for webhooks), and response bodies, unlisted package file names, and ticket numbers in test file names, docstrings, comments, identifiers, and string literals,
-hand-written module lines and literal mount paths in the seam producer, throttle scopes and rates
+throttle scopes and rates
 and `RunSQL` tables, database function and advisory-lock names,
 stems in shared namespaces, references by name against the layers, `os.getenv` in module code, the
 root `mypy.ini` module sections and any per-module `[tool.mypy]` table, literal module lists

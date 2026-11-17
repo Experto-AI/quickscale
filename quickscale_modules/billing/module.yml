@@ -125,11 +125,11 @@ project_blocks:
     - secret_key_env_var
     - webhook_secret_env_var
 
-# Frontend resource contract consumed by the managed theme hook
-# (frontend/src/quickscaleSeam.hooks.ts). Paths are module-relative API
-# subpaths appended to the module's moduleApiPaths base; the payload types are
-# the response shapes those paths return, so a user-owned page imports both
-# instead of restating them.
+# Retired SPA frontend resource contract, retained for compatibility until the
+# naming release removes it. The managed theme hook that consumed these
+# declarations is gone; the field has no current consumer. Paths are
+# module-relative API subpaths appended to the module's moduleApiPaths base,
+# and the payload types describe the response shapes those paths return.
 frontend_resources:
   paths:
     subscription: subscription/

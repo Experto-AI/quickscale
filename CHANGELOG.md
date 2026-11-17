@@ -513,6 +513,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A retired manifest wiring field is refused.** A `module.yml` that declares the retired
     `spa_routes` wiring field fails to load with an error naming it and the server-rendered
     `url_includes` / `pre_home_url_includes` replacement.
+  - **Retired SPA references are cleaned and guarded.** The module authoring checklist names only
+    `_TEMPLATE_MODULE_URLS`, rule 31 is a retired stub, and `make check-module-conventions` refuses
+    a stale rule citation or a retired seam/client-hook identifier in an authoritative document.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

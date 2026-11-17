@@ -162,7 +162,7 @@ views live in the module and the transport views are rendered into the generated
   rendered by `SocialLinkTreePageView` and `SocialEmbedsPageView` from the theme templates. The
   manifest's `pre_home_url_includes` mounts the page URLconf at `social/` while the module is
   installed and enabled, ahead of the theme's inactive fallback; the flat route names
-  `social-link-tree` and `social-embeds` are the theme seam's targets.
+  `social-link-tree` and `social-embeds` are the theme fallback's targets.
 - Managed JSON endpoints: `/_quickscale/social/` and `/_quickscale/social/embeds/`, rendered
   into the generated project's managed wiring and backed by the module services. The mount
   (`_quickscale/social/`) is declared in the module's manifest `url_includes` entry, and the
@@ -192,8 +192,7 @@ This module ships no management commands.
 
 The module package under `modules/social/` — models, migrations, admin, services, embed
 resolution, and payload builders — its manifest options, the module-declared managed output
-under `<package>/quickscale_managed/`, the managed wiring, and the managed seam files
-`quickscale apply` regenerates.
+under `<package>/quickscale_managed/`, and the managed wiring `quickscale apply` regenerates.
 
 ### What the project owns
 
@@ -223,8 +222,8 @@ embed-capable providers. The manifest's `settings` options are the configuration
 Tier 1 settings, services, payload shapes, and the managed JSON transport survive normal module
 updates. Managed
 files under `<package>/quickscale_managed/` are never edited; `quickscale update` refuses a
-local edit under `modules/social/` unless `--allow-local-changes`, and managed wiring and seam
-files are regenerated.
+local edit under `modules/social/` unless `--allow-local-changes`, and managed wiring files are
+regenerated.
 
 Related documentation: [roadmap](../../docs/technical/roadmap.md),
 [changelog](../../CHANGELOG.md), and the [module workspace README](../README.md).

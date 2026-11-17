@@ -438,7 +438,7 @@ def _ancestors(node: ast.ClassDef, classes: Mapping[str, ast.ClassDef]) -> list[
 
 
 def _declared_mounts(module: Module) -> list[str]:
-    """Rule 31: the URL mounts the module's manifest declares (rule 7)."""
+    """Rule 7: the URL mounts the module's manifest declares."""
     mounts: list[str] = []
     for entry in _wiring_projection(module.manifest, "url_includes"):
         if (
