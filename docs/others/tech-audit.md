@@ -88,7 +88,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
   - The same shape was reproduced with standalone copies of the patterns.
   - No test, service, migration or generator was run.
 - **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream, ML/LLM, firmware, native/FFI · archetypes: generator, CLI, library, frontend, service/webhook, multi-tenant, deploy-config · produced: I, IX`.
-- **Variant analysis.** The SA407 identity check was searched for siblings; that pass found restore as the unfixed sibling, and SA435 closed it (see the reconciliation log). The SA419 DataError mapping was searched too; listings is the only site that maps a bare `DataError` to one field (`listing-dataerror-misattributed-to-price`).
+- **Variant analysis.** The SA407 identity check was searched for siblings; that pass found restore as the unfixed sibling, and SA435 closed it (see the reconciliation log). The SA419 DataError mapping search found listings as the only site that mapped a bare `DataError` to one field; SA433 closed it.
 - **Fix-regression pass.** Every fix was read adversarially. Survivors are fail-closed wedges and latent cells, recorded as watch items. None is a fail-open regression.
 - **Test-diff pass:**
   - No weakened test was found.
@@ -130,7 +130,6 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: 68d55acb}
     - {id: failure-scenarios, state: sampled, runs_sampled: 2, last_basis: 68d55acb, note: "justified: paper traces only; live interleavings need a scratch PostgreSQL drill"}
 items:
-  - {id: listing-dataerror-misattributed-to-price, status: open, severity: S4, category: VI, title: "Any DataError on listing publish is reported as a price-range error", effort: Trivial, confidence: High, reality: generated-application, anchors: [quickscale_modules/listings/src/quickscale_modules_listings/services.py], depends_on: [], chain: [], first_seen: 2026-11-17, last_verified: 2026-11-17}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-17}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-17}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-17}
@@ -168,14 +167,13 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 0 · S4 1**.
-- **New:** 2 (the S3 was a Trivial-effort quick win; SA435 resolved it).
+Open: **S1 0 · S2 0 · S3 0 · S4 0**.
+- **New:** 2 (both resolved by SA433 and SA435).
 - **Resolved this pass:** 1 (`kit-report-sink-unthrottled-unredacted`).
 - **Watchlist:** 34 (26 carried, 8 new). No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
-| `listing-dataerror-misattributed-to-price` | S4 | VI | Any DataError on listing publish is reported as a price-range error | Trivial | High | new |
 
 ## Findings
 
@@ -183,12 +181,6 @@ Earlier finding numbers 1–11 are retired. Their IDs are all resolved; see the 
 
 Finding 12 (`dr-restore-target-identity-unchecked`) is resolved by SA435; its section is removed and the
 surviving number stays reserved so existing cross-references keep resolving.
-
-### S4
-
-- `listing-dataerror-misattributed-to-price` · `quickscale_modules/listings/src/quickscale_modules_listings/services.py:190-196`.
-  - **Defect:** every `DataError` from `Listing.objects.create` becomes a `price` field error and is logged as "Database rejected the listing price". That includes text-column errors, and errors on requests that sent no price, so the client gets a misleading 400 and the log a misleading cause.
-  - **Fix:** map to `price` only when `parsed_price` is outside the derived bounds or the error names the column. Otherwise re-raise as the generic `ListingPublishError`.
 
 ## Safeguard matrix
 
@@ -203,7 +195,7 @@ V = verified at the named layer; U = unverified (missing evidence named); N/A = 
 | Orgs purge | V exact confirmation | V journal at declared location (SA410) | V shared lease; U cross-host (watch) | V heal keeps completion time (SA409) |
 | CLI update/remove | N/A local operator | V digest-bound resume (SA411) | V journal lock | V refuses unowned commits; watch fail-closed wedges |
 | Tenant M2M | V derived classification (SA421) | N/A | N/A | U mixed tenant/non-tenant through tables (watch) |
-| CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); F-S4 error attribution | V | V conditional saves, 409 (SA418) |
+| CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); V price-error attribution (SA433) | V | V conditional saves, 409 (SA418) |
 | Gates / CI | V roster fails closed on parse error (SA425) | N/A | N/A | U Make recipes not roster-derived (watch) |
 
 All other rows (public pages, auth/org pages, forms public, contract/UI package, CI/publish) are carried unchanged from the 2026-11-15 matrix, because the delta did not touch their controls.
@@ -211,9 +203,7 @@ All other rows (public pages, auth/org pages, forms public, contract/UI package,
 ## Fix order and batching
 
 - **Batch F (DR):** `dr-restore-target-identity-unchecked` is resolved by SA435; the letter stays reserved so existing references keep resolving.
-- **Batch G (listings):** `listing-dataerror-misattributed-to-price`. Independent.
-
-The two batches have no ordering constraint and can run in parallel.
+- **Batch G (listings):** `listing-dataerror-misattributed-to-price` is resolved by SA433; the letter stays reserved so existing references keep resolving.
 
 ## Per-subsystem verdicts
 
@@ -302,7 +292,6 @@ No team-accepted items. Not fired means the mechanism remains and no trigger evi
 ## Coherence hand-offs
 
 - **Identity check membership:** capture, restore and the post-restore target resolve through `resolve_guarded_backup_connection`; media sync does not resolve the connection. F12 is resolved by SA435.
-- **Error attribution:** the listings service maps every `DataError` to one field, while the blog service maps it to a generic error. The two siblings diverge.
 - **Lease docstrings:** `_lock.py`'s "beside the durable journal" no longer matches SA410's journal location.
 
 ## Reconciliation log
@@ -333,7 +322,7 @@ Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in gi
 - 2026-11-17 — the 18 earlier-resolved IDs and the v8 log IDs listed in the 2026-11-15 entries are carried unchanged. The delta does not touch their anchors except where SA407–SA411 extended the same files, and those extensions were read.
 - 2026-11-17 — watchlist: **carried** (26), with no trigger fired. `restore-lock-tmp-predictable` is further narrowed by SA410.
 - 2026-11-17 — **new open (2):** `dr-restore-target-identity-unchecked` (S3) and `listing-dataerror-misattributed-to-price` (S4).
-- 2026-11-17 — **post-delivery resolved (1):** `dr-restore-target-identity-unchecked` **resolved** by SA435 — capture and restore resolve through `resolve_guarded_backup_connection`, which applies the identity guard on every operation (dry run included) and the privilege guard before execution; the post-restore migration reuses the restore's guarded connection instead of re-resolving it, and the auto-discovering AST guard rejects the pre-fix bare-resolver form while accepting capture and dry run. A restore targeting a second scratch database is refused before `pg_restore`, and the SA407 capture refusal remains. Current open **1** (S4 1).
+- 2026-11-17 — **post-delivery resolved (1):** `dr-restore-target-identity-unchecked` **resolved** by SA435 — capture and restore resolve through `resolve_guarded_backup_connection`, which applies the identity guard on every operation (dry run included) and the privilege guard before execution; the post-restore migration reuses the restore's guarded connection instead of re-resolving it, and the auto-discovering AST guard rejects the pre-fix bare-resolver form while accepting capture and dry run. A restore targeting a second scratch database is refused before `pg_restore`, and the SA407 capture refusal remains.
 - 2026-11-17 — **new watchlist (8):** `log-redaction-email-regex-quadratic`, `lifecycle-lease-host-local`, `purge-authority-check-blocks-manage-commands`, `update-resume-records-disk-not-writes`, `update-resume-fail-closed-wedges`, `kit-csrf-meta-render-time-decision`, `tenant-m2m-mixed-through-unclassified`, `gate-recipes-not-roster-derived`.
 - 2026-11-17 — **counts:**
   - prior open: 1;
@@ -342,4 +331,12 @@ Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in gi
   - regressed: 0;
   - withdrawn: 0;
   - new: 2.
-  Total open is **1** (S4 1); the watchlist is **34**.
+  Total open is **0** (S3 0 · S4 0); the watchlist is **34**.
+- 2026-11-17 — `listing-dataerror-misattributed-to-price`: **resolved** (SA433), verified in code:
+  - only a parsed price outside its column's bounds or a database error that names the column
+    becomes a `price` field error;
+  - every other `DataError` raises the module's generic `ListingPublishError` and logs the
+    unexpected write failure;
+  - the publish API answers an unattributed write error with its 500 `publish_failed` shape, while
+    an out-of-range price still answers the shaped `price` field error.
+  Total open after SA433 was **1** (S3 1 · S4 0); SA435 then resolved the S3, so the current total is **0** and the watchlist stays **34**.

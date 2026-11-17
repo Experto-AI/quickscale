@@ -528,6 +528,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Interrupted module updates resume safely.** `quickscale update` refuses to resume over a
     commit or file change the interrupted transaction did not record, and `quickscale remove`
     refuses while an update journal is pending, so recovery never restores over later operator work.
+  - **Listing publish errors keep their cause.** A listings publish write that the payload price
+    cannot explain answers the generic `publish_failed` server error and logs the unexpected
+    database failure, while an out-of-range price or a price-column rejection stays a shaped
+    `price` field error.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
