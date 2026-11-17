@@ -19,6 +19,10 @@ account, admin, dashboard, profile or settings prefixes.
 
 A page with a CSRF-token form is never marked public; when one is marked by
 mistake, the CSRF-token check and the response-cookie check keep it private.
+
+The marker also records the request, so the kit shell can omit its CSRF meta
+token from a response the helper may serve publicly: a cached page never
+carries a per-visitor token.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ __all__ = [
     "PRIVATE_CACHE_CONTROL",
     "PUBLIC_CACHE_CONTROL",
     "PublicCacheMixin",
+    "may_serve_public_cache",
     "public_cache",
 ]
 
@@ -44,6 +49,8 @@ PUBLIC_CACHE_CONTROL: Final[str] = "public, max-age=300, stale-while-revalidate=
 PRIVATE_CACHE_CONTROL: Final[str] = "private, no-store"
 #: The project setting that turns the helper on.
 PUBLIC_CACHING_SETTING: Final[str] = "QS_PUBLIC_CACHING"
+#: The request attribute a marked view sets before its body runs.
+MARKED_REQUEST_ATTRIBUTE: Final[str] = "_quickscale_public_cache_marked"
 
 #: Paths whose response is never public, even when a view is marked.
 _NEVER_PUBLIC_PREFIXES: Final[tuple[str, ...]] = (
@@ -67,6 +74,7 @@ def public_cache(
 
     @wraps(view)
     def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        setattr(request, MARKED_REQUEST_ATTRIBUTE, True)
         return _mark_response(request, view(request, *args, **kwargs))
 
     return wrapper
@@ -83,8 +91,26 @@ class PublicCacheMixin:
         self, request: HttpRequest, *args: Any, **kwargs: Any
     ) -> HttpResponseBase:
         """Apply the public or private cache header to the dispatch result."""
+        setattr(request, MARKED_REQUEST_ATTRIBUTE, True)
         response = super().dispatch(request, *args, **kwargs)  # type: ignore[misc]
         return _mark_response(request, response)
+
+
+def may_serve_public_cache(request: HttpRequest) -> bool:
+    """Return whether a marked view may serve this request's response publicly.
+
+    The kit shell calls this while the response is still rendering, to decide
+    whether it may embed the per-visitor CSRF token.  Only the request-side
+    checks can run yet; the final header still belongs to
+    :func:`apply_public_cache`, which also inspects the response.  A response
+    this function calls public-cacheable must not carry the token even when a
+    later response check would keep it private.
+    """
+    if not getattr(settings, PUBLIC_CACHING_SETTING, False):
+        return False
+    if not getattr(request, MARKED_REQUEST_ATTRIBUTE, False):
+        return False
+    return not _request_stays_private(request)
 
 
 def _mark_response(
@@ -130,6 +156,17 @@ def apply_public_cache(
 
 def _must_stay_private(request: HttpRequest, response: HttpResponseBase) -> bool:
     """Return whether this marked response must keep the private header."""
+    if _request_stays_private(request):
+        return True
+    if response.has_header("Set-Cookie") or getattr(response, "cookies", None):
+        return True
+
+    cache_control = response.get("Cache-Control", "").lower()
+    return "private" in cache_control or "no-store" in cache_control
+
+
+def _request_stays_private(request: HttpRequest) -> bool:
+    """Return whether the request alone forbids a public response."""
     if request.method not in {"GET", "HEAD"}:
         return True
 
@@ -152,10 +189,4 @@ def _must_stay_private(request: HttpRequest, response: HttpResponseBase) -> bool
     messages = getattr(request, "_messages", None)
     if messages is not None and len(messages) > 0:
         return True
-    if response.has_header("Set-Cookie") or getattr(response, "cookies", None):
-        return True
-    if request.path.startswith(_NEVER_PUBLIC_PREFIXES):
-        return True
-
-    cache_control = response.get("Cache-Control", "").lower()
-    return "private" in cache_control or "no-store" in cache_control
+    return request.path.startswith(_NEVER_PUBLIC_PREFIXES)
