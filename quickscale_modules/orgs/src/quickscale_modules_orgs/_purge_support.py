@@ -134,8 +134,10 @@ class _PurgeSupportMixin:
         re-run that finds a tombstone re-attempts the intent when it is missing,
         then media deletion and cache invalidation.  The tombstone records the
         purge, so a transient provider or filesystem failure heals without
-        repeating the destructive work.  A dry run passes ``False`` because it
-        never performed a purge.
+        repeating the destructive work.  The heal preserves the tombstone's
+        original completion time, so a recovery point captured between the purge
+        and the heal is still treated as post-purge.  A dry run passes ``False``
+        because it never performed a purge.
         """
         try:
             tombstone = OrganizationTombstone.objects.get(organization_id=org_id)
@@ -294,7 +296,11 @@ class _PurgeSupportMixin:
         *,
         completed_at: datetime,
     ) -> None:
-        """Append the terminal outcome after the deferred effects complete."""
+        """Append the terminal outcome with the purge's completion time.
+
+        A tombstone heal passes the original purge completion, so the heal does
+        not advance the time a recovery point is compared with.
+        """
         try:
             self._durable_purge_authority().mark_terminal(
                 intent,
@@ -316,11 +322,16 @@ class _PurgeSupportMixin:
         purged_at: datetime,
         coordinator: RemovalCoordinator,
     ) -> None:
-        """Record a missing intent, retry the effects, then mark it terminal.
+        """Record a missing intent, retry the effects, then keep the completion.
 
-        The terminal outcome is appended only after the retried file effects
+        The terminal outcome is appended after the retried file effects
         succeed, so it proves those effects complete; a failure leaves the
-        intent pending for the next tombstone retry.
+        intent pending for the next tombstone retry.  The terminal carries the
+        tombstone's original purge completion, while the effects completion
+        carries this heal's time: the new intent is the heal's provenance, so a
+        recovery point captured between the purge and the heal stays post-purge
+        while a media capture that predates the heal still fails the effects
+        proof.
         """
         intent = self._record_purge_intent(org_id, recorded_at=purged_at)
         self._delete_organization_media(org_id, coordinator=coordinator)
@@ -329,7 +340,7 @@ class _PurgeSupportMixin:
             intent,
             completed_at=effects_completed_at,
         )
-        self._mark_purge_terminal(intent, completed_at=effects_completed_at)
+        self._mark_purge_terminal(intent, completed_at=purged_at)
 
     # ------------------------------------------------------------------
     # Transactional execution (rule 17)

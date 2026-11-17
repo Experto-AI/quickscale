@@ -282,6 +282,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     restore and media sync take one project lifecycle lease for the whole operation, and restore
     and media sync re-run the purge-authority preflight after acquiring it, so a completed erasure
     is not resurrected by an overlapping recovery point; a refused operation reports that another lifecycle operation is running and asks the operator to wait.
+  - **A no-op purge heal keeps the original completion time.** Re-running the organization purge on
+    an already-purged organization records the tombstone's original purge completion and the heal's
+    later effects completion, so a backup captured between the purge and the heal no longer reads as
+    predating a completed purge while a media sync still requires the heal's effects.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`
