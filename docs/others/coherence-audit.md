@@ -196,9 +196,9 @@ items:
     secondary_aspects: [B, N]
     cost: ["ambiguity", "tax"]
     population: core-module-name-sites
-    members_affected: null # set depends on the chosen option; 8 unlisted core sites and 2 kit sites
+    members_affected: null # all 11 sites are listed by SA440; retirements are SA439 and SA445–SA447
     rule_ref: "module_conventions.md:169-170 (rule 5), :722 (rule 35), :738-775 (rule 37); decisions.md:377-378 vs module_architecture.md:140-142"
-    check: {kind: structural, state: proposed, model: open-world}
+    check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: ["arch"]
     first_seen: "2026-11-17"
     last_verified: "2026-11-17"
@@ -481,9 +481,9 @@ items:
 gaps:
   - {id: 44, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: manifest-declared-surface, note: "load-time refusal present; control not run by this audit"}
   - {id: 47, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: dr-backup-connection-guard-pairing, note: "SA435 auto-discovering AST check; rejecting control is the pre-fix restore form, accepting controls capture and dry run"}
-  - {id: 48, state: open, evidence: observed-in-source, remedy: proposed, linked_item: core-module-name-references}
+  - {id: 48, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 rule 37 string-form scan over core and kit; rejecting controls are the pre-SA438 restore-gate and purge-predicate forms, accepting controls runtime/urls.py and module_options.py"}
   - {id: 49, state: open, evidence: observed-in-source, remedy: proposed, linked_item: null}
-  - {id: 50, state: open, evidence: observed-in-source, remedy: proposed, linked_item: core-module-name-references}
+  - {id: 50, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"}
 counts:
   unique_confirmed_open: 1
   cost_defect: 0
@@ -494,7 +494,7 @@ counts:
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 3
+  open_enforcement_gaps: 1
   collisions: 0
 ```
 
@@ -505,11 +505,11 @@ counts:
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Three enforcement gaps are open.
+- One enforcement gap is open.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | 10 of 11 sites unlisted (8 core, 2 kit) | open / high (cost: medium) |
+| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 11 sites listed; retirements are SA439 and SA445–SA447 | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
@@ -953,17 +953,23 @@ Counterevidence checked:
 **Recommended rule (proposal):** core and kit source names a module's package, app label, setting, environment variable, or template path only where rule 37 lists the site with a reason. Every other module-specific input reaches core through the module's policy, request, adapter, or a declared capability. A cross-module shell fragment in the kit is either listed or registered by the owning module. Option (c) is the recommended path. Whichever option is chosen, one of `decisions.md:377-378` and `module_architecture.md:140-142` must be amended so the two agree.
 
 **Enforcement:**
-- **Existing:** rule 37's detector and rule 5's core-setting detector are observed in source, not run. Neither sees these forms (gap 48):
+- **Existing at the audit basis:** rule 37's detector and rule 5's core-setting detector are observed in source, not run. Neither saw these forms (gap 48):
   - rule 5's detector matches only `settings.QS_*` attribute reads (`_core_ast.py:220-229`);
   - rule 37's detector matches bare module names in branches and module-prefixed constants;
   - rule 37's corpus is core, CLI and scripts, so the kit is excluded (`rules_identity.py:359-381`).
-- **Proposed:** an open-world detector over core and kit for the following forms, keyed to rule 37's allowlist:
+- **Proposed at the audit basis:** an open-world detector over core and kit for the following forms, keyed to rule 37's allowlist:
   - string constants matching `quickscale_modules_<m>`, `quickscale_<m>/`, or `QS_<M>_`;
   - `getattr(settings, "<QS_M_…>")`;
   - `os.getenv("QS_<M>_…")`;
   - `import_module`/`is_installed` arguments.
 
   Rejecting controls: the pre-SA438 `recovery.py:373` form and `purge_authority.py:226`; accepting controls: `runtime/urls.py:127` and `module_options.py`.
+
+**Delivered (SA440, 2026-11-17).** Rule 37's detector now scans core and the kit for these
+forms, and every remaining site is listed with its reason, revisit trigger and conforming fix
+(`module_conventions.md` rule 37); gaps 48 and 50 are closed. The live purge predicate stays a
+temporary listed exception until SA439, and the storage, backups and kit shell sites retire with
+SA445–SA447.
 
 **Migration / acceptance:** depends on the option chosen.
 - Option (a) or (c) changes backups' policy dataclass and the restore request signature. The environment variable names and the operator documentation (`railway.md:204-206,254`; the backups README) stay valid, because backups would read them.
@@ -984,15 +990,15 @@ Compliance work under settled rules: none outstanding. SA417, SA422, SA423 and S
 
 ## 7. Enforcement gaps
 
-Three gaps are open and two prior gaps closed. Each is counted once per rule.
+One gap is open and four prior gaps closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
 | 44 | closed (source) | `spa_routes` refused at load (`loader_derivation_rules.py:57-66`). The negative control `test_manifest_loader.py:2727-2736` is observed in source and was not run | `manifest-declared-surface` |
 | 47 | closed (source) | SA435's `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`; the pre-fix restore form is the rejecting control, and capture and dry-run restore are accepting controls | `dr-backup-connection-guard-pairing` |
-| 48 | open | The rule 5 and rule 37 detectors miss string-form module references: `getattr`, `os.getenv`, `import_module`, `is_installed`, and environment-name constants. Proposed: the open-world detector in §5.2 | `core-module-name-references` |
+| 48 | closed (source) | SA440's rule 37 scan reads core and the kit for module package names, app labels, stem paths and `QS_<MODULE>_` names in string constants, including `getattr`, `os.getenv`, `import_module` and `is_installed` arguments; `test_identity.py` holds the pre-SA438 restore-gate and purge-predicate rejecting controls and the `runtime/urls.py`/`module_options.py` accepting controls | `core-module-name-references` |
 | 49 | open | The `sa413-log-redaction` adoption check (`project_contract.yml:1523-1532`) accepts a project when each settings file contains `"redaction": {`. A project that defines the filter but leaves a handler without it passes. The generator test (`test_templates.py:1252-1263`) checks presence too. Proposed: a contract check that every handler in every `LOGGING` block lists `redaction`. Accepting control: the current templates. Rejecting control: a production `mail_admins` handler without it | none: the three blocks agree today, so this is a guard weakness, not drift |
-| 50 | open | Rule 37's corpus excludes `quickscale_ui`, so kit source naming a module is ungoverned (`rules_identity.py:359-381`). Proposed: add the kit tree to the corpus with `_shell.py`'s orgs entries listed or replaced by registration | `core-module-name-references` |
+| 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 
 Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver is inferred. Actual required branch statuses remain unknown.
 
@@ -1065,9 +1071,9 @@ A continuation should start with those sampled pairs, then `packages/U`.
 
 ## 11. Questions that would change a rule
 
-1. Answered 2026-11-17 for 0.90: option (c), the explicit `allow_restore` request parameter, with the backups module owning the environment read (SA438). The purge predicate (SA439) and the open-world detector (SA440) remain under Item 2.
+1. Answered 2026-11-17 for 0.90: option (c), the explicit `allow_restore` request parameter, with the backups module owning the environment read (SA438). The purge predicate (SA439) remains under Item 2; the open-world detector is delivered (SA440).
 2. Answered for 0.90: the identity check binds restore as well as capture; `module_architecture.md` now states it, and the post-restore target reuses the guarded connection (SA435).
-3. Should shell fragments in the kit be registered by their owning module, or is orgs' VIEW-AS banner a permanent, listed exception? This affects gap 50.
+3. Should shell fragments in the kit be registered by their owning module, or is orgs' VIEW-AS banner a permanent, listed exception? This affects gap 50. Answered for 0.90 (SA440): a listed temporary exception; orgs' fragment registration is SA447, whose trigger is a second module needing a shell fragment.
 4. Prior question 2 (whether `quickscale-ui` is a project-level kit dependency) was answered by SA422: it is per-module, under rule 39. Prior question 3 (`spa_routes`) was answered by SA423: refused now. Prior question 5 (the notifications template surface) was answered on 2026-11-17: it is a project override surface.
 
 ## 12. Reconciliation log
@@ -1077,6 +1083,8 @@ A continuation should start with those sampled pairs, then `packages/U`.
 **2026-11-17 — post-delivery SA435.** `dr-backup-connection-guard-pairing` is resolved: one guarded entry point supplies capture and restore, the post-restore migration reuses the restore's connection, and the AST check closes gap 47. Counts: one open item (`core-module-name-references`), twelve current items resolved and confirmed, three open enforcement gaps.
 
 **2026-11-17 — post-delivery SA438.** The restore-gate contradiction in `core-module-name-references` is resolved: the gate is the explicit `allow_restore` request parameter, backups reads `QS_BACKUPS_ALLOW_RESTORE`, core no longer reads it, and `module_architecture.md` agrees with `decisions.md`. The item stays open for the purge predicate (SA439) and the open-world detector (SA440); counts are unchanged.
+
+**2026-11-17 — post-delivery SA440.** Rule 37's detector now reads core and the kit for module package names, app labels, stem paths, `QS_<MODULE>_` names, and the literal arguments of `getattr`, `os.getenv`, `import_module` and `is_installed`. Every remaining site is listed with its reason, revisit trigger and conforming fix; gaps 48 and 50 are closed. `core-module-name-references` stays open for the purge predicate (SA439) and the listed site retirements (SA445–SA447), whose triggers are recorded in rule 37. Counts: one open item, one open enforcement gap.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

@@ -93,15 +93,13 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA431 | Wave B: key kit Bandit suppressions by file and test ID | 1 | — | Required |
 | SA432 | Wave B: contract check that every LOGGING handler redacts | 1 | — | Required |
 | SA437 | Wave B: in-place restore re-applies the database purge history | 2 | — | Required |
 | SA442 | Wave B: advisory lock replaces the lifecycle lease file | 2 | SA437 | Required |
-| SA440 | Wave B: open-world module-name detector over core and kit | 3 | — | Required |
-| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437, SA440 | Required |
+| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437 | Required |
 | SA443 | Wave B: backups carry purge history; cross-database restore applies it | 3 | SA437 | Required |
 | SA444 | Wave B: retire the file purge journal | 3 | SA442, SA443 | Required |
-| SA448 | M5: full quality check and fix iteration after wave B | 1 | SA431, SA432, SA444 | Required |
+| SA448 | M5: full quality check and fix iteration after wave B | 1 | SA432, SA444 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA441 | Required |
 | SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Required |
@@ -114,13 +112,14 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave B (re-audit fixes)                               M5
-Track 1: ✓ SA429 ─► ✓ SA430 ─► SA431 ─► SA432 ──────────────┐
+Track 1: ✓ SA429 ─► ✓ SA430 ─► ✓ SA431 ─► SA432 ──────────────┐
 Track 2: ✓ SA433 ─► ✓ SA434 ─► ✓ SA436 ─► SA437 ─► SA442 ───────┐   │
                                        ▲      ▼                    ▼   │
-Track 3: ✓ SA435 ─► ✓ SA438 ─► SA440 ──────┘─► SA439 ─────────► SA443 ─► SA444 ┴─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
+Track 3: ✓ SA435 ─► ✓ SA438 ─► ✓ SA440 ──────┘─► SA439 ─────────► SA443 ─► SA444 ┴─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (2) ─► SA439 and SA443 (3), shared `purge_authority.py` and the history store;
 SA442 (2) ─► SA444 (3).
-Next ready work: SA431 (Track 1), SA437 (Track 2), SA440 (Track 3).
+Next ready work: SA432 (Track 1), SA437 (Track 2); SA439 (Track 3)
+waits for SA437.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -133,28 +132,26 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA431 → SA432 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
+| 1 | SA432 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
 | 2 | SA437 → SA442 | — | SA439, SA443, SA444 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the database purge-history table and its write/re-apply path, `dr_engine/_lock.py` (advisory lock) |
-| 3 | SA440 → SA439 → SA443 → SA444 | SA439 and SA443 after SA437; SA444 after SA442 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
+| 3 | SA439 → SA443 → SA444 | SA439 and SA443 after SA437; SA444 after SA442 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA431 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA432 | yes | yes | after its gate | after review, serialized queue | — |
 | 2 | SA437 | yes | yes | after its gate | after review, serialized queue | — |
-| 3 | SA440 | yes | yes | after its gate | after review, serialized queue | — |
+| 3 | SA439 | no | — | after SA437 | after review, serialized queue | SA437 (Track 2) |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA431 | arch `package-roster-hand-enumerated` (line-pinned kit suppressions) | 2-fast | 1 | — | B |
 | SA432 | coherence gap 49 (`sa413-log-redaction` presence-only check) | 2-fast | 1 | — | B |
 | SA437 | arch `media-ownership-unmodeled` (in-place restore) | 2-full | 2 | — | B |
 | SA442 | arch `media-ownership-unmodeled` (lease); tech watch `lifecycle-lease-host-local` | 2-full | 2 | SA437 | B |
-| SA440 | coherence `core-module-name-references`, gaps 48 and 50 | 2-full | 3 | — | B |
-| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437, SA440 | B |
+| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437 | B |
 | SA443 | arch `media-ownership-unmodeled` (backup-carried history; production-to-staging copy) | 2-full | 3 | SA437 | B |
 | SA444 | arch `media-ownership-unmodeled` (retire the file journal) | 2-full | 3 | SA442, SA443 | B |
 | SA448 | full quality check and fix iteration (as SA394) | 2-full | 1 | every wave-B sink | M5 |
@@ -167,9 +164,9 @@ If discovery finds recorded production purges, the risk stop rule applies. No wa
 
 **Parallelism.** Wave B runs on three tracks with disjoint ownership. Same-track edges serialize
 shared files: SA437 and SA442 share `purge_authority.py` and the history store;
-SA440 → SA439 share the rule 37 exception
-list. Cross-track edges: SA437 → SA439 and SA443 (`purge_authority.py`, `_restore.py`, history
-store), SA442 → SA444. SA432 and SA440 are independent. SA448 joins every wave-B sink, then SA441; M5 is then one serial chain, each step consuming the
+SA439 drops SA440's temporary rule 37 exception. Cross-track edges: SA437 → SA439 and SA443
+(`purge_authority.py`, `_restore.py`, history store), SA442 → SA444. SA432 is independent. SA448
+joins every wave-B sink, then SA441; M5 is then one serial chain, each step consuming the
 green commit of the one before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -250,14 +247,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA429 — Export the workspace roster; the publish path reads it. Tier 2-full; Track 1.**
 - [x] **SA430 — CI and install stations read the roster. Tier 2-fast; Track 1.**
-- [ ] **SA431 — Key kit Bandit suppressions by file and test ID. Tier 2-fast; Track 1.**
-  **Scope:** arch Finding 1 recommendation, second part: replace the 20 line-pinned `quickscale_ui`
-  entries in `scripts/security_suppressions.json` with file-plus-test-ID entries (or fix the code
-  where trivial), teach the checker that form, and refuse new line-only entries for that package.
-  **Files:** `scripts/security_suppressions.json`, its checker and test. **Acceptance:** an edit
-  that shifts lines in a suppressed kit file needs no re-pin; a new unsuppressed finding still fails.
-  **Dependencies:** — (SA430 delivered). **Gate:** release tier. **Why:** line pins
-  churn with every kit edit (SA417 re-pinned all 20).
+- [x] **SA431 — Key kit Bandit suppressions by file and test ID. Tier 2-fast; Track 1.**
 - [ ] **SA432 — Contract check that every LOGGING handler redacts. Tier 2-fast; Track 1.**
   **Scope:** coherence gap 49: the `sa413-log-redaction` adoption check accepts a project when
   `"redaction": {` appears. Check instead that every handler in every `LOGGING` block lists the
@@ -288,7 +278,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   and walk its public and logged-in pages JS-off and JS-on. Fix every failure in QuickScale with its
   test and rerun until both the gates and the base project pass (a fix past Tier 2 splits into its
   own ticket first). **Files:** whatever the failures name. **Acceptance:** gates green and every
-  page renders on one commit. **Dependencies:** SA431, SA432, SA444 (with their predecessors,
+  page renders on one commit. **Dependencies:** SA432, SA444 (with their predecessors,
   every wave-B task). **Gate:** release tier.
   **Why:** wave B changed restore, purge and release tooling; its fallout is fixed before the
   confirming pass.
@@ -390,26 +380,10 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   `runtime/purge_authority.py`, orgs and backups `apps.py`, `module_conventions.md`, tests.
   **Acceptance:** core names no module in the predicate; SA440's temporary exception for it is
   dropped and the detector passes; with orgs and backups installed the check applies exactly as
-  today. **Dependencies:** SA437 (Track 2, same file), SA440 (exception list).
+  today. **Dependencies:** SA437 (Track 2, same file).
   **Gate:** task tier (orgs and backups integration). **Why:** a thirteenth purge
   consumer would otherwise edit core.
-- [ ] **SA440 — Detect string-form module names in core and kit. Tier 2-full; Track 3.**
-  **Scope:** gaps 48 and 50: an open-world detector over core and `quickscale_ui` for string
-  constants `quickscale_modules_<m>`, `quickscale_<m>/`, `QS_<M>_`, `getattr(settings, "QS_…")`,
-  `os.getenv("QS_<M>_…")` and `import_module`/`is_installed` arguments, keyed to rule 37's
-  allowlist. Add the kit tree to rule 37's corpus. List the remaining sites with reasons: storage
-  imports, the backup-connection env names, and `_shell.py`'s orgs entries (module-owned
-  registration stays the arch lead `kit-shell-fragment-registration`). Each new exception entry
-  states its reason, its revisit trigger and the conforming fix (the Deferred and monitored row
-  "Module names left in core and kit"), and the conformance harness fails on an entry without
-  them. **Files:**
-  `scripts/module_conventions/rules_identity.py`, `_core_ast.py`, their tests,
-  `module_conventions.md` (rule 37 list). **Acceptance:** rejecting controls (fixtures of the
-  pre-SA438 `recovery.py:373` and the `purge_authority.py:226` forms); accepting controls
-  `runtime/urls.py:127` and `module_options.py`; the tree passes with every remaining site listed,
-  the live purge predicate as a temporary exception whose trigger is SA439. **Dependencies:** —.
-  **Gate:** task tier (convention gate).
-  **Why:** the rule 5/37 detectors miss these forms.
+- [x] **SA440 — Detect string-form module names in core and kit. Tier 2-full; Track 3.**
 - [ ] **SA443 — Backups carry purge history; cross-database restore applies it. Tier 2-full; Track 3.**
   **Scope:** capture stores the source's purge history as of capture in the artifact's metadata,
   with the source database identity. A restore into a different database (production to staging or
@@ -449,9 +423,9 @@ in generated projects.
 | SA154 | Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 |
 | Template eject | `quickscale eject <module> <template>` copies a module template into the project and records its version and hash; `quickscale status` reports upstream drift (extension standardization, option G; Tier 2-full). | a project customizes module templates |
 | Headless theme | [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. Needs a headless decision batch first: API framework (DRF vs django-ninja), story ID. DRF stays and theme switching is refused permanently (2026-11-11); scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
-| SA445 | Option (a) remainder: storage declares a media-handle capability; `dr_engine` stops importing storage by name; drop that rule 37 exception (Tier 2-full). Acceptance: detector passes without the storage entry; backups media capture and restore unchanged. | v0.90 released, SA440; earlier on a second media provider |
-| SA446 | Option (a) remainder: backups passes `db_url` and `allow_host_alias` in its DR policy; core stops reading `QS_BACKUPS_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (rules 5/35); env names unchanged for operators; drop those exceptions (Tier 2-full). | v0.90 released, SA440; earlier on the N5 backups rename |
-| SA447 | Option (a) remainder: modules register shell fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop that exception (arch lead `kit-shell-fragment-registration`; Tier 2-full). | v0.90 released, SA440; earlier on a second shell-fragment module |
+| SA445 | Option (a) remainder: storage declares a media-handle capability; `dr_engine` stops importing storage by name; drop that rule 37 exception (Tier 2-full). Acceptance: detector passes without the storage entry; backups media capture and restore unchanged. | v0.90 released; earlier on a second media provider |
+| SA446 | Option (a) remainder: backups passes `db_url` and `allow_host_alias` in its DR policy; core stops reading `QS_BACKUPS_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (rules 5/35); env names unchanged for operators; drop those exceptions (Tier 2-full). | v0.90 released; earlier on the N5 backups rename |
+| SA447 | Option (a) remainder: modules register shell fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop that exception (arch lead `kit-shell-fragment-registration`; Tier 2-full). | v0.90 released; earlier on a second shell-fragment module |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked);
 the env renames have shipped. Unchanged: product packages,
@@ -481,7 +455,7 @@ every data-migration slice names a backup-based rollback and downstream parity c
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 | Scheduled after the release as SA445–SA447 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447). SA440's detector keeps the exception list from growing silently. |
+| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 | Scheduled after the release as SA445–SA447 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447). Rule 37's string-form detector keeps the exception list from growing silently. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`, re-verified 2026-11-17; check slice SA421 landed; tech watch `tenant-m2m-mixed-through-unclassified`) | 2 | The migration release (MIG re-freeze) or a new tenant M2M a project needs. Then pick explicit org-scoped through models with RLS or a same-org trigger, as appended migrations or inside the re-freeze; Tier 2-full per module after the decision. |
 | SA339 production activation (arch `media-ownership-unmodeled`; purge authority moves to the database in SA436–SA444) | 1–3 | First real upload/erasure. The purge-history store is delivered by wave B; still establish retention authority, media identity, fail-closed coverage of every restore entry and a tested recovery path; then decompose into Tier 1/2 tasks or keep out of scope. Until then, refuse recovery that cannot prove recorded purges survive. |

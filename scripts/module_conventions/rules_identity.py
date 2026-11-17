@@ -12,6 +12,8 @@ every moved name so existing import paths and the rule registry keep working.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from scripts.module_conventions._identity_conventions import (
     AMBIGUOUS_BINDING,
     _add_import_bindings,
@@ -78,9 +80,11 @@ __all__ = (
     "RULE_37_ALLOWED_CONSTANTS",
     "RULE_37_ALLOWED_LITERALS",
     "RULE_37_ALLOWED_LITERAL_FILES",
+    "RULE_37_ALLOWED_STRING_SITES",
     "RULE_37_BRANCH_OPERANDS",
     "RULE_37_BRANCH_OPERATORS",
     "RULE_37_MINIMUM_MODULE_NAMES",
+    "Rule37Site",
     "TICKET_IN_SHIPPED",
     "TICKET_IN_TEST",
     "_TEMPLATE_BRACKET_LITERAL",
@@ -156,6 +160,9 @@ RULE_28_LISTED_EXTRA_FILES: dict[str, frozenset[str]] = {
 }
 
 RULE_28_ALLOWED_NON_PYTHON = frozenset({"py.typed"})
+
+#: Rule 37's kit corpus root: the shipped ``quickscale_ui`` package sources.
+KIT_SOURCE_ROOT = "quickscale_ui/src/quickscale_ui/"
 
 # Rule 37's allowed literal collections: core's declared release inventory and
 # two recorded presentation catalogs (the `.env.example` managed-block specs,
@@ -291,6 +298,175 @@ RULE_37_ALLOWED_CONSTANTS: dict[tuple[str, str, str], str] = {
 }
 
 
+class Rule37Site(NamedTuple):
+    """A rule 37 exception entry: why the site exists and how it retires."""
+
+    reason: str
+    trigger: str
+    fix: str
+
+
+#: Rule 37's string-form module-identity exceptions (SA440).  The detector
+#: reads core and the kit for a module's package, app label, stem path, and
+#: ``QS_<MODULE>_`` setting or environment prefix in a non-docstring string
+#: constant, including the literal arguments of ``getattr``, ``os.getenv``/
+#: ``os.environ.get``, ``import_module`` and ``is_installed``.  Each site
+#: states why it exists, the trigger that retires it, and the conforming fix
+#: that trigger schedules; a constant finding is allowed here by its module
+#: name as well.  Keys are (tree, relative path, module name or constant name).
+RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
+    ("core", "contracts/module_options.py", "backups"): Rule37Site(
+        reason=(
+            "the DR env-var portability classifier recognizes backups' destructive "
+            "restore gate by its exact name; the file is rule 37's listed core "
+            "option and environment constant surface"
+        ),
+        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        fix=(
+            "backups declares its destructive restore gate through its DR policy; "
+            "the classifier reads the declaration instead of the module's name"
+        ),
+    ),
+    ("core", "dr_engine/_connection.py", "backups"): Rule37Site(
+        reason=(
+            "the backup connection reads the module-owned `QS_BACKUPS_DB_URL` and "
+            "`QS_BACKUPS_ALLOW_DB_HOST_ALIAS` environment names until backups passes "
+            "its DR policy (rule 5)"
+        ),
+        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        fix=(
+            "backups passes `db_url` and `allow_host_alias` in its DR policy; core "
+            "stops reading the module's environment names"
+        ),
+    ),
+    ("core", "dr_engine/_media.py", "storage"): Rule37Site(
+        reason=(
+            "the DR media runtime loads storage's public service module behind a "
+            "typed boundary so capture and restore select the project's storage backend"
+        ),
+        trigger="SA445 — v0.90 released, SA440; earlier on a second media provider",
+        fix=(
+            "storage declares a media-handle capability; `dr_engine` reaches media "
+            "through it and stops importing storage by name"
+        ),
+    ),
+    ("core", "dr_engine/_metadata.py", "storage"): Rule37Site(
+        reason=(
+            "the DR media runtime loads storage's public service module behind a "
+            "typed boundary so capture and restore select the project's storage backend"
+        ),
+        trigger="SA445 — v0.90 released, SA440; earlier on a second media provider",
+        fix=(
+            "storage declares a media-handle capability; `dr_engine` reaches media "
+            "through it and stops importing storage by name"
+        ),
+    ),
+    ("core", "dr_engine/_purge_barrier.py", "orgs"): Rule37Site(
+        reason=(
+            "the restore preflight corroborates recorded purges against orgs' "
+            "`OrganizationTombstone` model through the app registry; the lookup is "
+            "optional, so a project without orgs records no such history"
+        ),
+        trigger=(
+            "the recovery-authority history slices land (SA437, SA443, SA444) or a "
+            "second module records purge history"
+        ),
+        fix=(
+            "orgs declares the tombstone lookup through the existing capability "
+            "registrar; core stops naming the app label"
+        ),
+    ),
+    ("core", "dr_engine/_sidecar.py", "storage"): Rule37Site(
+        reason=(
+            "the DR media runtime loads storage's public service module behind a "
+            "typed boundary so capture and restore select the project's storage backend"
+        ),
+        trigger="SA445 — v0.90 released, SA440; earlier on a second media provider",
+        fix=(
+            "storage declares a media-handle capability; `dr_engine` reaches media "
+            "through it and stops importing storage by name"
+        ),
+    ),
+    ("core", "manifest/social_manifest.py", "orgs"): Rule37Site(
+        reason=(
+            "social's generated payload views are hosted in core pending the arch "
+            "watchlist `core-holds-module-vocabulary`; the rendered module imports "
+            "orgs' current-org helpers"
+        ),
+        trigger=(
+            "the `core-holds-module-vocabulary` watchlist item fires or the social "
+            "runtime moves to the module"
+        ),
+        fix=(
+            "social's runtime and generated payload views move to the module; the "
+            "generated views import only its public surface"
+        ),
+    ),
+    ("core", "manifest/social_manifest.py", "social"): Rule37Site(
+        reason=(
+            "social's generated payload views are hosted in core pending the arch "
+            "watchlist `core-holds-module-vocabulary`; the rendered module imports "
+            "the module's own services"
+        ),
+        trigger=(
+            "the `core-holds-module-vocabulary` watchlist item fires or the social "
+            "runtime moves to the module"
+        ),
+        fix=(
+            "social's runtime and generated payload views move to the module; the "
+            "generated views import only its public surface"
+        ),
+    ),
+    ("core", "runtime/_env_retirement.py", "backups"): Rule37Site(
+        reason=(
+            "the ENV rename map names backups' database URL replacement for the two "
+            "retired spellings; the generated settings refusal names the current "
+            "variable the operator must set"
+        ),
+        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        fix=(
+            "the replacement name comes from the module's declared environment "
+            "constants instead of a second core literal"
+        ),
+    ),
+    ("core", "runtime/purge_authority.py", "backups"): Rule37Site(
+        reason=(
+            "SA410's journal-consumer predicate reads backups' `QS_BACKUPS_ENABLED` "
+            "setting before applying the purge-journal location check"
+        ),
+        trigger="SA439",
+        fix=(
+            "backups declares the purge-journal applicability capability through "
+            "`register_purge_authority_check()`; core's predicate reads the declaration"
+        ),
+    ),
+    ("core", "runtime/purge_authority.py", "orgs"): Rule37Site(
+        reason=(
+            "SA410's journal-consumer predicate checks whether orgs is installed "
+            "before applying the purge-journal location check"
+        ),
+        trigger="SA439",
+        fix=(
+            "orgs declares the purge-journal applicability capability through "
+            "`register_purge_authority_check()`; core's predicate reads the declaration"
+        ),
+    ),
+    ("kit", "templatetags/_shell.py", "orgs"): Rule37Site(
+        reason=(
+            "the kit shell renders orgs' VIEW-AS banner partial and checks the "
+            "module's install state; module-owned shell-fragment registration is the "
+            "arch lead `kit-shell-fragment-registration`"
+        ),
+        trigger=(
+            "SA447 — v0.90 released, SA440; earlier on a second module needing a shell fragment"
+        ),
+        fix=(
+            "orgs registers the VIEW-AS banner fragment with the kit; `_shell.py` stops naming orgs"
+        ),
+    ),
+}
+
+
 #: Rule 37's recorded template exceptions, each with the reason the rule
 #: accepts it.  A branch quotes a discovered module name in a Jinja tag; a
 #: constant is a module-prefixed token (setting, package, helper, or path)
@@ -356,12 +532,34 @@ def rule_28_file_names(corpus: Corpus) -> list[str]:
     return violations
 
 
+def _string_site_findings(
+    sites: dict[tuple[str, str, str], Rule37Site],
+) -> list[str]:
+    """Return a finding for every string-form exception missing its metadata."""
+    findings: list[str] = []
+    for (tree_name, rel, name), site in sorted(sites.items()):
+        missing = [
+            field for field in ("reason", "trigger", "fix") if not getattr(site, field).strip()
+        ]
+        if missing:
+            findings.append(
+                f"rule 37: {tree_name}/{rel} exception for {name!r} omits {', '.join(missing)}"
+            )
+    return findings
+
+
 def rule_37_module_lists(corpus: Corpus) -> list[str]:
-    """Rule 37: no literal module-name list outside the modules."""
+    """Rule 37: no literal module-name list or string-form identity outside the modules."""
     vocabulary = {module.name for module in corpus.modules}
-    violations: list[str] = []
+    kit_files = {
+        rel.removeprefix(KIT_SOURCE_ROOT): text
+        for rel, text in corpus.product_files.items()
+        if rel.startswith(KIT_SOURCE_ROOT)
+    }
+    violations: list[str] = _string_site_findings(RULE_37_ALLOWED_STRING_SITES)
     for tree_name, files in (
         ("core", corpus.core_files),
+        ("kit", kit_files),
         ("cli", corpus.cli_files),
         ("scripts", corpus.script_files),
     ):
@@ -378,6 +576,7 @@ def rule_37_module_lists(corpus: Corpus) -> list[str]:
                     RULE_37_ALLOWED_CONSTANTS,
                     RULE_37_ALLOWED_TEMPLATE_BRANCHES,
                     RULE_37_ALLOWED_TEMPLATE_CONSTANTS,
+                    RULE_37_ALLOWED_STRING_SITES,
                 )
             )
     return violations

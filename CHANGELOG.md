@@ -539,6 +539,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     stations, the E2E wheelhouse and the global install build derive their package and coverage
     lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
     test refuses a literal list at every known station.
+  - **Bandit suppressions are keyed by file and rule.** The security ledger records each
+    `quickscale_ui` finding once per file and Bandit test ID, so shifting a suppressed line needs
+    no ledger edit while an unlisted finding still fails the gate.
   - **Listing publish errors keep their cause.** A listings publish write that the payload price
     cannot explain answers the generic `publish_failed` server error and logs the unexpected
     database failure, while an out-of-range price or a price-column rejection stays a shaped
@@ -546,6 +549,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A retired environment name fails startup.** A generated project refuses a leftover
     `QUICKSCALE_*` or unprefixed `RUNTIME_*` variable, in the process environment or its `.env`,
     and names the `QS_*` replacement to set; `DATABASE_URL` stays the platform-provided exception.
+  - **Module names in core and kit strings are gated.** `make check-module-conventions` scans
+    `quickscale_core` and `quickscale_ui` for a module's package, app label, template path or
+    `QS_*` setting name in string form, and each remaining site records its reason, revisit
+    trigger and conforming fix.
   - **A purge records its history in the database.** A completed organization purge writes the
     organization UUID, purge ID and completion time to a purge-history table that every QuickScale
     database dump excludes, so restoring an older recovery point cannot overwrite it.
