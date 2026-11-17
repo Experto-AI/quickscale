@@ -119,7 +119,7 @@ Track 1: SA415 ─► SA416 ─► SA417 ─┐
 Track 2: SA422 ─► SA423 ─► SA424 ─┼─► SA400 ─► SA427 (human) ─► SA428 ─► SA395 ─► SA396 ─► SA397
 Track 3: SA410 ─► SA411 ──────────┘
 Cross-track: none.
-Next ready work: SA415 (Track 1); SA422 (Track 2) and SA410 (Track 3) are in progress.
+Next ready work: SA410 (Track 3); SA415 (Track 1) and SA422 (Track 2) are in progress.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -140,9 +140,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA415 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA415 | in progress | yes | after its gate | after review, serialized queue | — |
 | 2 | SA422 | in progress | yes | after its gate | after review, serialized queue | — |
-| 3 | SA410 | in progress | yes | after its gate | after review, serialized queue | — |
+| 3 | SA410 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
