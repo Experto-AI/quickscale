@@ -3,18 +3,15 @@
 > Related docs: [Architecture audit](../others/arch-audit.md) | [Technical audit](../others/tech-audit.md) | [Coherence audit](../others/coherence-audit.md) | [Architecture](module_architecture.md) | [Technical guide](development.md) | [Decisions](decisions.md) | [Validation policy](validation_policy.md) | [Changelog](../../CHANGELOG.md)
 >
 > Findings basis: the SA427 re-audits of `68d55acb62c451a7e372ee5e50e086adf34cefd2` (2026-11-17),
-> schemas `arch-audit/v12`, `tech-audit/v7`, `coherence-audit/v3`, each `run: complete`. Wave A
-> (SA407–SA426, scheduled by SA399 from the SA398 audits) has landed; SA428 scheduled the re-audit's
-> findings as SA429–SA440 (wave B) below, closed by SA441.
+> schemas `arch-audit/v12`, `tech-audit/v7`, `coherence-audit/v3`, each `run: complete`. SA428
+> closed the previous schedule; this schedule addresses the re-audit findings only (wave B).
 >
 > Open work only. Closed work is one line in the CHANGELOG; evidence for each finding lives in the audits.
 
 ## Goal and finish line
 
 1. The env-var rename ships; naming slices N2+ stay out of scope.
-2. M4 (steps 13–14) and M5 (quality check, audits, the SA407–SA426 fixes, a second quality check
-   and fresh base project, a re-audit, its SA429–SA440 fixes, a third quality check and fresh base
-   project, both site migrations) pass in order; then SA397 ships v0.90.
+2. The wave-B fixes, SA448, SA441 and both site migrations pass in order; then SA397 ships v0.90.
 3. SA339 production activation stays a watch until the first real upload or erasure.
 4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
@@ -103,9 +100,9 @@ scope, sizing, write ownership and acceptance.
 | SA436 | Wave B: record purge history in the database | 2 | — | Required |
 | SA437 | Wave B: in-place restore re-applies the database purge history | 2 | SA436 | Required |
 | SA442 | Wave B: advisory lock replaces the lifecycle lease file | 2 | SA437 | Required |
-| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437 | Required |
-| SA440 | Wave B: open-world module-name detector over core and kit | 3 | SA439 | Required |
-| SA443 | Wave B: backups carry purge history; cross-database restore applies it | 3 | SA437, SA440 | Required |
+| SA440 | Wave B: open-world module-name detector over core and kit | 3 | — | Required |
+| SA439 | Wave B: purge-journal applicability as a declared capability | 3 | SA437, SA440 | Required |
+| SA443 | Wave B: backups carry purge history; cross-database restore applies it | 3 | SA437 | Required |
 | SA444 | Wave B: retire the file purge journal | 3 | SA442, SA443 | Required |
 | SA448 | M5: full quality check and fix iteration after wave B | 1 | SA431, SA432, SA434, SA444 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
@@ -119,16 +116,14 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 `v90`.
 
 ```text
-Wave A ✓ ─► ✓ SA400 ─► ✓ SA427 (re-audit) ─► ✓ SA428 (schedule)
-
          Wave B (re-audit fixes)                               M5
 Track 1: ✓ SA429 ─► SA430 ─► SA431 ─► SA432 ──────────────┐
 Track 2: ✓ SA433 ─► SA434 ─► SA436 ─► SA437 ─► SA442 ───────────┐   │
                                        ▲      ▼                    ▼   │
-Track 3: ✓ SA435 ─► ✓ SA438 ─────────────┘─► SA439 ─► SA440 ─► SA443 ─► SA444 ┴─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
+Track 3: ✓ SA435 ─► ✓ SA438 ─► SA440 ──────┘─► SA439 ─────────► SA443 ─► SA444 ┴─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (2) ─► SA439 and SA443 (3), shared `purge_authority.py` and the history store;
 SA442 (2) ─► SA444 (3).
-Next ready work: none — SA430 (Track 1) and SA434 (Track 2) are in progress; SA439 (Track 3) waits for SA437.
+Next ready work: SA440 (Track 3); SA430 (Track 1) and SA434 (Track 2) are in progress.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -143,7 +138,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|
 | 1 | SA430 → SA431 → SA432 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
 | 2 | SA434 → SA436 → SA437 → SA442 | — | SA439, SA443, SA444 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the database purge-history table and its write/re-apply path, `dr_engine/_lock.py` (advisory lock) |
-| 3 | SA439 → SA440 → SA443 → SA444 | SA439 and SA443 after SA437; SA444 after SA442 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
+| 3 | SA440 → SA439 → SA443 → SA444 | SA439 and SA443 after SA437; SA444 after SA442 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
 
 **Track states.**
 
@@ -151,13 +146,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA430 (in progress) | no | — | after its gate | after review, serialized queue | — |
 | 2 | SA434 (in progress) | no | — | after its gate | after review, serialized queue | — |
-| 3 | SA439 | no | — | after SA437 and its gate | — | SA437 (Track 2) |
+| 3 | SA440 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
-
-| Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
-|---|---|---|---|---|---|
-Wave A (SA407–SA426), SA400, SA427 and SA428 have landed. Wave B, from the SA427 re-audit:
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
@@ -168,35 +159,23 @@ Wave A (SA407–SA426), SA400, SA427 and SA428 have landed. Wave B, from the SA4
 | SA436 | arch `media-ownership-unmodeled` (Finding 2, option 1: history in the database) | 2-full | 2 | — | B |
 | SA437 | arch `media-ownership-unmodeled` (in-place restore) | 2-full | 2 | SA436 | B |
 | SA442 | arch `media-ownership-unmodeled` (lease); tech watch `lifecycle-lease-host-local` | 2-full | 2 | SA437 | B |
-| SA438 | coherence `core-module-name-references` (restore-gate authority) | 2-full | 3 | — | B |
-| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437 | B |
-| SA440 | coherence `core-module-name-references`, gaps 48 and 50 | 2-full | 3 | SA439 | B |
-| SA443 | arch `media-ownership-unmodeled` (backup-carried history; production-to-staging copy) | 2-full | 3 | SA437, SA440 | B |
+| SA440 | coherence `core-module-name-references`, gaps 48 and 50 | 2-full | 3 | — | B |
+| SA439 | coherence `core-module-name-references` (SA410 purge predicate) | 2-full | 3 | SA437, SA440 | B |
+| SA443 | arch `media-ownership-unmodeled` (backup-carried history; production-to-staging copy) | 2-full | 3 | SA437 | B |
 | SA444 | arch `media-ownership-unmodeled` (retire the file journal) | 2-full | 3 | SA442, SA443 | B |
 | SA448 | full quality check and fix iteration (as SA394) | 2-full | 1 | every wave-B sink | M5 |
 | SA441 | third quality check and fresh base (as SA400) | 2-full | 1 | SA448 | M5 |
 
-**Sizing notes.** Finding 1 (arch, S, 11 sites over 9 stations) exceeds one slice's file budget, so
-it splits by station group: SA429 created the export and guard, SA430 moves the remaining stations,
-SA431 removes the line-pinned list. Finding 2 (option 1, user decision) touches erasure and
-destructive restore, a high-risk shape as one task; it splits into five Tier 2-full slices that
-each stay fail-closed: the database history is written beside the file journal first (SA436), read
-by in-place restore (SA437), carried by backups and read cross-database (SA443), the lease moves to
-the database (SA442), and only then does the file journal retire (SA444). Its one-way door closes
-cheapest now, before any real erasure exists; if discovery finds recorded production purges, the
-risk stop rule applies and their migration becomes its own slice. Coherence item 2 as one task carries interdependent
-decisions across the restore gate, the purge predicate and the detector (a Tier 3 shape); with
-option (c) locked above it splits into three Tier 2-full slices, ordered so each decision lands
-before the next slice consumes it. No wave-B task is Tier 3. Arch Finding 3 (tenant M2M) stays
-deferred to the migration release; tech watch `gate-recipes-not-roster-derived` and the other new
-watches stay with the audits (see Deferred and monitored).
+**Sizing notes.** Finding 2 (erasure and destructive restore) is split into fail-closed Tier 2-full
+slices: history written beside the file journal (SA436), read by in-place restore (SA437), carried
+by backups (SA443), the lease moved to the database (SA442), then the file journal retired (SA444).
+If discovery finds recorded production purges, the risk stop rule applies. No wave-B task is Tier 3.
 
 **Parallelism.** Wave B runs on three tracks with disjoint ownership. Same-track edges serialize
 shared files: SA430–SA431 share `ci.yml` and the security scripts; SA436, SA437 and
-SA442 share `purge_authority.py` and the history store; SA438 followed SA435 on `_restore.py` and
-`recovery.py`. Cross-track edges: SA437 → SA439 and SA443 (`purge_authority.py`, history store),
-SA442 → SA444. SA432 is
-independent. SA448 joins every wave-B sink, then SA441; M5 is then one serial chain, each step consuming the
+SA442 share `purge_authority.py` and the history store; SA440 → SA439 share the rule 37 exception
+list. Cross-track edges: SA437 → SA439 and SA443 (`purge_authority.py`, `_restore.py`, history
+store), SA442 → SA444. SA432 and SA440 are independent. SA448 joins every wave-B sink, then SA441; M5 is then one serial chain, each step consuming the
 green commit of the one before it. These are the complete task dependencies.
 
 ### Ownership and merge coordination
@@ -304,9 +283,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Milestone M5 — real-world check (step 15)
 
-The two website migrations are the last proof that everything works. Order: every task above
-lands, then the wave-A audit fixes (SA407–SA426), SA400, the re-audit (SA427), its
-wave-B fixes (SA429–SA444), SA448, SA441, the two sites, the release. **Fix until pass:** a step is
+The two website migrations are the last proof that everything works. **Fix until pass:** a step is
 never closed red and the next never starts on a red one. A fault found
 in a site migration is fixed in QuickScale (with its test), not by a site-only workaround; the
 site itself is fixed only for project-owned code. After a QuickScale fix during SA395 or SA396,
@@ -442,9 +419,10 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   **Scope:** option (c) second part: replace the SA410 predicate (`purge_authority.py:226`, which
   names orgs' label and a backups setting) with a capability the consumers declare when they call
   the existing `register_purge_authority_check()` registrar from their `apps.py`. **Files:**
-  `runtime/purge_authority.py`, orgs and backups `apps.py`, tests. **Acceptance:** core names no
-  module in the predicate; with orgs and backups installed the check applies exactly as today; a
-  project without either is unaffected. **Dependencies:** SA437 (Track 2, same file).
+  `runtime/purge_authority.py`, orgs and backups `apps.py`, `module_conventions.md`, tests.
+  **Acceptance:** core names no module in the predicate; SA440's temporary exception for it is
+  dropped and the detector passes; with orgs and backups installed the check applies exactly as
+  today. **Dependencies:** SA437 (Track 2, same file), SA440 (exception list).
   **Gate:** task tier (orgs and backups integration). **Why:** a thirteenth purge
   consumer would otherwise edit core.
 - [ ] **SA440 — Detect string-form module names in core and kit. Tier 2-full; Track 3.**
@@ -459,9 +437,10 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   them. **Files:**
   `scripts/module_conventions/rules_identity.py`, `_core_ast.py`, their tests,
   `module_conventions.md` (rule 37 list). **Acceptance:** rejecting controls (fixtures of the
-  pre-SA438/SA439 `recovery.py:373` and `purge_authority.py:226` forms); accepting controls
-  `runtime/urls.py:127` and `module_options.py`; the tree passes with every remaining site listed.
-  **Dependencies:** SA439. **Gate:** task tier (convention gate).
+  pre-SA438 `recovery.py:373` and the `purge_authority.py:226` forms); accepting controls
+  `runtime/urls.py:127` and `module_options.py`; the tree passes with every remaining site listed,
+  the live purge predicate as a temporary exception whose trigger is SA439. **Dependencies:** —.
+  **Gate:** task tier (convention gate).
   **Why:** the rule 5/37 detectors miss these forms.
 - [ ] **SA443 — Backups carry purge history; cross-database restore applies it. Tier 2-full; Track 3.**
   **Scope:** capture stores the source's purge history as of capture in the artifact's metadata,
@@ -472,7 +451,7 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   **Files:** `dr_engine/_capture.py`, `_metadata.py`, `_restore.py`, the backups restore command,
   tests, `railway-operations.md`. **Acceptance:** capture production, purge X there, restore the old
   artifact into a local database: X is absent; with the source unreachable the restore refuses.
-  **Dependencies:** SA437 (history store), SA440 (Track 3 order on `_restore.py`). **Sizing:**
+  **Dependencies:** SA437 (history store, `_restore.py`). **Sizing:**
   medium risk, fail-closed. **Gate:** task tier (backups integration, two scratch databases).
   **Why:** goal (b), copy production for testing without resurrecting an erased organization.
 - [ ] **SA444 — Retire the file purge journal. Tier 2-full; Track 3.**
