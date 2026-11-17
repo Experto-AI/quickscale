@@ -93,8 +93,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA430 | Wave B: CI and install stations read the roster | 1 | — | Required |
-| SA431 | Wave B: key kit Bandit suppressions by file and test ID | 1 | SA430 | Required |
+| SA431 | Wave B: key kit Bandit suppressions by file and test ID | 1 | — | Required |
 | SA432 | Wave B: contract check that every LOGGING handler redacts | 1 | — | Required |
 | SA434 | Wave B: refuse leftover retired env vars | 2 | — | Required |
 | SA436 | Wave B: record purge history in the database | 2 | — | Required |
@@ -117,13 +116,13 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave B (re-audit fixes)                               M5
-Track 1: ✓ SA429 ─► SA430 ─► SA431 ─► SA432 ──────────────┐
+Track 1: ✓ SA429 ─► ✓ SA430 ─► SA431 ─► SA432 ──────────────┐
 Track 2: ✓ SA433 ─► SA434 ─► SA436 ─► SA437 ─► SA442 ───────────┐   │
                                        ▲      ▼                    ▼   │
 Track 3: ✓ SA435 ─► ✓ SA438 ─► SA440 ──────┘─► SA439 ─────────► SA443 ─► SA444 ┴─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: SA437 (2) ─► SA439 and SA443 (3), shared `purge_authority.py` and the history store;
 SA442 (2) ─► SA444 (3).
-Next ready work: SA440 (Track 3); SA430 (Track 1) and SA434 (Track 2) are in progress.
+Next ready work: SA431 (Track 1), SA440 (Track 3); SA434 (Track 2) is in progress.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -136,7 +135,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA430 → SA431 → SA432 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
+| 1 | SA431 → SA432 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Tracks 2 and 3 | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks; M5 closeouts |
 | 2 | SA434 → SA436 → SA437 → SA442 | — | SA439, SA443, SA444 (Track 3), SA441 | Owns listings services, the runtime env-var refusal, the database purge-history table and its write/re-apply path, `dr_engine/_lock.py` (advisory lock) |
 | 3 | SA440 → SA439 → SA443 → SA444 | SA439 and SA443 after SA437; SA444 after SA442 | SA441 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, then `purge_authority.py` (after SA437), rule 37/rule 5 detectors and `module_conventions.md` |
 
@@ -144,7 +143,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA430 (in progress) | no | — | after its gate | after review, serialized queue | — |
+| 1 | SA431 | yes | yes | after its gate | after review, serialized queue | — |
 | 2 | SA434 (in progress) | no | — | after its gate | after review, serialized queue | — |
 | 3 | SA440 | yes | yes | after its gate | after review, serialized queue | — |
 
@@ -152,8 +151,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA430 | arch `package-roster-hand-enumerated` (CI/install half) | 2-fast | 1 | — | B |
-| SA431 | arch `package-roster-hand-enumerated` (line-pinned kit suppressions) | 2-fast | 1 | SA430 | B |
+| SA431 | arch `package-roster-hand-enumerated` (line-pinned kit suppressions) | 2-fast | 1 | — | B |
 | SA432 | coherence gap 49 (`sa413-log-redaction` presence-only check) | 2-fast | 1 | — | B |
 | SA434 | arch watch `env-retirement-no-generic-refusal` (trigger: SA395/SA396; arch red-flag note) | 2-full | 2 | — | B |
 | SA436 | arch `media-ownership-unmodeled` (Finding 2, option 1: history in the database) | 2-full | 2 | — | B |
@@ -172,7 +170,7 @@ by backups (SA443), the lease moved to the database (SA442), then the file journ
 If discovery finds recorded production purges, the risk stop rule applies. No wave-B task is Tier 3.
 
 **Parallelism.** Wave B runs on three tracks with disjoint ownership. Same-track edges serialize
-shared files: SA430–SA431 share `ci.yml` and the security scripts; SA436, SA437 and
+shared files: SA436, SA437 and
 SA442 share `purge_authority.py` and the history store; SA440 → SA439 share the rule 37 exception
 list. Cross-track edges: SA437 → SA439 and SA443 (`purge_authority.py`, `_restore.py`, history
 store), SA442 → SA444. SA432 and SA440 are independent. SA448 joins every wave-B sink, then SA441; M5 is then one serial chain, each step consuming the
@@ -255,21 +253,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 #### Re-audit fixes — release roster and contract checks (wave B)
 
 - [x] **SA429 — Export the workspace roster; the publish path reads it. Tier 2-full; Track 1.**
-- [ ] **SA430 — CI and install stations read the roster. Tier 2-fast; Track 1.**
-  **Scope:** the second half of option 1, on SA429's export and guard: `ci.yml` codecov files and
-  lane flags (the six `--ui` sites SA425 added), `e2e.yml`, and the `install_global.sh:316-321`
-  per-package build block. Empty the guard's pending list. **Files:** `.github/workflows/ci.yml`,
-  `.github/workflows/e2e.yml`, `scripts/install_global.sh`, the roster test. **Acceptance:** the
-  guard passes with no pending station; `make ci` lanes and coverage uploads are unchanged for
-  today's roster. **Dependencies:** — (SA429 delivered). **Gate:** release tier (CI). **Why:** finishes Finding 1's
-  station list.
+- [x] **SA430 — CI and install stations read the roster. Tier 2-fast; Track 1.**
 - [ ] **SA431 — Key kit Bandit suppressions by file and test ID. Tier 2-fast; Track 1.**
   **Scope:** arch Finding 1 recommendation, second part: replace the 20 line-pinned `quickscale_ui`
   entries in `scripts/security_suppressions.json` with file-plus-test-ID entries (or fix the code
   where trivial), teach the checker that form, and refuse new line-only entries for that package.
   **Files:** `scripts/security_suppressions.json`, its checker and test. **Acceptance:** an edit
   that shifts lines in a suppressed kit file needs no re-pin; a new unsuppressed finding still fails.
-  **Dependencies:** SA430 (shared security/CI scripts). **Gate:** release tier. **Why:** line pins
+  **Dependencies:** — (SA430 delivered). **Gate:** release tier. **Why:** line pins
   churn with every kit edit (SA417 re-pinned all 20).
 - [ ] **SA432 — Contract check that every LOGGING handler redacts. Tier 2-fast; Track 1.**
   **Scope:** coherence gap 49: the `sa413-log-redaction` adoption check accepts a project when

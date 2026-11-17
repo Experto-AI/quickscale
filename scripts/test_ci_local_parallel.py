@@ -95,8 +95,6 @@ EXPECTED_CI_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         ".github/workflows/ci.yml",
         (
-            "make lint -- --core --cli --modules --devtools --ui",
-            "make typecheck -- --core --cli --modules --devtools --ui",
             "make lint -- --cli --devtools",
             "make typecheck -- --cli --devtools",
         ),
@@ -374,7 +372,7 @@ def _pid_alive(pid: int) -> bool:
 
 
 def test_ci_lint_typecheck_sites_require_devtools() -> None:
-    """Every authoritative CI/local-CI command explicitly covers devtools."""
+    """Explicit CI/local-CI commands cover devtools; full lanes use the roster default."""
     repository_root = SCRIPT.parents[1]
     all_commands: list[str] = []
 
@@ -383,9 +381,18 @@ def test_ci_lint_typecheck_sites_require_devtools() -> None:
         assert actual_commands == list(expected_commands), relative_path
         all_commands.extend(actual_commands)
 
-    assert len(all_commands) == 10
+    assert len(all_commands) == 8
     assert all("--devtools" in command.split() for command in all_commands)
     assert any(command.endswith(" --devtools --ui") for command in all_commands)
+
+    # The hosted full lanes carry no hand section list; the generated roster
+    # include supplies their sections, including devtools and the UI kit.
+    ci_workflow = (repository_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    for command in ("make lint", "make typecheck"):
+        assert re.search(rf"^\s*{re.escape(command)}$", ci_workflow, re.MULTILINE), command
+    include = (repository_root / "scripts/workspace_packages.mk").read_text(encoding="utf-8")
+    sections = include.split("WS_SECTIONS :=", 1)[1].splitlines()[0].split()
+    assert {"devtools", "ui"} <= set(sections)
 
 
 def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:

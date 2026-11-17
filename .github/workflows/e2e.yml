@@ -178,13 +178,41 @@ jobs:
     - name: Build local QuickScale wheels
       # The release under test is unpublished until the tag's publish run, so
       # the generated project resolves its quickscale-core and quickscale-ui
-      # lockstep pins from this wheelhouse.
+      # lockstep pins from this wheelhouse.  The package list and build order
+      # come from the one workspace roster in scripts/gate_registry.json.
       run: |
+        set -euo pipefail
         mkdir -p /tmp/qs_wheelhouse
-        scripts/build_core_wheel.sh
-        cp quickscale_core/dist/quickscale_core-*.whl /tmp/qs_wheelhouse/
-        (cd quickscale_ui && poetry build)  # non-core wheel build
-        cp quickscale_ui/dist/quickscale_ui-*.whl /tmp/qs_wheelhouse/
+        VERSION="$(tr -d '\r' < VERSION)"
+        read -r -a PACKAGES <<< "$(python3 scripts/workspace_packages.py --format=shell)"
+        if [[ ${#PACKAGES[@]} -eq 0 ]]; then
+          echo "Release roster export is empty"
+          exit 1
+        fi
+        for pkg in "${PACKAGES[@]}"; do
+          pkg_dir="$GITHUB_WORKSPACE/$pkg"
+          pyproject="$pkg_dir/pyproject.toml"
+          backup="$pyproject.backup"
+          readme_copied=0
+          cp "$pyproject" "$backup"
+          if [[ -f "$GITHUB_WORKSPACE/README.md" && ! -f "$pkg_dir/README.md" ]]; then
+            cp "$GITHUB_WORKSPACE/README.md" "$pkg_dir/README.md"
+            readme_copied=1
+          fi
+          sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$pyproject"
+          sed -Ei "s|^([A-Za-z0-9_.-]+) = \{path = \"\.\./[A-Za-z0-9_.-]+\"(, develop = true)?\}|\\1 = \"^${VERSION}\"|" "$pyproject"
+          rm -rf "$pkg_dir/dist"
+          if [[ "$pkg" == "quickscale_core" ]]; then
+            scripts/build_core_wheel.sh --root "$GITHUB_WORKSPACE" --package-dir "$pkg_dir"
+          else
+            (cd "$pkg_dir" && poetry build)  # non-core wheel build
+          fi
+          cp "$pkg_dir"/dist/*.whl /tmp/qs_wheelhouse/
+          mv "$backup" "$pyproject"
+          if [[ "$readme_copied" -eq 1 ]]; then
+            rm -f "$pkg_dir/README.md"
+          fi
+        done
 
     - name: Generate test project
       run: |
