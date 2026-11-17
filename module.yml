@@ -127,11 +127,10 @@ retired_settings:
     Legacy setting 'QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH' is no longer
     supported. Use 'QS_SOCIAL_INTEGRATION_EMBEDS_PATH' instead.
 
-# Frontend resource contract consumed by the managed theme hook
-# (frontend/src/quickscaleSeam.hooks.ts). The managed JSON transport and the
-# module's page views deliver these payload shapes; the publicPage config
-# remains for older adopted React templates. A user-owned page imports the
-# generated types instead of restating them.
+# Retired SPA frontend resource contract, retained for compatibility until the
+# naming release removes it. The managed theme hook that consumed these
+# declarations is gone; the field has no current consumer. The payload types
+# describe the response shapes the module's page views deliver.
 frontend_resources:
   payload_types:
     PublicSocialSurface: "'link_tree' | 'embeds'"
