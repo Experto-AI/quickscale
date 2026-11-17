@@ -916,6 +916,12 @@ The restore gate has two contradicting authorities:
 - `decisions.md:377-378` says it "becomes an explicit parameter on the restore request rather than the `QS_BACKUPS_ALLOW_RESTORE` env var".
 - `module_architecture.md:140-142` and `recovery.py:363-373` keep the environment gate.
 
+**Partial resolution (SA438, 2026-11-17).** `decisions.md:377-378` is now the sole
+authority: the backups module reads `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on
+the restore request, core `recovery.py` no longer reads the environment and refuses a request
+that omits the value outside local `DEBUG`, and `module_architecture.md:140-142` states the
+same contract. The purge predicate and the open-world detector remain open (SA439, SA440).
+
 The planning naming doc already flags the restore-gate read as unassessed (`naming-conventions.md:100-102`).
 
 Who pays:
@@ -957,7 +963,7 @@ Counterevidence checked:
   - `os.getenv("QS_<M>_…")`;
   - `import_module`/`is_installed` arguments.
 
-  Rejecting controls: `purge_authority.py:226` and `recovery.py:373`. Accepting controls: `runtime/urls.py:127` and `module_options.py`.
+  Rejecting controls: the pre-SA438 `recovery.py:373` form and `purge_authority.py:226`; accepting controls: `runtime/urls.py:127` and `module_options.py`.
 
 **Migration / acceptance:** depends on the option chosen.
 - Option (a) or (c) changes backups' policy dataclass and the restore request signature. The environment variable names and the operator documentation (`railway.md:204-206,254`; the backups README) stay valid, because backups would read them.
@@ -1059,7 +1065,7 @@ A continuation should start with those sampled pairs, then `packages/U`.
 
 ## 11. Questions that would change a rule
 
-1. Should the destructive-restore gate be the `QS_BACKUPS_ALLOW_RESTORE` environment variable (as `module_architecture.md:140-142` and the code have it) or an explicit request parameter (as `decisions.md:377-378` says)? Item 2 cannot close until one document is amended.
+1. Answered 2026-11-17 for 0.90: option (c), the explicit `allow_restore` request parameter, with the backups module owning the environment read (SA438). The purge predicate (SA439) and the open-world detector (SA440) remain under Item 2.
 2. Answered for 0.90: the identity check binds restore as well as capture; `module_architecture.md` now states it, and the post-restore target reuses the guarded connection (SA435).
 3. Should shell fragments in the kit be registered by their owning module, or is orgs' VIEW-AS banner a permanent, listed exception? This affects gap 50.
 4. Prior question 2 (whether `quickscale-ui` is a project-level kit dependency) was answered by SA422: it is per-module, under rule 39. Prior question 3 (`spa_routes`) was answered by SA423: refused now. Prior question 5 (the notifications template surface) was answered on 2026-11-17: it is a project override surface.
@@ -1069,6 +1075,8 @@ A continuation should start with those sampled pairs, then `packages/U`.
 **2026-11-17 — current pass (basis `68d55acb`).** All 64 prior IDs are accounted for, and two new IDs were added (66 total).
 
 **2026-11-17 — post-delivery SA435.** `dr-backup-connection-guard-pairing` is resolved: one guarded entry point supplies capture and restore, the post-restore migration reuses the restore's connection, and the AST check closes gap 47. Counts: one open item (`core-module-name-references`), twelve current items resolved and confirmed, three open enforcement gaps.
+
+**2026-11-17 — post-delivery SA438.** The restore-gate contradiction in `core-module-name-references` is resolved: the gate is the explicit `allow_restore` request parameter, backups reads `QS_BACKUPS_ALLOW_RESTORE`, core no longer reads it, and `module_architecture.md` agrees with `decisions.md`. The item stays open for the purge predicate (SA439) and the open-world detector (SA440); counts are unchanged.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

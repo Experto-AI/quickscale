@@ -233,7 +233,7 @@ class TestFacadePatchTargets:
         ):
             assert _restore._restore_execution_allowed() is True
 
-        guard.assert_called_once_with(is_debug=False)
+        guard.assert_called_once_with(is_debug=False, allow_restore=False)
 
 
 class TestFacadeSurface:

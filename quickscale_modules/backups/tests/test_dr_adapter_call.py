@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.test import override_settings
 
 from quickscale_modules_backups.management.commands.quickscale_backups_dr_adapter_call import (
     Command,
@@ -120,6 +121,142 @@ def test_dr_adapter_call_returns_exit_code_one_for_adapter_failure(
     assert (
         "DR adapter 'capture_snapshot' failed: adapter exploded"
         in capsys.readouterr().err
+    )
+
+
+# ============================================================================
+# Operator restore gate
+# ============================================================================
+
+
+def test_dr_adapter_call_injects_the_restore_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bridge reads the backups gate and passes it on the restore request."""
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    stdout = StringIO()
+    mock_adapter = MagicMock(return_value={"status": "completed"})
+
+    with patch.dict(
+        "quickscale_modules_backups.management.commands.quickscale_backups_dr_adapter_call.ADAPTER_FUNCTIONS",
+        {"execute_database_restore": mock_adapter},
+        clear=True,
+    ):
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "execute_database_restore",
+            "--args-json",
+            '{"snapshot_report": {"snapshot_id": "snap-1"}}',
+            stdout=stdout,
+            stderr=StringIO(),
+        )
+
+    mock_adapter.assert_called_once_with(
+        snapshot_report={"snapshot_id": "snap-1"},
+        allow_restore=True,
+    )
+
+
+@override_settings(DEBUG=False)
+def test_dr_adapter_call_refuses_a_closed_restore_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+
+    with pytest.raises(CommandError, match="QS_BACKUPS_ALLOW_RESTORE=true"):
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "execute_database_restore",
+            "--args-json",
+            '{"snapshot_report": {"snapshot_id": "snap-1"}}',
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+
+@override_settings(DEBUG=False)
+def test_dr_adapter_call_ignores_caller_supplied_restore_permission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Caller JSON cannot open a closed operator gate."""
+    monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+    mock_adapter = MagicMock(return_value={"status": "completed"})
+
+    with patch.dict(
+        "quickscale_modules_backups.management.commands.quickscale_backups_dr_adapter_call.ADAPTER_FUNCTIONS",
+        {"execute_database_restore": mock_adapter},
+        clear=True,
+    ):
+        with pytest.raises(CommandError, match="QS_BACKUPS_ALLOW_RESTORE=true"):
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                "execute_database_restore",
+                "--args-json",
+                (
+                    '{"snapshot_report": {"snapshot_id": "snap-1"}, '
+                    '"allow_restore": true}'
+                ),
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+    mock_adapter.assert_not_called()
+
+
+@override_settings(DEBUG=False)
+def test_dr_adapter_call_overwrites_caller_restore_permission_with_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The environment decision replaces a caller-supplied restore value."""
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    mock_adapter = MagicMock(return_value={"status": "completed"})
+
+    with patch.dict(
+        "quickscale_modules_backups.management.commands.quickscale_backups_dr_adapter_call.ADAPTER_FUNCTIONS",
+        {"restore_backup": mock_adapter},
+        clear=True,
+    ):
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "restore_backup",
+            "--args-json",
+            '{"confirmation": "backup.dump", "allow_restore": false}',
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    mock_adapter.assert_called_once_with(
+        confirmation="backup.dump",
+        allow_restore=True,
+    )
+
+
+@override_settings(DEBUG=False)
+def test_dr_adapter_call_allows_a_dry_run_restore_with_a_closed_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dry-run restore validates without destructive execution permission."""
+    monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+    mock_adapter = MagicMock(return_value={"status": "ready"})
+
+    with patch.dict(
+        "quickscale_modules_backups.management.commands.quickscale_backups_dr_adapter_call.ADAPTER_FUNCTIONS",
+        {"restore_backup": mock_adapter},
+        clear=True,
+    ):
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "restore_backup",
+            "--args-json",
+            '{"confirmation": "backup.dump", "dry_run": true}',
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    mock_adapter.assert_called_once_with(
+        confirmation="backup.dump",
+        dry_run=True,
+        allow_restore=False,
     )
 
 

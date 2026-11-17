@@ -330,6 +330,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     rolls back starts no restore; the claim is still persisted immediately, the outermost commit
     launches exactly one child, and a spawn failure is logged and rolls the claim back to its prior
     recoverable state.
+  - **Restore permission is an explicit request value.** The backups module reads
+    `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on every restore request; the DR engine
+    no longer reads the variable and refuses a request that omits the value outside local `DEBUG`.
   - **Tenant scope cleanup keeps the prior context.** `org_scope()`, `org_scope_restored()` and
     `tenant_context()` restore the prior organization ContextVar and PostgreSQL tenant setting when
     setup, body, or cleanup fails; a later no-context query fails closed instead of retaining the
