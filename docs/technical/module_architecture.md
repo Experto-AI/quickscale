@@ -154,6 +154,11 @@ files.
   connection; it MUST NOT resolve the target again
 - ✅ Capture MUST refuse while the database has an unapplied migration, so the
   recorded module and project migration identity describes the dumped schema
+- ✅ A destructive restore MUST read the target's database purge history before it
+  overwrites the database, MUST reconcile a preserved history table with the
+  restored migration state before any forward migration, and MUST re-apply every
+  recorded purge inside the same guarded operation; it MUST refuse when that
+  history is unreadable or records no database history for a purge
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`

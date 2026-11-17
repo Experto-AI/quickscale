@@ -3,13 +3,14 @@
 The drill races the two deliberate operator operations the shared lease
 serializes: a restore that has passed its first purge preflight, and an
 organization purge that completes while the restore is paused before it takes
-the lease.  The restore must re-check the purge barrier after acquiring the
-lease and refuse, so the purged organization stays absent instead of being
+the lease.  The restore re-checks the purge barrier after acquiring the lease:
+the completed purge is recorded in the database history, so the restore
+re-applies it and the purged organization stays absent instead of being
 resurrected by the recovery point.
 
 These tests use the suite's disposable PostgreSQL database.  The destructive
-restore never executes: the race is stopped at the barrier, and the purge is
-the real management command with its real journal and row deletion.
+restore is replaced with a result stub, and the purge is the real management
+command with its real journal, database history and row deletion.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from django.utils import timezone
 
 from quickscale_core.dr_engine import _lock
 from quickscale_core.dr_engine._restore import restore_backup_artifact
-from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
+from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
 from quickscale_core.runtime import get_purge_authority_directory
 from quickscale_modules_backups.models import BackupArtifact
 from quickscale_modules_orgs.management.commands import (
@@ -71,7 +72,7 @@ def _artifact(tmp_path: Path, *, captured_at: Any) -> BackupArtifact:
     )
 
 
-def test_purge_between_restore_preflight_and_load_refuses_the_restore(
+def test_purge_between_restore_preflight_and_load_is_reapplied(
     tmp_path: Path,
 ) -> None:
     """A purge that wins the race leaves the org absent and refuses the restore."""
@@ -83,7 +84,9 @@ def test_purge_between_restore_preflight_and_load_refuses_the_restore(
     checkpoint = threading.Event()
     resume = threading.Event()
     observed: dict[str, Any] = {}
-    execute = MagicMock()
+    execute = MagicMock(
+        return_value=RestoreResult(executed=True, dry_run=False, message="restored")
+    )
     real_lease = _lock.lifecycle_lease
 
     @contextmanager
@@ -141,7 +144,7 @@ def test_purge_between_restore_preflight_and_load_refuses_the_restore(
         worker.join(30)
         assert not worker.is_alive(), "the restore thread did not finish"
 
-    assert "executed" not in observed
-    assert "at or before completed purge" in str(observed.get("error", ""))
-    execute.assert_not_called()
+    assert observed.get("executed") is True
+    assert "error" not in observed
+    execute.assert_called_once()
     assert not (observed["lock_directory"] / ".quickscale-lifecycle.lock").exists()

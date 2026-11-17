@@ -25,6 +25,7 @@ from quickscale_core.dr_engine.purge_barrier import (
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_core.purge_authority import (
     FilesystemPurgeAuthority,
+    PurgeHistoryRecord,
     PurgeIntent,
     get_purge_authority,
     get_purge_authority_directory,
@@ -95,6 +96,20 @@ def _legacy_record(
     )
     if committed:
         purge_records.commit_purge_record(write)
+
+
+def _database_record(
+    organization_id: uuid.UUID,
+    *,
+    completed_at: datetime = NOW,
+    table_name: str = "quickscale_orgs_purgehistory",
+) -> PurgeHistoryRecord:
+    return PurgeHistoryRecord(
+        table_name=table_name,
+        organization_id=organization_id,
+        purge_id=uuid.uuid4(),
+        completed_at=completed_at,
+    )
 
 
 def test_no_history_allows_the_recovery(tmp_path: Path) -> None:
@@ -197,6 +212,150 @@ def test_terminal_after_the_recovery_point_blocks(tmp_path: Path) -> None:
         "at or before completed purge" in issue for issue in decision.blocking_issues
     )
     assert decision.plan.excluded_organization_ids == ()
+
+
+def test_replay_allowed_accepts_a_durable_predated_purge(tmp_path: Path) -> None:
+    """A database restore re-applies a purge the target's history records."""
+    organization, _ = _record(
+        _authority(tmp_path),
+        recorded_at=_BEFORE,
+        completed_at=NOW,
+    )
+    durable = _database_record(organization, completed_at=NOW)
+
+    decision = evaluate_restore_purge_barrier(
+        _authority(tmp_path),
+        recovery_point=_BEFORE,
+        replay_allowed=True,
+        durable_history=(durable,),
+    )
+
+    assert decision.allowed
+    assert decision.replay_allowed is True
+    assert decision.replay_history == (durable,)
+    assert [item.organization_id for item in decision.plan.organizations] == [
+        organization
+    ]
+    assert decision.blocking_issues == ()
+
+
+def test_replay_allowed_blocks_a_predated_purge_without_database_history(
+    tmp_path: Path,
+) -> None:
+    """A legacy journal-only purge cannot be silently resurrected."""
+    organization, _ = _record(
+        _authority(tmp_path),
+        recorded_at=_BEFORE,
+        completed_at=NOW,
+    )
+
+    decision = evaluate_restore_purge_barrier(
+        _authority(tmp_path),
+        recovery_point=_BEFORE,
+        replay_allowed=True,
+    )
+
+    assert not decision.allowed
+    assert decision.replay_history == ()
+    assert any(
+        "database purge history does not record" in issue
+        for issue in decision.blocking_issues
+    )
+    assert any(str(organization) in issue for issue in decision.blocking_issues)
+
+
+def test_replay_allowed_still_blocks_a_pending_intent(tmp_path: Path) -> None:
+    organization, _ = _record(_authority(tmp_path), recorded_at=NOW)
+
+    decision = evaluate_restore_purge_barrier(
+        _authority(tmp_path),
+        recovery_point=_AFTER,
+        replay_allowed=True,
+        durable_history=(_database_record(organization, completed_at=NOW),),
+    )
+
+    assert not decision.allowed
+    assert decision.plan.pending_organization_ids == (organization,)
+    assert any("unreconciled" in issue for issue in decision.blocking_issues)
+
+
+def test_replay_allowed_still_blocks_a_live_purge_without_history(
+    tmp_path: Path,
+) -> None:
+    organization = uuid.uuid4()
+
+    decision = evaluate_restore_purge_barrier(
+        _authority(tmp_path),
+        recovery_point=_BEFORE,
+        recorded_purges=(RecordedPurge(organization_id=organization, purged_at=NOW),),
+        replay_allowed=True,
+    )
+
+    assert not decision.allowed
+    assert decision.plan.missing_organization_ids == (organization,)
+
+
+def test_replay_allowed_accepts_an_unknown_recovery_point_with_durable_history(
+    tmp_path: Path,
+) -> None:
+    """Re-applying every record needs no recovery point once history exists."""
+    organization, _ = _record(
+        _authority(tmp_path),
+        recorded_at=_BEFORE,
+        completed_at=_BEFORE,
+    )
+
+    decision = evaluate_restore_purge_barrier(
+        _authority(tmp_path),
+        recovery_point=None,
+        replay_allowed=True,
+        durable_history=(_database_record(organization, completed_at=_BEFORE),),
+    )
+
+    assert decision.allowed
+    assert [item.organization_id for item in decision.plan.organizations] == [
+        organization
+    ]
+
+
+def test_replay_allowed_blocks_an_unknown_recovery_point_without_database_history(
+    tmp_path: Path,
+) -> None:
+    organization, _ = _record(
+        _authority(tmp_path),
+        recorded_at=_BEFORE,
+        completed_at=_BEFORE,
+    )
+
+    decision = evaluate_restore_purge_barrier(
+        _authority(tmp_path),
+        recovery_point=None,
+        replay_allowed=True,
+    )
+
+    assert not decision.allowed
+    assert any(
+        "does not record organization(s)" in issue for issue in decision.blocking_issues
+    )
+    assert any(str(organization) in issue for issue in decision.blocking_issues)
+
+
+def test_replay_history_is_empty_without_replay_allowed(tmp_path: Path) -> None:
+    organization, _ = _record(
+        _authority(tmp_path),
+        recorded_at=_BEFORE,
+        completed_at=_BEFORE,
+    )
+
+    decision = evaluate_restore_purge_barrier(
+        _authority(tmp_path),
+        recovery_point=_RECOVERY_POINT,
+        durable_history=(_database_record(organization),),
+    )
+
+    assert decision.allowed
+    assert decision.replay_allowed is False
+    assert decision.replay_history == ()
 
 
 def test_media_proof_requires_the_effects_completion(tmp_path: Path) -> None:
@@ -782,3 +941,55 @@ def test_build_restore_purge_barrier_decision_uses_unconfigured_authority(
     monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
     decision = _purge_barrier._build_restore_purge_barrier_decision(recovery_point=NOW)
     assert decision.plan.recovery_point == NOW
+
+
+def test_build_restore_decision_reads_database_history_when_replay_allowed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Django-backed preflight carries the target's recorded purges."""
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    durable = _database_record(uuid.uuid4())
+    monkeypatch.setattr(_purge_barrier, "read_purge_history", lambda: (durable,))
+    monkeypatch.setattr(
+        _purge_barrier._conf,
+        "settings",
+        SimpleNamespace(BASE_DIR=tmp_path, DEBUG=True),
+    )
+
+    decision = _purge_barrier._build_restore_purge_barrier_decision(
+        recovery_point=NOW,
+        replay_allowed=True,
+    )
+
+    assert decision.allowed
+    assert decision.replay_allowed is True
+    assert decision.replay_history == (durable,)
+
+
+def test_build_restore_decision_refuses_unreadable_database_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unreadable history refuses before any destructive primitive."""
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+
+    def _fail() -> tuple[PurgeHistoryRecord, ...]:
+        raise PurgeAuthorityError("history table unavailable")
+
+    monkeypatch.setattr(_purge_barrier, "read_purge_history", _fail)
+    monkeypatch.setattr(
+        _purge_barrier._conf,
+        "settings",
+        SimpleNamespace(BASE_DIR=tmp_path, DEBUG=True),
+    )
+
+    decision = _purge_barrier._build_restore_purge_barrier_decision(
+        recovery_point=NOW,
+        replay_allowed=True,
+    )
+
+    assert not decision.allowed
+    assert any(
+        "history table unavailable" in issue for issue in decision.blocking_issues
+    )

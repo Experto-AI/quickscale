@@ -337,12 +337,24 @@ class QuickscaleOrgsConfig(AppConfig):
 
         # Declare the database purge-history table to the DR engine, so every
         # dump excludes it and a restore of an older recovery point cannot
-        # overwrite the live history.  The core registry keeps the engine from
-        # naming this module's table.
+        # overwrite the live history.  The same registration carries orgs' own
+        # reader and re-applier, so an in-place restore replays the recorded
+        # purges after pg_restore without the core naming this module's table
+        # or its purge command.
         from quickscale_core.runtime import register_purge_history_table
+        from quickscale_modules_orgs._purge_history import (
+            prepare_organization_purge_history_restore,
+            read_organization_purge_history,
+            reapply_organization_purges,
+        )
         from quickscale_modules_orgs.models import OrganizationPurgeHistory
 
-        register_purge_history_table(OrganizationPurgeHistory._meta.db_table)
+        register_purge_history_table(
+            OrganizationPurgeHistory._meta.db_table,
+            read=read_organization_purge_history,
+            reapply=reapply_organization_purges,
+            prepare_restore=prepare_organization_purge_history_restore,
+        )
 
         # ---- GUC priming execute wrapper ------------------
         # Install on any connections already created (defensive — at

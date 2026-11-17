@@ -398,6 +398,7 @@ class TestRestoreResolutionAndGuards:
             allow_forward=False,
             policy=None,
             guarded_connection_observer=None,
+            post_restore=None,
         )
 
     def test_restore_backup_source_passes_recorded_migration_hashes(self) -> None:
@@ -883,17 +884,28 @@ class TestRestoreLeaseAndMediaWarnings:
     ) -> None:
         from unittest.mock import patch
 
+        from quickscale_core.dr_engine.purge_barrier import (
+            PurgeReplayPlan,
+            PurgeRestoreBarrierDecision,
+        )
+
         source, lock_directory = self._locked_source(tmp_path)
         snapshot = _snapshot(local_root_path=str(tmp_path / "snapshots" / "snap-1"))
         result = RestoreResult(executed=True, dry_run=False, message="done")
         calls: list[str] = []
 
-        def barrier(*, recovery_point: Any, operation: str, **_kwargs: Any) -> None:
+        def barrier(
+            *, recovery_point: Any, operation: str, **_kwargs: Any
+        ) -> PurgeRestoreBarrierDecision:
             calls.append(operation)
             if len(calls) == 2:
                 raise BackupRestoreBlocked(
                     "Restore blocked because a purge completed after the preflight."
                 )
+            return PurgeRestoreBarrierDecision(
+                plan=PurgeReplayPlan(recovery_point=recovery_point),
+                replay_allowed=True,
+            )
 
         with (
             self._patched_environment(

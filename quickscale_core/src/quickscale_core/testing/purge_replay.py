@@ -1,11 +1,11 @@
 """Isolated purge-replay acceptance harness (test support, not runtime).
 
-Production replay is disabled: no runtime module imports this module, and the
-DR restore and media-sync paths still refuse an unreconciled recovery point
-instead of replaying it.  Test suites use this harness to connect the installed
-apps' module-owned idempotent ``DELETE_FILE`` executors to the durable
-purge-authority port inside disposable fixtures, proving the ordering a future
-activation decision depends on.
+No runtime module imports this module: an in-place DR restore re-applies the
+target's database purge history through each owning module's registered
+replayer, and media sync still refuses an unreconciled recovery point.  Test
+suites use this harness to connect the installed apps' module-owned idempotent
+``DELETE_FILE`` executors to the durable purge-authority port inside disposable
+fixtures, proving the ordering a media replay decision depends on.
 
 One replay attempt records a new intent before running any executor, runs each
 planned obligation's executor once, and appends the deferred-file-effects

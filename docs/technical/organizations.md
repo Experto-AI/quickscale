@@ -782,19 +782,23 @@ legacy history, and a future retention decision must establish its own evidence 
 retained recovery point. The adapter is local-filesystem-only; a future external adapter
 implements the same port contract.
 
-A destructive database restore or media sync reconciles that journal before it runs. The preflight
-refuses a recovery point at or before a completed purge, a pending or provisional intent, an
+A destructive database restore or media sync reconciles that journal before it runs. A database
+restore also reads the target's database purge-history table and, after `pg_restore`, re-applies
+every recorded purge inside the same lifecycle lease, so a recovery point captured before a
+completed purge restores without resurrecting the organization; a complete purge with no database
+history refuses instead of being replayed. Both paths refuse a pending or provisional intent, an
 unreadable or missing authority, or a live `OrganizationTombstone` with no journal or legacy record.
-It emits a dry-run replay plan naming each affected organization's `org/<organization-hex>/` media
-prefix and the discovered `DELETE_FILE` obligations, and it executes no deletion in production; an
-isolated test-support acceptance drives the installed apps' idempotent executors through the port in
-disposable fixtures. A media sync
-also requires a durable file-effects completion before the recovery point; a terminal alone
-is not proof that the captured set is free of purged objects. The first backup capture creates the
-store when it is absent and no recovery point is retained, so a configured project with no store
-refuses recovery instead of reading absence as no history; a pending attempt with a later terminal
-outcome is reconciled by that terminal, because the retry re-ran the same idempotent effects. A
-snapshot captured after the latest completed purge and effects passes the preflight.
+The preflight emits a dry-run replay plan naming each affected organization's
+`org/<organization-hex>/` media prefix and the discovered `DELETE_FILE` obligations; the media path
+executes no deletion, while the restore path re-applies the recorded purges, and an isolated
+test-support acceptance drives the installed apps' idempotent executors through the port in
+disposable fixtures. A media sync also refuses a recovery point at or before a completed purge and
+requires a durable file-effects completion before the recovery point; a terminal alone is not proof
+that the captured set is free of purged objects. The first backup capture creates the store when it
+is absent and no recovery point is retained, so a configured project with no store refuses recovery
+instead of reading absence as no history; a pending attempt with a later terminal outcome is
+reconciled by that terminal, because the retry re-ran the same idempotent effects. A snapshot
+captured after the latest completed purge and effects passes the preflight.
 
 ---
 

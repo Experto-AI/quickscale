@@ -402,8 +402,12 @@ no media. Capture MUST refuse while the database has an unapplied migration, so 
 the dump. Restore MUST refuse a missing or unknown version, a manifest without project identity, any recorded
 migration file absent or changed, and a newer installed migration unless the caller completes it through a fresh
 privileged command bound to the restored target, never elevating the serving connection, and MUST hold a restore
-lock for its whole run. Media sync MUST copy the captured set, refuse a damaged capture, and name version 1 live
-reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
+lock for its whole run. A database restore MUST read the target's registered purge-history tables before it
+overwrites the database, MUST reconcile a preserved history table with the restored migration state before any
+forward migration, MUST re-apply every recorded purge inside the same guarded operation, and MUST refuse when that
+history is unreadable or records no database history for a purge. Media sync MUST copy the captured
+set, refuse a damaged capture, and name version 1 live reads. Backup directories MUST be 0700; dump, media,
+sidecar and lock files MUST be 0600.
 
 ---
 

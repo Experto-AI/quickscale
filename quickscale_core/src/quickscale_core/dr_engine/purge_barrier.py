@@ -15,6 +15,15 @@ participates.  Every other organization is excluded by construction because the
 plan names only the organizations whose purge the recovery point does not
 already reflect.
 
+A database restore passes *replay_allowed*: a completed purge at or after the
+recovery point no longer blocks when the target's database purge history
+records the organization, because the restore reads that history and re-applies
+every recorded purge inside the same guarded operation.  A purge with no
+database history still blocks, as do a pending intent, a live tombstone with no
+durable history, and an unknown recovery point whose organizations have no
+database record.  A media sync keeps the refusal: it does not re-apply recorded
+purges.
+
 A tombstone heal keeps the original purge completion as its terminal time and
 records its later effects completion.  The terminal therefore decides a
 database recovery point, while the effects completion decides media proof: a
@@ -22,8 +31,8 @@ snapshot captured between the purge and the heal is restorable, but its media
 still needs the heal's effects completion.
 
 This module is Django-free.  The Django-backed discovery of installed-app
-obligations, live purge tombstones, and the authority root lives in
-``_purge_barrier``.
+obligations, live purge tombstones, the database history rows, and the
+authority root lives in ``_purge_barrier``.
 """
 
 from __future__ import annotations
@@ -35,6 +44,7 @@ from datetime import datetime
 from typing import Any
 
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
+from quickscale_core.purge_authority import PurgeHistoryRecord
 from quickscale_core._purge_authority_types import (
     PurgeAuthorityError,
     PurgeAuthorityPort,
@@ -121,6 +131,8 @@ class PurgeRestoreBarrierDecision:
 
     plan: PurgeReplayPlan
     blocking_issues: tuple[str, ...] = ()
+    replay_allowed: bool = False
+    replay_history: tuple[PurgeHistoryRecord, ...] = ()
 
     @property
     def allowed(self) -> bool:
@@ -323,16 +335,25 @@ def evaluate_restore_purge_barrier(
     recorded_purges: Sequence[RecordedPurge] = (),
     obligations: Sequence[PurgeReplayObligation] = (),
     require_effects_proof: bool = False,
+    replay_allowed: bool = False,
+    durable_history: Sequence[PurgeHistoryRecord] = (),
 ) -> PurgeRestoreBarrierDecision:
     """Return the preflight decision for one recovery point.
 
-    A ``None`` authority is the unconfigured-process sentinel, not a
-    configured project with a missing store; the Django-backed caller refuses
-    that state before reaching this function.  An unreadable authority, a
-    pending or provisional intent with no later terminal, a recorded purge
-    with no independent history, or a recovery point at or before a completed
-    purge all produce a blocking issue.
+    A ``None`` authority is the unconfigured-process sentinel, not a configured
+    project with a missing store; the Django-backed caller refuses that state
+    before reaching this function.  An unreadable authority, a pending or
+    provisional intent with no later terminal, a recorded purge with no
+    independent history, or a recovery point at or before a completed purge all
+    produce a blocking issue.
+
+    With *replay_allowed* (a database restore), a recovery point at or before a
+    completed purge no longer blocks when *durable_history* records the
+    organization: the caller reads that history before ``pg_restore`` and
+    re-applies every record afterwards.  A purge with no durable history still
+    blocks, so a legacy journal-only purge cannot be silently resurrected.
     """
+    durable_history = tuple(durable_history)
     if authority is None:
         missing = tuple(
             sorted(
@@ -358,6 +379,8 @@ def evaluate_restore_purge_barrier(
                 missing_organization_ids=missing,
             ),
             blocking_issues=issues,
+            replay_allowed=replay_allowed,
+            replay_history=durable_history if replay_allowed else (),
         )
     try:
         plan = build_restore_purge_plan(
@@ -373,13 +396,19 @@ def evaluate_restore_purge_barrier(
             blocking_issues=(
                 f"the durable purge authority is unavailable or unknown: {exc}",
             ),
+            replay_allowed=replay_allowed,
+            replay_history=durable_history if replay_allowed else (),
         )
     return PurgeRestoreBarrierDecision(
         plan=plan,
         blocking_issues=_plan_blocking_issues(
             plan,
             require_effects_proof=require_effects_proof,
+            replay_allowed=replay_allowed,
+            durable_history=durable_history,
         ),
+        replay_allowed=replay_allowed,
+        replay_history=durable_history if replay_allowed else (),
     )
 
 
@@ -471,6 +500,8 @@ def _plan_blocking_issues(
     plan: PurgeReplayPlan,
     *,
     require_effects_proof: bool = False,
+    replay_allowed: bool = False,
+    durable_history: Sequence[PurgeHistoryRecord] = (),
 ) -> tuple[str, ...]:
     issues: list[str] = []
     if require_effects_proof and plan.unproven_effects_organization_ids:
@@ -492,11 +523,27 @@ def _plan_blocking_issues(
             "purge-authority history for organization(s): "
             + ", ".join(str(item) for item in plan.missing_organization_ids)
         )
+    durable_history_ids = {record.organization_id for record in durable_history}
     if plan.recovery_point is None and plan.organizations:
-        issues.append(
-            "the restore source records no recovery point, so recorded purge "
-            "history cannot be reconciled"
+        unreplayable = tuple(
+            organization.organization_id
+            for organization in plan.organizations
+            if organization.organization_id not in durable_history_ids
         )
+        if replay_allowed:
+            if unreplayable:
+                issues.append(
+                    "the restore source records no recovery point and the "
+                    "target's database purge history does not record "
+                    "organization(s): "
+                    + ", ".join(str(item) for item in unreplayable)
+                    + ", so their purges cannot be re-applied"
+                )
+        else:
+            issues.append(
+                "the restore source records no recovery point, so recorded purge "
+                "history cannot be reconciled"
+            )
     else:
         predated = tuple(
             organization.organization_id
@@ -514,11 +561,25 @@ def _plan_blocking_issues(
                 )
             )
         )
-        if predated:
+        if replay_allowed:
+            unreplayable = tuple(
+                organization_id
+                for organization_id in predated
+                if organization_id not in durable_history_ids
+            )
+            if unreplayable:
+                issues.append(
+                    "the recovery point is at or before completed purge(s) or "
+                    "their file effects for organization(s): "
+                    + ", ".join(str(item) for item in unreplayable)
+                    + "; the target's database purge history does not record "
+                    "them, so they cannot be re-applied"
+                )
+        elif predated:
             issues.append(
                 "the recovery point is at or before completed purge(s) or "
                 "their file effects for organization(s): "
                 + ", ".join(str(item) for item in predated)
-                + "; replay is not available in this release"
+                + "; this operation does not re-apply recorded purges"
             )
     return tuple(issues)

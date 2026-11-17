@@ -44,6 +44,7 @@ from quickscale_core.dr_engine.recovery import (
     _restore_execution_allowed as _core_restore_execution_allowed,
 )
 import quickscale_core.dr_engine._purge_barrier as _purge_barrier
+import quickscale_core.dr_engine._purge_replay as _purge_replay
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
@@ -300,6 +301,7 @@ def _execute_restore_for_resolved_source(
     guarded_connection_observer: (
         Callable[[_connection.ResolvedBackupConnection], None] | None
     ) = None,
+    post_restore: Callable[[], None] | None = None,
 ) -> RestoreResult:
     """Run the guarded restore pipeline — Django-backed wrapper around core.
 
@@ -307,8 +309,13 @@ def _execute_restore_for_resolved_source(
     artifact-backed source derives the earliest recorded capture moment from
     its linked snapshot or artifact metadata; a restored report passes the
     recorded database-dump capture time.  The durable purge-authority
-    preflight runs before any connection, lock, or destructive primitive and
-    refuses an unreconciled recovery point.
+    preflight runs before any destructive primitive and refuses an
+    unreconciled recovery point, except that a database restore carries the
+    target's database purge history across the operation: the preflight reads
+    that history, and the restore re-applies every record inside the same
+    lifecycle lease after ``pg_restore``.  A purge with no database history
+    still refuses, and an unreadable history refuses before any destructive
+    step.
 
     The restore resolves its target through
     :func:`resolve_guarded_backup_connection`, so the identity guard also
@@ -317,6 +324,10 @@ def _execute_restore_for_resolved_source(
     caller can bind its post-restore work to the same database target.
     *allow_restore* is the owning module's destructive-restore decision for
     this request; omitting it refuses execution outside local ``DEBUG``.
+    *post_restore* runs inside the lease after ``pg_restore`` and before the
+    recorded purges are re-applied; a forward restore passes its schema
+    advancement there so current-model purge logic never runs against the
+    recovery point's older schema.
     """
     restore_snapshot: Any = None
     if restore_source.artifact is not None:
@@ -333,10 +344,18 @@ def _execute_restore_for_resolved_source(
         resolved_recovery_point = _artifact_capture_recovery_point(
             restore_source.artifact
         )
-    _purge_barrier._require_restore_purge_barrier(
+    first_decision = _purge_barrier._require_restore_purge_barrier(
         recovery_point=resolved_recovery_point,
         operation="Restore",
+        replay_allowed=True,
     )
+    purge_history: tuple[Any, ...] = first_decision.replay_history
+    if not dry_run and allow_forward and purge_history and post_restore is None:
+        raise BackupRestoreBlocked(
+            "A forward database restore must advance the restored schema before "
+            "it re-applies the target's recorded purges; pass the forward "
+            "migration step as *post_restore*."
+        )
 
     default_connection_settings = django.db.connections["default"].settings_dict
     current_engine = str(default_connection_settings.get("ENGINE") or "").strip()
@@ -376,6 +395,32 @@ def _execute_restore_for_resolved_source(
             allow_forward=allow_forward,
         )
 
+        if result.executed:
+            # The history table is preserved while the migration recorder is
+            # restored from the archive; reconcile it before a forward
+            # migration would try to recreate it.
+            _purge_replay.prepare_recorded_purge_history()
+        if result.executed and post_restore is not None:
+            # A forward restore replaces the schema with the recovery point's
+            # older one.  Advance it before current-model purge logic or
+            # persistence touches tables that may not have caught up yet.
+            post_restore()
+        if result.executed and purge_history:
+            # The restore replaced the database with the recovery point, so a
+            # purge recorded after that point is no longer reflected in it.
+            # Re-apply every recorded purge before the restore is reported
+            # complete; the caller still holds the lifecycle lease.
+            _purge_replay.reapply_recorded_purges(purge_history)
+        replay_warnings = _purge_replay.purge_replay_warnings(
+            purge_history,
+            executed=result.executed,
+        )
+        if replay_warnings:
+            result = replace(
+                result,
+                warnings=(*replay_warnings, *result.warnings),
+            )
+
         if result.executed and restore_source.artifact is not None:
             restore_warnings = _persist_restore_artifact_metadata(
                 restore_source.artifact,
@@ -399,11 +444,26 @@ def _execute_restore_for_resolved_source(
         lock_directory = _resolve_restore_lock_directory(default_connection_settings)
         with _lock.lifecycle_lease(lock_directory):
             # A purge that completed after the first preflight must not be
-            # overwritten by this restore's recovery point.
-            _purge_barrier._require_restore_purge_barrier(
+            # overwritten by this restore's recovery point.  The second read
+            # also carries any history the first read did not see into the
+            # re-application below.
+            second_decision = _purge_barrier._require_restore_purge_barrier(
                 recovery_point=resolved_recovery_point,
                 operation="Restore",
+                replay_allowed=True,
             )
+            purge_history = _purge_replay.merge_purge_history(
+                purge_history,
+                second_decision.replay_history,
+            )
+            if allow_forward and purge_history and post_restore is None:
+                # A purge that completed after the first read must not reach
+                # replay against the recovery point's older schema either.
+                raise BackupRestoreBlocked(
+                    "A forward database restore must advance the restored "
+                    "schema before it re-applies the target's recorded purges; "
+                    "pass the forward migration step as *post_restore*."
+                )
             result = _run()
 
     if media_warnings:
@@ -434,6 +494,7 @@ def restore_backup_source(
     guarded_connection_observer: (
         Callable[[_connection.ResolvedBackupConnection], None] | None
     ) = None,
+    post_restore: Callable[[], None] | None = None,
 ) -> RestoreResult:
     """Run guarded restore validation or execution for one restore source.
 
@@ -445,10 +506,11 @@ def restore_backup_source(
     project-owned apps.  *recovery_point* carries the capture time for a
     source that has no artifact row; an artifact-backed source derives it from
     the artifact.  Pass *allow_forward* only when the caller completes the
-    forward migration after the restore (the DR snapshot route does).  A
-    caller that runs post-restore work on the same target passes
-    *guarded_connection_observer* to receive the guarded connection instead of
-    resolving it again.  *allow_restore* is the owning module's
+    forward migration; pass that step as *post_restore* so it runs inside the
+    lease before the recorded purges are re-applied and the artifact metadata
+    is persisted.  A caller that runs post-restore work on the same target
+    passes *guarded_connection_observer* to receive the guarded connection
+    instead of resolving it again.  *allow_restore* is the owning module's
     destructive-restore decision for this request; omitting it refuses
     execution outside local ``DEBUG``.
     """
@@ -474,6 +536,7 @@ def restore_backup_source(
             allow_forward=allow_forward,
             policy=policy,
             guarded_connection_observer=guarded_connection_observer,
+            post_restore=post_restore,
         )
 
 

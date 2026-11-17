@@ -2,17 +2,38 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from quickscale_core import purge_authority
+from quickscale_core.purge_authority import PurgeHistoryRecord
+
+NOW = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
+
+
+def _record(
+    table_name: str = "history",
+    *,
+    organization_id: uuid.UUID | None = None,
+    completed_at: datetime = NOW,
+) -> PurgeHistoryRecord:
+    return PurgeHistoryRecord(
+        table_name=table_name,
+        organization_id=organization_id or uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=completed_at,
+    )
 
 
 @pytest.fixture(autouse=True)
 def _isolated_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Keep one test's registration out of every other test's dump command."""
     monkeypatch.setattr(purge_authority, "_PURGE_HISTORY_TABLES", set())
+    monkeypatch.setattr(purge_authority, "_PURGE_HISTORY_SOURCES", {})
     yield
 
 
@@ -59,3 +80,194 @@ def test_non_string_table_name_is_refused() -> None:
 def test_empty_table_name_is_refused() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
         purge_authority.register_purge_history_table("   ")
+
+
+def test_registration_requires_a_paired_reader_and_replayer() -> None:
+    with pytest.raises(TypeError, match="both"):
+        purge_authority.register_purge_history_table(
+            "quickscale_orgs_purgehistory",
+            read=lambda: (),
+        )
+    with pytest.raises(TypeError, match="both"):
+        purge_authority.register_purge_history_table(
+            "quickscale_orgs_purgehistory",
+            reapply=lambda records: None,
+        )
+
+
+def test_read_purge_history_refuses_a_table_without_a_reader() -> None:
+    purge_authority.register_purge_history_table("quickscale_orgs_purgehistory")
+
+    with pytest.raises(
+        purge_authority.PurgeAuthorityError,
+        match="declares no reader",
+    ):
+        purge_authority.read_purge_history()
+
+
+def test_read_purge_history_returns_source_rows_in_stable_order() -> None:
+    first = _record("b_history")
+    second = _record("a_history")
+    purge_authority.register_purge_history_table(
+        "b_history",
+        read=lambda: (first,),
+        reapply=lambda records: None,
+    )
+    purge_authority.register_purge_history_table(
+        "a_history",
+        read=lambda: (second,),
+        reapply=lambda records: None,
+    )
+
+    assert purge_authority.read_purge_history() == (second, first)
+
+
+def test_read_purge_history_keeps_the_latest_row_per_organization() -> None:
+    organization = uuid.uuid4()
+    older = _record(
+        organization_id=organization,
+        completed_at=NOW - timedelta(hours=1),
+    )
+    newer = _record(organization_id=organization, completed_at=NOW)
+    purge_authority.register_purge_history_table(
+        "history",
+        read=lambda: (newer, older),
+        reapply=lambda records: None,
+    )
+
+    assert purge_authority.read_purge_history() == (newer,)
+
+
+def test_reader_failure_refuses_the_whole_history() -> None:
+    def _fail() -> tuple[PurgeHistoryRecord, ...]:
+        raise RuntimeError("table unavailable")
+
+    purge_authority.register_purge_history_table(
+        "history",
+        read=_fail,
+        reapply=lambda records: None,
+    )
+
+    with pytest.raises(
+        purge_authority.PurgeAuthorityError,
+        match="cannot be read",
+    ):
+        purge_authority.read_purge_history()
+
+
+def test_malformed_records_are_refused() -> None:
+    facts = SimpleNamespace(
+        table_name="history",
+        organization_id=uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=NOW,
+    )
+    purge_authority.register_purge_history_table(
+        "history",
+        read=lambda: (facts,),  # type: ignore[arg-type,return-value]
+        reapply=lambda records: None,
+    )
+
+    with pytest.raises(
+        purge_authority.PurgeAuthorityError,
+        match="not a PurgeHistoryRecord",
+    ):
+        purge_authority.read_purge_history()
+
+
+def test_naive_completion_time_is_refused() -> None:
+    purge_authority.register_purge_history_table(
+        "history",
+        read=lambda: (
+            _record(completed_at=datetime(2026, 11, 17, 12, 0)),  # noqa: DTZ001
+        ),
+        reapply=lambda records: None,
+    )
+
+    with pytest.raises(
+        purge_authority.PurgeAuthorityError,
+        match="not timezone-aware",
+    ):
+        purge_authority.read_purge_history()
+
+
+def test_reapply_routes_records_to_their_own_source() -> None:
+    first = _record("a_history")
+    second = _record("b_history")
+    seen: dict[str, tuple[PurgeHistoryRecord, ...]] = {}
+    purge_authority.register_purge_history_table(
+        "a_history",
+        read=lambda: (first,),
+        reapply=lambda records: seen.update(a=tuple(records)),
+    )
+    purge_authority.register_purge_history_table(
+        "b_history",
+        read=lambda: (second,),
+        reapply=lambda records: seen.update(b=tuple(records)),
+    )
+
+    purge_authority.reapply_purge_history((second, first))
+
+    assert seen == {"a": (first,), "b": (second,)}
+
+
+def test_reapply_refuses_an_unregistered_table() -> None:
+    with pytest.raises(
+        purge_authority.PurgeAuthorityError,
+        match="no longer registered",
+    ):
+        purge_authority.reapply_purge_history((_record("gone_history"),))
+
+
+def test_reapply_failure_names_its_table() -> None:
+    def _fail(records: object) -> None:
+        raise RuntimeError("delete failed")
+
+    purge_authority.register_purge_history_table(
+        "history",
+        read=lambda: (),
+        reapply=_fail,
+    )
+
+    with pytest.raises(
+        purge_authority.PurgeAuthorityError,
+        match="could not be re-applied",
+    ):
+        purge_authority.reapply_purge_history((_record("history"),))
+
+
+def test_prepare_restore_runs_each_registered_hook() -> None:
+    calls: list[str] = []
+    purge_authority.register_purge_history_table(
+        "a_history",
+        read=lambda: (),
+        reapply=lambda records: None,
+        prepare_restore=lambda: calls.append("a"),
+    )
+    purge_authority.register_purge_history_table(
+        "b_history",
+        read=lambda: (),
+        reapply=lambda records: None,
+    )
+
+    purge_authority.prepare_purge_history_restore()
+
+    assert calls == ["a"]
+
+
+def test_prepare_restore_failure_names_its_table() -> None:
+    def _fail() -> None:
+        raise RuntimeError("migration recorder unavailable")
+
+    purge_authority.register_purge_history_table(
+        "history",
+        read=lambda: (),
+        reapply=lambda records: None,
+        prepare_restore=_fail,
+    )
+
+    with pytest.raises(
+        purge_authority.PurgeAuthorityError,
+        match="could not be reconciled",
+    ):
+        purge_authority.prepare_purge_history_restore()

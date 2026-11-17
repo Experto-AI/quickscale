@@ -424,12 +424,14 @@ def execute_database_restore(
     allow_production: bool = False,
     allow_restore: bool = False,
 ) -> dict[str, Any]:
-    """Execute a guarded database restore, then run migrate and check.
+    """Execute a guarded database restore, advance it, replay purges, then check.
 
-    The forward migration runs in a fresh privileged command process bound to
-    the restored target; the system check runs in the serving process under the
-    restricted runtime role.  Returns a dict with restore/migrate/check status
-    messages.
+    The forward migration runs inside the restore's lifecycle lease, in a fresh
+    privileged command process bound to the restored target, before the DR
+    engine re-applies the target's recorded purges and persists the artifact
+    metadata against the restored schema.  The system check runs in the serving
+    process under the restricted runtime role after the restore returns.
+    Returns a dict with restore/migrate/check status messages.
 
     *allow_restore* is the owning module's destructive-restore decision for
     this request; omitting it refuses execution outside local ``DEBUG``.
@@ -450,6 +452,18 @@ def execute_database_restore(
         recorded_project_migration_hashes,
     ) = _recorded_manifest_identity_from_report(snapshot_report)
     guarded_connections: list[Any] = []
+    post_restore: dict[str, str] = {}
+
+    def _advance_restored_schema() -> None:
+        """Migrate the restored target before purge replay touches its models."""
+        target_connection = _resolve_post_restore_target(guarded_connections)
+        target_identity = _restore_target_identity(target_connection)
+        post_restore["target_identity"] = target_identity
+        post_restore["migrate_message"] = _run_post_restore_migration(
+            target_connection,
+            target_identity=target_identity,
+        )
+
     restore_result = restore_backup_source(
         file_path=restore_file,
         confirmation=confirmation_value,
@@ -464,17 +478,18 @@ def execute_database_restore(
         recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
         guarded_connection_observer=guarded_connections.append,
+        post_restore=_advance_restored_schema,
     )
 
-    # Run the post-restore migration under the privileged role and the health
-    # check under the intended serving role, both bound to the restored target.
-    target_connection = _resolve_post_restore_target(guarded_connections)
-    target_identity = _restore_target_identity(target_connection)
-    migrate_message = _run_post_restore_migration(
-        target_connection,
-        target_identity=target_identity,
-    )
+    # The forward migration already ran inside the restore, so purge replay and
+    # artifact persistence saw the advanced schema.  The health check runs in
+    # the serving process under the intended role, bound to the same target.
+    target_identity = post_restore.get("target_identity")
+    if target_identity is None:
+        target_connection = _resolve_post_restore_target(guarded_connections)
+        target_identity = _restore_target_identity(target_connection)
     check_message = _run_post_restore_check(target_identity=target_identity)
+    migrate_message = post_restore.get("migrate_message", "")
 
     return {
         "status": "completed",

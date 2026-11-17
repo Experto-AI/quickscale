@@ -29,6 +29,7 @@ from quickscale_core._purge_authority_types import (
     PurgeAuthorityError,
     PurgeAuthorityPort,
 )
+from quickscale_core.purge_authority import read_purge_history
 from quickscale_core.runtime.purge_authority import (
     configured_purge_authority_directory,
     ensure_purge_authority_store,
@@ -190,17 +191,29 @@ def _build_restore_purge_barrier_decision(
     *,
     recovery_point: datetime | None,
     require_effects_proof: bool = False,
+    replay_allowed: bool = False,
 ) -> _barrier.PurgeRestoreBarrierDecision:
-    """Return the preflight decision for *recovery_point* in this project."""
+    """Return the preflight decision for *recovery_point* in this project.
+
+    With *replay_allowed* the target's database purge history is read as part
+    of the preflight and returned on the decision, so the caller can re-apply
+    it after ``pg_restore``.  An unreadable or missing reader fails closed as a
+    blocking issue, before any destructive primitive.
+    """
     try:
         authority = _resolve_purge_authority()
         recorded_purges = _collect_recorded_purges()
+        history = (
+            read_purge_history() if replay_allowed and authority is not None else ()
+        )
         if authority is None:
             return _barrier.evaluate_restore_purge_barrier(
                 None,
                 recovery_point=recovery_point,
                 recorded_purges=recorded_purges,
                 require_effects_proof=require_effects_proof,
+                replay_allowed=replay_allowed,
+                durable_history=history,
             )
         preliminary = _barrier.build_restore_purge_plan(
             authority,
@@ -213,6 +226,7 @@ def _build_restore_purge_barrier_decision(
         return _barrier.PurgeRestoreBarrierDecision(
             plan=_barrier.PurgeReplayPlan(recovery_point=recovery_point),
             blocking_issues=(str(exc),),
+            replay_allowed=replay_allowed,
         )
     return _barrier.evaluate_restore_purge_barrier(
         authority,
@@ -220,6 +234,8 @@ def _build_restore_purge_barrier_decision(
         recorded_purges=recorded_purges,
         obligations=obligations,
         require_effects_proof=require_effects_proof,
+        replay_allowed=replay_allowed,
+        durable_history=history,
     )
 
 
@@ -228,11 +244,13 @@ def _require_restore_purge_barrier(
     recovery_point: datetime | None,
     operation: str,
     require_effects_proof: bool = False,
+    replay_allowed: bool = False,
 ) -> _barrier.PurgeRestoreBarrierDecision:
     """Refuse *operation* when the purge-authority preflight blocks it."""
     decision = _build_restore_purge_barrier_decision(
         recovery_point=recovery_point,
         require_effects_proof=require_effects_proof,
+        replay_allowed=replay_allowed,
     )
     return _barrier.require_restore_purge_barrier(decision, operation=operation)
 

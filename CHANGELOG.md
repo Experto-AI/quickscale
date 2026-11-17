@@ -556,6 +556,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A purge records its history in the database.** A completed organization purge writes the
     organization UUID, purge ID and completion time to a purge-history table that every QuickScale
     database dump excludes, so restoring an older recovery point cannot overwrite it.
+  - **An in-place restore re-applies recorded purges.** A database restore reads the target's purge
+    history before `pg_restore`, keeps it through the restore, and re-applies every recorded purge
+    inside the same lifecycle lease, so a restore cannot resurrect a purged organization; an
+    unreadable history refuses the restore.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

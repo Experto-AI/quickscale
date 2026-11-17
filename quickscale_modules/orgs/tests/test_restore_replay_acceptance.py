@@ -3,15 +3,18 @@
 The organizations suite installs every first-party module plus the test-only
 ``tests.media_obligation_app``, so the restore preflight's plan discovers blog,
 listings and a newly installed app's ``DELETE_FILE`` executors without a
-hand-list.  Production replay is disabled: the guarded restore and media-sync
-entry points still refuse an unreconciled recovery point.  The harness in
-``quickscale_core.testing.purge_replay`` is the only replay path exercised
-here, against disposable local storage and a temporary ``BASE_DIR``.
+hand-list.  An in-place database restore now reads the target's database purge
+history and re-applies every recorded purge inside the same lifecycle lease;
+the media-sync path still refuses an unreconciled recovery point.  The harness
+in ``quickscale_core.testing.purge_replay`` remains test support for the
+isolated media replay scenario, against disposable local storage and a
+temporary ``BASE_DIR``.
 
 The acceptance is deliberately split into the refusal scenario, the isolated
-replay/crash scenario, and the unavailable-history scenario.  Each uses its own
-temporary project, media root and backup directory, and the real organization
-purge command with the suite's local default storage.
+replay/crash scenario, the unavailable-history scenario, and the in-place
+restore re-application.  Each uses its own temporary project, media root and
+backup directory, and the real organization purge command with the suite's
+local default storage.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Iterator, cast
 from unittest.mock import MagicMock, patch
 
@@ -41,7 +45,7 @@ from quickscale_core.dr_engine.primitives import (
     ShellCommandRunner,
 )
 from quickscale_core.dr_engine.purge_barrier import format_purge_replay_plan
-from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
+from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
 from quickscale_core.purge_authority import (
     get_purge_authority,
     get_purge_authority_directory,
@@ -51,7 +55,17 @@ from quickscale_core.testing.purge_replay import (
     discover_delete_file_executors,
     run_purge_replay,
 )
-from quickscale_modules_orgs.models import Organization, OrganizationTombstone
+from quickscale_modules_orgs._purge_history import (
+    _PURGE_HISTORY_MIGRATIONS,
+    prepare_organization_purge_history_restore,
+    read_organization_purge_history,
+    reapply_organization_purges,
+)
+from quickscale_modules_orgs.models import (
+    Organization,
+    OrganizationPurgeHistory,
+    OrganizationTombstone,
+)
 from quickscale_modules_storage.exceptions import StorageError
 from tests.media_obligation_app.apps import (
     MEDIA_OBLIGATION_NAME,
@@ -262,12 +276,12 @@ def _restore_media_after_purge(
     }
 
 
-def test_guarded_recovery_refuses_a_pre_purge_capture_and_a_later_capture_passes(
+def test_guarded_restore_replays_a_pre_purge_capture_and_media_sync_refuses_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     superuser: object,
 ) -> None:
-    """The recovery point after the purge is safe; the earlier one refuses."""
+    """The database restore re-applies the purge; media sync still refuses."""
     with _isolated_environment(tmp_path, monkeypatch) as (
         base_dir,
         media_root,
@@ -300,9 +314,13 @@ def test_guarded_recovery_refuses_a_pre_purge_capture_and_a_later_capture_passes
 
         decision = _purge_barrier._build_restore_purge_barrier_decision(
             recovery_point=snapshot.created_at,
+            replay_allowed=True,
         )
-        assert not decision.allowed
+        assert decision.allowed
         assert [item.organization_id for item in decision.plan.organizations] == [
+            organization.pk
+        ]
+        assert [record.organization_id for record in decision.replay_history] == [
             organization.pk
         ]
         plan_names = {item.name for item in decision.plan.organizations[0].obligations}
@@ -318,14 +336,16 @@ def test_guarded_recovery_refuses_a_pre_purge_capture_and_a_later_capture_passes
         )
 
         runner = MagicMock()
-        with pytest.raises(BackupRestoreBlocked, match="preflight"):
-            restore_backup_artifact(
-                artifact,
-                confirmation=artifact.filename,
-                dry_run=True,
-                shell_runner=runner,
-            )
+        restored = restore_backup_artifact(
+            artifact,
+            confirmation=artifact.filename,
+            dry_run=True,
+            shell_runner=runner,
+        )
         runner.assert_not_called()
+        assert "purge_history_replay_planned" in {
+            warning.code for warning in restored.warnings
+        }
 
         with (
             patch(
@@ -467,6 +487,150 @@ def test_isolated_replay_is_idempotent_and_resumes_after_a_crash(
         assert reconciled.plan.pending_organization_ids == ()
 
 
+def test_in_place_restore_reapplies_the_database_purge_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A pre-purge backup restored in place does not resurrect the organization."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, unrelated_media = _seed_organizations_and_media(
+            media_root
+        )
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+
+        history = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        purge_id = history.purge_id
+        completed_at = history.completed_at
+
+        def simulate_restore(*_args: object, **_kwargs: object) -> RestoreResult:
+            """Bring back the rows a pre-purge recovery point contains."""
+            OrganizationTombstone.objects.filter(
+                organization_id=organization.pk
+            ).delete()
+            Organization.objects.create(
+                pk=organization.pk,
+                name="Restored replay acceptance A",
+                slug="restored-replay-acceptance-a",
+            )
+            return RestoreResult(executed=True, dry_run=False, message="restored")
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=simulate_restore,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=SimpleNamespace(
+                    settings=dict(connections["default"].settings_dict)
+                ),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
+                return_value=(),
+            ),
+        ):
+            result = restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+            )
+
+        assert result.executed is True
+        assert "purge_history_reapplied" in {
+            warning.code for warning in result.warnings
+        }
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        assert OrganizationTombstone.objects.filter(
+            organization_id=organization.pk
+        ).exists()
+        restored_history = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        assert restored_history.purge_id == purge_id
+        assert restored_history.completed_at == completed_at
+        assert Organization.objects.filter(pk=unrelated.pk).exists()
+        assert all(path.exists() for path in unrelated_media.values())
+        exists = get_purge_authority_directory(base_dir).exists()
+        assert exists
+
+
+def test_reapplication_keeps_history_an_archive_omitted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """The restore writes the pre-restore row back when the archive dropped it."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+
+        record = read_organization_purge_history()[0]
+        OrganizationPurgeHistory.objects.all().delete()
+        OrganizationTombstone.objects.filter(organization_id=organization.pk).delete()
+
+        reapply_organization_purges((record,))
+
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        restored = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        assert restored.purge_id == record.purge_id
+        assert restored.completed_at == record.completed_at
+        assert OrganizationTombstone.objects.filter(
+            organization_id=organization.pk
+        ).exists()
+
+
+def test_restore_refuses_when_the_database_purge_history_is_unreadable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """An unreadable history refuses before any destructive primitive."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+
+        runner = MagicMock()
+        with patch.object(
+            OrganizationPurgeHistory.objects,
+            "values_list",
+            side_effect=RuntimeError("history unavailable"),
+        ):
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="Could not read the organization database purge history",
+            ):
+                restore_backup_artifact(
+                    artifact,
+                    confirmation=artifact.filename,
+                    dry_run=True,
+                    shell_runner=runner,
+                )
+        runner.assert_not_called()
+
+
 def test_unavailable_history_refuses_before_any_replay_or_copy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -548,3 +712,76 @@ def test_unavailable_history_refuses_before_any_replay_or_copy(
 
         assert restored.exists()
         assert base_dir.exists()
+
+
+def test_preserved_history_table_is_reconciled_with_an_older_archive() -> None:
+    """A preserved table is recorded as applied before the forward migration."""
+    from django.db.migrations.recorder import MigrationRecorder
+
+    app_label, migration_name = _PURGE_HISTORY_MIGRATIONS[0]
+    recorder = MigrationRecorder.Migration.objects
+    recorder.filter(app=app_label, name=migration_name).delete()
+
+    prepare_organization_purge_history_restore()
+
+    assert recorder.filter(app=app_label, name=migration_name).exists()
+    # Idempotent: a normal restore finds the row already there.
+    prepare_organization_purge_history_restore()
+    assert recorder.filter(app=app_label, name=migration_name).count() == 1
+
+
+def _migration_touches_purge_history(source: str) -> bool:
+    """Return whether migration source references the history model.
+
+    Django's writer emits AddField/AlterField with the lowercase model name
+    (``model_name='organizationpurgehistory'``), so the check is
+    case-insensitive.  An operation that builds the model name dynamically is
+    outside this bounded guard; the reconciliation list's comment requires the
+    author to add such a migration deliberately.
+    """
+    return "organizationpurgehistory" in source.lower()
+
+
+def test_history_migration_list_covers_every_table_migration() -> None:
+    """A future migration that touches the table joins the reconciliation list."""
+    import quickscale_modules_orgs
+
+    migrations_directory = (
+        Path(quickscale_modules_orgs.__file__).resolve().parent / "migrations"
+    )
+    touching = {
+        path.stem
+        for path in migrations_directory.glob("0*.py")
+        if _migration_touches_purge_history(path.read_text(encoding="utf-8"))
+    }
+    assert touching == {name for _app_label, name in _PURGE_HISTORY_MIGRATIONS}
+
+
+def test_history_migration_guard_detects_lowercase_model_names() -> None:
+    """Django's writer uses the lowercase model name in field operations."""
+    assert _migration_touches_purge_history(
+        "migrations.AddField(model_name='organizationpurgehistory', name='x')"
+    )
+    assert not _migration_touches_purge_history(
+        "migrations.AddField(model_name='post', name='x')"
+    )
+
+
+def test_migrate_skips_a_preserved_history_table_after_reconciliation() -> None:
+    """A missing recorder row no longer makes migrate recreate the table."""
+    from django.db.migrations.recorder import MigrationRecorder
+
+    app_label, migration_name = _PURGE_HISTORY_MIGRATIONS[0]
+    recorder = MigrationRecorder.Migration.objects
+    recorder.filter(app=app_label, name=migration_name).delete()
+
+    prepare_organization_purge_history_restore()
+    call_command(
+        "migrate",
+        app_label,
+        verbosity=0,
+        stdout=StringIO(),
+        stderr=StringIO(),
+    )
+
+    assert recorder.filter(app=app_label, name=migration_name).exists()

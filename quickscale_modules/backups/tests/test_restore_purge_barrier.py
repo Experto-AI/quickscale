@@ -138,7 +138,7 @@ def test_restore_refuses_a_pending_intent_before_a_destructive_primitive(
     runner.assert_not_called()
 
 
-def test_restore_refuses_a_completed_purge_after_the_capture(
+def test_restore_refuses_a_completed_purge_without_database_history(
     tmp_path: Path,
     postgresql_backup_artifact: object,
 ) -> None:
@@ -150,7 +150,10 @@ def test_restore_refuses_a_completed_purge_after_the_capture(
             completed_at=artifact.created_at - timedelta(hours=1),  # type: ignore[attr-defined]
         )
 
-        with pytest.raises(BackupRestoreBlocked, match="at or before completed purge"):
+        with pytest.raises(
+            BackupRestoreBlocked,
+            match="database purge history does not record",
+        ):
             restore_backup_artifact(
                 artifact,
                 confirmation=artifact.filename,  # type: ignore[attr-defined]

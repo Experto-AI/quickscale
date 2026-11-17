@@ -33,8 +33,10 @@ deploy, so the journal must live on a persistent volume.
 - A completed purge also records the organization UUID, purge ID and completion
   time in a database purge-history table that QuickScale's PostgreSQL dumps
   exclude, so restoring an older recovery point does not overwrite it. The
-  journal remains the restore preflight's authority until restore reads the
-  database history.
+  restore preflight reads that table and the journal, and a database restore
+  re-applies every recorded purge afterwards inside the same lifecycle lease,
+  so a recovery point captured before a purge restores without resurrecting the
+  organization. A media sync keeps its refusal.
 
 ## Disaster Recovery and Environment Promotion Workflows
 

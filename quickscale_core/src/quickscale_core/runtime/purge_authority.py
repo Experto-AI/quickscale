@@ -4,13 +4,16 @@ The module-neutral port records approved deletion intent, its terminal
 outcome, and its deferred-file-effects completion outside the restorable
 database; the filesystem adapter keeps an append-only journal under the
 project's private ``.quickscale/backups/`` state area.  Restore reconciliation
-reads the journal and the existing v1 purge records as legacy terminal history.
+reads the registered database purge history, the journal, and the existing v1
+purge records as legacy terminal history.
 The implementation lives in
 :mod:`quickscale_core.purge_authority`; module code imports these names through
 ``quickscale_core.runtime`` so it never names a ``dr_engine`` internal.  A
 module that owns a database purge-history table registers it through
 :func:`register_purge_history_table`, so the DR engine excludes it from dumps
-without naming the module.
+without naming the module; the same registration carries the owner's history
+reader and re-applier, so an in-place restore reads the target's recorded
+purges before ``pg_restore`` and re-applies them afterwards.
 
 A production process must declare its journal directory through
 ``QS_PURGE_AUTHORITY_DIRECTORY``.  The directory must be absolute and outside the
@@ -41,11 +44,16 @@ from quickscale_core.purge_authority import (
     PurgeAuthorityError as PurgeAuthorityError,
     PurgeAuthorityPort as PurgeAuthorityPort,
     PurgeEffects as PurgeEffects,
+    PurgeHistoryRecord as PurgeHistoryRecord,
+    PurgeHistorySource as PurgeHistorySource,
     PurgeIntent as PurgeIntent,
     PurgeIntentState as PurgeIntentState,
     PurgeTerminal as PurgeTerminal,
     get_purge_authority as get_purge_authority,
     get_purge_authority_directory as get_purge_authority_directory,
+    prepare_purge_history_restore as prepare_purge_history_restore,
+    read_purge_history as read_purge_history,
+    reapply_purge_history as reapply_purge_history,
     register_purge_history_table as register_purge_history_table,
     registered_purge_history_tables as registered_purge_history_tables,
 )

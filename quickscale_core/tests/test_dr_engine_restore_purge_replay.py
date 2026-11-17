@@ -1,0 +1,499 @@
+"""Hermetic tests for carrying the purge history across an in-place restore."""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import ExitStack, contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from collections.abc import Iterator
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+import quickscale_core.dr_engine._restore as _restore
+from quickscale_core.dr_engine._purge_replay import (
+    merge_purge_history,
+    prepare_recorded_purge_history,
+    purge_replay_warnings,
+    reapply_recorded_purges,
+)
+from quickscale_core.dr_engine.primitives import BackupError
+from quickscale_core.dr_engine.purge_barrier import (
+    PurgeReplayPlan,
+    PurgeRestoreBarrierDecision,
+)
+from quickscale_core.dr_engine.recovery import (
+    BackupRestoreBlocked,
+    ResolvedRestoreSource,
+    RestoreResult,
+)
+from quickscale_core.purge_authority import (
+    PurgeAuthorityError,
+    PurgeHistoryRecord,
+)
+
+NOW = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
+
+
+def _record(
+    *,
+    table_name: str = "quickscale_orgs_purgehistory",
+    organization_id: uuid.UUID | None = None,
+    completed_at: datetime = NOW,
+) -> PurgeHistoryRecord:
+    return PurgeHistoryRecord(
+        table_name=table_name,
+        organization_id=organization_id or uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=completed_at,
+    )
+
+
+def _decision(
+    history: tuple[PurgeHistoryRecord, ...],
+) -> PurgeRestoreBarrierDecision:
+    return PurgeRestoreBarrierDecision(
+        plan=PurgeReplayPlan(recovery_point=NOW),
+        replay_allowed=True,
+        replay_history=history,
+    )
+
+
+def test_merge_keeps_the_latest_completion_per_organization() -> None:
+    organization = uuid.uuid4()
+    older = _record(organization_id=organization)
+    newer = _record(organization_id=organization, completed_at=NOW + timedelta(hours=1))
+
+    assert merge_purge_history((older,), (newer,)) == (newer,)
+
+
+def test_merge_keeps_records_from_the_first_read_the_second_lost() -> None:
+    first = _record()
+    second = _record()
+
+    assert merge_purge_history((first,), (second,)) == tuple(
+        sorted(
+            (first, second),
+            key=lambda record: (record.table_name, str(record.organization_id)),
+        )
+    )
+
+
+def test_reapply_routes_the_records_through_the_registry() -> None:
+    history = (_record(),)
+
+    with patch(
+        "quickscale_core.dr_engine._purge_replay.reapply_purge_history"
+    ) as reapply:
+        reapply_recorded_purges(history)
+
+    reapply.assert_called_once_with(history)
+
+
+def test_reapply_failure_is_a_backup_error() -> None:
+    with patch(
+        "quickscale_core.dr_engine._purge_replay.reapply_purge_history",
+        side_effect=PurgeAuthorityError("table unavailable"),
+    ):
+        with pytest.raises(BackupError, match="may contain a purged organization"):
+            reapply_recorded_purges((_record(),))
+
+
+def test_reapply_without_history_does_nothing() -> None:
+    with patch(
+        "quickscale_core.dr_engine._purge_replay.reapply_purge_history"
+    ) as reapply:
+        reapply_recorded_purges(())
+
+    reapply.assert_not_called()
+
+
+def test_replay_warnings_name_the_scope_and_tense() -> None:
+    history = (_record(), _record())
+    executed = purge_replay_warnings(history, executed=True)[0]
+    planned = purge_replay_warnings(history, executed=False)[0]
+
+    assert executed.code == "purge_history_reapplied"
+    assert "re-applied 2 recorded organization purges" in executed.message
+    assert planned.code == "purge_history_replay_planned"
+    assert "will re-apply 2 recorded organization purges" in planned.message
+    assert purge_replay_warnings((), executed=True) == ()
+
+
+def _restore_source(tmp_path: Path) -> ResolvedRestoreSource:
+    return ResolvedRestoreSource(
+        confirmation_value="dump",
+        local_path=tmp_path / "dump",
+        backup_format="pg_dump_custom",
+        artifact=None,
+    )
+
+
+@contextmanager
+def _patched_restore(
+    tmp_path: Path,
+    *,
+    decisions: list[PurgeRestoreBarrierDecision],
+    result: RestoreResult,
+    reapply: MagicMock | None = None,
+) -> Iterator[MagicMock]:
+    reapply = reapply or MagicMock()
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch(
+                "django.db",
+                SimpleNamespace(
+                    connections={"default": SimpleNamespace(settings_dict={})}
+                ),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=tmp_path),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._purge_barrier"
+                "._require_restore_purge_barrier",
+                side_effect=decisions,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=SimpleNamespace(settings={}),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                return_value=result,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
+                return_value=(),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._resolve_restore_lock_directory",
+                return_value=tmp_path,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
+                return_value={},
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_project_migration_hashes",
+                return_value={},
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._purge_replay"
+                ".reapply_recorded_purges",
+                reapply,
+            )
+        )
+        yield reapply
+
+
+def test_execute_restore_reapplies_the_recorded_purges_after_pg_restore(
+    tmp_path: Path,
+) -> None:
+    history = (_record(),)
+    reapply = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+    ):
+        result = _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    reapply.assert_called_once_with(history)
+    assert result.executed is True
+    assert "purge_history_reapplied" in {warning.code for warning in result.warnings}
+
+
+def test_execute_restore_merges_both_history_reads(tmp_path: Path) -> None:
+    first = _record()
+    second = _record()
+    merged = merge_purge_history((first,), (second,))
+    reapply = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((first,)), _decision((second,))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    reapply.assert_called_once_with(merged)
+
+
+def test_dry_run_plans_the_replay_without_touching_the_database(
+    tmp_path: Path,
+) -> None:
+    history = (_record(),)
+    reapply = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history)],
+        result=RestoreResult(executed=False, dry_run=True, message="validated"),
+        reapply=reapply,
+    ):
+        result = _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=True,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    reapply.assert_not_called()
+    assert "purge_history_replay_planned" in {
+        warning.code for warning in result.warnings
+    }
+
+
+def test_restore_without_recorded_history_does_not_replay(tmp_path: Path) -> None:
+    reapply = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(()), _decision(())],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+    ):
+        result = _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    reapply.assert_not_called()
+    assert all(
+        warning.code not in {"purge_history_reapplied", "purge_history_replay_planned"}
+        for warning in result.warnings
+    )
+
+
+def test_replay_failure_fails_the_restore(tmp_path: Path) -> None:
+    reapply = MagicMock(side_effect=BackupError("re-application failed"))
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),)), _decision((_record(),))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+    ):
+        with pytest.raises(BackupError, match="re-application failed"):
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+            )
+
+
+def test_post_restore_schema_step_runs_before_the_replay(tmp_path: Path) -> None:
+    """A forward restore advances the schema before current-model purge logic."""
+    order: list[str] = []
+
+    def post_restore() -> None:
+        order.append("migrate")
+
+    reapply = MagicMock(side_effect=lambda history: order.append("replay"))
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),)), _decision((_record(),))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+            post_restore=post_restore,
+        )
+
+    assert order == ["migrate", "replay"]
+
+
+def test_post_restore_step_does_not_run_for_a_dry_run(tmp_path: Path) -> None:
+    post_restore = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),))],
+        result=RestoreResult(executed=False, dry_run=True, message="validated"),
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=True,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+            post_restore=post_restore,
+        )
+
+    post_restore.assert_not_called()
+
+
+def test_forward_restore_without_a_schema_step_refuses_before_replay(
+    tmp_path: Path,
+) -> None:
+    reapply = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+    ):
+        with pytest.raises(
+            BackupRestoreBlocked,
+            match="forward database restore must advance",
+        ):
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+                allow_forward=True,
+            )
+
+    reapply.assert_not_called()
+
+
+def test_forward_restore_refuses_a_purge_first_seen_in_the_lease(
+    tmp_path: Path,
+) -> None:
+    """The schema-step guard is rechecked against the in-lease history union."""
+    reapply = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(()), _decision((_record(),))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+    ):
+        with patch(
+            "quickscale_core.dr_engine._restore"
+            "._core_execute_restore_for_resolved_source"
+        ) as execute:
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="forward database restore must advance",
+            ):
+                _restore._execute_restore_for_resolved_source(
+                    _restore_source(tmp_path),
+                    confirmation="dump",
+                    dry_run=False,
+                    allow_production=False,
+                    shell_runner=None,
+                    recovery_point=NOW,
+                    allow_forward=True,
+                )
+
+    execute.assert_not_called()
+    reapply.assert_not_called()
+
+
+def test_prepare_history_failure_is_a_backup_error() -> None:
+    with patch(
+        "quickscale_core.dr_engine._purge_replay.prepare_purge_history_restore",
+        side_effect=PurgeAuthorityError("migration state unavailable"),
+    ):
+        with pytest.raises(BackupError, match="could not be reconciled"):
+            prepare_recorded_purge_history()
+
+
+def test_history_reconciliation_runs_before_the_schema_step_and_replay(
+    tmp_path: Path,
+) -> None:
+    order: list[str] = []
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),)), _decision((_record(),))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+    ):
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore._purge_replay"
+                ".prepare_recorded_purge_history",
+                side_effect=lambda: order.append("prepare"),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._purge_replay"
+                ".reapply_recorded_purges",
+                side_effect=lambda history: order.append("replay"),
+            ),
+        ):
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+                post_restore=lambda: order.append("migrate"),
+            )
+
+    assert order == ["prepare", "migrate", "replay"]
+
+
+def test_history_reconciliation_does_not_run_for_a_dry_run(tmp_path: Path) -> None:
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),))],
+        result=RestoreResult(executed=False, dry_run=True, message="validated"),
+    ):
+        with patch(
+            "quickscale_core.dr_engine._restore._purge_replay"
+            ".prepare_recorded_purge_history"
+        ) as prepare:
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=True,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+            )
+
+    prepare.assert_not_called()

@@ -289,7 +289,7 @@ items:
 
 ### Finding 2: Recovery authority lives on whichever host runs it
 
-**ID:** `media-ownership-unmodeled` · **Status:** open. SA410 partially advanced it, and SA408 relocated part of it.
+**ID:** `media-ownership-unmodeled` · **Status:** open. SA410 and SA437 partially advanced it, and SA408 relocated part of it.
 
 **Rank rationale:** High blast radius (3) × Medium likelihood (2) = **6**, Linear. It can recreate a purged organization, or let a concurrent purge and restore run on two hosts. The trigger needs a real erasure on a backups-enabled Railway project.
 
@@ -593,3 +593,4 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-17 — prior red flags: none; none now. Prior questions: no operator answers supplied; carried in revised form.
 - 2026-11-17 — reconciliation counts: prior live **3 open + 4 resolved-pending-verification** → **4 resolved verified** (contract identity, kit wiring, log redaction, process ledgers), **1 regressed** (package roster, narrowed), **2 still-open**, **0 new findings**; 1 accepted carried; 42 watchlist carried + 4 new; 0 red flags. Ranked total: **3**.
 - 2026-11-17 — `env-retirement-no-generic-refusal`: **resolved** (SA434). Generated settings call `require_no_retired_env_vars(BASE_DIR)` from the runtime settings facade; the ENV rename map rewrites `QUICKSCALE_*` to `QS_*` and a QuickScale-owned `_DATABASE_` name to `_DB_`, with an explicit entry only for the backups URL family, whose two old spellings merge into one current name, and the unprefixed runtime-role names derived by the same prefix and marker rules. A leftover name in the environment or the project `.env` fails settings load and names its replacement; `DATABASE_URL` stays exempt, and a retired module setting stays with its module's own check.
+- 2026-11-17 — `media-ownership-unmodeled`: **partially advanced** (SA437, in-place restore). A database restore reads the target's registered database purge history before `pg_restore` and re-applies every recorded purge through its owning module's registered re-applier inside the same lifecycle lease; a purge with no database history, a pending intent, or an unreadable history still refuses. Media sync keeps its refusal, and the lease remains host-local (SA442) with backup-carried history (SA443) and the file-journal retirement (SA444) still open, so the finding remains open.

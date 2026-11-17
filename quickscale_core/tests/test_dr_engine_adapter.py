@@ -384,11 +384,13 @@ class TestExecuteDatabaseRestore:
 
     def _execute(self) -> dict[str, object]:
         mock_orch = MagicMock()
-        mock_orch.restore_backup_source.return_value = RestoreResult(
-            executed=True,
-            dry_run=False,
-            message="done",
-        )
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
         with patch.dict(
             "sys.modules",
             {
@@ -399,6 +401,46 @@ class TestExecuteDatabaseRestore:
             },
         ):
             return execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+    def test_forward_migration_runs_inside_the_restore_call(self) -> None:
+        """Migration precedes the restore's return; the check follows it."""
+        order: list[str] = []
+        mock_orch = MagicMock()
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            order.append("restore")
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            order.append("restore-return")
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        def fake_run(*_args: Any, **_kwargs: Any) -> object:
+            order.append("migrate")
+            return self._completed(0, stdout="migrated")
+
+        def fake_check(*_args: Any, **_kwargs: Any) -> None:
+            order.append("check")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            patch.dict(
+                "sys.modules",
+                {
+                    "quickscale_core.dr_engine.orchestration": mock_orch,
+                    "quickscale_core.dr_engine.persistence": MagicMock(),
+                    "quickscale_modules_backups": MagicMock(),
+                    "quickscale_modules_backups.models": MagicMock(),
+                },
+            ),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                side_effect=fake_run,
+            ),
+            patch("django.core.management.call_command", side_effect=fake_check),
+        ):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert order == ["restore", "migrate", "restore-return", "check"]
 
     @pytest.mark.parametrize(
         ("report", "desc"),
@@ -542,6 +584,7 @@ class TestExecuteDatabaseRestore:
 
         def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
             kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
             return RestoreResult(executed=True, dry_run=False, message="done")
 
         mock_orch.restore_backup_source.side_effect = fake_restore
