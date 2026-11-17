@@ -9,11 +9,12 @@
         "e2e-trigger": ".github/workflows/e2e.yml ordered path allowlist"
     },
     "packages": {
-        "description": "One workspace-package roster. Each entry names the Make section that owns the package, its source and test roots, the file carrying its runtime __version__ (when it has one), and every gate it is excluded from with the reason. The make lanes, Bandit, the CSRF-exempt AST gate, coverage and version_tool.sh derive their package roots from this list; a gate may omit a package only through a named exclusion here.",
+        "description": "One workspace-package roster. Each entry names the Make section that owns the package, its source and test roots, the file carrying its runtime __version__ (when it has one), every gate it is excluded from with the reason, and its coordinated-release order (null means the package is not published). The make lanes, Bandit, the CSRF-exempt AST gate, coverage, version_tool.sh and every publish station derive their package list from this roster; publish stations take only entries with a release_order, lowest first.",
         "roots": [
             {
                 "name": "quickscale",
                 "distribution": "quickscale",
+                "release_order": 40,
                 "section": "quickscale",
                 "source": "quickscale/src",
                 "tests": null,
@@ -28,6 +29,7 @@
             {
                 "name": "quickscale_core",
                 "distribution": "quickscale-core",
+                "release_order": 10,
                 "section": "core",
                 "source": "quickscale_core/src",
                 "tests": "quickscale_core/tests",
@@ -38,6 +40,7 @@
             {
                 "name": "quickscale_cli",
                 "distribution": "quickscale-cli",
+                "release_order": 30,
                 "section": "cli",
                 "source": "quickscale_cli/src",
                 "tests": "quickscale_cli/tests",
@@ -48,6 +51,7 @@
             {
                 "name": "quickscale_devtools",
                 "distribution": "quickscale-devtools",
+                "release_order": null,
                 "section": "devtools",
                 "source": "quickscale_devtools/src",
                 "tests": null,
@@ -62,6 +66,7 @@
             {
                 "name": "quickscale_ui",
                 "distribution": "quickscale-ui",
+                "release_order": 20,
                 "section": "ui",
                 "source": "quickscale_ui/src",
                 "tests": "quickscale_ui/tests",

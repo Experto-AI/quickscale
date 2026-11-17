@@ -20,6 +20,7 @@ _PACKAGE_KEYS = frozenset(
     {
         "name",
         "distribution",
+        "release_order",
         "section",
         "source",
         "tests",
@@ -99,6 +100,16 @@ def _validate_entry(entry: Any, index: int, seen: dict[str, str]) -> None:
             f"must be one of {', '.join(sorted(_VERSION_STYLES))} when version_file is set",
         )
 
+    release_order = entry["release_order"]
+    if release_order is not None and (
+        not isinstance(release_order, int) or isinstance(release_order, bool) or release_order < 1
+    ):
+        raise SchemaValidationError(
+            "registry",
+            f"{path}.release_order",
+            "must be null (not published) or a positive non-boolean integer",
+        )
+
     excluded = entry["excluded_from"]
     if not isinstance(excluded, dict):
         raise SchemaValidationError("registry", f"{path}.excluded_from", "must be an object")
@@ -144,5 +155,17 @@ def _validate_packages(data: dict[str, Any]) -> None:
     if not isinstance(roots, list) or not roots:
         raise SchemaValidationError("registry", "packages.roots", "must be a non-empty list")
     seen: dict[str, str] = {}
+    seen_orders: dict[int, str] = {}
     for index, entry in enumerate(roots):
         _validate_entry(entry, index, seen)
+        order = entry["release_order"]
+        if order is None:
+            continue
+        previous = seen_orders.get(order)
+        if previous is not None:
+            raise SchemaValidationError(
+                "registry",
+                f"packages.roots.{index}.release_order",
+                f"duplicate release_order {order} (also at {previous})",
+            )
+        seen_orders[order] = f"packages.roots.{index}"

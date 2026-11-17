@@ -531,6 +531,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Interrupted module updates resume safely.** `quickscale update` refuses to resume over a
     commit or file change the interrupted transaction did not record, and `quickscale remove`
     refuses while an update journal is pending, so recovery never restores over later operator work.
+  - **The release roster drives publishing.** Every publish station derives its package and
+    distribution list from `scripts/gate_registry.json` through
+    `scripts/workspace_packages.py --format=shell|json`, so adding or removing a released
+    distribution edits the roster only; a release test refuses a reintroduced hand-written list.
   - **Listing publish errors keep their cause.** A listings publish write that the payload price
     cannot explain answers the generic `publish_failed` server error and logs the unexpected
     database failure, while an out-of-range price or a price-column rejection stays a shaped

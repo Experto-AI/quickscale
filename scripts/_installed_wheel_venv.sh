@@ -2,17 +2,17 @@
 # QuickScale installed-wheel venv provisioner (SA112a)
 #
 # Sourceable helper extracted from scripts/smoke_install.sh (SA110/SA111a).
-# Builds all four QuickScale wheels (quickscale_core, quickscale_ui,
-# quickscale_cli, quickscale) from per-run staged copies (never touches source
-# pyproject.toml bytes), installs them into a throwaway venv under a
-# caller-provided output directory, retains the exact wheelhouse, and creates
-# an external workdir beside the venv.  Source-only —
+# Builds every coordinated-release wheel from the workspace roster
+# (scripts/gate_registry.json entries with a release_order) from per-run staged
+# copies (never touches source pyproject.toml bytes), installs them into a
+# throwaway venv under a caller-provided output directory, retains the exact
+# wheelhouse, and creates an external workdir beside the venv.  Source-only —
 # never run directly; both shipped callers (scripts/smoke_install.sh and
 # scripts/provision_installed_venv.sh) source this file.
 #
 # Requires the caller to run with `set -euo pipefail` (both shipped callers
-# do).  All progress/tool chatter and the eight [installed-wheel] markers go to
-# stderr; stdout carries exactly the absolute OUTPUT_DIR plus normal line
+# do).  All progress/tool chatter and the per-package [installed-wheel] markers
+# go to stderr; stdout carries exactly the absolute OUTPUT_DIR plus normal line
 # termination on success, and nothing on failure.
 #
 # Public seam:
@@ -330,14 +330,27 @@ quickscale_ensure_installed_wheel_poetry_available() {
 
 # ---- staging / build / install ----
 
+# Print the coordinated-release package directory names in publish order.  The
+# roster in REPO_ROOT owns membership and order; the helper never keeps a
+# package list of its own.
+_qs_iv_release_packages() {
+    local repo_root="$1"
+    local exporter="$repo_root/scripts/workspace_packages.py"
+
+    if [[ ! -f "$exporter" ]]; then
+        echo "ERROR: workspace roster export not found at $exporter" >&2
+        exit 1
+    fi
+    "$_QS_IV_PYTHON_BIN" "$exporter" --format=shell
+}
+
 # Stage a package: copy its directory to the per-run staging area with
 # pyproject.toml modifications applied to the copy (never touches the source
 # tree).  Prints the staged path to stdout.
 _qs_iv_stage_package() {
     local pkg_name="$1"       # directory basename under REPO_ROOT
     local version="$2"
-    local needs_path_fix="$3" # "yes" to replace path deps; "no" otherwise
-    local repo_root="$4"
+    local repo_root="$3"
 
     # Allow a disposable modified core source for SA109 regression testing.
     # Normal production use omits this env var entirely.
@@ -367,8 +380,10 @@ _qs_iv_stage_package() {
         sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$dst_dir/pyproject.toml"
     fi
 
-    # Replace path dependencies with versioned ones for clean wheel builds.
-    if [[ "$needs_path_fix" == "yes" ]]; then
+    # Replace a sibling quickscale-core path dependency with the release pin
+    # for clean wheel builds.  A package without that dependency keeps its
+    # metadata untouched, and an unknown path dependency is left alone.
+    if grep -qE 'quickscale-core[[:space:]]*=[[:space:]]*\{path[[:space:]]*=[[:space:]]*"\.\./quickscale_core"' "$dst_dir/pyproject.toml"; then
         sed -Ei \
             "s|quickscale-core = \{path = \"\.\./quickscale_core\"(, develop = true)?\}|quickscale-core = \"^${version}\"|" \
             "$dst_dir/pyproject.toml"
@@ -486,11 +501,11 @@ _qs_iv_read_version() {
 
 # ---- public seam ----
 
-# Build and install all four QuickScale wheels into OUTPUT_DIR/venv, retain
-# them in OUTPUT_DIR/wheels, and create the external OUTPUT_DIR/work dir.  On
-# success stdout is exactly the
-# absolute OUTPUT_DIR plus normal line termination; progress/tool chatter and
-# the eight [installed-wheel] markers go to stderr.  The output class is adopted
+# Build and install every workspace-roster release wheel into OUTPUT_DIR/venv,
+# retain them in OUTPUT_DIR/wheels, and create the external OUTPUT_DIR/work
+# dir.  On success stdout is exactly the absolute OUTPUT_DIR plus normal line
+# termination; progress/tool chatter and the per-package [installed-wheel]
+# markers go to stderr.  The output class is adopted
 # right after argument validation and trap arming, so on failure or signal —
 # including failures and signals before the internal classes are allocated —
 # it is removed and the process exits non-zero (HUP=129, INT=130, TERM=143).
@@ -504,7 +519,8 @@ quickscale_provision_installed_venv() {
     local wheel_dir=""
     local work_dir=""
     local pkg=""
-    local needs_path_fix=""
+    local -a packages=()
+    local -a wheel_paths=()
 
     # ---- Reset per-invocation state before traps/allocation ----
     # The helper is sourceable, so a second call in the same shell must not
@@ -709,41 +725,35 @@ quickscale_provision_installed_venv() {
             --root "$repo_root" --python "$_QS_IV_PYTHON_BIN" >&2
     fi
 
-    # ---- Stage all packages ----
+    # ---- Stage all release packages ----
     # Modifications are applied only to the per-run staged copies; the source
     # tree's pyproject.toml bytes are never rewritten.
-    _qs_iv_stage_package "quickscale_core" "$version" "no" "$repo_root" >/dev/null
-    _qs_iv_stage_package "quickscale_ui"   "$version" "no" "$repo_root" >/dev/null
-    _qs_iv_stage_package "quickscale_cli"  "$version" "yes" "$repo_root" >/dev/null
-    _qs_iv_stage_package "quickscale"      "$version" "no" "$repo_root" >/dev/null
+    read -r -a packages <<< "$(_qs_iv_release_packages "$repo_root")"
+    if [[ ${#packages[@]} -eq 0 ]]; then
+        echo "ERROR: workspace roster export is empty" >&2
+        exit 1
+    fi
+    for pkg in "${packages[@]}"; do
+        _qs_iv_stage_package "$pkg" "$version" "$repo_root" >/dev/null
+    done
 
-    # ---- Build all packages ----
-    # Order: quickscale_core → quickscale_ui → quickscale_cli (path dep on
-    # core) → quickscale.
-    echo "[installed-wheel] BUILD quickscale_core==${version}" >&2
-    _qs_iv_build_staged_package "quickscale_core"
-    echo "[installed-wheel] BUILD quickscale_ui==${version}" >&2
-    _qs_iv_build_staged_package "quickscale_ui"
-    echo "[installed-wheel] BUILD quickscale_cli==${version}" >&2
-    _qs_iv_build_staged_package "quickscale_cli"
-    echo "[installed-wheel] BUILD quickscale==${version}" >&2
-    _qs_iv_build_staged_package "quickscale"
+    # ---- Build all release packages in roster order ----
+    for pkg in "${packages[@]}"; do
+        echo "[installed-wheel] BUILD ${pkg}==${version}" >&2
+        _qs_iv_build_staged_package "$pkg"
+    done
 
     # ---- Create the throwaway venv inside the output class ----
     venv_dir="$_QS_IV_OUTPUT_DIR/venv"
     "$_QS_IV_PYTHON_BIN" -m venv "$venv_dir" >&2
 
     # ---- Install the wheels into the venv ----
-    # Order matches the build order: core → ui → cli → umbrella.
-    echo "[installed-wheel] INSTALL quickscale_core==${version}" >&2
-    echo "[installed-wheel] INSTALL quickscale_ui==${version}" >&2
-    echo "[installed-wheel] INSTALL quickscale_cli==${version}" >&2
-    echo "[installed-wheel] INSTALL quickscale==${version}" >&2
-    _qs_iv_pip_install_isolated "$venv_dir" \
-        "$_QS_IV_WHEEL_COLLECT_DIR/quickscale_core-"*.whl \
-        "$_QS_IV_WHEEL_COLLECT_DIR/quickscale_ui-"*.whl \
-        "$_QS_IV_WHEEL_COLLECT_DIR/quickscale_cli-"*.whl \
-        "$_QS_IV_WHEEL_COLLECT_DIR/quickscale-"*.whl >&2
+    # Order matches the roster's build order.
+    for pkg in "${packages[@]}"; do
+        echo "[installed-wheel] INSTALL ${pkg}==${version}" >&2
+        wheel_paths+=("$_QS_IV_WHEEL_COLLECT_DIR/${pkg}-"*.whl)
+    done
+    _qs_iv_pip_install_isolated "$venv_dir" "${wheel_paths[@]}" >&2
 
     # Retain the exact artifacts so an installed lifecycle can resolve the
     # unpublished matching quickscale-core dependency without reading source.

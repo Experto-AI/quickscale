@@ -19,10 +19,10 @@
 #   - Update static metadata (name, version, description, readme, license,
 #     authors, classifiers, urls) ONLY in the [project] table and
 #     [project.urls] table above.
-#   - This package is maintainer-only and is intentionally NOT in the
-#     PACKAGES list of `scripts/publish.sh` / `DEFAULT_PACKAGES` in
-#     `scripts/prepare_publish.py`. Do not add it there without also
-#     adding the matching entry to PATH_DEPENDENCY_REWRITES and updating
+#   - This package is maintainer-only and its workspace-roster entry in
+#     `scripts/gate_registry.json` has no `release_order`, so publish
+#     stations never include it. Do not give it one without also adding
+#     the matching entry to PATH_DEPENDENCY_REWRITES and updating
 #     the maintainer publishing contract documentation. See
 #     `quickscale_devtools/README.md` for the one-off distribution
 #     guidance if a maintainer ever needs to publish this package

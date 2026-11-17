@@ -36,8 +36,11 @@ def _load_prepare_publish() -> Any:
 
     The helper lives in ``scripts/`` rather than a package directory, so
     we load it by file path. The same module object is cached for the
-    duration of a test run.
+    duration of a test run.  Its sibling roster module resolves from the
+    same directory, which tests add to ``sys.path`` first.
     """
+    if str(SCRIPTS_DIR) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS_DIR))
     spec = importlib.util.spec_from_file_location(
         "prepare_publish", PREPARE_PUBLISH_PATH
     )
@@ -832,6 +835,22 @@ def test_prepare_all_round_trip_preserves_copied_live_pyprojects(
         assert not (pkg_dir / "README.md").exists()
 
 
+def test_publish_help_prints_roster_wording_literally() -> None:
+    """The usage heredoc must not execute Markdown backticks as commands."""
+    import subprocess
+
+    result = subprocess.run(
+        ["bash", str(PUBLISH_SH), "--help"],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert "scripts/gate_registry.json" in result.stdout
+    assert "release_order" in result.stdout
+
+
 # ---------------------------------------------------------------------------
 # Shell publish flow integration: remove_readme content-awareness
 # ---------------------------------------------------------------------------
@@ -1027,6 +1046,12 @@ def _prepare_publish_shell_fixture(
     scripts_dir = sample_repo / "scripts"
     scripts_dir.mkdir()
     shutil.copyfile(PREPARE_PUBLISH_PATH, scripts_dir / "prepare_publish.py")
+    shutil.copyfile(
+        SCRIPTS_DIR / "workspace_packages.py", scripts_dir / "workspace_packages.py"
+    )
+    shutil.copyfile(
+        SCRIPTS_DIR / "gate_registry.json", scripts_dir / "gate_registry.json"
+    )
     fake_bin = sample_repo / "fake-bin"
     _write_fake_poetry(fake_bin, interrupt_prepare=interrupt_prepare)
 

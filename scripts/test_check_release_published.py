@@ -11,12 +11,17 @@ versions".  This gate makes that state a hard release failure.
 from __future__ import annotations
 
 import importlib.util
+import json
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
 _SPEC = importlib.util.spec_from_file_location(
     "check_release_published", REPO_ROOT / "scripts" / "check_release_published.py"
 )
@@ -38,6 +43,11 @@ def _make_repo(tmp_path: Path, version: str) -> Path:
     (repo / "VERSION").write_text(f"{version}\n")
     (repo / "quickscale_modules" / "backups" / "module.yml").write_text(
         f'name: backups\nversion: "{version}"\ndependencies:\n  - quickscale-core\n'
+    )
+    scripts_dir = repo / "scripts"
+    scripts_dir.mkdir()
+    shutil.copyfile(
+        REPO_ROOT / "scripts" / "gate_registry.json", scripts_dir / "gate_registry.json"
     )
     return repo
 
@@ -139,10 +149,39 @@ class TestReleasePublishedGate:
         repo = tmp_path / "empty"
         repo.mkdir()
         (repo / "VERSION").write_text("0.87.0\n")
+        scripts_dir = repo / "scripts"
+        scripts_dir.mkdir()
+        shutil.copyfile(
+            REPO_ROOT / "scripts" / "gate_registry.json",
+            scripts_dir / "gate_registry.json",
+        )
         fake_index({"quickscale-core": ["0.87.0"]})
 
         with pytest.raises(check_release_published.CheckError):
             check_release_published.run_check(repo, "https://example.invalid")
+
+    def test_selected_repository_roster_drives_verification(self, tmp_path, fake_index, capsys):
+        """--repo-root's roster decides which distributions are verified."""
+        repo = _make_repo(tmp_path, "0.87.0")
+        registry_path = repo / "scripts" / "gate_registry.json"
+        document = json.loads(registry_path.read_text(encoding="utf-8"))
+        for entry in document["packages"]["roots"]:
+            if entry["name"] == "quickscale_ui":
+                entry["release_order"] = None
+        registry_path.write_text(json.dumps(document), encoding="utf-8")
+        published = ["0.86.0", "0.87.0"]
+        fake_index(
+            {
+                "quickscale-core": published,
+                "quickscale-cli": published,
+                "quickscale": published,
+            }
+        )
+
+        status = check_release_published.run_check(repo, "https://example.invalid")
+
+        assert status == 0
+        assert "quickscale-ui==0.87.0" not in capsys.readouterr().out
 
     def test_main_reports_configuration_errors_as_exit_two(self, tmp_path):
         status = check_release_published.main(["--repo-root", str(tmp_path / "does-not-exist")])

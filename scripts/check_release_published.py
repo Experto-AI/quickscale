@@ -12,10 +12,11 @@ core-dependent module dies at ``poetry lock`` with "which doesn't match any
 versions".
 
 This gate closes that hole: for the repository's current ``VERSION`` it
-checks that each published distribution exists on the index, and that the
-derived ``quickscale-core`` constraint of every module that declares the
-dependency in ``quickscale_modules/*/module.yml`` is satisfied by at least
-one published release.
+checks that each released distribution from the workspace roster
+(``scripts/gate_registry.json`` entries with a ``release_order``) exists on the
+index, and that the derived ``quickscale-core`` constraint of every module that
+declares the dependency in ``quickscale_modules/*/module.yml`` is satisfied by
+at least one published release.
 
 Usage:
     python scripts/check_release_published.py [--repo-root DIR] [--index-url URL]
@@ -37,13 +38,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import workspace_packages
+
 DEFAULT_INDEX = "https://pypi.org/pypi"
-PUBLISHED_DISTRIBUTIONS = (
-    "quickscale-core",
-    "quickscale-ui",
-    "quickscale-cli",
-    "quickscale",
-)
 _CLAUSE = re.compile(r"(?P<op>>=|<=|==|!=|<|>|~=|\^)\s*(?P<version>[0-9][0-9.]*)")
 
 
@@ -146,6 +143,14 @@ def read_version(repo_root: Path) -> str:
         raise CheckError(f"Unable to read {version_file}: {error}") from error
 
 
+def release_distributions(repo_root: Path) -> tuple[str, ...]:
+    """Return the release distributions selected by *repo_root*'s roster."""
+    registry = repo_root / "scripts" / "gate_registry.json"
+    if not registry.is_file():
+        raise CheckError(f"Workspace roster not found: {registry}")
+    return workspace_packages.release_distributions(workspace_packages.load_packages(registry))
+
+
 def run_check_with_retries(
     repo_root: Path, index_url: str, retries: int, retry_delay: float
 ) -> int:
@@ -170,7 +175,7 @@ def run_check(repo_root: Path, index_url: str) -> int:
     print(f"Checking published releases for QuickScale {version} on {index_url}")
 
     core_versions: list[str] = []
-    for distribution in PUBLISHED_DISTRIBUTIONS:
+    for distribution in release_distributions(repo_root):
         versions = fetch_released_versions(distribution, index_url)
         if distribution == "quickscale-core":
             core_versions = versions
