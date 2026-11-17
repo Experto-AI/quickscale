@@ -36,6 +36,10 @@ Public API (SA206):
   addresses never reach a handler or the JSON formatter.
 * :class:`RedactingAdminEmailHandler` — Django's error-mail handler with that
   policy applied to the final subject, text body and HTML body.
+* :func:`retired_env_var_replacements` and
+  :func:`require_no_retired_env_vars` — the ENV rename map and the generated
+  settings' refusal of a leftover ``QUICKSCALE_*`` or unprefixed ``RUNTIME_*``
+  environment name, naming the ``QS_*`` replacement.
 
 The import path ``quickscale_core.runtime.settings`` is public API; existing
 projects adopt it through a declared contract step.
@@ -57,6 +61,13 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.log import AdminEmailHandler
 
+from quickscale_core.runtime._env_retirement import (
+    require_no_retired_env_vars as require_no_retired_env_vars,
+)
+from quickscale_core.runtime._env_retirement import (
+    retired_env_var_replacements as retired_env_var_replacements,
+)
+
 __all__ = [
     "ClientIdentityMiddleware",
     "CorrelationIdFilter",
@@ -72,10 +83,12 @@ __all__ = [
     "correlation_id_var",
     "num_proxies_for",
     "redact_sensitive_text",
+    "require_no_retired_env_vars",
     "require_production_media_backend",
     "require_production_secret_key",
     "require_redis_cache_client",
     "resolve_runtime_database_url",
+    "retired_env_var_replacements",
     "secure_proxy_ssl_header",
     "validated_proxy_settings",
 ]

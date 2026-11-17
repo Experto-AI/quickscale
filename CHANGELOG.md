@@ -535,10 +535,17 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     distribution list from `scripts/gate_registry.json` through
     `scripts/workspace_packages.py --format=shell|json`, so adding or removing a released
     distribution edits the roster only; a release test refuses a reintroduced hand-written list.
+  - **CI and install follow the release roster.** The hosted lint, typecheck, unit and codecov
+    stations, the E2E wheelhouse and the global install build derive their package and coverage
+    lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
+    test refuses a literal list at every known station.
   - **Listing publish errors keep their cause.** A listings publish write that the payload price
     cannot explain answers the generic `publish_failed` server error and logs the unexpected
     database failure, while an out-of-range price or a price-column rejection stays a shaped
     `price` field error.
+  - **A retired environment name fails startup.** A generated project refuses a leftover
+    `QUICKSCALE_*` or unprefixed `RUNTIME_*` variable, in the process environment or its `.env`,
+    and names the `QS_*` replacement to set; `DATABASE_URL` stays the platform-provided exception.
   - **Module names in core and kit strings are gated.** `make check-module-conventions` scans
     `quickscale_core` and `quickscale_ui` for a module's package, app label, template path or
     `QS_*` setting name in string form, and each remaining site records its reason, revisit

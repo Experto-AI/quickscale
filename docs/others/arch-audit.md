@@ -125,7 +125,7 @@ Source establishes mechanisms, not incident frequency.
 |---|---|---|---|
 | Option shape and startup values | resolver, schema, AppConfig checks (12 of 12) | structural | Stable |
 | Retired settings and wiring fields refused | `retired_settings` E004; `_RETIRED_WIRING_FIELDS` (`spa_routes`) | structural | +1 retired list; `frontend_resources` still parsed with no consumer |
-| Retired env vars refused | per name; `QS_ENVIRONMENT` falls back to `local` silently | convention | Unchanged (watchlist) |
+| Retired env vars refused | ENV rename map at settings load; the refusal names the `QS_*` replacement (`sa434-retired-env-refusal`) | structural | **SA434: was convention** |
 | Module imports only the runtime facade | layer/import checks | gated, closed-world | Stable |
 | Shared-namespace prefixes | module-conventions rules | gated | Stable |
 | Kit ↔ shell wiring | kit tags and settings exports; `FORM_RENDERER` and `DJANGO_VITE` still literal in user settings | structural within the 3 slots | **SA415: was convention** |
@@ -190,7 +190,7 @@ items:
   - {id: adoption-ledger-per-commit, status: watchlist, last_verified: 2026-11-17}
   - {id: managed-output-set-hand-enumerated, status: watchlist, last_verified: 2026-11-17}
   - {id: extension-mechanism-plurality, status: watchlist, last_verified: 2026-11-17}
-  - {id: env-retirement-no-generic-refusal, status: watchlist, last_verified: 2026-11-17}
+  - {id: env-retirement-no-generic-refusal, status: resolved, last_verified: 2026-11-17}
   - {id: migration-release-unlisted-label-state, status: watchlist, last_verified: 2026-11-17}
   - {id: core-holds-module-vocabulary, status: watchlist, last_verified: 2026-11-17}
   - {id: manifest-dsl-vocabulary-growth, status: watchlist, last_verified: 2026-11-17}
@@ -380,7 +380,7 @@ items:
 |---|---|---|
 | Add behavior inside an existing kit slot (SA416 CSRF meta) | `_shell.py`, a kit partial and kit tests; 0 project edits | **Exonerated** (SA415 works) |
 | Add a new shell placement (SA417 banner) | a kit tag, `base.html.j2`, a manual contract step, a hand edit in every project | Watchlist `shell-slot-set-open` |
-| SA395: migrate an SPA-era project onto the kit | `spa_routes` refusal → `quickscale update` → possible SA411 resume refusal → 45 steps at 0.90 (33 manual, 105 instructions; +81 if older) → env rename step (silent `QUICKSCALE_ENVIRONMENT`) → theme/settings | High but one-time; no new finding; `env-retirement-no-generic-refusal` is the live risk |
+| SA395: migrate an SPA-era project onto the kit | `spa_routes` refusal → `quickscale update` → possible SA411 resume refusal → 45 steps at 0.90 (33 manual, 105 instructions; +81 if older) → env rename step (SA434 refuses a leftover `QUICKSCALE_ENVIRONMENT` at startup) → theme/settings | High but one-time; no new finding; the retired-name refusal is delivered |
 | Remove htmx (after SA415) | 30 non-test files, about 25 code, across 4 packages | Down from 25+ including frozen settings; middleware now kit-owned; remaining stations are in-repo |
 | Rename distributions (N2) | 11 release sites plus roster plus pyproject files | **Finding 1 evidence** |
 
@@ -420,7 +420,7 @@ Carried, with this pass's evaluations:
   - `managed-output-set-hand-enumerated`: **improved**, 6 → 5 sites (SA411 moved one onto `_update_tracking_paths`); not fired.
   - `manifest-dsl-vocabulary-growth`: not fired. There are still 19 keys; `frontend_resources` is parsed with no consumer, which is a cleanup ticket.
   - `extension-mechanism-plurality`: not fired. SA410 added a `register_purge_authority_check()` registration copied into two `apps.py` files, a coherence note.
-  - `env-retirement-no-generic-refusal`: not fired. The trigger is SA395/SA396, the next tasks.
+  - `env-retirement-no-generic-refusal`: **resolved 2026-11-17** (SA434). Generated settings call the ENV rename-map refusal at load and name the `QS_*` replacement for a leftover `QUICKSCALE_*` or unprefixed `RUNTIME_*` name in the environment or `.env`; `DATABASE_URL` stays the platform-provided exception.
   - Not fired: `core-holds-module-vocabulary`, `migration-release-unlisted-label-state`, `modules-english-only`, `extension-setting-environment`, `test-settings-default-copies`, `public-page-contract-unenforced`, `social-theme-template-coupling`, `island-tri-contract-unlinked`, `island-consumer-path-hand-synced`, `never-public-prefix-table-drift`, `generator-autoescape-off`.
 - **Gates and platform**
   - `release-gate-version-blind`: not fired (0.90.0 everywhere).
@@ -452,7 +452,7 @@ Carried, with this pass's evaluations:
 
 ## Red flags (out of scope — fix now)
 
-None. The nearest items are the silent `QS_ENVIRONMENT` fallback for SA395/SA396 and htmx POSTs on public-cache pages, both ticket-sized.
+None. The nearest item is htmx POSTs on public-cache pages; ticket-sized.
 
 ## Coherence hand-offs
 
@@ -581,6 +581,7 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-17 — `log-redaction-absent`: **resolved** (SA413). Redaction filter on every production handler; report allowlist, per-request cap, throttle; 45 module log sites census-clean. The prior document's "open" status is corrected. Residual: `redaction-policy-three-copies` (watchlist).
 - 2026-11-17 — `package-roster-hand-enumerated`: **regressed / reopened, narrowed** (fix relocated). SA425 removed the mechanism for gates; 11 release-station sites across 9 stations still hand-list distributions, and SA425 minted 20 line-pinned kit Bandit suppressions (3 → 25). Rank 1.
 - 2026-11-17 — `package-roster-hand-enumerated`: **partially advanced** (SA429). `scripts/workspace_packages.py` exports the coordinated-release list as shell or JSON from each roster entry's `release_order`; the publish workflow, published-release check, publish helper, publish script and installed-wheel provisioner read it, and a roster test rejects a literal list at a migrated station. `ci.yml`, `e2e.yml` and `install_global.sh` stay on the pending list for SA430, and the line-pinned kit suppressions wait for SA431, so the finding remains open.
+- 2026-11-17 — `package-roster-hand-enumerated`: **advanced** (SA430). The hosted CI lanes and codecov list, the E2E wheelhouse and the global install build read the roster export; the roster guard's pending list is empty, leaving only the line-pinned kit suppressions (SA431) open.
 - 2026-11-17 — `process-ledgers-hand-synced`: **resolved, verified** (SA426). `RETAINED_CLOSED_TICKETS` deleted, count pins derived. Roadmap remains the shared coordination file (33/35 commits, 17/17 resolved merges) by design; rejected as a separate candidate.
 - 2026-11-17 — `media-ownership-unmodeled`: **still-open** (SA410 partial; SA408 relocated). Silent store recreation removed; durability is now a path heuristic with no mount check, inert under DEBUG in the `quickscale dr` path; SA408's lease is a host-local file. Title retitled "Recovery authority lives on whichever host runs it". Rank 2.
 - 2026-11-17 — `tenant-m2m-through-unprotected`: **still-open** (3 tables, detection only). Rank 3.
@@ -590,3 +591,4 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-17 — watchlist: all 42 prior items carried with evaluations; `ui-contract-not-kit-surface-bound` trigger fired (stays below cut); `recovery-deletion-no-shared-exclusion` partially addressed (same-host) with the cross-host remainder folded into `media-ownership-unmodeled`; `managed-output-set-hand-enumerated` improved 6 → 5 sites. New: `shell-slot-set-open`, `prose-only-marker-sticky`, `redaction-policy-three-copies`, `package-proof-reads-core-pin-only`. Retired: none.
 - 2026-11-17 — prior red flags: none; none now. Prior questions: no operator answers supplied; carried in revised form.
 - 2026-11-17 — reconciliation counts: prior live **3 open + 4 resolved-pending-verification** → **4 resolved verified** (contract identity, kit wiring, log redaction, process ledgers), **1 regressed** (package roster, narrowed), **2 still-open**, **0 new findings**; 1 accepted carried; 42 watchlist carried + 4 new; 0 red flags. Ranked total: **3**.
+- 2026-11-17 — `env-retirement-no-generic-refusal`: **resolved** (SA434). Generated settings call `require_no_retired_env_vars(BASE_DIR)` from the runtime settings facade; the ENV rename map rewrites `QUICKSCALE_*` to `QS_*` and a QuickScale-owned `_DATABASE_` name to `_DB_`, with an explicit entry only for the backups URL family, whose two old spellings merge into one current name, and the unprefixed runtime-role names derived by the same prefix and marker rules. A leftover name in the environment or the project `.env` fails settings load and names its replacement; `DATABASE_URL` stays exempt, and a retired module setting stays with its module's own check.

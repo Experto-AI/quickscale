@@ -19,14 +19,23 @@ RELEASE_STATIONS: tuple[str, ...] = (
     "scripts/prepare_publish.py",
     "scripts/publish.sh",
     "scripts/_installed_wheel_venv.sh",
-)
-# Stations SA430 still has to move onto the roster.  Empty this tuple there.
-PENDING_STATIONS: tuple[str, ...] = (
     ".github/workflows/ci.yml",
     ".github/workflows/e2e.yml",
     "scripts/install_global.sh",
 )
+# Stations still to move onto the roster.  SA430 emptied this tuple.
+PENDING_STATIONS: tuple[str, ...] = ()
 _IDENTIFIER_RE_CACHE: dict[str, re.Pattern[str]] = {}
+# The generated E2E trigger-path allowlist in .github/workflows/e2e.yml
+# lists file paths, not distributions, and the generation gate owns that one
+# region.  Every other marker pair and every other workflow line stays
+# scannable.
+_E2E_TRIGGER_PATHS_WORKFLOW = (".github", "workflows", "e2e.yml")
+_E2E_TRIGGER_PATHS_REGION = re.compile(
+    r"(?ms)^[ \t]*# BEGIN GENERATED: e2e-trigger-paths[ \t]*\r?\n"
+    r".*?"
+    r"^[ \t]*# END GENERATED: e2e-trigger-paths[ \t]*\r?$"
+)
 
 
 def _registry_document() -> dict:
@@ -145,8 +154,18 @@ def _yaml_literal_lists(text: str) -> list[str]:
 
 
 def _literal_distribution_lists(path: Path) -> list[str]:
-    """Return every literal package list *path* still carries."""
+    """
+    Return every literal package list *path* still carries.
+
+    The generated E2E trigger-path allowlist is the one marker-paired region
+    skipped here, and only in ``.github/workflows/e2e.yml``: it lists project
+    file paths, not distributions, and ``sync_ci_gate_jobs.py --check`` owns
+    it.  An unowned marker pair, or the same pair in another station, cannot
+    hide a hand-written distribution list.
+    """
     text = path.read_text(encoding="utf-8")
+    if path.parts[-3:] == _E2E_TRIGGER_PATHS_WORKFLOW:
+        text = _E2E_TRIGGER_PATHS_REGION.sub("", text)
     if path.suffix == ".py":
         return _python_literal_lists(text)
     if path.suffix in {".yml", ".yaml"}:
@@ -211,15 +230,116 @@ def test_migrated_release_stations_read_the_roster() -> None:
         assert "workspace_packages" in text, station
 
 
-def test_pending_stations_are_exactly_the_documented_ones() -> None:
-    """SA430 empties this tuple; the guard cannot silently skip a new station."""
-    assert set(PENDING_STATIONS) == {
-        ".github/workflows/ci.yml",
-        ".github/workflows/e2e.yml",
-        "scripts/install_global.sh",
-    }
-    for station in PENDING_STATIONS:
+def test_no_release_station_is_left_pending() -> None:
+    """SA430 emptied the pending list; every known station is guarded."""
+    assert PENDING_STATIONS == ()
+    for station in RELEASE_STATIONS:
         assert (roster.ROOT / station).is_file(), station
+
+
+def test_ci_coverage_upload_reads_the_roster() -> None:
+    """The hosted coverage list derives from the roster plus the module glob."""
+    workflow = (roster.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "workspace_packages.py --format=shell --field=coverage_file" in workflow
+    assert "files: ${{ env.COVERAGE_FILES }}" in workflow
+    assert "./quickscale_modules/*/coverage.xml" in workflow
+
+
+def test_ci_full_lanes_use_the_roster_default_sections() -> None:
+    """Full CI lanes pass no section list; the generated Make include supplies it."""
+    workflow = (roster.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    for command in ("make lint", "make typecheck", "make test-unit"):
+        assert re.search(rf"^\s*{re.escape(command)}$", workflow, re.MULTILINE), command
+    include = (roster.ROOT / "scripts/workspace_packages.mk").read_text(encoding="utf-8")
+    sections = include.split("WS_SECTIONS :=", 1)[1].splitlines()[0].split()
+    assert "devtools" in sections
+    assert "ui" in sections
+
+
+def _workflow_under(root: Path, name: str = "e2e.yml") -> Path:
+    """Return a workflow path with the station suffix the guard recognises."""
+    path = root / ".github" / "workflows" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def test_guard_ignores_marker_paired_generated_regions(tmp_path: Path) -> None:
+    """A generated path block is the generation gate's; a list outside it still fails."""
+    generated = _workflow_under(tmp_path / "generated")
+    generated.write_text(
+        "      # BEGIN GENERATED: e2e-trigger-paths\n"
+        "      - 'quickscale_core/src/**'\n"
+        "      - 'quickscale_ui/src/**'\n"
+        "      # END GENERATED: e2e-trigger-paths\n",
+        encoding="utf-8",
+    )
+    assert _literal_distribution_lists(generated) == []
+
+    mixed = _workflow_under(tmp_path / "mixed")
+    mixed.write_text(
+        "      # BEGIN GENERATED: e2e-trigger-paths\n"
+        "      - 'quickscale_core/src/**'\n"
+        "      - 'quickscale_ui/src/**'\n"
+        "      # END GENERATED: e2e-trigger-paths\n"
+        "      - ./quickscale_cli/coverage.xml\n"
+        "      - ./quickscale_core/coverage.xml\n",
+        encoding="utf-8",
+    )
+    assert _literal_distribution_lists(mixed)
+
+
+def test_guard_exempts_the_e2e_region_only_in_the_e2e_workflow(tmp_path: Path) -> None:
+    """The same marker pair in another station does not hide a literal list."""
+    generated_region = (
+        "      # BEGIN GENERATED: e2e-trigger-paths\n"
+        "      - 'quickscale_core/src/**'\n"
+        "      - 'quickscale_ui/src/**'\n"
+        "      # END GENERATED: e2e-trigger-paths\n"
+    )
+    e2e = _workflow_under(tmp_path / "e2e")
+    e2e.write_text(generated_region, encoding="utf-8")
+    assert _literal_distribution_lists(e2e) == []
+
+    # Only the marker-paired region is present, so this assertion fails if a
+    # marker-name-only exemption ever returns.
+    ci = _workflow_under(tmp_path / "ci", "ci.yml")
+    ci.write_text(generated_region, encoding="utf-8")
+    assert _literal_distribution_lists(ci)
+
+
+def test_guard_does_not_hide_an_unowned_generated_marker(tmp_path: Path) -> None:
+    """Only the generator-owned E2E path region is exempt from the guard."""
+    station = _workflow_under(tmp_path / "unowned")
+    station.write_text(
+        "      # BEGIN GENERATED: unowned-release-list\n"
+        "      - ./quickscale_core/coverage.xml\n"
+        "      - ./quickscale_ui/coverage.xml\n"
+        "      # END GENERATED: unowned-release-list\n",
+        encoding="utf-8",
+    )
+    assert _literal_distribution_lists(station)
+
+
+def test_guard_does_not_hide_an_unpaired_generated_marker(tmp_path: Path) -> None:
+    """Only a matching BEGIN/END pair hides a generated list."""
+    unpaired = _workflow_under(tmp_path / "unpaired")
+    unpaired.write_text(
+        "      # BEGIN GENERATED: e2e-trigger-paths\n"
+        "      - 'quickscale_core/src/**'\n"
+        "      - 'quickscale_ui/src/**'\n",
+        encoding="utf-8",
+    )
+    assert _literal_distribution_lists(unpaired)
+
+    mismatched = _workflow_under(tmp_path / "mismatched")
+    mismatched.write_text(
+        "      # BEGIN GENERATED: e2e-trigger-paths\n"
+        "      - 'quickscale_core/src/**'\n"
+        "      - 'quickscale_ui/src/**'\n"
+        "      # END GENERATED: hosted-gate-jobs\n",
+        encoding="utf-8",
+    )
+    assert _literal_distribution_lists(mismatched)
 
 
 def test_guard_rejects_each_reintroduced_literal_shape(tmp_path: Path) -> None:
