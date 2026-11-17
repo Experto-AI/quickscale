@@ -152,8 +152,9 @@ class ContentCheckTarget:
 
     A check declares one or more targets, and the step is satisfied only
     while every applicable target carries its declared change.  Exactly one
-    of ``contains`` and ``sha256`` is declared per target, so each target has
-    one meaning and never passes on an ambiguous comparison.
+    of ``contains``, ``sha256`` and ``logging_handlers_require_filter`` is
+    declared per target, so each target has one meaning and never passes on
+    an ambiguous comparison.
 
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
@@ -161,6 +162,12 @@ class ContentCheckTarget:
         contains: Text the target must contain.  ``{package}`` is
             substituted from the project's Python package like the path.
         sha256: Hex SHA-256 digest the target must match.
+        logging_handlers_require_filter: Name of a logging filter every
+            handler in every module-level ``LOGGING`` block of the target
+            must list.  The target must be Python whose ``LOGGING`` value is
+            a dict literal with a dict-literal ``handlers`` mapping; anything
+            the check cannot prove, such as a reference to ``LOGGING``
+            outside its assignment or a dict unpacking, fails closed.
         optional: A target a project is not required to carry, such as a
             user-owned page only fresh generations emit.  A present target is
             still checked; only its absence proves nothing to migrate.
@@ -169,6 +176,7 @@ class ContentCheckTarget:
     path: str
     contains: str | None = None
     sha256: str | None = None
+    logging_handlers_require_filter: str | None = None
     optional: bool = False
 
 

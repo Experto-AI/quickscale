@@ -74,11 +74,19 @@ def _check(
     *,
     contains: str | None = None,
     sha256: str | None = None,
+    logging_handlers_require_filter: str | None = None,
     requires_modules: tuple[str, ...] = (),
 ) -> ContractContentCheck:
     """Build a single-target check for the verification tests."""
     return ContractContentCheck(
-        targets=(ContentCheckTarget(path=path, contains=contains, sha256=sha256),),
+        targets=(
+            ContentCheckTarget(
+                path=path,
+                contains=contains,
+                sha256=sha256,
+                logging_handlers_require_filter=logging_handlers_require_filter,
+            ),
+        ),
         requires_modules=requires_modules,
     )
 
@@ -163,6 +171,160 @@ def test_sha256_check_matches_the_target_bytes(tmp_path: Path) -> None:
     assert passing.outcome == CHECK_PASSED
     assert failing.outcome == CHECK_FAILED
     assert "digest does not match" in failing.reason
+
+
+_REDACTED_LOGGING = (
+    "LOGGING = {\n"
+    '    "version": 1,\n'
+    '    "handlers": {\n'
+    '        "console": {"filters": ["correlation_id", "redaction"]},\n'
+    '        "mail_admins": {"filters": ["require_debug_false", "redaction"]},\n'
+    "    },\n"
+    "}\n"
+)
+_UNREDACTED_MAIL = _REDACTED_LOGGING.replace(
+    '["require_debug_false", "redaction"]',
+    '["require_debug_false"]',
+)
+
+
+def test_logging_handler_check_passes_when_every_handler_lists_the_filter(
+    tmp_path: Path,
+) -> None:
+    """The accepting control: every handler lists the shared filter."""
+    (tmp_path / "settings.py").write_text(_REDACTED_LOGGING, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+    assert result.reason == ""
+
+
+def test_logging_handler_check_rejects_a_handler_without_the_filter(
+    tmp_path: Path,
+) -> None:
+    """The rejecting control: a mail_admins handler without redaction fails."""
+    (tmp_path / "settings.py").write_text(_UNREDACTED_MAIL, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert 'handler "mail_admins" does not list the "redaction" filter' in result.reason
+
+
+def test_logging_handler_check_rejects_an_empty_filter_list(tmp_path: Path) -> None:
+    """An empty filters list covers no handler."""
+    (tmp_path / "settings.py").write_text(
+        'LOGGING = {"handlers": {"console": {"filters": []}}}\n', encoding="utf-8"
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert 'handler "console" does not list the "redaction" filter' in result.reason
+
+
+def test_logging_handler_check_checks_every_logging_block(tmp_path: Path) -> None:
+    """Each module-level LOGGING block must carry the filter on every handler."""
+    (tmp_path / "settings.py").write_text(
+        f"{_REDACTED_LOGGING}\n{_UNREDACTED_MAIL}", encoding="utf-8"
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "mail_admins" in result.reason
+
+
+def test_logging_handler_check_fails_closed_on_a_non_literal_logging_block(
+    tmp_path: Path,
+) -> None:
+    """A LOGGING value the checker cannot read proves nothing."""
+    (tmp_path / "settings.py").write_text(
+        "LOGGING = build_logging()\n", encoding="utf-8"
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "not a dict literal" in result.reason
+
+
+def test_logging_handler_check_fails_closed_when_logging_is_extended(
+    tmp_path: Path,
+) -> None:
+    """A handler added after the block would bypass a block-only check."""
+    (tmp_path / "settings.py").write_text(
+        f'{_REDACTED_LOGGING}LOGGING["handlers"]["sentry"] = {{}}\n',
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "referenced outside its assignment" in result.reason
+
+
+def test_logging_handler_check_fails_closed_on_an_aliased_assignment(
+    tmp_path: Path,
+) -> None:
+    """A chained assignment can mutate the mapping through the alias."""
+    (tmp_path / "settings.py").write_text(
+        "LOGGING = alias = {\n"
+        '    "handlers": {"console": {"filters": ["redaction"]}},\n'
+        "}\n"
+        'alias["handlers"]["mail_admins"] = {}\n',
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "assigned together with another name" in result.reason
+
+
+def test_logging_handler_check_fails_closed_without_a_logging_block(
+    tmp_path: Path,
+) -> None:
+    """A settings file with no module-level LOGGING block proves nothing."""
+    (tmp_path / "settings.py").write_text("DEBUG = False\n", encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "no module-level LOGGING block" in result.reason
 
 
 def test_package_placeholder_resolves_from_project_state(tmp_path: Path) -> None:

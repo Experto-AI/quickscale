@@ -3,7 +3,8 @@
 A ``manual`` project-contract step names user-owned generated files the
 operator edits.  Its declared ``content_check`` says how a verifier can prove
 that the project actually carries the change: each target path plus text it
-must contain or its SHA-256 digest.  A step may name several targets
+must contain, its SHA-256 digest, or a logging-filter coverage rule.  A step
+may name several targets
 (SA336c1), so a check that spans a lane — the tenant-isolation tests, the
 Makefile target, the CI job, and the production settings — passes only when
 every applicable target verifies.  The CLI adoption recorder evaluates these
@@ -25,6 +26,7 @@ step stays unrecorded.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import re
 import tomllib
@@ -61,10 +63,10 @@ class ContentCheckResult:
         reason: Human-readable failure detail; empty when the check passed or
             did not apply.
         contains: The declared text the target must contain, after
-            ``{package}`` substitution; ``None`` for a digest target or an
-            unresolvable placeholder.  The preflight uses it to defer a
-            failing region check only when the rendered region body actually
-            carries the required text.
+            ``{package}`` substitution; ``None`` for a digest or
+            logging-filter target, or an unresolvable placeholder.  The
+            preflight uses it to defer a failing region check only when the
+            rendered region body actually carries the required text.
     """
 
     step_id: str
@@ -113,6 +115,150 @@ def _expand_contains(contains: str | None, package: str | None) -> str | None:
     if not isinstance(package, str) or not package:
         return None
     return contains.replace(_PACKAGE_PLACEHOLDER, package)
+
+
+def _literal_dict_items(
+    node: ast.Dict, context: str
+) -> tuple[dict[str, ast.expr], tuple[str, ...]]:
+    """Return a dict literal's string-keyed entries and any unverifiable ones.
+
+    A dict unpacking or a computed key can hide an entry the checker never
+    sees, so each one is reported instead of skipped.
+    """
+    items: dict[str, ast.expr] = {}
+    problems: list[str] = []
+    for key, value in zip(node.keys, node.values):
+        if key is None:
+            problems.append(
+                f"{context} unpacks a mapping; its entries cannot be verified"
+            )
+            continue
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+            problems.append(
+                f"{context} uses a non-literal key; its entries cannot be verified"
+            )
+            continue
+        items[key.value] = value
+    return items, tuple(problems)
+
+
+def _logging_block_problems(block: ast.Dict, required_filter: str) -> tuple[str, ...]:
+    """Return why one ``LOGGING`` dict literal lets a handler skip the filter."""
+    problems: list[str] = []
+    fields, field_problems = _literal_dict_items(block, "the LOGGING block")
+    problems.extend(field_problems)
+
+    handlers = fields.get("handlers")
+    if handlers is None:
+        return tuple(problems)
+    if not isinstance(handlers, ast.Dict):
+        problems.append("the LOGGING handlers value is not a dict literal")
+        return tuple(problems)
+
+    handler_entries, handler_problems = _literal_dict_items(
+        handlers, "the handlers mapping"
+    )
+    problems.extend(handler_problems)
+    for name, handler in handler_entries.items():
+        if not isinstance(handler, ast.Dict):
+            problems.append(f'handler "{name}" is not a dict literal')
+            continue
+        handler_fields, handler_field_problems = _literal_dict_items(
+            handler, f'handler "{name}"'
+        )
+        problems.extend(handler_field_problems)
+
+        filters = handler_fields.get("filters")
+        if filters is None:
+            problems.append(f'handler "{name}" declares no filters')
+            continue
+        if not isinstance(filters, ast.List):
+            problems.append(f'handler "{name}" filters is not a list literal')
+            continue
+        names: list[str] = []
+        verifiable = True
+        for element in filters.elts:
+            if not isinstance(element, ast.Constant) or not isinstance(
+                element.value, str
+            ):
+                problems.append(
+                    f'handler "{name}" filters has a non-literal entry; its '
+                    "coverage cannot be verified"
+                )
+                verifiable = False
+                break
+            names.append(element.value)
+        if verifiable and required_filter not in names:
+            problems.append(
+                f'handler "{name}" does not list the "{required_filter}" filter'
+            )
+    return tuple(problems)
+
+
+def logging_handler_filter_problems(
+    source: str, required_filter: str
+) -> tuple[str, ...]:
+    """Return why any ``LOGGING`` handler in *source* may skip *required_filter*.
+
+    Every module-level ``LOGGING`` assignment must be a dict literal whose
+    ``handlers`` mapping is a dict literal and whose every handler's
+    ``filters`` list names *required_filter*.  A reference to ``LOGGING``
+    outside those assignments, an assignment that also binds another name (an
+    alias that could mutate the mapping), a non-literal value, a dict
+    unpacking, or a dynamic filter entry is unverifiable and fails closed:
+    the check reports it rather than assuming the handler is covered.
+    """
+    if not required_filter:
+        return ("no required logging filter is declared",)
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as error:
+        return (f"target is not valid Python: {error.msg}",)
+
+    assignments: list[ast.Assign | ast.AnnAssign] = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            binds_logging = any(
+                isinstance(target, ast.Name) and target.id == "LOGGING"
+                for target in node.targets
+            )
+            if not binds_logging:
+                continue
+            if len(node.targets) != 1:
+                return (
+                    "LOGGING is assigned together with another name; the "
+                    "effective handlers cannot be verified",
+                )
+            assignments.append(node)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "LOGGING"
+        ):
+            assignments.append(node)
+    if not assignments:
+        return ("declares no module-level LOGGING block",)
+
+    for node in tree.body:
+        if any(node is assignment for assignment in assignments):
+            continue
+        if any(
+            isinstance(child, ast.Name) and child.id == "LOGGING"
+            for child in ast.walk(node)
+        ):
+            return (
+                "LOGGING is referenced outside its assignment; the effective "
+                "handlers cannot be verified",
+            )
+
+    problems: list[str] = []
+    for assignment in assignments:
+        value = assignment.value
+        if not isinstance(value, ast.Dict):
+            problems.append("the LOGGING value is not a dict literal")
+            continue
+        problems.extend(_logging_block_problems(value, required_filter))
+    return tuple(problems)
 
 
 def _safe_project_target(project_path: Path, relative_path: str) -> Path | None:
@@ -208,6 +354,27 @@ def _check_target(
         return ContentCheckResult(
             step_id=step.id, path=relative_path, outcome=CHECK_PASSED
         )
+
+    if target.logging_handlers_require_filter is not None:
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return ContentCheckResult(
+                step_id=step.id,
+                path=relative_path,
+                outcome=CHECK_FAILED,
+                reason="target is not valid UTF-8",
+            )
+        problems = logging_handler_filter_problems(
+            text, target.logging_handlers_require_filter
+        )
+        if problems:
+            return ContentCheckResult(
+                step_id=step.id,
+                path=relative_path,
+                outcome=CHECK_FAILED,
+                reason="; ".join(problems),
+            )
 
     if target.contains is not None:
         if contains is None:

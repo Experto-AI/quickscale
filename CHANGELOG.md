@@ -553,6 +553,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `quickscale_core` and `quickscale_ui` for a module's package, app label, template path or
     `QS_*` setting name in string form, and each remaining site records its reason, revisit
     trigger and conforming fix.
+  - **Log redaction covers every generated handler.** A generated project's adoption check
+    requires every handler in each settings file's `LOGGING` block to list the shared `redaction`
+    filter and refuses a block it cannot read; the generator test proves the same coverage.
   - **A purge records its history in the database.** A completed organization purge writes the
     organization UUID, purge ID and completion time to a purge-history table that every QuickScale
     database dump excludes, so restoring an older recovery point cannot overwrite it.

@@ -1705,6 +1705,68 @@ def test_new_manual_step_with_a_multi_target_check_passes(
     assert result.returncode == 0, result.stderr
 
 
+def test_new_manual_step_with_a_logging_handler_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A handler-coverage check is a well-shaped content check."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a logging handler manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "<package>/settings/production.py"\n'
+                    "          logging_handlers_require_filter: redaction\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_a_mixed_logging_handler_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """One target cannot declare both text and a handler-coverage rule."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an ambiguous logging handler target",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "<package>/settings/production.py"\n'
+                    '          contains: "RedactingAdminEmailHandler"\n'
+                    "          logging_handlers_require_filter: redaction\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "exactly one of contains/sha256" in result.stderr
+
+
 def test_new_manual_step_with_a_mixed_check_fails(
     classed_repository: tuple[Path, str],
 ) -> None:

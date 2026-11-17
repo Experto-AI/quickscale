@@ -20,6 +20,7 @@ from quickscale_core.generator.runtime_database import (
     render_runtime_db_grant_statements,
     runtime_db_template_context,
 )
+from quickscale_core.contracts import logging_handler_filter_problems
 from quickscale_core.generator.runtime_pins import (
     DJANGO_CI_MATRIX_VERSION,
     DJANGO_CONSTRAINT,
@@ -1252,7 +1253,7 @@ class TestProductionReadyFeatures:
     def test_log_redaction_filter_is_wired(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """Every generated environment applies the shared redaction filter."""
+        """Every generated environment applies the filter to every handler."""
         for template_name in (
             "project_name/settings/base.py.j2",
             "project_name/settings/local.py.j2",
@@ -1260,7 +1261,7 @@ class TestProductionReadyFeatures:
         ):
             output = _render_template(jinja_env, template_name, test_context)
             assert "quickscale_core.runtime.settings.RedactionFilter" in output
-            assert '"redaction"' in output
+            assert logging_handler_filter_problems(output, "redaction") == ()
 
         production = _render_template(
             jinja_env, "project_name/settings/production.py.j2", test_context
@@ -1268,6 +1269,13 @@ class TestProductionReadyFeatures:
         assert "quickscale_core.runtime.settings.RedactingAdminEmailHandler" in (
             production
         )
+        unredacted = production.replace(
+            '"filters": ["require_debug_false", "redaction"]',
+            '"filters": ["require_debug_false"]',
+        )
+        assert unredacted != production
+        problems = logging_handler_filter_problems(unredacted, "redaction")
+        assert any("mail_admins" in problem for problem in problems)
 
     def test_correlation_contract_imported_from_facade(
         self, jinja_env: Environment, test_context: dict[str, str]

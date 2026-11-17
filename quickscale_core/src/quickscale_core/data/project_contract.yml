@@ -41,7 +41,8 @@
 # through the installed `quickscale-core` lockstep pin, with no project-file
 # edit), or `informational` (no generated-project runtime behavior changes:
 # tests, docs, CI pins, or lockfiles).  A manual step's `content_check` names
-# the target and either text it must contain or its SHA-256 digest.  The
+# the target and either text it must contain, its SHA-256 digest, or the filter
+# every handler in every `LOGGING` block must list.  The
 # loader refuses a manual step without one.  The vintage gate's new-step class
 # rule applies from `step_classes_since` onward, and it refuses a new manual
 # step that declares no content/hash check.
@@ -67,7 +68,7 @@
 #
 # SA336c verifies a manual step's `content_check` before adoption is recorded:
 # `apply`/`update` record a manual step only while its target carries the
-# declared text or digest.  `--confirm-contract-adoption` may proceed for one
+# declared text, digest, or handler-filter coverage.  `--confirm-contract-adoption` may proceed for one
 # invocation while a target still fails, but it records only the passing steps
 # and names each failing target (SA336c4).  A check names either one
 # target or a non-empty `targets` list, and the step passes only while every
@@ -1531,20 +1532,20 @@ steps:
       - "Compare and optionally copy the current tests/test_public_caching.py: the generated pytest suite keeps its acceptance checks, and its import block now groups the `quickscale_ui` import with the Django third-party imports so a fresh project passes its own Ruff check. Test-only: a project that already customizes its tests keeps its own suite."
       - "No project edit is needed for the extension check: `quickscale_core.runtime.check_extensions` accepts the same `app_configs` keyword the runner and Django pass, and its unused protocol parameter is now named `_app_configs`; behavior is unchanged."
 
-  - id: sa413-log-redaction
+  - id: sa413-log-redaction-v2
     class: manual
     content_check:
       targets:
         - path: "{package}/settings/base.py"
-          contains: '"redaction": {'
+          logging_handlers_require_filter: redaction
         - path: "{package}/settings/local.py"
-          contains: '"redaction": {'
+          logging_handlers_require_filter: redaction
         - path: "{package}/settings/production.py"
-          contains: '"redaction": {'
+          logging_handlers_require_filter: redaction
     minimum: "0.90.0"
     title: "Adopt the shared log redaction policy in generated settings"
     adoption_steps:
-      - "Compare and manually adopt the current <package>/settings/{base,local,production}.py `LOGGING` blocks: every handler's `filters` list includes `\"redaction\"`, the `redaction` filter resolves `quickscale_core.runtime.settings.RedactionFilter`, and production's `mail_admins` handler uses `quickscale_core.runtime.settings.RedactingAdminEmailHandler`. The filter and the JSON formatter remove token-shaped path segments, query strings and email addresses before a handler writes a record. Keep project-owned loggers, handlers and formatters."
+      - "Compare and manually adopt the current <package>/settings/{base,local,production}.py `LOGGING` blocks: every handler's `filters` list includes `\"redaction\"`, the `redaction` filter resolves `quickscale_core.runtime.settings.RedactionFilter`, and production's `mail_admins` handler uses `quickscale_core.runtime.settings.RedactingAdminEmailHandler`. The check reads every module-level `LOGGING` dict in each file and refuses a handler without the filter; a `LOGGING` value built outside a dict literal, or extended after assignment, cannot be verified and stays unrecorded. The filter and the JSON formatter remove token-shaped path segments, query strings and email addresses before a handler writes a record. Keep project-owned loggers, handlers and formatters."
       - "No other project edit is needed: the client reporter ships in the lockstep quickscale-ui dependency and sends a token-stripped path, the report endpoint applies the allowlist, entry cap and throttle, and the forms module logs submission identifiers instead of recipient addresses."
 
   - id: sa414-generated-vitest-lane
