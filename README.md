@@ -229,10 +229,10 @@ Troubleshooting:
 
 The module package under `modules/blog/` — models, migrations, admin, views, API, feed,
 templates, the content-only prose stylesheet, and the `islands/reading_progress.tsx` example
-island — its manifest options, and the managed wiring and seam files
-`quickscale apply` regenerates (`<package>/settings/modules.py`, `<package>/urls_modules.py`,
-`frontend/src/quickscaleSeam.hooks.ts`, `frontend/src/quickscaleIslands.ts`, and the island
-shims under `frontend/src/islands/quickscale/`).
+island — its manifest options, and the managed wiring and island files `quickscale apply`
+regenerates (`<package>/settings/modules.py`, `<package>/urls_modules.py`,
+`frontend/src/quickscaleIslands.ts`, and the island shims under
+`frontend/src/islands/quickscale/`).
 
 ### What the project owns
 
@@ -270,7 +270,7 @@ project overrides under `templates/quickscale_blog/` are the presentation surfac
 Tier 1 settings, documented services, and template overrides survive normal module updates;
 Tier 2 subclassing survives minor updates while the documented contract holds. Never edit
 `modules/blog/`: `quickscale update` refuses a local edit unless `--allow-local-changes`, and
-managed wiring and seam files are regenerated, never hand-edited.
+managed wiring and island files are regenerated, never hand-edited.
 
 ### Development and support
 
