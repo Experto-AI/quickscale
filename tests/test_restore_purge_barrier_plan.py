@@ -26,6 +26,7 @@ _NOW = timezone.now()
 def _record_pending_intent(base_dir: Path) -> uuid.UUID:
     organization_id = uuid.uuid4()
     authority = get_purge_authority(base_dir)
+    authority.directory.mkdir(parents=True, exist_ok=True)
     authority.record_intent(
         PurgeIntent(
             intent_id=uuid.uuid4(),
