@@ -14,10 +14,13 @@ after enqueue.
 A restore into a different database also reads the source database's current
 purge history over the read-only connection declared in
 ``QS_BACKUPS_SOURCE_DB_URL``; an unreachable source refuses before the target
-database is replaced.  When the source database is permanently lost, the
-operator types its recorded name in ``--source-lost`` instead: that explicit
-acknowledgement skips the source read, applies the target's and artifact's
-history, warns that purges completed on the source after the capture cannot be
+database is replaced.  The restore also unions the captured history of every
+retained report of the same source, so restoring an older point keeps a purge
+recorded only in a newer capture; an unreadable retained report refuses.  When
+the source database is permanently lost, the operator types its recorded name
+in ``--source-lost`` instead: that explicit acknowledgement skips the source
+read, applies the target's and every retained report's history, warns that
+purges completed on the source after the newest retained capture cannot be
 re-applied, and records the acknowledgement in the restored artifact's
 metadata (``source_lost_acknowledgement``).
 
@@ -187,8 +190,8 @@ class Command(BaseCommand):
             help=(
                 "Acknowledge the recorded source database is permanently lost by "
                 "typing its exact recorded name. Skips the source read and warns "
-                "that purges completed on it after the capture cannot be "
-                "re-applied. Never implied by another flag."
+                "that purges completed on it after the newest retained capture "
+                "cannot be re-applied. Never implied by another flag."
             ),
         )
 
