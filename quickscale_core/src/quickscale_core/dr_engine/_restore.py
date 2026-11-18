@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 
 import quickscale_core.dr_engine._connection as _connection
+import quickscale_core.dr_engine._cross_database as _cross_database
 from quickscale_core.dr_engine._recovery_compatibility import (
     _collect_artifact_manifest_version,
 )
@@ -268,6 +269,7 @@ def _execute_restore_for_resolved_source(
     recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     recorded_manifest_version: int | None = None,
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
+    recorded_source_metadata: Mapping[str, Any] | None = None,
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
     policy: BackupPolicySnapshot | None = None,
@@ -290,6 +292,15 @@ def _execute_restore_for_resolved_source(
     still refuses, and an unreadable history refuses before any destructive
     step.
 
+    An artifact captured from a different database contributes its captured
+    history and requires the operator's read-only source declaration
+    (``QS_BACKUPS_SOURCE_DB_URL``); the source's current history joins the same
+    union and is re-read inside the lease.  An unreachable or unreadable source
+    refuses before the database is replaced, because a purge recorded after the
+    capture could otherwise return.  *recorded_source_metadata* supplies the
+    same capture keys for a source with no artifact row, such as a snapshot
+    report restored by file path.
+
     The restore resolves its target through
     :func:`resolve_guarded_backup_connection`, so the identity guard also
     covers a dry run and the privilege guard covers execution.
@@ -302,6 +313,13 @@ def _execute_restore_for_resolved_source(
     advancement there so current-model purge logic never runs against the
     recovery point's older schema.
     """
+    default_connection_settings = django.db.connections["default"].settings_dict
+    cross_database_history = _cross_database.resolve_cross_database_history(
+        artifact=restore_source.artifact,
+        target_settings=default_connection_settings,
+        recorded_metadata=recorded_source_metadata,
+    )
+
     restore_snapshot: Any = None
     if restore_source.artifact is not None:
         restore_snapshot = _persistence.get_authoritative_snapshot_for_artifact(
@@ -321,6 +339,7 @@ def _execute_restore_for_resolved_source(
         recovery_point=resolved_recovery_point,
         operation="Restore",
         replay_allowed=True,
+        external_history=cross_database_history.history,
     )
     purge_history: tuple[Any, ...] = first_decision.replay_history
     if not dry_run and allow_forward and purge_history and post_restore is None:
@@ -330,7 +349,6 @@ def _execute_restore_for_resolved_source(
             "migration step as *post_restore*."
         )
 
-    default_connection_settings = django.db.connections["default"].settings_dict
     current_engine = str(default_connection_settings.get("ENGINE") or "").strip()
     backup_connection = _connection.resolve_guarded_backup_connection(
         default_connection_settings,
@@ -347,6 +365,7 @@ def _execute_restore_for_resolved_source(
     )
 
     def _run() -> RestoreResult:
+        nonlocal purge_history
         result = _core_execute_restore_for_resolved_source(
             restore_source,
             confirmation=confirmation,
@@ -378,6 +397,22 @@ def _execute_restore_for_resolved_source(
             # older one.  Advance it before current-model purge logic or
             # persistence touches tables that may not have caught up yet.
             post_restore()
+        if result.executed:
+            # A purge can complete on the source while pg_restore runs; it is
+            # not covered by the target's advisory lock.  Re-read the source
+            # once the database is replaced, before re-applying the union, so
+            # the latest recorded purge still wins.
+            try:
+                purge_history = _purge_replay.merge_purge_history(
+                    purge_history,
+                    cross_database_history.refresh(),
+                )
+            except BackupRestoreBlocked as exc:
+                raise _primitives.BackupError(
+                    "The database restore completed, but the source database "
+                    f"purge history could not be re-read: {exc}. Retry the "
+                    "restore before serving it."
+                ) from exc
         if result.executed and purge_history:
             # The restore replaced the database with the recovery point, so a
             # purge recorded after that point is no longer reflected in it.
@@ -387,6 +422,7 @@ def _execute_restore_for_resolved_source(
         replay_warnings = _purge_replay.purge_replay_warnings(
             purge_history,
             executed=result.executed,
+            cross_database=cross_database_history.cross_database,
         )
         if replay_warnings:
             result = replace(
@@ -428,6 +464,7 @@ def _execute_restore_for_resolved_source(
                 recovery_point=resolved_recovery_point,
                 operation="Restore",
                 replay_allowed=True,
+                external_history=cross_database_history.refresh(),
             )
             purge_history = _purge_replay.merge_purge_history(
                 purge_history,
@@ -466,6 +503,7 @@ def restore_backup_source(
     recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     recorded_manifest_version: int | None = None,
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
+    recorded_source_metadata: Mapping[str, Any] | None = None,
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
     guarded_connection_observer: (
@@ -482,12 +520,17 @@ def restore_backup_source(
     restore path compares the identity with the installed modules and
     project-owned apps.  *recovery_point* carries the capture time for a
     source that has no artifact row; an artifact-backed source derives it from
-    the artifact.  Pass *allow_forward* only when the caller completes the
-    forward migration; pass that step as *post_restore* so it runs inside the
-    lease before the recorded purges are re-applied and the artifact metadata
-    is persisted.  A caller that runs post-restore work on the same target
-    passes *guarded_connection_observer* to receive the guarded connection
-    instead of resolving it again.  *allow_restore* is the owning module's
+    the artifact.  *recorded_source_metadata* carries that source's captured
+    identity and purge history for a report restored by file path.  An artifact
+    captured from a different database reads that database's current purge
+    history over the read-only connection declared in
+    ``QS_BACKUPS_SOURCE_DB_URL`` and refuses when it is unreachable.  Pass
+    *allow_forward* only when the caller completes the forward migration; pass
+    that step as *post_restore* so it runs inside the lease before the recorded
+    purges are re-applied and the artifact metadata is persisted.  A caller
+    that runs post-restore work on the same target passes
+    *guarded_connection_observer* to receive the guarded connection instead of
+    resolving it again.  *allow_restore* is the owning module's
     destructive-restore decision for this request; omitting it refuses
     execution outside local ``DEBUG``.
     """
@@ -509,6 +552,7 @@ def restore_backup_source(
             recorded_migration_hashes=recorded_migration_hashes,
             recorded_manifest_version=recorded_manifest_version,
             recorded_project_migration_hashes=recorded_project_migration_hashes,
+            recorded_source_metadata=recorded_source_metadata,
             recovery_point=recovery_point,
             allow_forward=allow_forward,
             policy=policy,

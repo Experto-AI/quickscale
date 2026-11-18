@@ -1,8 +1,9 @@
-"""Re-apply the target's recorded purges across an in-place database restore.
+"""Re-apply the recorded purges across a database restore.
 
 The preflight reads the target's database purge history before ``pg_restore``
-and carries it on the decision.  This module merges those reads (the union rule:
-a purge recorded by either read still wins) and re-applies every record through
+and, for a copy, the artifact and source database histories over the declared
+read-only source connection.  This module merges those reads (the union rule:
+a purge recorded by any read still wins) and re-applies every record through
 its registered source after the database is restored, inside the same guarded
 operation.  A failure is reported as a backup error instead of a warning: the
 restored database may contain a purged organization, so the operator must retry
@@ -90,24 +91,33 @@ def purge_replay_warnings(
     history: Sequence[PurgeHistoryRecord],
     *,
     executed: bool,
+    cross_database: bool = False,
 ) -> tuple[RestoreWarning, ...]:
-    """Return the operator warning for one restore's replay scope."""
+    """Return the operator warning for one restore's replay scope.
+
+    *cross_database* names the artifact and source database as history sources
+    when the restore carried a copy's union instead of only the target's rows.
+    """
     if not history:
         return ()
     organization_ids = sorted({str(record.organization_id) for record in history})
     count = len(organization_ids)
     noun = "purge" if count == 1 else "purges"
+    history_scope = (
+        "the target's, the backup's and the source database's purge history"
+        if cross_database
+        else "the target's database purge history"
+    )
     if executed:
         message = (
             f"This restore re-applied {count} recorded organization {noun} from "
-            "the target's database purge history after the database restore."
+            f"{history_scope} after the database restore."
         )
         code = "purge_history_reapplied"
     else:
         message = (
             f"This restore will re-apply {count} recorded organization {noun} "
-            "from the target's database purge history after the database "
-            "restore."
+            f"from {history_scope} after the database restore."
         )
         code = "purge_history_replay_planned"
     return (

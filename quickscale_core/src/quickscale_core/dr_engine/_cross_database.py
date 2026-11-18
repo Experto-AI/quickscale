@@ -1,0 +1,485 @@
+"""Cross-database restore history from capture metadata and a declared source.
+
+A restore into a different database must not undo a purge that the source
+recorded after the artifact's capture.  This module reads the non-secret
+``source_database_identity`` and ``source_purge_history`` capture metadata,
+detects a database change against the target's default connection, and reads
+the source database's current history over the operator-declared read-only
+``QS_BACKUPS_SOURCE_DB_URL`` connection.  The caller unions the target, the
+artifact and the source reads and re-applies the result inside the guarded
+restore.
+
+The source connection opens in a read-only session and only reads the
+registered history tables.  A missing, malformed, unreachable or unreadable
+source history refuses the restore before any destructive step.  An artifact
+with neither capture key keeps the in-place behavior when no source is
+declared; a source declared for it refuses, because the artifact cannot prove
+which recorded purges its recovery point predates.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from collections.abc import Iterator
+from collections.abc import Mapping
+from collections.abc import Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from quickscale_core._purge_authority_types import PurgeAuthorityError
+from quickscale_core.dr_engine import _connection
+from quickscale_core.dr_engine import _metadata
+from quickscale_core.dr_engine import _purge_replay
+from quickscale_core.dr_engine import primitives as _primitives
+from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
+from quickscale_core.purge_authority import PurgeHistoryRecord
+from quickscale_core.purge_authority import _validate_purge_history_record
+from quickscale_core.purge_authority import registered_purge_history_tables
+
+#: The operator declaration that names the source database's read-only login.
+SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"
+
+_IDENTITY_KEYS = ("engine", "host", "port", "name")
+
+
+@dataclass(frozen=True)
+class CrossDatabaseHistory:
+    """One restore's captured/source history and how to refresh the source read."""
+
+    history: tuple[PurgeHistoryRecord, ...]
+    cross_database: bool
+    refresh: Callable[[], tuple[PurgeHistoryRecord, ...]]
+
+
+def _empty_history() -> tuple[PurgeHistoryRecord, ...]:
+    """Return no external history for an in-place restore without capture keys."""
+    return ()
+
+
+def _metadata_document(
+    artifact: Any,
+    recorded_metadata: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any] | None:
+    """Return the artifact or report metadata mapping, or ``None`` when absent."""
+    metadata = (
+        getattr(artifact, "metadata_json", None) if artifact is not None else None
+    )
+    if isinstance(metadata, Mapping):
+        return metadata
+    if isinstance(recorded_metadata, Mapping):
+        return recorded_metadata
+    return None
+
+
+def _recorded_identity(
+    artifact: Any,
+    recorded_metadata: Mapping[str, Any] | None = None,
+) -> dict[str, str] | None:
+    """Return the artifact's recorded source identity, or ``None`` when absent."""
+    metadata = _metadata_document(artifact, recorded_metadata)
+    if metadata is None or _metadata.SOURCE_DATABASE_IDENTITY_KEY not in metadata:
+        return None
+    raw = metadata[_metadata.SOURCE_DATABASE_IDENTITY_KEY]
+    if not isinstance(raw, Mapping):
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact records a malformed "
+            "source database identity; capture a fresh recovery point."
+        )
+    identity: dict[str, str] = {}
+    for name in _IDENTITY_KEYS:
+        value = raw.get(name)
+        if not isinstance(value, str):
+            raise BackupRestoreBlocked(
+                "Restore blocked because the backup artifact's source database "
+                f"identity has no string {name!r} component; capture a fresh "
+                "recovery point."
+            )
+        identity[name] = value.strip()
+    identity["host"] = identity["host"].lower()
+    identity["port"] = _connection._database_port(identity["port"])
+    if not identity["engine"] or not identity["name"]:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact's source database "
+            "identity names no engine or database; capture a fresh recovery "
+            "point."
+        )
+    return identity
+
+
+def _recorded_history(
+    artifact: Any,
+    recorded_metadata: Mapping[str, Any] | None = None,
+) -> tuple[PurgeHistoryRecord, ...] | None:
+    """Return the artifact's captured purge history, or ``None`` when absent."""
+    metadata = _metadata_document(artifact, recorded_metadata)
+    if metadata is None or _metadata.SOURCE_PURGE_HISTORY_KEY not in metadata:
+        return None
+    raw_records = metadata[_metadata.SOURCE_PURGE_HISTORY_KEY]
+    if not isinstance(raw_records, list):
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact records a malformed "
+            "captured purge history; capture a fresh recovery point."
+        )
+    records: list[PurgeHistoryRecord] = []
+    for raw_record in raw_records:
+        if not isinstance(raw_record, Mapping):
+            raise BackupRestoreBlocked(
+                "Restore blocked because the backup artifact's captured purge "
+                "history contains a non-record entry; capture a fresh recovery "
+                "point."
+            )
+        table_name = str(raw_record.get("table_name") or "").strip()
+        organization_id = _parse_uuid(raw_record.get("organization_id"))
+        purge_id = _parse_uuid(raw_record.get("purge_id"))
+        completed_at = _parse_completed_at(raw_record.get("completed_at"))
+        record = PurgeHistoryRecord(
+            table_name=table_name,
+            organization_id=organization_id,
+            purge_id=purge_id,
+            completed_at=completed_at,
+        )
+        try:
+            records.append(
+                _validate_purge_history_record(record, table_name=table_name)
+            )
+        except PurgeAuthorityError as exc:
+            raise BackupRestoreBlocked(
+                "Restore blocked because the backup artifact's captured purge "
+                f"history is malformed: {exc}"
+            ) from exc
+    return _purge_replay.merge_purge_history(records)
+
+
+def _parse_uuid(value: object) -> uuid.UUID:
+    """Parse one metadata UUID, refusing a missing or malformed value."""
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value or ""))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact's captured purge "
+            "history carries no valid UUID."
+        ) from exc
+
+
+def _parse_completed_at(value: object) -> datetime:
+    """Parse one metadata completion time and require a timezone-aware value."""
+    try:
+        parsed = datetime.fromisoformat(str(value or ""))
+    except ValueError as exc:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact's captured purge "
+            "history carries no valid completion time."
+        ) from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact's captured purge "
+            "history carries a naive completion time."
+        )
+    return parsed
+
+
+def _same_database(
+    recorded: Mapping[str, str],
+    current: Mapping[str, str],
+    *,
+    allow_host_alias: bool = False,
+) -> bool:
+    """Return whether two identities name the same database.
+
+    The database name is always strict.  A host or port difference is a
+    different database unless the caller explicitly allows a documented proxy
+    alias; the target comparison never allows one, because a production
+    artifact and a same-named staging database are still different databases.
+    """
+    if recorded.get("name") != current.get("name"):
+        return False
+    if allow_host_alias:
+        return True
+    return recorded.get("host") == current.get("host") and _connection._database_port(
+        recorded.get("port")
+    ) == _connection._database_port(current.get("port"))
+
+
+def _declared_source_url() -> str:
+    """Return the operator's declared source connection URL, or an empty string."""
+    return _connection._read_configuration_value(SOURCE_DB_URL_ENV_VAR)
+
+
+def _allow_host_alias() -> bool:
+    """Return whether the operator declared a documented proxy host alias."""
+    return (
+        _connection._read_configuration_value(_connection._ALLOW_DB_HOST_ALIAS_ENV_VAR)
+        == "1"
+    )
+
+
+def _resolve_source_connection(
+    source_url: str,
+    recorded_identity: Mapping[str, str],
+    *,
+    allow_host_alias: bool,
+) -> _connection.ResolvedBackupConnection:
+    """Resolve and validate the declared read-only source connection."""
+    settings = _connection._postgresql_settings_from_url(
+        source_url,
+        environment_variable=SOURCE_DB_URL_ENV_VAR,
+    )
+    current_identity = _metadata._source_database_identity(settings)
+    if not _same_database(
+        recorded_identity,
+        current_identity,
+        allow_host_alias=allow_host_alias,
+    ):
+        raise BackupRestoreBlocked(
+            "Restore blocked because the declared source connection "
+            f"({SOURCE_DB_URL_ENV_VAR}) names database "
+            f"'{current_identity['name']}' at "
+            f"{current_identity['host'] or 'a local socket'}:"
+            f"{current_identity['port']}, but the backup artifact was captured "
+            f"from database '{recorded_identity['name']}' at "
+            f"{recorded_identity['host'] or 'a local socket'}:"
+            f"{recorded_identity['port']}. Point the declaration at the source "
+            "database the artifact records."
+        )
+    return _connection.ResolvedBackupConnection(
+        settings=settings,
+        url=source_url,
+        source=SOURCE_DB_URL_ENV_VAR,
+    )
+
+
+def resolve_cross_database_history(
+    *,
+    artifact: Any,
+    target_settings: Mapping[str, Any],
+    recorded_metadata: Mapping[str, Any] | None = None,
+) -> CrossDatabaseHistory:
+    """Resolve one restore's captured/source history against the target database.
+
+    *recorded_metadata* supplies the artifact's capture keys for a restore
+    source that has no artifact row, such as a snapshot report restored by
+    file path.  Returns no external history for a non-PostgreSQL target or for
+    a pre-feature artifact restored with no declared source.  An artifact that
+    carries only one capture key is refused.  An artifact captured from the
+    same database contributes its captured history, and one captured from a
+    different database requires the read-only source declaration and reads the
+    source's current history.
+    """
+    target_engine = str(target_settings.get("ENGINE") or "").strip()
+    if _primitives._database_engine_family(target_engine) != "postgresql":
+        return CrossDatabaseHistory((), False, _empty_history)
+
+    recorded_identity = _recorded_identity(artifact, recorded_metadata)
+    captured_history = _recorded_history(artifact, recorded_metadata)
+    declared_url = _declared_source_url()
+
+    if recorded_identity is None and captured_history is None:
+        if declared_url:
+            raise BackupRestoreBlocked(
+                "Restore blocked because a read-only source connection is "
+                f"declared ({SOURCE_DB_URL_ENV_VAR}) but the backup artifact "
+                "records no source database identity or captured purge history, "
+                "so its recovery point cannot prove which recorded purges it "
+                "predates; capture a fresh recovery point before copying a "
+                "database."
+            )
+        return CrossDatabaseHistory((), False, _empty_history)
+
+    if recorded_identity is None or captured_history is None:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact records only one of "
+            "its source database identity and captured purge history; capture a "
+            "fresh recovery point before restoring."
+        )
+
+    target_identity = _metadata._source_database_identity(target_settings)
+    allow_host_alias = _allow_host_alias()
+    if _same_database(recorded_identity, target_identity):
+        # The target's live history is authoritative for the same database;
+        # including the captured records keeps the decision's union rule even
+        # when a history row was lost locally.  The host-alias declaration is
+        # deliberately not used here: it describes the privileged backup
+        # connection's proxy alias, not the artifact's captured source.
+        return CrossDatabaseHistory(
+            captured_history,
+            False,
+            lambda: captured_history,
+        )
+
+    if not declared_url:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the backup artifact was captured from "
+            f"database '{recorded_identity['name']}' but this restore targets "
+            f"'{target_identity['name']}'. Declare the source database's "
+            f"read-only connection in {SOURCE_DB_URL_ENV_VAR} so its current "
+            "purge history can be read; without it a purge recorded after the "
+            "capture could return."
+        )
+
+    source_connection = _resolve_source_connection(
+        declared_url,
+        recorded_identity,
+        allow_host_alias=allow_host_alias,
+    )
+    source_history = _read_source_purge_history(source_connection, captured_history)
+    return CrossDatabaseHistory(
+        _purge_replay.merge_purge_history(captured_history, source_history),
+        True,
+        lambda: _purge_replay.merge_purge_history(
+            captured_history,
+            _read_source_purge_history(source_connection, captured_history),
+        ),
+    )
+
+
+@contextmanager
+def _read_only_source_cursor(
+    connection: _connection.ResolvedBackupConnection,
+) -> Iterator[Any]:
+    """Yield a cursor on a read-only session over the declared source connection."""
+    if not connection.url:
+        raise BackupRestoreBlocked(
+            f"Restore blocked because {SOURCE_DB_URL_ENV_VAR} did not resolve "
+            "to a connection URL; the source purge history cannot be read."
+        )
+    try:
+        import psycopg2
+    except ImportError as exc:  # pragma: no cover - generated projects pin psycopg2
+        raise BackupRestoreBlocked(
+            f"{SOURCE_DB_URL_ENV_VAR} requires psycopg2 to read the source "
+            "purge history."
+        ) from exc
+
+    try:
+        database_connection = psycopg2.connect(connection.url)
+    except psycopg2.Error as exc:
+        sqlstate = f", SQLSTATE {exc.pgcode}" if exc.pgcode else ""
+        raise BackupRestoreBlocked(
+            "Restore blocked because the declared read-only source connection "
+            f"({SOURCE_DB_URL_ENV_VAR}) is unreachable (psycopg2 "
+            f"{type(exc).__name__}{sqlstate}); the source purge history cannot "
+            "be read, so a purge recorded after the capture could return."
+        ) from None
+
+    try:
+        try:
+            database_connection.set_session(readonly=True, autocommit=True)
+        except psycopg2.Error as exc:
+            raise BackupRestoreBlocked(
+                "Restore blocked because the declared source connection could "
+                f"not open a read-only session (psycopg2 {type(exc).__name__}); "
+                "the restore never writes to the source database."
+            ) from None
+        with database_connection.cursor() as cursor:
+            yield cursor
+    finally:
+        database_connection.close()
+
+
+def _require_read_only_session(cursor: Any) -> None:
+    """Refuse a source cursor whose session is not read-only."""
+    cursor.execute("SHOW transaction_read_only")
+    row = cursor.fetchone()
+    value = str(row[0]).strip().lower() if row else ""
+    if value not in {"on", "true", "1"}:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the declared source connection did not "
+            "open a read-only transaction; the source purge history is read, "
+            "never written."
+        )
+
+
+def _read_source_purge_history(
+    connection: _connection.ResolvedBackupConnection,
+    captured_history: Sequence[PurgeHistoryRecord],
+) -> tuple[PurgeHistoryRecord, ...]:
+    """Read every registered history table over the read-only source session."""
+    table_names = sorted(
+        {
+            *registered_purge_history_tables(),
+            *(record.table_name for record in captured_history),
+        }
+    )
+    records: list[PurgeHistoryRecord] = []
+    with _read_only_source_cursor(connection) as cursor:
+        _require_read_only_session(cursor)
+        for table_name in table_names:
+            records.extend(_read_source_table(cursor, table_name))
+    return _purge_replay.merge_purge_history(records)
+
+
+def _read_source_table(
+    cursor: Any,
+    table_name: str,
+) -> tuple[PurgeHistoryRecord, ...]:
+    """Read one history table, refusing an absent or unreadable table."""
+    try:
+        from psycopg2 import errors as pg_errors
+        from psycopg2 import sql
+    except ImportError as exc:  # pragma: no cover - generated projects pin psycopg2
+        raise BackupRestoreBlocked(
+            f"{SOURCE_DB_URL_ENV_VAR} requires psycopg2 to read the source "
+            "purge history."
+        ) from exc
+
+    statement = sql.SQL(
+        "SELECT organization_id, purge_id, completed_at FROM {}"
+    ).format(sql.Identifier(table_name))
+    try:
+        cursor.execute(statement)
+    except pg_errors.UndefinedTable:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the source database has no reachable "
+            f"purge-history table {table_name!r} over "
+            f"{SOURCE_DB_URL_ENV_VAR}; the source history is unresolved, so a "
+            "recorded purge could return. Install the same history-producing "
+            "modules on the source and confirm the role can resolve its "
+            "schema."
+        ) from None
+    except Exception as exc:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the source purge-history table "
+            f"{table_name!r} could not be read over {SOURCE_DB_URL_ENV_VAR} "
+            f"({type(exc).__name__}); the source history is unreadable."
+        ) from None
+
+    return tuple(_record_from_row(table_name, row) for row in cursor.fetchall())
+
+
+def _record_from_row(
+    table_name: str,
+    row: Sequence[object],
+) -> PurgeHistoryRecord:
+    """Validate one source history row against the shared record contract."""
+    if len(row) != 3:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the source purge-history table "
+            f"{table_name!r} returned a row that does not carry an "
+            "organization, purge ID and completion time."
+        )
+    organization_id, purge_id, completed_at = row
+    record = PurgeHistoryRecord(
+        table_name=table_name,
+        organization_id=_parse_uuid(organization_id),
+        purge_id=_parse_uuid(purge_id),
+        completed_at=completed_at,  # type: ignore[arg-type]
+    )
+    try:
+        return _validate_purge_history_record(record, table_name=table_name)
+    except PurgeAuthorityError as exc:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the source purge-history table "
+            f"{table_name!r} returned a malformed row: {exc}"
+        ) from exc
+
+
+__all__ = [
+    "CrossDatabaseHistory",
+    "SOURCE_DB_URL_ENV_VAR",
+    "resolve_cross_database_history",
+]

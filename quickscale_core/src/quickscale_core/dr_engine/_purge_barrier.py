@@ -16,20 +16,24 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 
 import django.apps as _django_apps
 import django.conf as _conf
 from django.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 
+from quickscale_core.dr_engine import _purge_replay
 from quickscale_core.dr_engine import purge_barrier as _barrier
 from quickscale_core._purge_authority_journal import get_purge_authority
 from quickscale_core._purge_authority_types import (
     PurgeAuthorityError,
     PurgeAuthorityPort,
 )
-from quickscale_core.purge_authority import read_purge_history
+from quickscale_core.purge_authority import (
+    PurgeHistoryRecord,
+    read_purge_history,
+)
 from quickscale_core.runtime.purge_authority import (
     configured_purge_authority_directory,
     ensure_purge_authority_store,
@@ -192,20 +196,27 @@ def _build_restore_purge_barrier_decision(
     recovery_point: datetime | None,
     require_effects_proof: bool = False,
     replay_allowed: bool = False,
+    external_history: Sequence[PurgeHistoryRecord] = (),
 ) -> _barrier.PurgeRestoreBarrierDecision:
     """Return the preflight decision for *recovery_point* in this project.
 
     With *replay_allowed* the target's database purge history is read as part
     of the preflight and returned on the decision, so the caller can re-apply
-    it after ``pg_restore``.  An unreadable or missing reader fails closed as a
-    blocking issue, before any destructive primitive.
+    it after ``pg_restore``.  *external_history* adds history the target cannot
+    hold: the artifact's captured records and, for a cross-database restore,
+    the source database's current records.  The union decides which recorded
+    purges the recovery point predates and which are re-applied.  An unreadable
+    or missing reader fails closed as a blocking issue, before any destructive
+    primitive.
     """
     try:
         authority = _resolve_purge_authority()
         recorded_purges = _collect_recorded_purges()
-        history = (
+        history: tuple[PurgeHistoryRecord, ...] = (
             read_purge_history() if replay_allowed and authority is not None else ()
         )
+        if external_history:
+            history = _purge_replay.merge_purge_history(history, external_history)
         if authority is None:
             return _barrier.evaluate_restore_purge_barrier(
                 None,
@@ -245,12 +256,14 @@ def _require_restore_purge_barrier(
     operation: str,
     require_effects_proof: bool = False,
     replay_allowed: bool = False,
+    external_history: Sequence[PurgeHistoryRecord] = (),
 ) -> _barrier.PurgeRestoreBarrierDecision:
     """Refuse *operation* when the purge-authority preflight blocks it."""
     decision = _build_restore_purge_barrier_decision(
         recovery_point=recovery_point,
         require_effects_proof=require_effects_proof,
         replay_allowed=replay_allowed,
+        external_history=external_history,
     )
     return _barrier.require_restore_purge_barrier(decision, operation=operation)
 

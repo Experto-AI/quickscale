@@ -246,17 +246,7 @@ deletion is operator-gated.
 - [x] **SA427 — Re-run the architecture, technical and coherence audits.**
 - [x] **SA428 — Schedule the re-audit findings.**
 - [x] **SA443a — Capture records the source purge history in the artifact metadata.**
-- [ ] **SA443b — Cross-database restore applies the captured purge history. Tier 2-full; Track 1.**
-  **Scope:** a restore into a different database (production to staging or local) applies the union
-  of the target's history, the artifact's history and the source's current history read over a
-  declared read-only source connection; it refuses when the source history is unreachable, since a
-  purge after capture would otherwise return. Document the copy workflow. **Files:** `_restore.py`,
-  the backups restore command, tests, `railway-operations.md`. **Acceptance:** capture production,
-  purge X there, restore the old artifact into a local database: X is absent; with the source
-  unreachable the restore refuses. **Dependencies:** —.
-  **Sizing:** medium risk, fail-closed. **Gate:** task tier (backups integration, two scratch
-  databases). **Why:** goal (b), copy production for testing without resurrecting an erased
-  organization.
+- [x] **SA443b — Cross-database restore applies the captured purge history.**
 - [ ] **SA448 — Run the full quality check and fix iteration after wave B. Tier 2-full; Track 1.**
   **Scope:** as SA394 before the SA398 audits: after every wave-B task (SA429–SA444b) merges, run
   `make ci-e2e`, then `make release-gate`; generate a project from the candidate with every module

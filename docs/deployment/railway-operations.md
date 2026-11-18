@@ -32,11 +32,14 @@ deploy, so the journal must live on a persistent volume.
   journal.
 - A completed purge also records the organization UUID, purge ID and completion
   time in a database purge-history table that QuickScale's PostgreSQL dumps
-  exclude, so restoring an older recovery point does not overwrite it. The
-  restore preflight reads that table and the journal, and a database restore
-  re-applies every recorded purge afterwards inside the same target-database
-  advisory lock, so a recovery point captured before a purge restores without
-  resurrecting the organization. A media sync keeps its refusal.
+  exclude, so restoring an older recovery point does not overwrite it. Every
+  capture records the source database's identity and its current purge history
+  in the artifact metadata. The restore preflight reads the target's table, the
+  artifact's history and, for a copy, the source database's current history
+  over a read-only connection, and a database restore re-applies the union
+  inside the same target-database advisory lock, so a recovery point captured
+  before a purge restores without resurrecting the organization. A media sync
+  keeps its refusal.
 
 ## Disaster Recovery and Environment Promotion Workflows
 
@@ -62,6 +65,38 @@ railway-production-to-railway-develop
 - `local-to-railway-develop` and `railway-develop-to-railway-production` are environment-promotion routes.
 - `railway-production-to-railway-develop` is the disaster-recovery / rehearsal route.
 - QuickScale uses the same stored-snapshot contract for both, but operators should keep rollback approval, smoke validation, and live cutover decisions specific to the route they are running.
+
+### Copying a production database to staging or local
+
+A copy is a restore into a different database. It uses the same stored snapshot
+and restore command as an in-place restore, with one extra declaration:
+
+1. Capture the source database with `quickscale_backups_create` or
+   `quickscale dr capture`.
+2. Make the recovery point available to the target restore the same way the
+   route does: `quickscale dr execute --route
+   railway-production-to-railway-develop` with `--database`, or an artifact
+   row or snapshot report restored in the target environment. The snapshot
+   report carries the dump's captured source identity and purge history.
+3. In the process that runs the restore, set `QS_BACKUPS_SOURCE_DB_URL` to a
+   read-only PostgreSQL login for the source database. The URL must name the
+   database, and the host and port, that the artifact recorded;
+   `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` allows a documented proxy alias for that
+   declared source connection. A same-name database at a different host is
+   still a different database and needs the declaration. The role needs SELECT
+   on the registered purge-history tables and no write privilege.
+4. Run the restore. The engine opens the declared connection in a read-only
+   session, reads the source's current purge history, and applies the union of
+   the target's, the artifact's and the source's records after `pg_restore`.
+5. Unset `QS_BACKUPS_SOURCE_DB_URL` after the copy.
+
+The restore refuses before replacing the target database when the artifact
+records no source identity or captured history, when the declared source names
+another database, when the source connection is unreachable or unreadable, or
+when the source has no reachable registered purge-history table. The source
+connection is only read, and it must install the same history-producing
+modules as the target. A same-database restore ignores the declaration, and
+media sync does not use it.
 
 ### Service targeting rules
 

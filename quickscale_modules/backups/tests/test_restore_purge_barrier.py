@@ -94,6 +94,30 @@ def _set_artifact_capture_time(artifact: object, captured_at: datetime) -> None:
     artifact.save(update_fields=["metadata_json"])  # type: ignore[attr-defined]
 
 
+def _set_source_capture_metadata(
+    artifact: object,
+    *,
+    identity: dict[str, str],
+    history: list[dict[str, str]],
+) -> None:
+    """Record a sa443a-style source identity and captured history on an artifact."""
+    artifact.metadata_json = {  # type: ignore[attr-defined]
+        **artifact.metadata_json,  # type: ignore[attr-defined]
+        "source_database_identity": identity,
+        "source_purge_history": history,
+    }
+    artifact.save(update_fields=["metadata_json"])  # type: ignore[attr-defined]
+
+
+def _different_source_identity() -> dict[str, str]:
+    return {
+        "engine": "django.db.backends.postgresql",
+        "host": "production.example",
+        "port": "5432",
+        "name": "production_db",
+    }
+
+
 def _media_snapshot(tmp_path: Path) -> SimpleNamespace:
     return SimpleNamespace(
         snapshot_id="snap-purge-barrier",
@@ -829,5 +853,123 @@ def test_management_command_refuses_a_pending_intent(
                 "quickscale_backups_restore",
                 artifact_id=artifact.pk,  # type: ignore[attr-defined]
                 confirm=artifact.filename,  # type: ignore[attr-defined]
+                verbosity=0,
+            )
+
+
+def test_restore_refuses_a_cross_database_artifact_without_a_declared_source(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A copy restore must declare the source connection before any preflight."""
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    artifact = postgresql_backup_artifact
+    _set_source_capture_metadata(
+        artifact,
+        identity=_different_source_identity(),
+        history=[],
+    )
+    runner = MagicMock()
+
+    with override_settings(BASE_DIR=tmp_path):
+        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+        with pytest.raises(
+            BackupRestoreBlocked,
+            match="QS_BACKUPS_SOURCE_DB_URL",
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,  # type: ignore[attr-defined]
+                dry_run=True,
+                shell_runner=runner,
+            )
+
+    runner.assert_not_called()
+
+
+def test_restore_refuses_an_unreachable_declared_source(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The copy refuses before pg_restore when the source cannot be reached."""
+    monkeypatch.setenv(
+        "QS_BACKUPS_SOURCE_DB_URL",
+        "postgresql://postgres@127.0.0.1:1/source_db",
+    )
+    artifact = postgresql_backup_artifact
+    _set_source_capture_metadata(
+        artifact,
+        identity={
+            "engine": "django.db.backends.postgresql",
+            "host": "127.0.0.1",
+            "port": "1",
+            "name": "source_db",
+        },
+        history=[],
+    )
+    runner = MagicMock()
+
+    with override_settings(BASE_DIR=tmp_path):
+        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+        with pytest.raises(BackupRestoreBlocked, match="unreachable"):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,  # type: ignore[attr-defined]
+                dry_run=True,
+                shell_runner=runner,
+            )
+
+    runner.assert_not_called()
+
+
+def test_restore_refuses_a_legacy_artifact_when_a_source_is_declared(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pre-feature artifact cannot prove the purges its capture predates."""
+    monkeypatch.setenv(
+        "QS_BACKUPS_SOURCE_DB_URL",
+        "postgresql://postgres@127.0.0.1:5432/source_db",
+    )
+    artifact = postgresql_backup_artifact
+
+    with override_settings(BASE_DIR=tmp_path):
+        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+        with pytest.raises(
+            BackupRestoreBlocked,
+            match="records no source database identity",
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,  # type: ignore[attr-defined]
+                dry_run=True,
+            )
+
+
+def test_management_command_refuses_a_cross_database_artifact_without_a_source(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI path applies the same copy declaration refusal."""
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    artifact = postgresql_backup_artifact
+    _set_source_capture_metadata(
+        artifact,
+        identity=_different_source_identity(),
+        history=[],
+    )
+
+    with override_settings(BASE_DIR=tmp_path):
+        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+        with pytest.raises(CommandError, match="QS_BACKUPS_SOURCE_DB_URL"):
+            call_command(
+                "quickscale_backups_restore",
+                artifact_id=artifact.pk,  # type: ignore[attr-defined]
+                confirm=artifact.filename,  # type: ignore[attr-defined]
+                dry_run=True,
                 verbosity=0,
             )

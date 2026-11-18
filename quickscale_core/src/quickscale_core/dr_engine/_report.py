@@ -40,6 +40,37 @@ def _collect_artifact_module_versions(artifact: Any) -> dict[str, str] | None:
     return {str(name): str(version) for name, version in recorded_versions.items()}
 
 
+def _collect_artifact_source_database_identity(
+    artifact: Any,
+) -> dict[str, str] | None:
+    """Return the non-secret source database identity recorded at capture."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    identity = metadata.get(_metadata.SOURCE_DATABASE_IDENTITY_KEY)
+    if not isinstance(identity, dict) or not identity:
+        return None
+    return {str(name): str(value) for name, value in identity.items()}
+
+
+def _collect_artifact_source_purge_history(
+    artifact: Any,
+) -> list[dict[str, str]] | None:
+    """Return the source purge history recorded at capture, when present."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    history = metadata.get(_metadata.SOURCE_PURGE_HISTORY_KEY)
+    if not isinstance(history, list):
+        return None
+    collected: list[dict[str, str]] = []
+    for record in history:
+        if not isinstance(record, dict):
+            return None
+        collected.append({str(name): str(value) for name, value in record.items()})
+    return collected
+
+
 def _resolve_snapshot_provenance_value(
     *,
     field_name: str,
@@ -126,6 +157,12 @@ def _snapshot_database_contract(
             "manifest_version": _collect_artifact_manifest_version(authoritative_dump),
             "project_migration_hashes": (
                 _collect_artifact_project_migration_hashes(authoritative_dump)
+            ),
+            "source_database_identity": (
+                _collect_artifact_source_database_identity(authoritative_dump)
+            ),
+            "source_purge_history": _collect_artifact_source_purge_history(
+                authoritative_dump
             ),
         }
 
@@ -427,6 +464,12 @@ def build_backup_snapshot_report(
             "manifest_version": _collect_artifact_manifest_version(authoritative_dump),
             "project_migration_hashes": (
                 _collect_artifact_project_migration_hashes(authoritative_dump)
+            ),
+            "source_database_identity": (
+                _collect_artifact_source_database_identity(authoritative_dump)
+            ),
+            "source_purge_history": _collect_artifact_source_purge_history(
+                authoritative_dump
             ),
             "created_at": authoritative_dump.created_at.astimezone(
                 timezone.utc

@@ -149,6 +149,28 @@ def set_rollback_pin(
 # ---------------------------------------------------------------------------
 
 
+def _recorded_source_metadata_from_report(
+    snapshot_report: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return the dump's capture-time source identity and purge history.
+
+    The snapshot report carries the artifact capture-metadata contract for a
+    restore that has no artifact row.  A report that records neither key
+    returns ``None`` so a pre-feature artifact keeps the in-place behavior.
+    """
+    authoritative_dump = snapshot_report.get("authoritative_dump")
+    if not isinstance(authoritative_dump, dict):
+        return None
+    metadata: dict[str, Any] = {}
+    identity = authoritative_dump.get("source_database_identity")
+    if isinstance(identity, dict):
+        metadata["source_database_identity"] = identity
+    history = authoritative_dump.get("source_purge_history")
+    if isinstance(history, list):
+        metadata["source_purge_history"] = history
+    return metadata or None
+
+
 def _recorded_migration_hashes_from_report(
     snapshot_report: dict[str, Any],
 ) -> dict[str, dict[str, str]]:
@@ -276,6 +298,7 @@ def build_database_plan(
         ),
         recorded_manifest_version=recorded_manifest_version,
         recorded_project_migration_hashes=recorded_project_migration_hashes,
+        recorded_source_metadata=_recorded_source_metadata_from_report(snapshot_report),
         recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
     )
@@ -475,6 +498,7 @@ def execute_database_restore(
         ),
         recorded_manifest_version=recorded_manifest_version,
         recorded_project_migration_hashes=recorded_project_migration_hashes,
+        recorded_source_metadata=_recorded_source_metadata_from_report(snapshot_report),
         recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
         guarded_connection_observer=guarded_connections.append,

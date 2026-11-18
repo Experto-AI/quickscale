@@ -394,6 +394,7 @@ class TestRestoreResolutionAndGuards:
             recorded_migration_hashes=None,
             recorded_manifest_version=None,
             recorded_project_migration_hashes=None,
+            recorded_source_metadata=None,
             recovery_point=None,
             allow_forward=False,
             policy=None,
