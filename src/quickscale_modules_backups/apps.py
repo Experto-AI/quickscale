@@ -1,7 +1,6 @@
 """Django app configuration for QuickScale backups module."""
 
 from django.apps import AppConfig
-from django.conf import settings
 
 from quickscale_core.runtime import (
     PersonalDataExclusion,
@@ -9,7 +8,6 @@ from quickscale_core.runtime import (
     PersonalDataTreatment,
     register_module_checks,
     register_module_settings_check,
-    register_purge_authority_check,
 )
 
 
@@ -78,10 +76,3 @@ class QuickscaleBackupsConfig(AppConfig):
         # the generic check before the runtime check reads it.
         register_module_settings_check(self, "backups")
         register_module_checks(self, [check_private_remote_credentials])
-
-        # Capture, restore and media sync share the durable purge-authority
-        # store.  A switched-off module declares no journal consumer, so the
-        # production location check stays inert as before; each command
-        # refuses independently.
-        if bool(settings.QS_BACKUPS_ENABLED):
-            register_purge_authority_check()

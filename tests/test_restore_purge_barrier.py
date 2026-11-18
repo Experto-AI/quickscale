@@ -1,4 +1,10 @@
-"""Django-backed preflight tests for restore and media sync."""
+"""Django-backed preflight tests for restore and media sync.
+
+The database purge history is the sole authority: a restore re-applies the
+recorded rows, a media sync refuses a recovery point at or before a completed
+purge, and a live tombstone with no history blocks both.  The retired file
+journal is not read or required.
+"""
 
 from __future__ import annotations
 
@@ -26,15 +32,9 @@ from quickscale_core.dr_engine.adapter import (
     execute_database_restore,
     restore_backup,
 )
-from quickscale_core.dr_engine.primitives import BackupConfigurationError, BackupError
 from quickscale_core.dr_engine.purge_barrier import RecordedPurge
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
-from quickscale_core.purge_authority import (
-    PurgeAuthorityError,
-    PurgeIntent,
-    get_purge_authority,
-    get_purge_authority_directory,
-)
+from quickscale_core.purge_authority import PurgeHistoryRecord
 from quickscale_core.runtime import (
     BackupLockError,
     lifecycle_lease,
@@ -44,46 +44,19 @@ from quickscale_core.runtime import (
 pytestmark = pytest.mark.django_db
 
 
-def _record_pending_intent(
-    base_dir: Path,
-    *,
-    recorded_at: datetime | None = None,
-) -> uuid.UUID:
-    organization_id = uuid.uuid4()
-    authority = get_purge_authority(base_dir)
-    authority.directory.mkdir(parents=True, exist_ok=True)
-    authority.record_intent(
-        PurgeIntent(
-            intent_id=uuid.uuid4(),
-            organization_id=organization_id,
-            recorded_at=recorded_at or timezone.now() - timedelta(minutes=5),
-        )
-    )
-    return organization_id
-
-
-def _record_terminal_intent(
-    base_dir: Path,
+def _history_record(
     *,
     completed_at: datetime,
     effects_completed_at: datetime | None = None,
-) -> uuid.UUID:
-    organization_id = uuid.uuid4()
-    authority = get_purge_authority(base_dir)
-    authority.directory.mkdir(parents=True, exist_ok=True)
-    intent = PurgeIntent(
-        intent_id=uuid.uuid4(),
-        organization_id=organization_id,
-        recorded_at=completed_at - timedelta(minutes=5),
+    organization_id: uuid.UUID | None = None,
+) -> PurgeHistoryRecord:
+    return PurgeHistoryRecord(
+        table_name="quickscale_orgs_organizationpurgehistory",
+        organization_id=organization_id or uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=completed_at,
+        effects_completed_at=effects_completed_at,
     )
-    authority.record_intent(intent)
-    authority.mark_terminal(intent, completed_at=completed_at)
-    if effects_completed_at is not None:
-        authority.mark_effects_complete(
-            intent,
-            completed_at=effects_completed_at,
-        )
-    return organization_id
 
 
 def _set_artifact_capture_time(artifact: object, captured_at: datetime) -> None:
@@ -100,7 +73,7 @@ def _set_source_capture_metadata(
     identity: dict[str, str],
     history: list[dict[str, str]],
 ) -> None:
-    """Record a sa443a-style source identity and captured history on an artifact."""
+    """Record a source identity and captured history on an artifact."""
     artifact.metadata_json = {  # type: ignore[attr-defined]
         **artifact.metadata_json,  # type: ignore[attr-defined]
         "source_database_identity": identity,
@@ -156,40 +129,34 @@ def _test_database_url() -> str:
     return f"postgresql://{user}:{password}@{host}:{port}/{name}"
 
 
-def test_restore_refuses_a_pending_intent_before_a_destructive_primitive(
+def _no_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: ())
+
+
+def test_restore_refuses_a_live_tombstone_without_history(
     tmp_path: Path,
     postgresql_backup_artifact: object,
-) -> None:
-    runner = MagicMock()
-    with override_settings(BASE_DIR=tmp_path):
-        _record_pending_intent(tmp_path)
-
-        with pytest.raises(BackupRestoreBlocked, match="unreconciled"):
-            restore_backup_artifact(
-                postgresql_backup_artifact,
-                confirmation=postgresql_backup_artifact.filename,  # type: ignore[attr-defined]
-                dry_run=False,
-                shell_runner=runner,
-            )
-
-    runner.assert_not_called()
-
-
-def test_restore_refuses_a_completed_purge_without_database_history(
-    tmp_path: Path,
-    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     artifact = postgresql_backup_artifact
     _set_artifact_capture_time(artifact, artifact.created_at - timedelta(hours=2))  # type: ignore[attr-defined]
-    with override_settings(BASE_DIR=tmp_path):
-        _record_terminal_intent(
-            tmp_path,
-            completed_at=artifact.created_at - timedelta(hours=1),  # type: ignore[attr-defined]
-        )
+    organization_id = uuid.uuid4()
+    _no_history(monkeypatch)
+    monkeypatch.setattr(
+        _purge_barrier,
+        "_collect_recorded_purges",
+        lambda: (
+            RecordedPurge(
+                organization_id=organization_id,
+                purged_at=artifact.created_at - timedelta(hours=1),  # type: ignore[attr-defined]
+            ),
+        ),
+    )
 
+    with override_settings(BASE_DIR=tmp_path):
         with pytest.raises(
             BackupRestoreBlocked,
-            match="database purge history does not record",
+            match="no durable purge-history row",
         ):
             restore_backup_artifact(
                 artifact,
@@ -202,15 +169,15 @@ def test_restore_refuses_a_completed_purge_without_database_history(
 def test_restore_proceeds_when_the_purge_precedes_the_capture(
     tmp_path: Path,
     postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     artifact = postgresql_backup_artifact
     _set_artifact_capture_time(artifact, artifact.created_at - timedelta(hours=2))  # type: ignore[attr-defined]
-    with override_settings(BASE_DIR=tmp_path):
-        _record_terminal_intent(
-            tmp_path,
-            completed_at=artifact.created_at - timedelta(hours=3),  # type: ignore[attr-defined]
-        )
+    record = _history_record(completed_at=artifact.created_at - timedelta(hours=3))  # type: ignore[attr-defined]
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: (record,))
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
 
+    with override_settings(BASE_DIR=tmp_path):
         result = restore_backup_artifact(
             artifact,
             confirmation=artifact.filename,  # type: ignore[attr-defined]
@@ -221,49 +188,40 @@ def test_restore_proceeds_when_the_purge_precedes_the_capture(
     assert result.dry_run is True
 
 
-def test_restore_refuses_a_recorded_purge_without_independent_history(
+def test_restore_accepts_a_history_row_after_the_capture(
     tmp_path: Path,
     postgresql_backup_artifact: object,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     artifact = postgresql_backup_artifact
     _set_artifact_capture_time(artifact, artifact.created_at - timedelta(hours=2))  # type: ignore[attr-defined]
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
-    organization_id = uuid.uuid4()
-    monkeypatch.setattr(
-        _purge_barrier,
-        "_collect_recorded_purges",
-        lambda: (
-            RecordedPurge(
-                organization_id=organization_id,
-                purged_at=artifact.created_at - timedelta(hours=1),  # type: ignore[attr-defined]
-            ),
-        ),
-    )
+    record = _history_record(completed_at=artifact.created_at - timedelta(hours=1))  # type: ignore[attr-defined]
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: (record,))
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+
     with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(
-            BackupRestoreBlocked,
-            match="no durable purge-authority history",
-        ):
-            restore_backup_artifact(
-                artifact,
-                confirmation=artifact.filename,  # type: ignore[attr-defined]
-                dry_run=False,
-                shell_runner=MagicMock(),
-            )
+        result = restore_backup_artifact(
+            artifact,
+            confirmation=artifact.filename,  # type: ignore[attr-defined]
+            dry_run=True,
+        )
 
-
-def test_absent_organizations_module_records_no_live_purges() -> None:
-    assert _purge_barrier._collect_recorded_purges() == ()
+    assert result.executed is False
+    assert any(
+        warning.code == "purge_history_replay_planned" for warning in result.warnings
+    )
 
 
 def test_media_sync_refuses_before_target_resolution_or_copy(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     snapshot = _media_snapshot(tmp_path)
     manifest = _media_manifest(tmp_path)
+    record = _history_record(completed_at=timezone.now() + timedelta(hours=1))
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: (record,))
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
     with override_settings(BASE_DIR=tmp_path):
-        _record_pending_intent(tmp_path)
         with (
             patch(
                 "quickscale_core.dr_engine._state.get_backup_snapshot",
@@ -276,7 +234,10 @@ def test_media_sync_refuses_before_target_resolution_or_copy(
             patch("quickscale_core.dr_engine._media._resolve_media_runtime") as resolve,
             patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
         ):
-            with pytest.raises(BackupRestoreBlocked, match="unreconciled"):
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="at or before completed purge",
+            ):
                 _media.sync_backup_snapshot_media(
                     "snap-purge-barrier",
                     dry_run=False,
@@ -287,12 +248,197 @@ def test_media_sync_refuses_before_target_resolution_or_copy(
     copier.assert_not_called()
 
 
-def test_media_sync_rechecks_the_barrier_after_taking_the_lease(
+def test_routed_media_sync_blocks_a_destination_tombstone_without_history(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     snapshot = _media_snapshot(tmp_path)
     manifest = _media_manifest(tmp_path)
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    organization_id = uuid.uuid4()
+    _no_history(monkeypatch)
+    monkeypatch.setattr(
+        _media,
+        "_target_purge_state",
+        lambda _settings: (
+            (),
+            (
+                RecordedPurge(
+                    organization_id=organization_id,
+                    purged_at=timezone.now() - timedelta(hours=1),
+                ),
+            ),
+        ),
+    )
+    with override_settings(BASE_DIR=tmp_path):
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                return_value=manifest,
+            ),
+            patch("quickscale_core.dr_engine._media._resolve_media_runtime") as resolve,
+            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
+        ):
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="no durable purge-history row",
+            ):
+                _media.sync_backup_snapshot_media(
+                    "snap-purge-barrier",
+                    dry_run=False,
+                    target_runtime_settings={"DATABASE_URL": "postgresql://target/db"},
+                )
+
+    resolve.assert_not_called()
+    copier.assert_not_called()
+
+
+def test_routed_media_sync_reads_the_destination_purge_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    record = _history_record(completed_at=timezone.now() + timedelta(hours=1))
+    _no_history(monkeypatch)
+    target_connection = SimpleNamespace(
+        settings={},
+        url="postgresql://target:secret@target.example:5432/target_db",
+        source="target runtime DATABASE_URL",
+    )
+    seen: dict[str, str] = {}
+
+    def read_history(connection: object, *, label: str) -> tuple[object, ...]:
+        seen["label"] = label
+        assert connection is target_connection
+        return (record,)
+
+    monkeypatch.setattr(
+        _media._connection,
+        "resolve_target_runtime_connection",
+        lambda _settings: target_connection,
+    )
+    monkeypatch.setattr(
+        _media._cross_database,
+        "read_purge_history_over_connection",
+        read_history,
+    )
+    with override_settings(BASE_DIR=tmp_path):
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                return_value=manifest,
+            ),
+            patch("quickscale_core.dr_engine._media._resolve_media_runtime") as resolve,
+            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
+        ):
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="at or before completed purge",
+            ):
+                _media.sync_backup_snapshot_media(
+                    "snap-purge-barrier",
+                    dry_run=False,
+                    target_runtime_settings={
+                        "DATABASE_URL": "postgresql://target:secret@target.example:5432/target_db"
+                    },
+                )
+
+    assert seen["label"] == "the media-sync target database"
+    resolve.assert_not_called()
+    copier.assert_not_called()
+
+
+def test_media_sync_refuses_an_unproven_effects_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    record = _history_record(
+        completed_at=timezone.now() - timedelta(hours=2),
+    )
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: (record,))
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    with override_settings(BASE_DIR=tmp_path):
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                return_value=manifest,
+            ),
+            patch("quickscale_core.dr_engine._media._resolve_media_runtime") as resolve,
+            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
+        ):
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="deferred file effects are unrecorded",
+            ):
+                _media.sync_backup_snapshot_media(
+                    "snap-purge-barrier",
+                    dry_run=True,
+                    target_runtime_settings={},
+                )
+
+    resolve.assert_not_called()
+    copier.assert_not_called()
+
+
+def test_media_sync_allows_a_completed_effects_proof(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    record = _history_record(
+        completed_at=timezone.now() - timedelta(hours=2),
+        effects_completed_at=timezone.now() - timedelta(hours=1),
+    )
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: (record,))
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    with override_settings(BASE_DIR=tmp_path):
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                return_value=manifest,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._resolve_media_runtime",
+                side_effect=[_local_runtime(tmp_path), _local_runtime(tmp_path)],
+            ),
+            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
+        ):
+            result = _media.sync_backup_snapshot_media(
+                "snap-purge-barrier",
+                dry_run=True,
+                target_runtime_settings={},
+            )
+
+    assert result["status"] == "ready"
+    copier.assert_not_called()
+
+
+def test_media_sync_rechecks_the_barrier_after_taking_the_lease(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    _no_history(monkeypatch)
     calls: list[str] = []
 
     def barrier(
@@ -338,10 +484,13 @@ def test_media_sync_rechecks_the_barrier_after_taking_the_lease(
     copier.assert_not_called()
 
 
-def test_media_sync_holds_the_lease_during_copy(tmp_path: Path) -> None:
+def test_media_sync_holds_the_lease_during_copy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     snapshot = _media_snapshot(tmp_path)
     manifest = _media_manifest(tmp_path)
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    _no_history(monkeypatch)
 
     def copy_while_leased(**_kwargs: object) -> bool:
         with pytest.raises(BackupLockError, match="already in progress"):
@@ -386,10 +535,11 @@ def test_media_sync_holds_the_lease_during_copy(tmp_path: Path) -> None:
 
 def test_media_sync_locks_the_explicit_target_runtime_database(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     snapshot = _media_snapshot(tmp_path)
     manifest = _media_manifest(tmp_path)
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    _no_history(monkeypatch)
     target_url = "postgresql://target:secret@target.example:5432/target_db"
     observed: list[tuple[Any, dict[str, Any], Any]] = []
 
@@ -424,6 +574,10 @@ def test_media_sync_locks_the_explicit_target_runtime_database(
                 "quickscale_core.dr_engine._media._lock.lifecycle_lease",
                 fake_lease,
             ),
+            patch(
+                "quickscale_core.dr_engine._media._target_purge_state",
+                return_value=((), ()),
+            ),
         ):
             _media.sync_backup_snapshot_media(
                 "snap-purge-barrier",
@@ -439,10 +593,11 @@ def test_media_sync_locks_the_explicit_target_runtime_database(
 
 def test_routed_media_sync_refuses_while_the_destination_database_is_locked(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     snapshot = _media_snapshot(tmp_path)
     manifest = _media_manifest(tmp_path)
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    _no_history(monkeypatch)
     target_url = _test_database_url()
 
     with override_settings(BASE_DIR=tmp_path):
@@ -473,10 +628,13 @@ def test_routed_media_sync_refuses_while_the_destination_database_is_locked(
     copier.assert_not_called()
 
 
-def test_media_sync_proceeds_without_purge_history(tmp_path: Path) -> None:
+def test_media_sync_proceeds_without_purge_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     snapshot = _media_snapshot(tmp_path)
     manifest = _media_manifest(tmp_path)
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    _no_history(monkeypatch)
     with override_settings(BASE_DIR=tmp_path):
         with (
             patch(
@@ -507,107 +665,27 @@ def test_media_sync_proceeds_without_purge_history(tmp_path: Path) -> None:
     copier.assert_called_once()
 
 
-def test_configured_project_with_a_missing_store_refuses(tmp_path: Path) -> None:
-    with override_settings(BASE_DIR=tmp_path):
-        decision = _purge_barrier._build_restore_purge_barrier_decision(
-            recovery_point=None,
-        )
-
-    assert not decision.allowed
-    assert any("store is missing" in issue for issue in decision.blocking_issues)
-
-
-def test_capture_cannot_create_a_store_over_retained_recovery_points(
+def test_preflight_allows_a_project_without_a_journal_store(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(PurgeAuthorityError, match="(?i)retained recovery points"):
-            _purge_barrier._ensure_purge_authority_store(
-                retained_recovery_points_provider=lambda: True,
-            )
+    """A fresh project has no journal store and no history to reconcile."""
+    _no_history(monkeypatch)
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
 
-        assert not get_purge_authority_directory(tmp_path).exists()
+    with override_settings(BASE_DIR=tmp_path):
         decision = _purge_barrier._build_restore_purge_barrier_decision(
             recovery_point=timezone.now(),
         )
-        assert not decision.allowed
-        assert any("store is missing" in issue for issue in decision.blocking_issues)
 
-        _purge_barrier._ensure_purge_authority_store(
-            retained_recovery_points_provider=lambda: False,
-        )
-        assert get_purge_authority_directory(tmp_path).is_dir()
+    assert decision.allowed
+    assert decision.plan.organizations == ()
 
 
-def test_capture_refuses_in_production_without_a_declared_journal(
+def test_resume_proceeds_without_a_journal_store(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
-    monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
-
-    with override_settings(
-        BASE_DIR=tmp_path,
-        DEBUG=False,
-        QS_PURGE_AUTHORITY_DIRECTORY="",
-    ):
-        with pytest.raises(PurgeAuthorityError, match="QS_PURGE_AUTHORITY_DIRECTORY"):
-            _purge_barrier._ensure_purge_authority_store(
-                retained_recovery_points_provider=lambda: False,
-            )
-
-    assert not get_purge_authority_directory(tmp_path).exists()
-
-
-def test_resume_refuses_in_production_without_a_declared_journal(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
-    monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
-    resumed: list[str] = []
-    monkeypatch.setattr(
-        _capture,
-        "_resume_backup_capture",
-        lambda snapshot_id, **_kwargs: resumed.append(snapshot_id),
-    )
-
-    with override_settings(
-        BASE_DIR=tmp_path,
-        DEBUG=False,
-        QS_PURGE_AUTHORITY_DIRECTORY="",
-    ):
-        with pytest.raises(
-            BackupConfigurationError, match="QS_PURGE_AUTHORITY_DIRECTORY"
-        ):
-            create_backup(policy=MagicMock(), resume_snapshot_id="snap-1")
-
-    assert resumed == []
-
-
-def test_resume_refuses_after_the_journal_store_is_dropped(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    resumed: list[str] = []
-    monkeypatch.setattr(
-        _capture,
-        "_resume_backup_capture",
-        lambda snapshot_id, **_kwargs: resumed.append(snapshot_id),
-    )
-
-    with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(BackupConfigurationError, match="store is missing"):
-            create_backup(policy=MagicMock(), resume_snapshot_id="snap-1")
-
-    assert resumed == []
-
-
-def test_resume_proceeds_with_an_existing_store(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    get_purge_authority_directory(tmp_path).mkdir(parents=True)
     resumed: list[str] = []
     monkeypatch.setattr(
         _capture,
@@ -620,177 +698,6 @@ def test_resume_proceeds_with_an_existing_store(
 
     assert result == "resumed"
     assert resumed == ["snap-1"]
-
-
-def test_restore_preflight_reports_an_undeclared_production_journal(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
-    monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
-
-    with override_settings(
-        BASE_DIR=tmp_path,
-        DEBUG=False,
-        QS_PURGE_AUTHORITY_DIRECTORY="",
-    ):
-        decision = _purge_barrier._build_restore_purge_barrier_decision(
-            recovery_point=None,
-        )
-
-    assert not decision.allowed
-    assert any(
-        "QS_PURGE_AUTHORITY_DIRECTORY" in issue for issue in decision.blocking_issues
-    )
-
-
-def test_capture_with_retained_history_cannot_create_a_missing_store(
-    tmp_path: Path,
-    backup_policy: object,
-    superuser: object,
-    postgresql_backup_artifact: object,
-) -> None:
-    with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(BackupError, match="(?i)retained recovery points"):
-            create_backup(initiated_by=superuser, trigger="manual")
-
-        assert not get_purge_authority_directory(tmp_path).exists()
-        decision = _purge_barrier._build_restore_purge_barrier_decision(
-            recovery_point=timezone.now(),
-        )
-        assert not decision.allowed
-        assert any("store is missing" in issue for issue in decision.blocking_issues)
-
-
-def test_configured_project_without_base_dir_refuses(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_purge_barrier._conf, "settings", SimpleNamespace())
-
-    with pytest.raises(PurgeAuthorityError, match="no BASE_DIR"):
-        _purge_barrier._resolve_purge_authority()
-
-
-def test_restore_refuses_a_missing_store(
-    tmp_path: Path,
-    postgresql_backup_artifact: object,
-) -> None:
-    artifact = postgresql_backup_artifact
-    with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(BackupRestoreBlocked, match="store is missing"):
-            restore_backup_artifact(
-                artifact,
-                confirmation=artifact.filename,  # type: ignore[attr-defined]
-                dry_run=False,
-                shell_runner=MagicMock(),
-            )
-
-
-def test_media_sync_refuses_a_missing_store(tmp_path: Path) -> None:
-    snapshot = _media_snapshot(tmp_path)
-    manifest = _media_manifest(tmp_path)
-    with override_settings(BASE_DIR=tmp_path):
-        with (
-            patch(
-                "quickscale_core.dr_engine._state.get_backup_snapshot",
-                return_value=snapshot,
-            ),
-            patch(
-                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
-                return_value=manifest,
-            ),
-            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
-        ):
-            with pytest.raises(BackupRestoreBlocked, match="store is missing"):
-                _media.sync_backup_snapshot_media(
-                    "snap-purge-barrier",
-                    dry_run=False,
-                    target_runtime_settings={},
-                )
-
-    copier.assert_not_called()
-
-
-def test_report_recovery_point_ignores_the_post_dump_artifact_time() -> None:
-    report = {
-        "authoritative_dump": {
-            "created_at": timezone.now().isoformat(),
-        },
-    }
-
-    assert _recovery_point_from_report(report) is None
-
-
-def test_media_sync_refuses_terminal_history_without_effects_proof(
-    tmp_path: Path,
-) -> None:
-    snapshot = _media_snapshot(tmp_path)
-    manifest = _media_manifest(tmp_path)
-    with override_settings(BASE_DIR=tmp_path):
-        _record_terminal_intent(
-            tmp_path,
-            completed_at=timezone.now() - timedelta(hours=1),
-        )
-        with (
-            patch(
-                "quickscale_core.dr_engine._state.get_backup_snapshot",
-                return_value=snapshot,
-            ),
-            patch(
-                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
-                return_value=manifest,
-            ),
-            patch("quickscale_core.dr_engine._media._resolve_media_runtime") as resolve,
-            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
-        ):
-            with pytest.raises(
-                BackupRestoreBlocked,
-                match="deferred file effects are unrecorded",
-            ):
-                _media.sync_backup_snapshot_media(
-                    "snap-purge-barrier",
-                    dry_run=True,
-                    target_runtime_settings={},
-                )
-
-    resolve.assert_not_called()
-    copier.assert_not_called()
-
-
-def test_media_sync_allows_a_terminal_with_effects_proof(
-    tmp_path: Path,
-) -> None:
-    snapshot = _media_snapshot(tmp_path)
-    manifest = _media_manifest(tmp_path)
-    with override_settings(BASE_DIR=tmp_path):
-        _record_terminal_intent(
-            tmp_path,
-            completed_at=timezone.now() - timedelta(hours=2),
-            effects_completed_at=timezone.now() - timedelta(hours=1),
-        )
-        with (
-            patch(
-                "quickscale_core.dr_engine._state.get_backup_snapshot",
-                return_value=snapshot,
-            ),
-            patch(
-                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
-                return_value=manifest,
-            ),
-            patch(
-                "quickscale_core.dr_engine._media._resolve_media_runtime",
-                side_effect=[_local_runtime(tmp_path), _local_runtime(tmp_path)],
-            ),
-            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
-        ):
-            result = _media.sync_backup_snapshot_media(
-                "snap-purge-barrier",
-                dry_run=True,
-                target_runtime_settings={},
-            )
-
-    assert result["status"] == "ready"
-    copier.assert_not_called()
 
 
 def _plan_report(tmp_path: Path) -> dict[str, object]:
@@ -812,25 +719,45 @@ def _plan_report(tmp_path: Path) -> dict[str, object]:
 @pytest.mark.parametrize(
     "adapter_function", [build_database_plan, execute_database_restore]
 )
-def test_adapter_restore_paths_refuse_a_pending_intent(
+def test_adapter_restore_paths_refuse_a_live_tombstone(
     tmp_path: Path,
     adapter_function: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _no_history(monkeypatch)
+    monkeypatch.setattr(
+        _purge_barrier,
+        "_collect_recorded_purges",
+        lambda: (
+            RecordedPurge(
+                organization_id=uuid.uuid4(),
+                purged_at=timezone.now() + timedelta(hours=1),
+            ),
+        ),
+    )
     with override_settings(BASE_DIR=tmp_path):
-        _record_pending_intent(tmp_path)
-
         with pytest.raises(BackupRestoreBlocked, match="preflight"):
             adapter_function(_plan_report(tmp_path))  # type: ignore[operator]
 
 
-def test_adapter_restore_backup_refuses_a_pending_intent(
+def test_adapter_restore_backup_refuses_a_live_tombstone(
     tmp_path: Path,
     postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     artifact = postgresql_backup_artifact
+    _no_history(monkeypatch)
+    monkeypatch.setattr(
+        _purge_barrier,
+        "_collect_recorded_purges",
+        lambda: (
+            RecordedPurge(
+                organization_id=uuid.uuid4(),
+                purged_at=timezone.now() + timedelta(hours=1),
+            ),
+        ),
+    )
     with override_settings(BASE_DIR=tmp_path):
-        _record_pending_intent(tmp_path)
-
         with pytest.raises(BackupRestoreBlocked, match="preflight"):
             restore_backup(
                 artifact_id=artifact.pk,  # type: ignore[attr-defined]
@@ -838,16 +765,25 @@ def test_adapter_restore_backup_refuses_a_pending_intent(
             )
 
 
-def test_management_command_refuses_a_pending_intent(
+def test_management_command_refuses_a_live_tombstone(
     tmp_path: Path,
     postgresql_backup_artifact: object,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     artifact = postgresql_backup_artifact
     monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    _no_history(monkeypatch)
+    monkeypatch.setattr(
+        _purge_barrier,
+        "_collect_recorded_purges",
+        lambda: (
+            RecordedPurge(
+                organization_id=uuid.uuid4(),
+                purged_at=timezone.now() + timedelta(hours=1),
+            ),
+        ),
+    )
     with override_settings(BASE_DIR=tmp_path):
-        _record_pending_intent(tmp_path)
-
         with pytest.raises(CommandError, match="preflight"):
             call_command(
                 "quickscale_backups_restore",
@@ -873,7 +809,6 @@ def test_restore_refuses_a_cross_database_artifact_without_a_declared_source(
     runner = MagicMock()
 
     with override_settings(BASE_DIR=tmp_path):
-        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
         with pytest.raises(
             BackupRestoreBlocked,
             match="QS_BACKUPS_SOURCE_DB_URL",
@@ -912,7 +847,6 @@ def test_restore_refuses_an_unreachable_declared_source(
     runner = MagicMock()
 
     with override_settings(BASE_DIR=tmp_path):
-        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
         with pytest.raises(BackupRestoreBlocked, match="unreachable"):
             restore_backup_artifact(
                 artifact,
@@ -937,7 +871,6 @@ def test_restore_refuses_a_legacy_artifact_when_a_source_is_declared(
     artifact = postgresql_backup_artifact
 
     with override_settings(BASE_DIR=tmp_path):
-        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
         with pytest.raises(
             BackupRestoreBlocked,
             match="records no source database identity",
@@ -964,7 +897,6 @@ def test_management_command_refuses_a_cross_database_artifact_without_a_source(
     )
 
     with override_settings(BASE_DIR=tmp_path):
-        get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
         with pytest.raises(CommandError, match="QS_BACKUPS_SOURCE_DB_URL"):
             call_command(
                 "quickscale_backups_restore",
@@ -973,3 +905,13 @@ def test_management_command_refuses_a_cross_database_artifact_without_a_source(
                 dry_run=True,
                 verbosity=0,
             )
+
+
+def test_report_recovery_point_ignores_the_post_dump_artifact_time() -> None:
+    report = {
+        "authoritative_dump": {
+            "created_at": timezone.now().isoformat(),
+        },
+    }
+
+    assert _recovery_point_from_report(report) is None
