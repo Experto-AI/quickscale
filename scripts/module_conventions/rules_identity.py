@@ -339,6 +339,19 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "stops reading the module's environment names"
         ),
     ),
+    ("core", "dr_engine/_cross_database.py", "backups"): Rule37Site(
+        reason=(
+            "the cross-database restore reads backups' module-owned "
+            "`QS_BACKUPS_SOURCE_DB_URL` source declaration and the shared "
+            "`QS_BACKUPS_ALLOW_DB_HOST_ALIAS` alias name until backups passes "
+            "its DR policy (rule 5)"
+        ),
+        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        fix=(
+            "backups passes `db_url` and `allow_host_alias` in its DR policy; core "
+            "stops reading the module's environment names"
+        ),
+    ),
     ("core", "dr_engine/_media.py", "storage"): Rule37Site(
         reason=(
             "the DR media runtime loads storage's public service module behind a "
@@ -367,10 +380,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "`OrganizationTombstone` model through the app registry; the lookup is "
             "optional, so a project without orgs records no such history"
         ),
-        trigger=(
-            "the `core-module-name-references` coherence item is scheduled, or a "
-            "second module records purge history"
-        ),
+        trigger="SA457 — v0.90 released; earlier on a second purge consumer",
         fix=(
             "orgs declares the tombstone lookup through the existing capability "
             "registrar; core stops naming the app label"
