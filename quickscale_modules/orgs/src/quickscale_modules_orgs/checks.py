@@ -41,6 +41,13 @@ The checks:
    through table relates two tenant models and therefore carries no
    ``organization`` column or FORCE-RLS policy; the tenant-table conformance
    gate records reviewed deferrals and fails a new one.
+10. ``check_purge_history_reconciled`` — errors while a database restore's
+   recorded purge re-application is pending (including its restore-level
+   marker when no purge row was known), or while a live organization has a
+   completed purge-history row; warns (W009) when that state cannot be
+   inspected.  It is registered as a system check only: it reads live database
+   state, the table may not exist before its migrations, and the restore
+   command that clears the marker must be able to run while the check is red.
 
 Module Conventions rule 28: the AST helpers that compare live constants and
 follow a boundary implementation's entry path live in ``_checks_structure``
@@ -58,6 +65,13 @@ CI.  They stay registered through ``@register`` rather than the eager runner:
 PostgreSQL catalog state, so they cannot run from ``ready()`` in processes that
 must start without a database (and none of them may block a startup, being
 warning-only).
+
+``check_purge_history_reconciled`` is the one error-level check that stays off
+the eager runner.  It reads the preserved purge-history table and the live
+organization table, both of which may not exist before migrations, and the
+restore command that clears its marker must be able to run while it is red.  It
+still blocks ``migrate`` (the generated pre-deploy bootstrap) and ``manage.py
+check``, which is the deploy gate it exists to hold.
 
 Django runs system checks before ``migrate`` applies anything, when a newly
 generated module's tenant tables and their RLS policies or composite foreign
@@ -707,4 +721,168 @@ def check_removal_obligation_discharge(
             boundary_implementations=_boundary_implementations
         )
     )
+    return messages
+
+
+# ---------------------------------------------------------------------------
+# Durable purge replay-pending check
+# ---------------------------------------------------------------------------
+
+
+def _format_organization_ids(organization_ids: tuple[object, ...]) -> str:
+    """Return a bounded comma-separated organization list for a check message."""
+    shown = ", ".join(str(item) for item in organization_ids[:10])
+    remaining = len(organization_ids) - 10
+    if remaining <= 0:
+        return shown
+    return f"{shown} and {remaining} more"
+
+
+@register("quickscale_orgs")
+def check_purge_history_reconciled(
+    _app_configs: object = None, **kwargs: object
+) -> list:
+    """Error while a restore's purge re-application is pending or a purged org is live.
+
+    A database restore records a durable replay-pending marker in the preserved
+    purge-history table before ``pg_restore`` (a restore-level row under the nil
+    organization UUID, plus a flag on every known purge row) and clears it only
+    after every recorded purge is re-applied.  A process death, a failed
+    forward migration or a failed source re-read leaves the marker set, and the
+    restored database may serve an organization whose purge it predates.  The
+    second condition catches the same state when no marker exists: a live
+    organization and a completed purge-history row for it must never coexist.
+
+    The check stays registered through ``@register`` rather than the eager
+    runner because it reads live database state, the table or its new column
+    may not exist before this app's migrations, and the restore command that
+    clears the marker must run while the check is red.  It still fails
+    ``manage.py check`` and the ``migrate`` command the generated pre-deploy
+    bootstrap runs, at ERROR level.
+
+    Returns:
+        A list of ``Error`` instances while a replay is pending or a purged
+        organization is live, and ``Warning`` instances when the state cannot
+        be inspected.
+    """
+    from quickscale_modules_orgs._purge_history import (
+        REPLAY_PENDING_ORGANIZATION_ID,
+    )
+    from quickscale_modules_orgs.models import (
+        Organization,
+        OrganizationPurgeHistory,
+    )
+
+    table_name = OrganizationPurgeHistory._meta.db_table
+    try:
+        present_tables = connection.introspection.table_names()
+    except Exception as exc:
+        return [
+            Warning(
+                f"Failed to inspect {table_name} for a pending purge replay: {exc}",
+                hint="Ensure the database is reachable before this check runs.",
+                id="quickscale_orgs.W009",
+            )
+        ]
+    if table_name not in present_tables:
+        return []
+
+    try:
+        with connection.cursor() as cursor:
+            columns = {
+                column.name
+                for column in connection.introspection.get_table_description(
+                    cursor,
+                    table_name,
+                )
+            }
+    except Exception as exc:
+        return [
+            Warning(
+                f"Failed to inspect {table_name}'s columns: {exc}",
+                hint="Ensure the database is reachable before this check runs.",
+                id="quickscale_orgs.W009",
+            )
+        ]
+
+    messages: list = []
+    if "replay_pending" in columns:
+        try:
+            pending = tuple(
+                OrganizationPurgeHistory.objects.filter(replay_pending=True)
+                .order_by("organization_id")
+                .values_list("organization_id", flat=True)
+            )
+        except Exception as exc:
+            return [
+                Warning(
+                    f"Failed to read {table_name}'s replay-pending marker: {exc}",
+                    hint="Ensure the database is reachable before this check runs.",
+                    id="quickscale_orgs.W009",
+                )
+            ]
+        if pending:
+            message = (
+                "A database restore left its recorded purge re-application pending"
+            )
+            pending_organizations = tuple(
+                organization_id
+                for organization_id in pending
+                if organization_id != REPLAY_PENDING_ORGANIZATION_ID
+            )
+            if pending_organizations:
+                message += " for organization(s): " + _format_organization_ids(
+                    pending_organizations
+                )
+            message += (
+                ". The restored database may serve a purged organization. "
+                "Retry the restore before deploying or serving; the retry "
+                "clears the marker."
+            )
+            messages.append(
+                Error(
+                    message,
+                    hint=(
+                        "Run the restore again against the same target. Do not "
+                        "delete the marker by hand."
+                    ),
+                    id="quickscale_orgs.E005",
+                )
+            )
+
+    try:
+        live = tuple(
+            Organization.objects.filter(
+                pk__in=OrganizationPurgeHistory.objects.exclude(
+                    organization_id=REPLAY_PENDING_ORGANIZATION_ID
+                ).values("organization_id")
+            )
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+    except Exception as exc:
+        messages.append(
+            Warning(
+                f"Failed to compare the purge history with live organizations: {exc}",
+                hint="Ensure the database is reachable before this check runs.",
+                id="quickscale_orgs.W009",
+            )
+        )
+        return messages
+    if live:
+        messages.append(
+            Error(
+                "Organization(s) "
+                + _format_organization_ids(live)
+                + " are live while a completed purge-history row records their "
+                "purge. A restore or an interrupted purge left a purged "
+                "organization live; retry the restore before deploying or "
+                "serving.",
+                hint=(
+                    "Run the restore again against the same target. Do not "
+                    "delete the history row by hand."
+                ),
+                id="quickscale_orgs.E006",
+            )
+        )
     return messages

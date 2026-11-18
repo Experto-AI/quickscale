@@ -364,6 +364,11 @@ in-place restore the DR engine reads the target's recorded purges, and after
 `pg_restore` it re-applies every one of them through the owner's re-applier
 inside the same target-database advisory lock. A registered table without a
 reader, or a complete purge with no database history, refuses the restore.
+An owner that supports a restore which can stop after the database is replaced
+also passes paired replay-pending marker hooks: the writer runs immediately
+before `pg_restore`, including when the table has no known rows, and the clearer
+runs only after the re-application succeeds. A table with recorded history that
+declares no marker hooks refuses the restore before the database is replaced.
 Because the table is preserved while the archive's migration recorder is
 restored, the owner also registers a pre-migration reconciliation hook that
 records the table's migrations as applied before the forward migration runs.

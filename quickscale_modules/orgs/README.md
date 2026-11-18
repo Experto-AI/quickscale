@@ -268,6 +268,16 @@ takes the shared purge/restore/media-sync lease and refuses a missing or unreada
 pending intent with no terminal intent recorded after it, or another lifecycle operation running;
 it writes no rows on a refusal, and a rerun adds nothing.
 
+A database restore writes a restore-level replay-pending row into the preserved purge history
+(plus a flag on every known row) immediately before `pg_restore`, even when no purge row is known,
+and clears it only after every recorded purge is re-applied. If the restore stops in between — a
+process death, a failed forward migration or an unreachable source on the re-read — the mark stays
+set even when a fallback replay applied the purges already known, and the orgs system check reports
+`quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate` runs, blocking the deploy
+until a retry clears it. The same check reports `quickscale_orgs.E006` when a live organization
+still has a completed purge-history row; retry the restore rather than deleting the marker or the
+row by hand.
+
 ### Tenant isolation
 
 Run `quickscale_orgs_check_tenant_isolation` in CI or before a release: it fails when a tenant

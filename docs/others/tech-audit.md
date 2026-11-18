@@ -130,7 +130,6 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
     - {id: failure-scenarios, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: paper traces found two S3s; live interruption needs a scratch PostgreSQL drill"}
 items:
-  - {id: restore-reapply-not-guaranteed-after-pg-restore, status: open, severity: S3, category: II, title: "Purged orgs stay live when a restore stops between pg_restore and re-apply", effort: Medium, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: retired-env-guard-refuses-manifest-accepted-names, status: open, severity: S4, category: VI, title: "Startup guard refuses custom QUICKSCALE_* names that manifests accept", effort: Small, confidence: High, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py, quickscale_modules/backups/module.yml], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: retired-env-guard-reads-only-project-dotenv, status: open, severity: S4, category: VI, title: "Guard reads BASE_DIR/.env while decouple searches settings.ini and parents", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: deploy-preflight-misses-guard-refused-vars, status: open, severity: S4, category: VI, title: "Railway deploy preflight checks fewer names than the startup guard refuses", effort: Small, confidence: Medium, reality: cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
@@ -180,11 +179,10 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 1 · S4 5**. Seven were new this pass; six remain open and none regressed, and the seventh was resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
+Open: **S1 0 · S2 0 · S3 0 · S4 5**. Seven were new this pass; five remain open and none regressed, and two were resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
 
 | ID | Sev | Cat | Effort | Conf | Since |
 |---|---|---|---|---|---|
-| `restore-reapply-not-guaranteed-after-pg-restore` | S3 | II | Medium | Medium | new |
 | `retired-env-guard-refuses-manifest-accepted-names` | S4 | VI | Small | High | new |
 | `retired-env-guard-reads-only-project-dotenv` | S4 | VI | Small | Medium | new |
 | `deploy-preflight-misses-guard-refused-vars` | S4 | VI | Small | Medium | new |
@@ -204,6 +202,8 @@ Finding numbers 1–12 are retired and stay reserved. Numbering continues at 13.
 Resolved by SA450 after the re-run: a cross-database restore accepts an explicit, typed `--source-lost <recorded source database>` acknowledgement on the backups restore command and `quickscale dr execute --database`, applies the target's and artifact's history without the source read, re-applies it after `pg_restore`, and warns that purges completed on the source after the capture cannot be re-applied. The backups command records the acknowledgement on the restored artifact's metadata, and the DR execute report stores it in the promotion-verification record. The normal copy path and the fail-closed refusal without the acknowledgement remain. The number stays reserved; the fix-regression evidence is in the reconciliation log.
 
 ### Finding 14 — `restore-reapply-not-guaranteed-after-pg-restore` (S3)
+
+**Status:** resolved by SA452. The durable replay-pending marker, the re-apply-before-raise path and the orgs deploy-blocking check below are in code, and the fault-injection and live-organization tests pin them. The audit re-run (SA458) verifies the fix independently.
 
 - **Severity:** S3.
   - Rubric cell: High × Rare. The trigger is a process death, a forward-migration failure, or a source re-read failure between the committed `pg_restore` and the re-apply.
@@ -270,8 +270,8 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 | Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
 |---|---|---|---|---|
-| DR restore, in place | V privileged role (SA435) | V target history plus tombstone corroboration | V advisory lock (SA442); watch unfenced loss | **F14** re-apply after commit, no durable marker |
-| DR restore, cross-db | V read-only source session | V source history; F15 override delivered (SA450) | V lock on target only | **F14** refresh failure skips the known re-apply |
+| DR restore, in place | V privileged role (SA435) | V target history plus tombstone corroboration | V advisory lock (SA442); watch unfenced loss | V re-apply after commit; durable replay-pending marker and deploy-blocking check (SA452) |
+| DR restore, cross-db | V read-only source session | V source history; F15 override delivered (SA450) | V lock on target only | V refresh failure replays the known history; marker retained (SA452) |
 | DR capture | V identity (SA407/SA443a) | V captured history and identity | V creation lock | V migration identity |
 | Media sync | V privileged role | V destination tombstones and history | V lock; watch the routed fallback | V effects proof required |
 | Orgs purge | V exact confirmation | V database history sole authority (SA444b) | V advisory lock | V heal keeps completion time (SA409) |
@@ -471,3 +471,14 @@ The prior log is preserved verbatim below the 2026-11-18 entries for this pass. 
     an out-of-range price still answers the shaped `price` field error.
   Total open after SA433 was **1** (S3 1 · S4 0); SA435 then resolved the S3, so the current total is **0** and the watchlist stays **34**.
 - 2026-11-18 — `lifecycle-lease-host-local`: **resolved** (SA442). The lifecycle lease is a PostgreSQL session advisory lock on the target database, acquired over the direct privileged connection through the guarded resolver; purge, restore and media sync contend across hosts and two host spellings of one database take one lock, while a file lease from an earlier release still blocks during the transition. The `_lock.py` docstring no longer says "beside the journal". The `session-advisory-lock-pooling` watch remains: a transaction-mode pooler cannot hold a session advisory lock, so the lock connection must be direct. Watchlist **34 → 33**.
+
+- 2026-11-18 — `restore-reapply-not-guaranteed-after-pg-restore`: **resolved** (SA452); SA458 re-verifies it independently:
+  - a durable `replay_pending` marker is written to the preserved history rows immediately before
+    `pg_restore` and cleared only after every recorded purge is re-applied;
+  - a history-reconciliation, forward-migration or source re-read failure after `pg_restore`
+    re-applies the already-known history before it raises, and the marker stays set if the process
+    stops or the re-apply fails;
+  - an orgs system check errors at `manage.py check` and the pre-deploy `migrate` while a marker is
+    set or a live organization has a completed history row; the restore command and its forward
+    migration are exempt so a retry can clear the marker.
+  Total open is **6** (S1 0 · S2 1 · S3 0 · S4 5); the watchlist is **40**.

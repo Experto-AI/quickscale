@@ -390,7 +390,19 @@ def _run_post_restore_migration(
 
     try:
         completed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            [sys.executable, "-m", "django", "migrate", "--noinput"],
+            [
+                sys.executable,
+                "-m",
+                "django",
+                "migrate",
+                "--noinput",
+                # The durable purge replay-pending marker is deliberately
+                # present while this recovery migration runs, so the
+                # deploy-blocking check that reports it must not stop the
+                # restore's own schema step.  The post-restore system check
+                # below runs the full check set once the purges are re-applied.
+                "--skip-checks",
+            ],
             capture_output=True,
             text=True,
             check=False,

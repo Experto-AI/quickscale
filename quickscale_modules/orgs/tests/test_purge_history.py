@@ -22,7 +22,14 @@ from django.db import connection
 from django.test import override_settings
 
 from quickscale_core.dr_engine.primitives import _build_pg_dump_command
+from quickscale_core.purge_authority import PurgeHistoryRecord
 from quickscale_core.runtime import registered_purge_history_tables
+from quickscale_modules_orgs._purge_history import (
+    REPLAY_PENDING_ORGANIZATION_ID,
+    clear_organization_purge_replay_pending,
+    mark_organization_purge_replay_pending,
+    read_organization_purge_history,
+)
 from quickscale_modules_orgs.management.commands.quickscale_orgs_purge_organization import (
     Command,
 )
@@ -196,3 +203,98 @@ def test_real_dump_excludes_the_purge_history_table(tmp_path: Path) -> None:
     ).stdout
     assert Organization._meta.db_table in listing
     assert table not in listing
+
+
+@pytest.mark.django_db(transaction=True)
+def test_replay_marker_writes_the_known_history_and_clears_it() -> None:
+    """The marker is durable on the preserved row until the re-apply clears it."""
+    from django.utils import timezone
+
+    organization = Organization.objects.create(
+        name="Replay Marker",
+        slug="replay-marker",
+    )
+    completed_at = timezone.now()
+    record = PurgeHistoryRecord(
+        table_name=OrganizationPurgeHistory._meta.db_table,
+        organization_id=organization.pk,
+        purge_id=uuid.uuid4(),
+        completed_at=completed_at,
+    )
+
+    mark_organization_purge_replay_pending((record,))
+
+    history = OrganizationPurgeHistory.objects.get(
+        organization_id=organization.pk,
+    )
+    assert history.purge_id == record.purge_id
+    assert history.completed_at == completed_at
+    assert history.replay_pending is True
+
+    clear_organization_purge_replay_pending()
+
+    history.refresh_from_db()
+    assert history.replay_pending is False
+
+
+@pytest.mark.django_db(transaction=True)
+def test_replay_marker_covers_history_the_target_never_recorded() -> None:
+    """A cross-database restore can carry history the target has not seen."""
+    from django.utils import timezone
+
+    record = PurgeHistoryRecord(
+        table_name=OrganizationPurgeHistory._meta.db_table,
+        organization_id=uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=timezone.now(),
+    )
+
+    mark_organization_purge_replay_pending((record,))
+
+    history = OrganizationPurgeHistory.objects.get(
+        organization_id=record.organization_id,
+    )
+    assert history.purge_id == record.purge_id
+    assert history.replay_pending is True
+
+
+@pytest.mark.django_db(transaction=True)
+def test_restore_level_marker_is_written_without_known_history() -> None:
+    """A source's first purge can arrive after pg_restore; the marker must exist."""
+    mark_organization_purge_replay_pending(())
+
+    sentinel = OrganizationPurgeHistory.objects.get(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    )
+    assert sentinel.replay_pending is True
+    assert read_organization_purge_history() == ()
+
+    clear_organization_purge_replay_pending()
+
+    assert not OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_reader_ignores_the_restore_level_marker() -> None:
+    from django.utils import timezone
+
+    record = PurgeHistoryRecord(
+        table_name=OrganizationPurgeHistory._meta.db_table,
+        organization_id=uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=timezone.now(),
+    )
+
+    mark_organization_purge_replay_pending((record,))
+
+    assert [row.organization_id for row in read_organization_purge_history()] == [
+        record.organization_id
+    ]
+    assert OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        replay_pending=True,
+    ).exists()
+
+    clear_organization_purge_replay_pending()

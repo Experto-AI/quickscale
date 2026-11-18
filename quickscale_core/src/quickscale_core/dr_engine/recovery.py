@@ -601,8 +601,14 @@ def _run_restore_command(
     connection_settings: dict[str, Any] | None,
     shell_runner: ShellCommandRunner | None,
     pg_contract_checker: Callable[..., Any] | None,
+    before_restore: Callable[[], None] | None = None,
 ) -> None:
-    """Enforce the restore runtime, build the command, and execute it."""
+    """Enforce the restore runtime, build the command, and execute it.
+
+    *before_restore* runs after every validation has passed and immediately
+    before the ``pg_restore`` process starts, so a caller can record durable
+    state that must exist if the process dies at the destructive step.
+    """
     if resolved_engine:
         _ensure_postgresql_18_restore_runtime(
             resolved_engine,
@@ -616,6 +622,8 @@ def _run_restore_command(
         restore_source.local_path,
         connection_settings or {},
     )
+    if before_restore is not None:
+        before_restore()
     runner = shell_runner or _run_shell_command
     runner(command, env=env)
 
@@ -638,6 +646,7 @@ def _execute_restore_for_resolved_source(
     recorded_manifest_version: int | None = None,
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     allow_forward: bool = False,
+    before_restore: Callable[[], None] | None = None,
 ) -> RestoreResult:
     """Run the guarded restore pipeline for one resolved restore source.
 
@@ -700,6 +709,13 @@ def _execute_restore_for_resolved_source(
     allow_forward:
         When *True* the caller completes the forward migration after the
         restore (the DR snapshot route); *False* requires exact content.
+    before_restore:
+        Optional callback invoked after every pre-execution validation and
+        immediately before ``pg_restore`` starts.  The Django-backed restore
+        uses it to record the durable purge replay-pending marker, so a crash
+        at the destructive step leaves that state behind.  It is not invoked
+        for a dry run, and a callback failure refuses the restore before the
+        database is replaced.
     """
     _require_restore_source_confirmation(restore_source, confirmation)
 
@@ -761,6 +777,7 @@ def _execute_restore_for_resolved_source(
         connection_settings=connection_settings,
         shell_runner=shell_runner,
         pg_contract_checker=pg_contract_checker,
+        before_restore=before_restore,
     )
 
     return RestoreResult(

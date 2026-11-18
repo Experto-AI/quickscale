@@ -120,6 +120,13 @@ class Command(BaseCommand):
 
     help = "Validate or execute a guarded restore for a backup artifact or snapshot"
 
+    # A restore is the recovery path that clears a durable purge
+    # replay-pending marker, so it must not be blocked by the deploy-blocking
+    # check that reports that marker.  The eager module checks still run from
+    # ``AppConfig.ready()``, and the post-restore check runs the full set once
+    # the recorded purges are re-applied.
+    requires_system_checks: list[str] = []
+
     def add_arguments(self, parser) -> None:  # type: ignore[no-untyped-def]
         parser.add_argument(
             "artifact_id",
