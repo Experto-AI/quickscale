@@ -101,9 +101,8 @@ scope, sizing, write ownership and acceptance.
 | SA452 | Wave C: guarantee purge re-apply after `pg_restore` commits | 2 | — | Required |
 | SA453 | Wave C: a lock-release error does not mask a completed restore | 3 | SA451 | Required |
 | SA454 | Wave C: align the retired-env guard with manifests, decouple and deploy preflight | 1 | — | Required |
-| SA455 | Wave C: E2E triggers cover the roster inputs | 1 | — | Required |
 | SA456 | Wave C: list the source-history env site under rule 37 and fix the probe trigger | 2 | SA450 | Required |
-| SA458 | Re-run the architecture, technical and coherence audits after wave C | 1 | SA453, SA454, SA455, SA456 | Required |
+| SA458 | Re-run the architecture, technical and coherence audits after wave C | 1 | SA453, SA454, SA456 | Required |
 | SA459 | Schedule the SA458 findings (wave D) | 1 | SA458 | Required |
 | SA448 | M5: general quality check and fix iteration after the SA458 audit | 1 | SA459 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
@@ -118,11 +117,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave C (2026-11-18 audit fixes)                Audit round       M5
-Track 1: SA455 ─► SA454 ──────────────────────┐
+Track 1: SA454 ───────────────────────────────┐
 Track 2: SA452 ─┬──────────► SA456 ───────────┼─► SA458 ─► SA459 ─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Track 3: SA450 ─┴─► SA451 ─► SA453 ───────────┘
 Cross-track: SA450 (3) ─► SA456 (2); SA452 (2) ─► SA451 (3); every wave-C sink ─► SA458 (1).
-Next ready work: SA455 and SA454 (Track 1), SA452 (Track 2), SA450 (Track 3).
+Next ready work: SA454 (Track 1), SA452 (Track 2), SA450 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -135,7 +134,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA455 → SA454 → SA458 → SA459 → SA448 → SA441 → SA395 → SA396 → SA397 | SA458 waits for SA453 (3) and SA456 (2) | SA458 joins all tracks | Owns release stations and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`, `e2e.yml`), the workspace roster, `security_suppressions.json`, the vintage gate, the runtime retired-env guard (`runtime/_env_retirement.py`), the module `*_env_var` manifest options and the Railway deploy preflight; audit rounds and M5 closeouts |
+| 1 | SA454 → SA458 → SA459 → SA448 → SA441 → SA395 → SA396 → SA397 | SA458 waits for SA453 (3) and SA456 (2) | SA458 joins all tracks | Owns release stations and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`, `e2e.yml`), the workspace roster, `security_suppressions.json`, the vintage gate, the runtime retired-env guard (`runtime/_env_retirement.py`), the module `*_env_var` manifest options and the Railway deploy preflight; audit rounds and M5 closeouts |
 | 2 | SA452 → SA456 | SA456 waits for SA450 (3) | SA451 (3) | Owns `_purge_replay.py`, orgs `_purge_history.py` and its system check; SA456 owns `rules_identity.py`'s rule 37 table and `_purge_barrier.py`'s listed trigger text. SA452's `_restore.py` edit lands before SA451 touches the same file |
 | 3 | SA450 → SA451 → SA453 | SA451 waits for SA452 (2) | SA456 (2) | Owns `_cross_database.py`, the backups restore command, `quickscale dr` restore wiring, `_lock.py`, `recovery.py` and the DR runbook sections of `railway-operations.md`/`module_architecture.md`; all three tasks share the restore command, so they run in order |
 
@@ -143,7 +142,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA455 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA454 | yes | yes | after its gate | after review, serialized queue | — |
 | 2 | SA452 | yes | yes | after its gate | after review, serialized queue | — |
 | 3 | SA450 | yes | yes | after its gate | after review, serialized queue | — |
 
@@ -156,7 +155,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | SA452 | tech `restore-reapply-not-guaranteed-after-pg-restore` (S3, batch H2); arch watch `restore-outcome-not-durable` and Finding 1 detection signal | 2-full | 2 | — | C |
 | SA453 | tech `restore-release-error-masks-completed-restore` (S4, batch J) | 1 | 3 | SA451 | C |
 | SA454 | tech `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv`, `deploy-preflight-misses-guard-refused-vars` (S4, batch I) | 2-full | 1 | — | C |
-| SA455 | tech `e2e-trigger-paths-omit-roster-inputs` (S4, batch K) | 1 | 1 | — | C |
 | SA456 | coherence `core-module-name-references` re-run recheck, gap 51 | 1 | 2 | SA450 | C |
 | SA458 | next audit round; coherence full census of the 24 sampled pairs and `packages/U` | 2-full | 1 | every wave-C sink | audit |
 | SA459 | schedule SA458's findings | 2-full | 1 | SA458 | audit |
@@ -168,7 +166,7 @@ independent failure paths: the lost-source branch (SA450, then its retained-repo
 and the post-commit re-apply branch (SA452). Neither is an incompatible transition: the override is
 additive and opt-in, the union only adds purges, and the marker plus check only refuse. The three
 env-guard S4s are one Tier 2-full concern (batch I: one guard, its manifest grammar and its one
-reuse) rather than three Tier 1 tasks. SA453, SA455 and SA456 are single bounded fixes (Tier 1).
+reuse) rather than three Tier 1 tasks. SA453 and SA456 are single bounded fixes (Tier 1).
 Watch-only items (arch watchlist, tech watchlist, arch Finding 2) stay in Deferred and monitored.
 
 **Parallelism.** Tracks 1, 2 and 3 start together. Track 1's env-guard and E2E work shares no file
@@ -266,15 +264,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Wave-B audit fixes — env guard and E2E triggers (wave C)
 
-- [ ] **SA455 — Make the E2E triggers cover the roster inputs. Tier 1; Track 1.**
-  **Scope:** tech `e2e-trigger-paths-omit-roster-inputs`: add `scripts/workspace_packages.py`,
-  `scripts/gate_registry.json`, `quickscale_cli/pyproject.toml` and `quickscale/pyproject.toml` to
-  the generator of `e2e.yml`'s trigger region (the E2E wheel build reads them since SA430), then
-  regenerate. Add the tooling-gap check: every file the E2E job reads is a trigger path.
-  **Files:** `scripts/_sync_ci_gate_e2e.py`, `.github/workflows/e2e.yml` (generated region), its
-  sync/parity test. **Acceptance:** regenerated region lists the four paths; the sync check fails on
-  a removed path. **Dependencies:** —. **Gate:** release tier (it touches shared CI infrastructure).
-  **Why:** a roster break first shows at the release tag.
+- [x] **SA455 — Make the E2E triggers cover the roster inputs. Tier 1; Track 1.**
 - [ ] **SA454 — Align the retired-env guard with manifests, decouple and deploy preflight. Tier 2-full; Track 1.**
   **Scope:** tech batch I, one guard and its reuse. (a) `retired-env-guard-refuses-manifest-accepted-names`:
   every `*_env_var` manifest pattern (backups, billing, notifications, storage, analytics) excludes
@@ -301,7 +291,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `project-contract-steps` R/L, `theme` P/Q, `generator-templates/L`), then `packages/U`, and arch
   `frontend-interaction-a11y`. Read-only on product code. **Files:** the three audit files.
   **Acceptance:** each audit is `run: complete` on one clean commit. **Dependencies:** SA453, SA454,
-  SA455, SA456 (with their predecessors, every wave-C task). **Gate:** none (read-only); the roadmap
+  SA456 (with their predecessors, every wave-C task). **Gate:** none (read-only); the roadmap
   consistency suite. **Why:** wave C changed the restore path again; the audit confirms it before M5.
 - [ ] **SA459 — Schedule the SA458 findings. Tier 2-full; Track 1.**
   **Scope:** as SA428: integrate every open SA458 finding into this roadmap as Tier 1/Tier 2 tasks

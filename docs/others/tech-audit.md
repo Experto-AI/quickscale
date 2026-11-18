@@ -136,7 +136,6 @@ items:
   - {id: retired-env-guard-reads-only-project-dotenv, status: open, severity: S4, category: VI, title: "Guard reads BASE_DIR/.env while decouple searches settings.ini and parents", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: deploy-preflight-misses-guard-refused-vars, status: open, severity: S4, category: VI, title: "Railway deploy preflight checks fewer names than the startup guard refuses", effort: Small, confidence: Medium, reality: cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: restore-release-error-masks-completed-restore, status: open, severity: S4, category: VI, title: "Lock-release error after a completed restore marks the artifact FAILED", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_lock.py, quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
-  - {id: e2e-trigger-paths-omit-roster-inputs, status: open, severity: S4, category: VII, title: "E2E PR path filter omits the roster files its wheel build now reads", effort: Trivial, confidence: Medium, reality: release-toolchain, anchors: [.github/workflows/e2e.yml], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-18}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-18}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-18}
@@ -181,7 +180,7 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 1 · S3 1 · S4 5**. All seven are new this pass, and none regressed. The watchlist has **40** entries, and there are no accepted items.
+Open: **S1 0 · S2 1 · S3 1 · S4 4**. All seven were new this pass; one is resolved post-delivery, and none regressed. The watchlist has **40** entries, and there are no accepted items.
 
 | ID | Sev | Cat | Effort | Conf | Since |
 |---|---|---|---|---|---|
@@ -191,7 +190,6 @@ Open: **S1 0 · S2 1 · S3 1 · S4 5**. All seven are new this pass, and none re
 | `retired-env-guard-reads-only-project-dotenv` | S4 | VI | Small | Medium | new |
 | `deploy-preflight-misses-guard-refused-vars` | S4 | VI | Small | Medium | new |
 | `restore-release-error-masks-completed-restore` | S4 | VI | Small | Medium | new |
-| `e2e-trigger-paths-omit-roster-inputs` | S4 | VII | Trivial | Medium | new |
 
 ## Findings
 
@@ -286,10 +284,6 @@ Finding numbers 1–12 are retired and stay reserved. Numbering continues at 13.
   - Location: `dr_engine/_lock.py:238-248`; `backups/.../quickscale_backups_restore.py:197-199`.
   - Defect: an advisory-lock release error after a successful restore raises. The command then marks the artifact FAILED and reports failure, without saying the database was already replaced. The orgs purge wrapper does say so (`_purge_support.py:219-229`).
   - Fix: on a release-only error, report success with a warning, or add a note that the restore completed.
-- **`e2e-trigger-paths-omit-roster-inputs`.**
-  - Location: `.github/workflows/e2e.yml:17-70` (the generated trigger region) against `:187`, which reads `scripts/workspace_packages.py`.
-  - Defect: a PR that changes `workspace_packages.py`, `gate_registry.json`, `quickscale_cli/pyproject.toml` or `quickscale/pyproject.toml` does not run E2E, although the E2E wheel build reads them since SA430. A break first shows on a later PR or at the release tag.
-  - Fix: add those paths to the generator of the trigger region. **Effort:** Trivial (quick win).
 
 ## Safeguard matrix
 
@@ -305,7 +299,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 | Journal import | V operator-only command | U legacy reader tests deleted (watch) | V lease check | V idempotent rerun |
 | Startup env guard | N/A | **S4 env-guard** prefix vs manifest grammar; wrong file | N/A | V names only, no values echoed |
 | LOGGING handlers | N/A | U the gate checks the filter name, not the class (watch) | N/A | V generated settings redact |
-| Gates / CI / publish | V roster fails closed | U Bandit file-scope suppressions (watch) | N/A | U E2E path filter (S4) |
+| Gates / CI / publish | V roster fails closed | U Bandit file-scope suppressions (watch) | N/A | V E2E path filter covers every wheel-build input (SA455) |
 
 ## Fix order and batching
 
@@ -316,9 +310,8 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
   Both touch the restore path, so land them in that order to avoid conflicts.
 - **Batch I (env guard):** `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv` and `deploy-preflight-misses-guard-refused-vars`. They share `_env_retirement.py`, and the preflight should reuse the guard.
 - **Batch J:** `restore-release-error-masks-completed-restore`. It is independent.
-- **Batch K:** `e2e-trigger-paths-omit-roster-inputs`. It is an independent quick win.
 
-Batches H–K can run in parallel.
+Batches H–J can run in parallel.
 
 ## Per-subsystem verdicts
 
@@ -354,7 +347,6 @@ Batches H–K can run in parallel.
 - **A DR drill test that restores into a fresh database with the source offline.** It would have caught F15.
 - **A fault-injection unit test that raises at each post-`pg_restore` step** and asserts the re-apply or the marker. It would have caught F14.
 - **A manifest-option check that every `*_env_var` pattern excludes the names the SA434 guard refuses.** It would have caught the env-guard S4.
-- **A generated-trigger-region check that covers every file the E2E job reads.**
 - **A Bandit suppression `max_count`, or a line-hash key**, so a new finding in a suppressed file is not absorbed.
 
 ## Watchlist and accepted trade-offs
@@ -444,6 +436,7 @@ The prior log is preserved verbatim below the 2026-11-18 entries for this pass. 
   - `session-advisory-lock-pooling`: **carried**, with the trigger "pooling support added".
 
   Total open is **7** (S2 1 · S3 1 · S4 5); the watchlist is **40**.
+- 2026-11-18 — **post-delivery resolved (1):** `e2e-trigger-paths-omit-roster-inputs` **resolved** by SA455 — the generated E2E path filter now lists `scripts/workspace_packages.py`, `scripts/gate_registry.json`, `quickscale_cli/pyproject.toml`, `quickscale/pyproject.toml`, `VERSION` and `README.md`, and the gate-parity check derives or pins every wheel-build input and fails when the allowlist stops covering one (rejecting controls: each input removed alone). Total open is **6** (S2 1 · S3 1 · S4 4); the watchlist is **40**.
 
 ### Prior log (audited `68d55acb`), preserved
 
