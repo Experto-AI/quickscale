@@ -89,6 +89,11 @@ a DR snapshot restore the fresh privileged Django migration child bound to the s
 serving process keeps its restricted connection; the URL is never written into the serving
 process's `DATABASES`.
 
+A cross-database restore reads the source database's recorded purge history over the read-only
+`QS_BACKUPS_SOURCE_DB_URL` declaration. `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` accepts a documented
+proxy alias for a connection's host and port comparison, never a different database name; it
+relaxes the privileged backup connection and the source comparison alike.
+
 A PostgreSQL role with `NOBYPASSRLS` cannot dump a FORCE-RLS tenant table (`pg_dump` disables row
 security), and a role that does not own the tables cannot recreate them with
 `pg_restore --clean`. The engine therefore refuses the operation before running either command when
