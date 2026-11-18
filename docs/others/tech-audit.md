@@ -270,8 +270,8 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 | Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
 |---|---|---|---|---|
-| DR restore, in place | V privileged role (SA435) | V target history plus tombstone corroboration | V advisory lock (SA442); watch unfenced loss | **F14** re-apply after commit, no durable marker |
-| DR restore, cross-db | V read-only source session | V source history; F15 override delivered (SA450) | V lock on target only | **F14** refresh failure skips the known re-apply |
+| DR restore, in place | V privileged role (SA435) | V target history plus tombstone corroboration | V advisory lock (SA442); watch unfenced loss | V re-apply after commit; durable replay-pending marker and deploy-blocking check (SA452) |
+| DR restore, cross-db | V read-only source session | V source history; F15 override delivered (SA450) | V lock on target only | V refresh failure replays the known history; marker retained (SA452) |
 | DR capture | V identity (SA407/SA443a) | V captured history and identity | V creation lock | V migration identity |
 | Media sync | V privileged role | V destination tombstones and history | V lock; watch the routed fallback | V effects proof required |
 | Orgs purge | V exact confirmation | V database history sole authority (SA444b) | V advisory lock | V heal keeps completion time (SA409) |
