@@ -1,10 +1,10 @@
 # Coherence Audit — Cross-Module Conformance
 
-Audited: `68d55acb62c451a7e372ee5e50e086adf34cefd2` (v90) · 2026-11-17 · working tree dirty (only the three audit deliverables: this file and the companion `docs/others/arch-audit.md` and `docs/others/tech-audit.md`, which are excluded from product evidence) · visibility public · prompt: deep-coherence-audit v4 · passes: 3 · stopping reason: the delta-focused re-run finished its census of the 35-commit delta, reconciled every prior ID, triaged all seven companion hand-offs, and completed a falsification pass. A final adjacent pass added no new supported item. Module B–V, command flags, docs prose, theme, contract prose, and generated output remain sampled; artifacts were not built; no test was run · run: partial
+Audited: `fbe6bda98e699f9d412b32154fd3c1b1b5934e5f` (v90) · 2026-11-18 · working tree dirty (only the three audit deliverables, excluded from product evidence) · visibility public · prompt: deep-coherence-audit v4 · passes: 2 · stopping reason: the continuation finished the census of the 45-commit delta. It re-censused `core-module-name-sites` under rule 37's current exception table and found one new unlisted site. A second pass reopened every cited anchor. The budget did not reach the 24 pairs now at `runs_sampled: 3`. No test, build, generator, linter or detector was run · run: partial
 
-Source basis: HEAD `68d55acb`. The product tree is clean. The only changed paths are the three audit deliverables. Their SHA-256 prefixes at inspection were `46de8eeb…` (the prior coherence report, read for reconciliation), `a2f51e3e…` (tech), and `32d4c3f5…` (arch). The prior report's source basis was `ce5933b7` (2026-11-15). Some of its rows were updated on 2026-11-17 with supplied focused-suite evidence. Scratch evidence is outside the repository, at `/tmp/claude-1000/-home-victor-code-quickscale/4abc30f1-6af9-45a6-b524-8eecb13b0b5f/scratchpad/coh/`. This file is the audit's only repository write.
+Source basis: HEAD `fbe6bda9`. The product tree is clean. The only changed paths are the audit deliverables: `docs/others/tech-audit.md` and `docs/others/arch-audit.md` are dirty, at SHA-256 prefixes `676a7024…` and `7b68dabe…`. This file was `6472ab22…` before this pass (committed). The prior pass's basis was `68d55acb` (2026-11-17), and several rows were updated in place by later delivery commits (SA435–SA444b). Scratch notes are in `/tmp/claude-1000/-home-victor-code-quickscale/9d15e28b-d9d8-48a7-928f-19be8226c61e/scratchpad/coh/`. This file is the audit's only repository write.
 
-This pass was a delta-focused re-run over `ce5933b7..68d55acb`: 35 non-merge commits and 246 changed files outside the audit outputs. Delegation was not used. Enumeration, judgment, and the recheck ran sequentially in one agent, and a separate second pass reopened every cited anchor before writing. No fresh cold verifier was used; that limitation is disclosed. No repository test, build, generator, linter, hook, migration, install, or service was run. The only executions were read-only `git`, `grep`, and two inline parses of tracked JSON and YAML.
+This pass is a continuation (§3c) over `68d55acb..fbe6bda9`: 45 non-merge commits, 140 changed files outside `docs/`. Delegation was not used: enumeration, judgment and the recheck ran sequentially in one agent, and no fresh cold verifier was used. The only executions were read-only `git`, `grep`, `sed`, `sha256sum` and `gh run list`. No repository test, build, generator, linter, hook or detector was run. The latest hosted CI run is from 2026-11-01 (`e6e82153`), so no supplied run evidence covers the delta.
 
 Visibility is **public** (carried from verified hosting metadata). Item 1 overlaps a technical finding that the public tech report already states. This report keeps it at the rule level: it gives file anchors only, and no operating procedure for causing the mismatch.
 
@@ -68,6 +68,24 @@ All namespace rows from the prior run hold. The delta added no new public name.
 
 **Unrelated:** the roadmap rebalances, the changelog, and release notes. SA408, SA409, SA411, SA414, SA416, SA418, SA419 and SA420 are behaviour fixes owned by the technical audit; none of them changed a sibling convention. No commit message was used as proof.
 
+### Delta after the prior source basis (`68d55acb..fbe6bda9`)
+
+**Convention-applying:**
+- SA435 adds the single guarded connection entry point (Item 1, resolved).
+- SA438 makes the restore gate an explicit request parameter.
+- SA439 adds the purge capability; SA444a/b then retire the file journal into `register_purge_history_table`.
+- SA440 adds the open-world string-form scan to rule 37 and lists every site.
+- SA432 checks that every `LOGGING` handler lists the redaction filter.
+- SA429/SA430 move CI and install stations onto the exported workspace roster.
+- SA431 keys the kit's Bandit suppressions by file and test ID.
+- SA434 refuses leftover retired environment names through one core rename map. That map is listed under rule 37.
+
+**Convention-breaking / observed residue:**
+- SA443b (`414cefd0`) adds `SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"` and its read to core (`dr_engine/_cross_database.py:43,221`). It also reads `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (`:227`). The file has no `RULE_37_ALLOWED_STRING_SITES` entry, and the commit does not touch rule 37 or its harness. Item 2 is re-scoped below and gap 51 is opened.
+- The listed orgs tombstone probe (`dr_engine/_purge_barrier.py:32`) has a self-referential revisit trigger ("the `core-module-name-references` coherence item is scheduled"). That trigger has fired: the roadmap schedules the item as SA445–SA447 (`roadmap.md:389`). None of those tickets covers the probe (`roadmap.md:360-362`).
+
+**Unrelated:** roadmap rebalances, changelog, and behaviour fixes owned by the technical audit (SA436, SA437, SA442, SA443a, SA448). No commit message was used as proof; every classification above was read at source.
+
 ### Aspect × population activation / coverage
 
 | Population | Aspect(s) | Activation / coverage | Evidence bounds |
@@ -96,7 +114,7 @@ All namespace rows from the prior run hold. The delta added no new public name.
 | dr-backup-connection-consumers | B | active / complete | All six production call sites and both guards |
 | core-module-name-sites | C | active / complete | Grep census over `quickscale_core/src/{runtime,dr_engine}` and `quickscale_ui/src`; docstring-only mentions excluded |
 
-**§3c.3 note.** Every pair that was `sampled` in the prior run is `sampled` again, so it now reaches `runs_sampled: 2`. This run's budget went into the delta, the companion leads, and two new complete pairs. That trade-off is the one-line justification for each re-sampled pair. The next run must examine `modules` B–V, `commands/J`, `docs-content/O`, `project-contract-steps` R/L, `theme` P/Q, and `generator-templates/L` in full, ahead of any new sampling, or record a fresh per-pair justification.
+**§3c.3 note (2026-11-18).** The 24 pairs below (17 `modules` aspects plus 7 others; earlier passes miscounted them as fourteen) were already at `runs_sampled: 2`. They are sampled again and reach `runs_sampled: 3`. **The §3c.3 obligation is not met, and this report does not claim that sampling is sufficient.** The continuation's budget went into the delta and the re-census of `core-module-name-sites`. These pairs are: `modules` B–V, `commands/J`, `docs-content/O`, `project-contract-steps` R/L, `theme` P/Q, and `generator-templates/L`. They need a dedicated full-census run, split by aspect (for example with delegated per-aspect workers under §3a), before any further delta pass. Until then, the report's silence on them is absence of evidence. For this pass, the delta paths inside them were sampled: DR/backups (modules B, F, S, T, V), the orgs purge-history import command (commands/J), and the operations runbook (docs-content/O).
 
 ## 2. Machine-readable index
 
@@ -104,8 +122,8 @@ All namespace rows from the prior run hold. The delta added no new public name.
 schema: coherence-audit/v3
 prompt: deep-coherence-audit/v4
 run: partial
-audited: "68d55acb62c451a7e372ee5e50e086adf34cefd2"
-snapshot_basis: "HEAD 68d55acb product source (clean); three dirty audit deliverables excluded; prior deliverable sha256 46de8eeb… at basis ce5933b7"
+audited: "fbe6bda98e699f9d412b32154fd3c1b1b5934e5f"
+snapshot_basis: "HEAD fbe6bda9 product source (clean); dirty tech/arch deliverables excluded (676a7024…, 7b68dabe…); prior deliverable sha256 6472ab22… at basis 68d55acb"
 visibility: public
 populations:
   - {id: modules, size: 12, inspected: 12, unknown: 0, discovery: "module.yml, catalog, root editable dependencies"}
@@ -128,40 +146,40 @@ populations:
   - {id: retirement-surfaces, size: 16, inspected: 16, unknown: 0, discovery: "carried (SA424)"}
   - {id: generator-templates, size: 1, inspected: 1, unknown: 0, discovery: "generated theme/template set"}
   - {id: dr-backup-connection-consumers, size: 6, inspected: 6, unknown: 0, discovery: "production call sites of _resolve_backup_connection (3 operations)"}
-  - {id: core-module-name-sites, size: 11, inspected: 11, unknown: 0, discovery: "grep of quickscale_core/src/{runtime,dr_engine} and quickscale_ui/src for module package/label/setting/env/template identities, docstrings excluded"}
+  - {id: core-module-name-sites, size: 10, inspected: 10, unknown: 0, discovery: "(file, module) sites in quickscale_core/src/{runtime,dr_engine,contracts} and quickscale_ui/src carrying a module package/label/stem path/QS_<M>_ name in a non-docstring string; recounted 2026-11-18 by rule 37 key, not by line"}
 coverage:
   - {population: modules, aspect: A, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: modules, aspect: B, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: C, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: D, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: E, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: F, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: G, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: H, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: I, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: K, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: L, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: M, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: O, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: P, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: R, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: S, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: T, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
-  - {population: modules, aspect: V, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "delta-sampled; promote next run (§3c.3)"}
+  - {population: modules, aspect: B, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: C, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: D, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: E, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: F, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: G, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: H, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: I, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: K, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: L, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: M, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: O, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: P, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: R, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: S, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: T, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
+  - {population: modules, aspect: V, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "delta-sampled; §3c.3 unmet; dedicated full run required"}
   - {population: modules, aspect: Q, activation: inert, reason: "explicit English-only module policy; template i18n tags remain a pending lead", runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: commands, aspect: J, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "count only; flag census carried; promote next run"}
+  - {population: commands, aspect: J, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "count only; flag census carried; promote next run"}
   - {population: cli-commands, aspect: J, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: json-collections, aspect: H, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: scripts-gates, aspect: N, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: scripts-gates, aspect: U, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: authoring-guides, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: docs-content, aspect: O, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "promote next run"}
+  - {population: docs-content, aspect: O, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "promote next run"}
   - {population: saas-selection-ui, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "ce5933b7", note: "carried; delta did not touch it"}
   - {population: organization-creation-transports, aspect: D, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: project-contract-steps, aspect: R, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "ID/class census complete; prose obligations sampled; promote next run"}
-  - {population: project-contract-steps, aspect: L, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "promote next run"}
-  - {population: theme, aspect: P, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "promote next run"}
-  - {population: theme, aspect: Q, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "promote next run"}
+  - {population: project-contract-steps, aspect: R, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "ID/class census complete; prose obligations sampled; promote next run"}
+  - {population: project-contract-steps, aspect: L, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "promote next run"}
+  - {population: theme, aspect: P, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "promote next run"}
+  - {population: theme, aspect: Q, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "promote next run"}
   - {population: packages, aspect: N, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: packages, aspect: U, activation: active, coverage: partial, runs_sampled: 0, last_basis: "68d55acb", note: "artifacts not built; publication execution unknown"}
   - {population: org-page-shells, aspect: E, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
@@ -169,9 +187,9 @@ coverage:
   - {population: template-declaring-modules, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: manifest-wiring-fields, aspect: L, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: retirement-surfaces, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: generator-templates, aspect: L, activation: active, coverage: sampled, runs_sampled: 2, last_basis: "68d55acb", note: "LOGGING blocks diffed; emitted output not generated; promote next run"}
+  - {population: generator-templates, aspect: L, activation: active, coverage: sampled, runs_sampled: 3, last_basis: "fbe6bda9", note: "LOGGING blocks diffed; emitted output not generated; promote next run"}
   - {population: dr-backup-connection-consumers, aspect: B, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: core-module-name-sites, aspect: C, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
+  - {population: core-module-name-sites, aspect: C, activation: active, coverage: complete, runs_sampled: 0, last_basis: "fbe6bda9"}
 items:
   - id: dr-backup-connection-guard-pairing
     kind: drift
@@ -196,12 +214,14 @@ items:
     secondary_aspects: [B, N]
     cost: ["ambiguity", "tax"]
     population: core-module-name-sites
-    members_affected: null # all 11 sites are listed by SA440; SA439 retired the purge predicate, and SA445–SA447 retire the rest
+    members_affected: ["dr_engine/_cross_database.py (backups; unlisted, SA443b)", "dr_engine/_purge_barrier.py (orgs; listed, trigger fired, no ticket)"] # SA445–SA447 cover the other listed sites
     rule_ref: "module_conventions.md:169-170 (rule 5), :722 (rule 35), :738-775 (rule 37); decisions.md:377-378 vs module_architecture.md:140-142"
     check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: ["arch"]
     first_seen: "2026-11-17"
     last_verified: "2026-11-18"
+    regressed: false # the item never closed; the new site widens it
+    note: "rule 37 detector predicted (by source, not run) to reject _cross_database.py:43; gap 51"
   - id: view-as-banner-coverage
     kind: rule-violation
     status: resolved
@@ -500,16 +520,16 @@ counts:
 
 ## 3. Summary table
 
-**One unique confirmed open item.** Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**.
+**One unique confirmed open item; one open enforcement gap (51).** Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**.
 - Twelve current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- No enforcement gap is open.
+- One enforcement gap is open: gap 51, a predicted detector failure on the SA443b site.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | the 11-site population is fully listed; SA439 retired the purge predicate; SA445–SA447 remain | open / high (cost: medium) |
+| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | 2 of 10 sites need action: 1 unlisted (SA443b `QS_BACKUPS_SOURCE_DB_URL`), 1 listed with a fired trigger and no ticket; 7 listed sites are scheduled as SA445–SA447 | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
@@ -830,6 +850,23 @@ Count: 1 of 11 sites is listed. 8 are unlisted core sites. 2 are kit sites that 
 SA439 retired the two purge-check predicate rows and SA438 retired the restore-gate row; the
 remaining listed exceptions retire with SA445–SA447.
 
+**Current census (2026-11-18, basis `fbe6bda9`), keyed as rule 37 keys exceptions: (tree, file, module).** The table above is the 2026-11-17 line-level census and is kept for history. This one replaces its counts.
+
+| Site (tree/file → module) | Form | Rule 37 entry | Ticket | Anchor |
+|---|---|---|---|---|
+| core `contracts/module_options.py` → backups | restore-gate classifier name | listed | SA446 | `module_options.py:257-263` |
+| core `dr_engine/_connection.py` → backups | `QS_BACKUPS_DB_URL`, `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` | listed | SA446 | `_connection.py:43,49,51` |
+| core `runtime/_env_retirement.py` → backups | rename-map replacement | listed | SA446 | `_env_retirement.py:37-38` |
+| core `dr_engine/_cross_database.py` → backups | `QS_BACKUPS_SOURCE_DB_URL` constant + read; host-alias read | **absent** | none | `_cross_database.py:43,221,227` |
+| core `dr_engine/_media.py` → storage | package-name tuple | listed | SA445 | `_media.py:375-376` |
+| core `dr_engine/_metadata.py` → storage | `import_module` | listed | SA445 | `_metadata.py:206` |
+| core `dr_engine/_sidecar.py` → storage | package-name tuple | listed | SA445 | `_sidecar.py:57-58` |
+| core `dr_engine/_purge_barrier.py` → orgs | `quickscale_orgs` app label | listed; trigger names this item | **none** | `_purge_barrier.py:32` |
+| core `runtime/urls.py` → billing | template-URL table | listed (constant table) | — | `runtime/urls.py` `_TEMPLATE_MODULE_URLS` |
+| kit `templatetags/_shell.py` → orgs | app label + template path | listed | SA447 | `_shell.py:35-36` |
+
+Count: 10 sites. 9 are listed and 1 is unlisted. Of the listed sites, 7 have a scheduled ticket, 1 has none (`_purge_barrier.py`), and 1 is permanent (`runtime/urls.py`). `social_manifest.py` (orgs, social) is outside this population as before. In the delta, `recovery.py` and `runtime/purge_authority.py` no longer name a module.
+
 **Already consistent (keep):**
 - `contracts/module_options.py` and `manifest/social_manifest.py` constants are listed, with reasons.
 - The DR boundary decision gives backups' policy snapshot to the engine (`module_conventions.md:169-170`).
@@ -980,6 +1017,14 @@ and `QS_BACKUPS_ENABLED` predicate is deleted, and rule 37's two temporary purge
 exceptions are removed. The item remains open for the listed storage, backup-connection and kit
 shell sites (SA445–SA447).
 
+**Re-run recheck (2026-11-18, basis `fbe6bda9`).** The item stays open and widens by one site.
+- **Unlisted site.** SA443b put `SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"` in core (`dr_engine/_cross_database.py:43`). Core reads it through `_connection._read_configuration_value` (`:221`) and reads the host-alias name again (`:227`). This is a third backups connection variable read by core, the same form SA446 is meant to retire. `RULE_37_ALLOWED_STRING_SITES` has no `_cross_database.py` key (`rules_identity.py:317-451`). By source, `_string_form_module_names` matches the non-docstring constant against the `QS_BACKUPS_` prefix (`_identity_module_lists.py:154-174`; `_core_ast.py:168-193`), so the rule 37 check is predicted to fail. The check was not run (gap 51).
+- **Cost (tax, ambiguity).** SA446's scope names two variables (`roadmap.md:361`), so a third would be missed when backups starts passing its policy. The variable's documentation is also split: the operations runbook (`railway-operations.md:77`) and the restore command's text name it; the backups README names only `QS_BACKUPS_DB_URL`; and no backups document names `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`.
+- **Listed site without a ticket.** The orgs tombstone probe (`_purge_barrier.py:32`) is listed, but its revisit trigger points at this item being scheduled. That has happened (`roadmap.md:389`), yet SA445–SA447 do not cover the probe. The conforming fix it records, an orgs-declared tombstone lookup through the purge-history registrar, belongs naturally with `register_purge_history_table` (`orgs/apps.py:352`).
+- **Counterevidence checked.** Neither the docstrings nor `social_manifest.py` are counted. The source-history connection is read-only by role, so the absence of the privilege guard there is a justified variant, not Item 1 drift.
+
+**Compliance work under the existing rule:** either list `_cross_database.py` → backups with a reason, a trigger (SA446) and a fix, and widen SA446 to all three connection names; or move the source URL into backups' DR request now, as SA438 did for the restore gate. Separately, give the `_purge_barrier.py` probe its own ticket, or fold it into a widened SA445–SA447 set, and replace its self-referential trigger.
+
 **Migration / acceptance:** depends on the option chosen.
 - Option (a) or (c) changes backups' policy dataclass and the restore request signature. The environment variable names and the operator documentation (`railway.md:204-206,254`; the backups README) stay valid, because backups would read them.
 - A release note is needed if the restore-gate parameter changes the admin path.
@@ -999,7 +1044,7 @@ Compliance work under settled rules: none outstanding. SA417, SA422, SA423 and S
 
 ## 7. Enforcement gaps
 
-No gap is open; the five recorded gaps are closed. Each is counted once per rule.
+One gap is open (51); the five recorded gaps 44 and 47–50 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1007,6 +1052,7 @@ No gap is open; the five recorded gaps are closed. Each is counted once per rule
 | 47 | closed (source) | SA435's `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`; the pre-fix restore form is the rejecting control, and capture and dry-run restore are accepting controls | `dr-backup-connection-guard-pairing` |
 | 48 | closed (source) | SA440's rule 37 scan reads core and the kit for module package names, app labels, stem paths and `QS_<MODULE>_` names in string constants, including `getattr`, `os.getenv`, `import_module` and `is_installed` arguments; `test_identity.py` holds the pre-SA438 restore-gate and purge-predicate rejecting controls and the `runtime/urls.py`/`module_options.py` accepting controls | `core-module-name-references` |
 | 49 | closed (source) | SA432 replaces the presence-only `sa413-log-redaction` check with `sa413-log-redaction-v2`: each settings target's module-level `LOGGING` dict is parsed, every handler's literal `filters` list must name `redaction`, and an indirect or extended block fails closed. `test_contract_adoption_checks.py` holds the rejecting `mail_admins` control and the accepting templates control, and `test_templates.py` pins the same coverage on the generated output | none: the three blocks agree today |
+| 51 | **open** (predicted, not run) | Rule 37's string-form scan reads core, but SA443b added an unlisted `QS_BACKUPS_` constant in `dr_engine/_cross_database.py` without touching the exception table. By source, the gate `check-module-conventions` (`gate_registry.json:765-785`) rejects it. No hosted run exists since 2026-11-01, so whether the gate ran locally on `414cefd0` is unknown. Acceptance: the check passes with the site listed or removed. Rejecting control: today's `_cross_database.py:43`. Accepting control: `_connection.py:43` (listed) | `core-module-name-references` |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 
 Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver is inferred. Actual required branch statuses remain unknown.
@@ -1071,7 +1117,7 @@ The other scenarios are carried from the prior run.
 
 **Remaining coverage:**
 - `packages/U` is partial (artifacts not built).
-- Fourteen pairs are sampled and now at `runs_sampled: 2`, so the next run must promote them: `modules` B–V, `commands/J`, `docs-content/O`, `project-contract-steps` R/L, `theme` P/Q, and `generator-templates/L`.
+- 24 pairs are sampled and now at `runs_sampled: 3`, so the §3c.3 obligation is unmet: `modules` B–V, `commands/J`, `docs-content/O`, `project-contract-steps` R/L, `theme` P/Q, and `generator-templates/L`. The next run should be a dedicated full census of these pairs, not another delta pass.
 - All test execution and deployment evidence remains unassessed.
 
 A continuation should start with those sampled pairs, then `packages/U`.
@@ -1184,3 +1230,13 @@ A continuation should start with those sampled pairs, then `packages/U`.
 | 2026-11-17 — `spa-retirement-residue` | resolved — the authoring checklist names only `_TEMPLATE_MODULE_URLS`; rule 31 is a retired stub; the manifest comments describe `frontend_resources` as compatibility-only and the blog README lists only current managed files; the core/orgs docstrings and harness comments cite rule 41; the docs-reference guard resolves every rule citation in the **A** documents and refuses the retired identifiers; focused suite and live-tree check ran 2026-11-17 |
 
 The 2026-11-15 rows above are preserved from the prior report. The 2026-11-17 resolution rows within them record supplied focused-suite evidence; this audit did not run those suites.
+
+**2026-11-18 — continuation pass (basis `fbe6bda9`).** All 66 prior IDs are accounted for, and no new ID was added.
+- `core-module-name-references`: still-open, and widened by one unlisted site (SA443b, `_cross_database.py`) and one listed site with no ticket (`_purge_barrier.py`). Gap 51 is opened.
+- `dr-backup-connection-guard-pairing`: resolved, reverified at source (`resolve_guarded_backup_connection`; `test_dr_engine_connection_guards.py` observed, not run).
+- `core-cli-module-knowledge`: accepted; the trigger has not fired.
+- The other eleven current resolved items: carried at their last verification. The delta did not touch their anchors' membership, and they were not reopened individually.
+- The 50 IDs at `verification: unknown`: unverified, with prior status retained.
+- The two superseded IDs: unchanged.
+
+Counts: one open item, one open enforcement gap, and 24 pairs at `runs_sampled: 3`.
