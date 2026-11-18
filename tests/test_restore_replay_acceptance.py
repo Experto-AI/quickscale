@@ -812,3 +812,34 @@ def test_migrate_skips_a_preserved_history_table_after_reconciliation() -> None:
     )
 
     assert recorder.filter(app=app_label, name=migration_name).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_interrupted_restore_marker_blocks_the_check_until_a_retry_clears_it() -> None:
+    """A crash after pg_restore leaves a deploy-blocking marker a retry clears."""
+    from quickscale_core.purge_authority import PurgeHistoryRecord
+    from quickscale_modules_orgs._purge_history import (
+        clear_organization_purge_replay_pending,
+        mark_organization_purge_replay_pending,
+        reapply_organization_purges,
+    )
+    from quickscale_modules_orgs.checks import check_purge_history_reconciled
+
+    record = PurgeHistoryRecord(
+        table_name=OrganizationPurgeHistory._meta.db_table,
+        organization_id=uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=timezone.now(),
+    )
+
+    # The restore wrote its durable marker and then stopped before re-applying.
+    mark_organization_purge_replay_pending((record,))
+    pending_messages = check_purge_history_reconciled(app_configs=None)
+
+    assert [message.id for message in pending_messages] == ["quickscale_orgs.E005"]
+
+    # A retry re-applies the known purge and clears the marker.
+    reapply_organization_purges((record,))
+    clear_organization_purge_replay_pending()
+
+    assert check_purge_history_reconciled(app_configs=None) == []

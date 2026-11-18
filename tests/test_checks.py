@@ -47,6 +47,12 @@ Covers the ``check_removal_obligation_discharge()`` paths:
 * E002 — a boundary implementation that bypasses the coordinator
 * E002 — provider reconciliation at account deletion without a boundary guard
 * Happy path — every shipped declaration is routed, no errors
+
+Covers the ``check_purge_history_reconciled()`` paths:
+
+* E005 — a durable replay-pending marker is present
+* E006 — a live organization has a completed purge-history row
+* Happy path — a clean database, and a marker cleared by a retry
 """
 
 from __future__ import annotations
@@ -1508,3 +1514,106 @@ class TestCheckRemovalObligationDischargeWiringE002:
         )
 
         assert check_removal_obligation_discharge(app_configs=None) == []
+
+
+@pytest.mark.django_db
+class TestPurgeHistoryReconciled:
+    """E005/E006 — a restore's purge re-application must not be pending."""
+
+    def test_clean_database_passes(self) -> None:
+        from quickscale_modules_orgs.checks import check_purge_history_reconciled
+
+        assert check_purge_history_reconciled(app_configs=None) == []
+
+    def test_pending_replay_marker_fails(self) -> None:
+        import uuid
+
+        from django.utils import timezone
+
+        from quickscale_core.purge_authority import PurgeHistoryRecord
+        from quickscale_modules_orgs._purge_history import (
+            mark_organization_purge_replay_pending,
+        )
+        from quickscale_modules_orgs.checks import check_purge_history_reconciled
+        from quickscale_modules_orgs.models import OrganizationPurgeHistory
+
+        record = PurgeHistoryRecord(
+            table_name=OrganizationPurgeHistory._meta.db_table,
+            organization_id=uuid.uuid4(),
+            purge_id=uuid.uuid4(),
+            completed_at=timezone.now(),
+        )
+        mark_organization_purge_replay_pending((record,))
+
+        messages = check_purge_history_reconciled(app_configs=None)
+
+        assert [message.id for message in messages] == ["quickscale_orgs.E005"]
+        assert str(record.organization_id) in messages[0].msg
+        assert "Retry the restore" in messages[0].msg
+
+    def test_live_organization_with_completed_history_fails(self) -> None:
+        import uuid
+
+        from django.utils import timezone
+
+        from quickscale_modules_orgs.checks import check_purge_history_reconciled
+        from quickscale_modules_orgs.models import (
+            Organization,
+            OrganizationPurgeHistory,
+        )
+
+        organization = Organization.objects.create(
+            name="Restored Live Org",
+            slug="restored-live-org",
+        )
+        OrganizationPurgeHistory.objects.create(
+            purge_id=uuid.uuid4(),
+            organization_id=organization.pk,
+            completed_at=timezone.now(),
+        )
+
+        messages = check_purge_history_reconciled(app_configs=None)
+
+        assert [message.id for message in messages] == ["quickscale_orgs.E006"]
+        assert str(organization.pk) in messages[0].msg
+
+    def test_restore_level_marker_without_known_history_fails(self) -> None:
+        from quickscale_modules_orgs._purge_history import (
+            clear_organization_purge_replay_pending,
+            mark_organization_purge_replay_pending,
+        )
+        from quickscale_modules_orgs.checks import check_purge_history_reconciled
+
+        mark_organization_purge_replay_pending(())
+
+        messages = check_purge_history_reconciled(app_configs=None)
+
+        assert [message.id for message in messages] == ["quickscale_orgs.E005"]
+
+        clear_organization_purge_replay_pending()
+
+        assert check_purge_history_reconciled(app_configs=None) == []
+
+    def test_cleared_marker_passes(self) -> None:
+        import uuid
+
+        from django.utils import timezone
+
+        from quickscale_core.purge_authority import PurgeHistoryRecord
+        from quickscale_modules_orgs._purge_history import (
+            clear_organization_purge_replay_pending,
+            mark_organization_purge_replay_pending,
+        )
+        from quickscale_modules_orgs.checks import check_purge_history_reconciled
+        from quickscale_modules_orgs.models import OrganizationPurgeHistory
+
+        record = PurgeHistoryRecord(
+            table_name=OrganizationPurgeHistory._meta.db_table,
+            organization_id=uuid.uuid4(),
+            purge_id=uuid.uuid4(),
+            completed_at=timezone.now(),
+        )
+        mark_organization_purge_replay_pending((record,))
+        clear_organization_purge_replay_pending()
+
+        assert check_purge_history_reconciled(app_configs=None) == []

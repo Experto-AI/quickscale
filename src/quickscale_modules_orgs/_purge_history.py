@@ -13,6 +13,14 @@ skips provider reconciliation and its guards because the original purge already
 performed that work and the restored rows are pre-purge snapshots; repeating a
 provider call or refusing on stale restored state would break the recovery.
 
+The marker writer records a restore-level replay-pending row (under the
+reserved nil organization UUID) and flags every known history row immediately
+before ``pg_restore``; the restore-level row exists even when no purge row is
+known, because a cross-database source can record its first purge only after
+the restore.  The clearer removes both only after every recorded purge is
+re-applied.  A restore that stops in between leaves the flag set, which the
+orgs system check reports as a deploy-blocking error.
+
 The importer reads the append-only file journal without appending to, rewriting,
 or pruning it, and records each terminal purge in the same history table.  A
 pending intent with no later terminal attempt means the journal cannot prove a
@@ -56,11 +64,24 @@ from quickscale_modules_orgs.removal import RemovalCoordinator
 
 #: Every migration that creates or alters the purge-history table.  A
 #: preserved table is reconciled against the archive's migration recorder by
-#: these labels, so a migration added for the table must be added here.
+#: these labels, so a migration added for the table must be added here.  A
+#: migration that adds a column the restore reader does not already require is
+#: recorded only when the preserved table really has that column; otherwise the
+#: forward migration must add it.
 _PURGE_HISTORY_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("quickscale_orgs", "0002_organizationpurgehistory"),
     ("quickscale_orgs", "0003_organizationpurgehistory_effects_completed_at"),
+    ("quickscale_orgs", "0004_organizationpurgehistory_replay_pending"),
 )
+
+#: The reserved organization UUID of the restore-level replay-pending row.
+#:
+#: The row is not a purge: the nil organization UUID and the fixed purge ID
+#: below can never belong to a real organization or a recorded purge.  The
+#: reader filters it, so a marker written when no purge history is known is
+#: still durable, still detectable, and never re-applied.
+REPLAY_PENDING_ORGANIZATION_ID = uuid.UUID(int=0)
+REPLAY_PENDING_PURGE_ID = uuid.UUID(int=1)
 
 
 def prepare_organization_purge_history_restore() -> None:
@@ -85,7 +106,27 @@ def prepare_organization_purge_history_restore() -> None:
     if table_name not in present_tables:
         return
     try:
-        for app_label, migration_name in _PURGE_HISTORY_MIGRATIONS:
+        with connections[alias].cursor() as cursor:
+            columns = {
+                column.name
+                for column in connections[alias].introspection.get_table_description(
+                    cursor,
+                    table_name,
+                )
+            }
+    except Exception as exc:
+        raise PurgeAuthorityError(
+            "Could not inspect the preserved organization purge history "
+            f"table {table_name}'s columns: {exc}"
+        ) from exc
+    migrations_to_record = [
+        (app_label, migration_name)
+        for app_label, migration_name in _PURGE_HISTORY_MIGRATIONS
+        if migration_name != "0004_organizationpurgehistory_replay_pending"
+        or "replay_pending" in columns
+    ]
+    try:
+        for app_label, migration_name in migrations_to_record:
             MigrationRecorder.Migration.objects.using(alias).get_or_create(
                 app=app_label,
                 name=migration_name,
@@ -107,12 +148,14 @@ def read_organization_purge_history() -> tuple[PurgeHistoryRecord, ...]:
     table_name = OrganizationPurgeHistory._meta.db_table
     try:
         rows = tuple(
-            OrganizationPurgeHistory.objects.values_list(
+            row
+            for row in OrganizationPurgeHistory.objects.values_list(
                 "organization_id",
                 "purge_id",
                 "completed_at",
                 "effects_completed_at",
             )
+            if row[0] != REPLAY_PENDING_ORGANIZATION_ID
         )
     except Exception as exc:
         raise PurgeAuthorityError(
@@ -128,6 +171,68 @@ def read_organization_purge_history() -> tuple[PurgeHistoryRecord, ...]:
         )
         for organization_id, purge_id, completed_at, effects_completed_at in rows
     )
+
+
+def mark_organization_purge_replay_pending(
+    records: Sequence[PurgeHistoryRecord],
+) -> None:
+    """Record the durable restore-level marker and the known history rows.
+
+    The reserved marker row is written even when *records* is empty: a
+    cross-database restore can discover a purge on the source only after
+    ``pg_restore``, and a process that stops before that purge is written must
+    still leave a detectable pending state.  The known rows also carry the
+    flag so the check can name their organizations.
+    """
+    try:
+        with transaction.atomic():
+            OrganizationPurgeHistory.objects.update_or_create(
+                organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+                defaults={
+                    "purge_id": REPLAY_PENDING_PURGE_ID,
+                    "completed_at": timezone.now(),
+                    "effects_completed_at": None,
+                    "replay_pending": True,
+                },
+            )
+            for record in records:
+                OrganizationPurgeHistory.objects.update_or_create(
+                    organization_id=record.organization_id,
+                    defaults={
+                        "purge_id": record.purge_id,
+                        "completed_at": record.completed_at,
+                        "effects_completed_at": record.effects_completed_at,
+                        "replay_pending": True,
+                    },
+                )
+    except IntegrityError as exc:
+        raise PurgeAuthorityError(
+            "The replay-pending marker could not be written because the known "
+            f"purge history conflicts with the target's recorded history: {exc}"
+        ) from exc
+    except Exception as exc:
+        raise PurgeAuthorityError(
+            f"The replay-pending marker could not be written: {exc}"
+        ) from exc
+
+
+def clear_organization_purge_replay_pending() -> None:
+    """Clear the restore-level marker and every row's pending flag.
+
+    Clearing every row is safe because the restore holds the lifecycle lease,
+    so no purge can be writing history concurrently; a record the source
+    re-read added after the marker was written is covered by the same clear.
+    """
+    try:
+        with transaction.atomic():
+            OrganizationPurgeHistory.objects.filter(
+                organization_id=REPLAY_PENDING_ORGANIZATION_ID
+            ).delete()
+            OrganizationPurgeHistory.objects.update(replay_pending=False)
+    except Exception as exc:
+        raise PurgeAuthorityError(
+            f"The replay-pending marker could not be cleared: {exc}"
+        ) from exc
 
 
 @dataclass(frozen=True)
