@@ -4,7 +4,7 @@ A production process must name an absolute journal directory on a persistent
 volume; a development process keeps the default under ``BASE_DIR``.  A missing
 store is created only when the project retains no recovery point and no live
 purge history, and the system check reports an undeclared production location
-only when a journal consumer is installed.
+only after a journal consumer declares itself through the registrar.
 """
 
 from __future__ import annotations
@@ -43,12 +43,18 @@ def _settings(
     )
 
 
-def _apps(monkeypatch: pytest.MonkeyPatch, *, installed: bool) -> None:
-    monkeypatch.setattr(
-        location,
-        "apps",
-        SimpleNamespace(is_installed=lambda _label: installed),
-    )
+@pytest.fixture(autouse=True)
+def _isolate_check_registration(monkeypatch: pytest.MonkeyPatch):
+    """Start each test undeclared and restore the global check registry."""
+    before = tuple(check_registry.registered_checks)
+    monkeypatch.setattr(location, "_check_registered", False)
+    monkeypatch.setattr(location, "_consumer_declared", False)
+    yield
+    check_registry.registered_checks = set(before)
+
+
+def _declare() -> None:
+    location.register_purge_authority_check()
 
 
 def test_development_process_keeps_the_default_journal_directory(
@@ -233,7 +239,7 @@ def test_check_reports_an_undeclared_production_location(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _settings(monkeypatch, base_dir=tmp_path, debug=False)
-    _apps(monkeypatch, installed=True)
+    _declare()
     monkeypatch.delenv("QS_PURGE_AUTHORITY_DIRECTORY", raising=False)
 
     messages = location.check_purge_authority_location()
@@ -253,7 +259,7 @@ def test_check_accepts_a_declared_production_location(
         debug=False,
         declared="/data/quickscale/purge-authority",
     )
-    _apps(monkeypatch, installed=True)
+    _declare()
 
     assert location.check_purge_authority_location() == []
 
@@ -263,7 +269,7 @@ def test_check_is_inert_in_development(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _settings(monkeypatch, base_dir=tmp_path, debug=True)
-    _apps(monkeypatch, installed=True)
+    _declare()
 
     assert location.check_purge_authority_location() == []
 
@@ -273,40 +279,33 @@ def test_check_is_inert_for_bootstrap_command_modes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _settings(monkeypatch, base_dir=tmp_path, debug=False)
-    _apps(monkeypatch, installed=True)
+    _declare()
     monkeypatch.delenv("QS_ALLOW_LOCAL_PURGE_AUTHORITY", raising=False)
     monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
 
     assert location.check_purge_authority_location() == []
 
 
-def test_check_skips_a_project_without_a_journal_consumer(
+def test_check_skips_before_a_journal_consumer_declares(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _settings(monkeypatch, base_dir=tmp_path, debug=False)
-    _apps(monkeypatch, installed=False)
 
     assert location.check_purge_authority_location() == []
 
 
-def test_check_registration_is_idempotent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(location, "_check_registered", False)
-    before = tuple(check_registry.registered_checks)
-    try:
-        location.register_purge_authority_check()
-        location.register_purge_authority_check()
-        matches = [
-            check
-            for check in check_registry.registered_checks
-            if check is location.check_purge_authority_location
-        ]
-    finally:
-        check_registry.registered_checks = list(before)
+def test_check_registration_is_idempotent_and_declares_the_consumer() -> None:
+    location.register_purge_authority_check()
+    location.register_purge_authority_check()
+    matches = [
+        check
+        for check in check_registry.registered_checks
+        if check is location.check_purge_authority_location
+    ]
 
     assert len(matches) == 1
+    assert location._consumer_declared is True
 
 
 def test_runtime_exports_the_location_helpers() -> None:

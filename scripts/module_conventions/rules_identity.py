@@ -429,28 +429,6 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "constants instead of a second core literal"
         ),
     ),
-    ("core", "runtime/purge_authority.py", "backups"): Rule37Site(
-        reason=(
-            "SA410's journal-consumer predicate reads backups' `QS_BACKUPS_ENABLED` "
-            "setting before applying the purge-journal location check"
-        ),
-        trigger="SA439",
-        fix=(
-            "backups declares the purge-journal applicability capability through "
-            "`register_purge_authority_check()`; core's predicate reads the declaration"
-        ),
-    ),
-    ("core", "runtime/purge_authority.py", "orgs"): Rule37Site(
-        reason=(
-            "SA410's journal-consumer predicate checks whether orgs is installed "
-            "before applying the purge-journal location check"
-        ),
-        trigger="SA439",
-        fix=(
-            "orgs declares the purge-journal applicability capability through "
-            "`register_purge_authority_check()`; core's predicate reads the declaration"
-        ),
-    ),
     ("kit", "templatetags/_shell.py", "orgs"): Rule37Site(
         reason=(
             "the kit shell renders orgs' VIEW-AS banner partial and checks the "

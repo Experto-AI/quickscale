@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 
+import quickscale_core.dr_engine._connection as _connection
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine._state as _state
@@ -664,12 +665,18 @@ def _media_sync_counts(
 
 
 @contextmanager
-def _media_lifecycle_lease() -> Iterator[None]:
-    """Hold the shared purge/restore/media-sync lease for this operation.
+def _media_lifecycle_lease(
+    target_runtime_settings: dict[str, str],
+) -> Iterator[None]:
+    """Hold the shared purge/restore/media-sync lock for this operation.
 
     A unit harness without configured Django settings has no database target
-    to identify, so it keeps the pre-lease behavior; every configured project
-    resolves the same lease as the purge command and restore.
+    to identify, so it keeps the pre-lease behavior; every configured
+    PostgreSQL project takes the same target-database advisory lock as the
+    purge command and restore.  A routed media sync writes into the target
+    environment's media store, so its exclusion follows the target runtime's
+    database URL when the route supplies one; a missing URL keeps the source
+    project's default database.
     """
     if not getattr(_conf.settings, "configured", False):
         yield
@@ -678,11 +685,21 @@ def _media_lifecycle_lease() -> Iterator[None]:
         base_dir = getattr(_conf.settings, "BASE_DIR", None)
     except _django_exceptions.ImproperlyConfigured:
         base_dir = None
-    lease_directory = _lock.lifecycle_lease_directory(
+    target_connection = _connection.resolve_target_runtime_connection(
+        target_runtime_settings
+    )
+    if target_connection is not None:
+        with _lock.lifecycle_lease(
+            base_dir,
+            target_connection.settings,
+            resolved_connection=target_connection,
+        ):
+            yield
+        return
+    with _lock.lifecycle_lease(
         base_dir,
         _db.connections["default"].settings_dict,
-    )
-    with _lock.lifecycle_lease(lease_directory):
+    ):
         yield
 
 
@@ -748,7 +765,7 @@ def sync_backup_snapshot_media(
 
     if dry_run:
         return _run()
-    with _media_lifecycle_lease():
+    with _media_lifecycle_lease(target_runtime_settings):
         _purge_barrier._require_restore_purge_barrier(
             recovery_point=recovery_point,
             operation="Media sync",

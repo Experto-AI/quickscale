@@ -365,7 +365,7 @@ every registered table from a database dump, so a restore of an older recovery
 point does not overwrite the live history. The same registration carries the
 owner's history reader and re-applier; before an in-place restore the DR engine
 reads the target's recorded purges, and after `pg_restore` it re-applies every
-one of them through the owner's re-applier inside the same lifecycle lease. A
+one of them through the owner's re-applier inside the same target-database advisory lock. A
 registered table without a reader, or a complete purge with no database
 history, refuses the restore. Because the table is preserved while the archive's
 migration recorder is restored, the owner also registers a pre-migration

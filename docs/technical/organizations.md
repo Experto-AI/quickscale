@@ -747,7 +747,7 @@ original purge completion as the terminal time and records its later effects tim
 restore accepts a recovery point captured between the purge and the heal while a media sync still
 requires the heal's effects completion. A
 destructive purge must be a top-level transaction; the command refuses a caller-owned outer
-transaction or disabled autocommit before any provider or destructive work. A destructive purge also holds the project's shared lifecycle lease under `.quickscale/backups/lifecycle/<database-id>/` for its whole operation — the same lease a database restore or media sync takes — so the three operations exclude one another; a refused operation reports that another lifecycle operation is running and asks the operator to wait. The journal is outside
+transaction or disabled autocommit before any provider or destructive work. A destructive purge also holds the project's target-database PostgreSQL advisory lock for its whole operation — the same lock a database restore or media sync takes over the direct backup connection — so the three operations exclude one another across hosts and two host spellings of one database contend for the same lock; a lease file from an earlier release still blocks during the transition, and a refused operation reports that another lifecycle operation is running and asks the operator to wait. The journal is outside
 the database and `MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the
 restore preflight. A production deployment names its journal directory through
 `QS_PURGE_AUTHORITY_DIRECTORY` on a mounted persistent volume; purge, capture, restore and media
@@ -784,7 +784,7 @@ implements the same port contract.
 
 A destructive database restore or media sync reconciles that journal before it runs. A database
 restore also reads the target's database purge-history table and, after `pg_restore`, re-applies
-every recorded purge inside the same lifecycle lease, so a recovery point captured before a
+every recorded purge inside the same target-database advisory lock, so a recovery point captured before a
 completed purge restores without resurrecting the organization; a complete purge with no database
 history refuses instead of being replayed. Both paths refuse a pending or provisional intent, an
 unreadable or missing authority, or a live `OrganizationTombstone` with no journal or legacy record.

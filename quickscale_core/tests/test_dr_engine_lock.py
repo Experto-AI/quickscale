@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -16,13 +17,16 @@ from quickscale_core.dr_engine import _lock as lock_module
 from quickscale_core.dr_engine._lock import (
     BackupLockError,
     StagedAdminRestoreUpload,
+    _LIFECYCLE_LOCK_FILENAME,
     _acquire_backup_lock,
     _backup_creation_lock,
     _cleanup_local_backup_file,
     _clear_stale_backup_lock,
     _release_backup_lock,
+    lifecycle_lease,
+    lifecycle_lease_directory,
 )
-from quickscale_core.dr_engine.primitives import BackupError
+from quickscale_core.dr_engine.primitives import BackupConfigurationError, BackupError
 
 
 # ---------------------------------------------------------------------------
@@ -476,46 +480,89 @@ class TestBackupCreationLockExhausted:
 # ---------------------------------------------------------------------------
 
 
-class TestLifecycleLease:
-    def test_acquire_and_release_uses_a_separate_lock_file(
-        self, tmp_path: Path
-    ) -> None:
-        from quickscale_core.dr_engine._lock import lifecycle_lease
+_SQLITE_SETTINGS: dict[str, str] = {
+    "ENGINE": "django.db.backends.sqlite3",
+    "NAME": "test.sqlite3",
+}
+_POSTGRESQL_SETTINGS: dict[str, str] = {
+    "ENGINE": "django.db.backends.postgresql",
+    "NAME": "app",
+    "HOST": "db.internal",
+    "PORT": "5432",
+    "USER": "runtime_role",
+    "PASSWORD": "",
+}
 
-        lifecycle_lock = tmp_path / ".quickscale-lifecycle.lock"
-        create_lock = tmp_path / ".quickscale-backup-create.lock"
 
-        with lifecycle_lease(tmp_path):
-            assert lifecycle_lock.exists()
-            assert not create_lock.exists()
-            data = json.loads(lifecycle_lock.read_text())
-            assert data["pid"] == os.getpid()
+class _FakeCursor:
+    """A cursor that records its statements and returns queued rows."""
 
-        assert not lifecycle_lock.exists()
+    def __init__(self, rows: list[tuple[object, ...]]) -> None:
+        self._rows = list(rows)
+        self.executed: list[tuple[str, tuple[object, ...]]] = []
+
+    def __enter__(self) -> "_FakeCursor":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def execute(self, statement: str, parameters: tuple[object, ...]) -> None:
+        self.executed.append((statement, parameters))
+
+    def fetchone(self) -> tuple[object, ...]:
+        return self._rows.pop(0)
+
+
+class _FakeDatabaseConnection:
+    """A direct-session double with one queued result per SQL call."""
+
+    def __init__(self, lock_results: list[bool]) -> None:
+        self.cursor_instance = _FakeCursor([(result,) for result in lock_results])
+        self.closed = False
+
+    def cursor(self) -> _FakeCursor:
+        return self.cursor_instance
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _resolved_postgres(host: str = "db.internal") -> SimpleNamespace:
+    return SimpleNamespace(
+        url=f"postgresql://backup:secret@{host}:5432/app",
+        settings={**_POSTGRESQL_SETTINGS, "HOST": host},
+        source="QS_BACKUPS_DB_URL",
+    )
+
+
+class TestLifecycleLeaseFileFallback:
+    def test_non_postgresql_uses_the_file_lease(self, tmp_path: Path) -> None:
+        lock_path = (
+            lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+            / _LIFECYCLE_LOCK_FILENAME
+        )
+
+        with lifecycle_lease(tmp_path, _SQLITE_SETTINGS):
+            assert lock_path.exists()
+            assert json.loads(lock_path.read_text())["pid"] == os.getpid()
+
+        assert not lock_path.exists()
 
     def test_create_and_lifecycle_locks_do_not_block_each_other(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine._lock import (
-            _backup_creation_lock,
-            lifecycle_lease,
-        )
-
         with _backup_creation_lock(tmp_path):
-            with lifecycle_lease(tmp_path):
+            with lifecycle_lease(tmp_path, _SQLITE_SETTINGS):
                 assert (tmp_path / ".quickscale-backup-create.lock").exists()
-                assert (tmp_path / ".quickscale-lifecycle.lock").exists()
+                assert (
+                    lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+                    / _LIFECYCLE_LOCK_FILENAME
+                ).exists()
 
     def test_live_lifecycle_lock_reports_operation_busy(self, tmp_path: Path) -> None:
-        from quickscale_core.dr_engine._lock import (
-            _LIFECYCLE_LOCK_FILENAME,
-            _acquire_backup_lock,
-            _release_backup_lock,
-            lifecycle_lease,
-        )
-
         lock_path = _acquire_backup_lock(
-            tmp_path,
+            lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS),
             lock_filename=_LIFECYCLE_LOCK_FILENAME,
         )
         try:
@@ -523,17 +570,15 @@ class TestLifecycleLease:
                 BackupLockError,
                 match="purge, restore or media sync is already",
             ):
-                with lifecycle_lease(tmp_path):
+                with lifecycle_lease(tmp_path, _SQLITE_SETTINGS):
                     pass  # pragma: no cover
         finally:
             _release_backup_lock(lock_path)
 
-    def test_killed_holder_releases_the_lifecycle_lease(self, tmp_path: Path) -> None:
-        from datetime import timedelta
-
-        from quickscale_core.dr_engine._lock import lifecycle_lease
-
-        lock_path = tmp_path / ".quickscale-lifecycle.lock"
+    def test_killed_holder_releases_the_file_lease(self, tmp_path: Path) -> None:
+        directory = lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+        directory.mkdir(parents=True)
+        lock_path = directory / _LIFECYCLE_LOCK_FILENAME
         lock_path.write_text("{}")
         old_mtime = time.time() - 1
         os.utime(lock_path, (old_mtime, old_mtime))
@@ -541,9 +586,171 @@ class TestLifecycleLease:
         # A released flock is the liveness oracle; the mtime grace keeps a
         # just-created lock from being stolen before its owner flocks it.
         stale_now = datetime.now(timezone.utc) + timedelta(seconds=400)
-        with lifecycle_lease(tmp_path, now=stale_now):
+        with lifecycle_lease(tmp_path, _SQLITE_SETTINGS, now=stale_now):
             assert lock_path.exists()
         assert not lock_path.exists()
+
+
+class TestLifecycleAdvisoryLock:
+    def test_postgresql_uses_the_database_key_and_a_direct_session(
+        self, tmp_path: Path
+    ) -> None:
+        resolved = _resolved_postgres()
+        fake = _FakeDatabaseConnection([True, True])
+        key = lock_module._lifecycle_advisory_lock_key(_POSTGRESQL_SETTINGS)
+
+        with patch.object(
+            lock_module,
+            "_open_lifecycle_connection",
+            return_value=fake,
+        ) as opener:
+            with lifecycle_lease(
+                tmp_path,
+                _POSTGRESQL_SETTINGS,
+                resolved_connection=resolved,
+            ):
+                assert fake.cursor_instance.executed == [
+                    ("SELECT pg_try_advisory_lock(%s)", (key,))
+                ]
+
+        opener.assert_called_once_with(resolved)
+        assert fake.cursor_instance.executed == [
+            ("SELECT pg_try_advisory_lock(%s)", (key,)),
+            ("SELECT pg_advisory_unlock(%s)", (key,)),
+        ]
+        assert fake.closed is True
+
+    def test_busy_lock_refuses_and_closes_the_session(self, tmp_path: Path) -> None:
+        fake = _FakeDatabaseConnection([False])
+        key = lock_module._lifecycle_advisory_lock_key(_POSTGRESQL_SETTINGS)
+
+        with patch.object(
+            lock_module,
+            "_open_lifecycle_connection",
+            return_value=fake,
+        ):
+            with pytest.raises(
+                BackupLockError,
+                match="purge, restore or media sync is already",
+            ):
+                with lifecycle_lease(
+                    tmp_path,
+                    _POSTGRESQL_SETTINGS,
+                    resolved_connection=_resolved_postgres(),
+                ):
+                    pass  # pragma: no cover
+
+        assert fake.cursor_instance.executed == [
+            ("SELECT pg_try_advisory_lock(%s)", (key,))
+        ]
+        assert fake.closed is True
+
+    def test_live_legacy_file_lease_still_blocks_the_advisory_lock(
+        self, tmp_path: Path
+    ) -> None:
+        legacy_path = _acquire_backup_lock(
+            lifecycle_lease_directory(tmp_path, _POSTGRESQL_SETTINGS),
+            lock_filename=_LIFECYCLE_LOCK_FILENAME,
+        )
+        fake = _FakeDatabaseConnection([True, True])
+        key = lock_module._lifecycle_advisory_lock_key(_POSTGRESQL_SETTINGS)
+
+        try:
+            with patch.object(
+                lock_module,
+                "_open_lifecycle_connection",
+                return_value=fake,
+            ):
+                with pytest.raises(BackupLockError, match="already in progress"):
+                    with lifecycle_lease(
+                        tmp_path,
+                        _POSTGRESQL_SETTINGS,
+                        resolved_connection=_resolved_postgres(),
+                    ):
+                        pass  # pragma: no cover
+        finally:
+            _release_backup_lock(legacy_path)
+
+        assert fake.cursor_instance.executed == [
+            ("SELECT pg_try_advisory_lock(%s)", (key,)),
+            ("SELECT pg_advisory_unlock(%s)", (key,)),
+        ]
+        assert fake.closed is True
+
+    def test_stale_legacy_file_lease_is_cleared(self, tmp_path: Path) -> None:
+        directory = lifecycle_lease_directory(tmp_path, _POSTGRESQL_SETTINGS)
+        directory.mkdir(parents=True)
+        legacy_path = directory / _LIFECYCLE_LOCK_FILENAME
+        legacy_path.write_text("stale")
+        old_stamp = time.time() - 600
+        os.utime(legacy_path, (old_stamp, old_stamp))
+        fake = _FakeDatabaseConnection([True, True])
+
+        with patch.object(
+            lock_module,
+            "_open_lifecycle_connection",
+            return_value=fake,
+        ):
+            with lifecycle_lease(
+                tmp_path,
+                _POSTGRESQL_SETTINGS,
+                resolved_connection=_resolved_postgres(),
+            ):
+                assert not legacy_path.exists()
+
+        assert fake.closed is True
+
+    def test_unresolved_postgresql_lease_uses_the_guarded_connection(
+        self, tmp_path: Path
+    ) -> None:
+        resolved = _resolved_postgres()
+        fake = _FakeDatabaseConnection([True, True])
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=resolved,
+            ) as resolver,
+            patch.object(
+                lock_module,
+                "_open_lifecycle_connection",
+                return_value=fake,
+            ),
+        ):
+            with lifecycle_lease(tmp_path, _POSTGRESQL_SETTINGS):
+                pass
+
+        resolver.assert_called_once_with(
+            _POSTGRESQL_SETTINGS,
+            operation="lifecycle",
+            verify_role=False,
+        )
+
+    def test_non_postgresql_never_resolves_a_backup_connection(
+        self, tmp_path: Path
+    ) -> None:
+        with patch(
+            "quickscale_core.dr_engine._connection.resolve_guarded_backup_connection"
+        ) as resolver:
+            with lifecycle_lease(tmp_path, _SQLITE_SETTINGS):
+                pass
+
+        resolver.assert_not_called()
+
+
+class TestLifecycleAdvisoryKey:
+    def test_key_follows_the_database_name_not_the_host_or_role(self) -> None:
+        key = lock_module._lifecycle_advisory_lock_key
+
+        assert key({"NAME": "app", "HOST": "one", "USER": "a"}) == key(
+            {"NAME": "app", "HOST": "two", "USER": "b"}
+        )
+        assert key({"NAME": "app"}) != key({"NAME": "other"})
+
+    def test_missing_database_name_is_refused(self) -> None:
+        with pytest.raises(BackupConfigurationError, match="NAME"):
+            lock_module._lifecycle_advisory_lock_key({})
 
 
 class TestLifecycleLeaseDirectory:

@@ -19,6 +19,7 @@ from quickscale_core.dr_engine._connection import (
     _postgresql_settings_from_url,
     _resolve_backup_connection,
     resolve_guarded_backup_connection,
+    resolve_target_runtime_connection,
 )
 from quickscale_core.dr_engine.primitives import BackupConfigurationError
 
@@ -478,6 +479,37 @@ class TestGuardedBackupConnectionResolution:
                 verify_role=False,
             )
 
+    def test_lifecycle_applies_the_identity_guard_without_a_role_query(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://backup@db/app")
+        monkeypatch.setattr(
+            connection_module,
+            "_open_connection",
+            lambda _connection: pytest.fail("no role query expected"),
+        )
+
+        resolved = resolve_guarded_backup_connection(
+            _POSTGRESQL_DEFAULT,
+            operation="lifecycle",
+            verify_role=False,
+        )
+
+        assert resolved.settings["NAME"] == "app"
+        assert resolved.source == "QS_BACKUPS_DB_URL"
+
+    def test_lifecycle_still_refuses_a_mismatched_target(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_BACKUPS_DB_URL", "postgresql://backup@db/other")
+
+        with pytest.raises(BackupConfigurationError, match="names database 'other'"):
+            resolve_guarded_backup_connection(
+                _POSTGRESQL_DEFAULT,
+                operation="lifecycle",
+                verify_role=False,
+            )
+
     @pytest.mark.parametrize("operation", ["capture", "restore"])
     def test_execute_applies_the_role_guard(
         self, monkeypatch: pytest.MonkeyPatch, operation: str
@@ -501,6 +533,42 @@ class TestGuardedBackupConnectionResolution:
                 _POSTGRESQL_DEFAULT,
                 operation="prune",
                 verify_role=verify_role,
+            )
+
+
+class TestTargetRuntimeConnection:
+    def test_dedicated_backup_url_wins(self) -> None:
+        resolved = resolve_target_runtime_connection(
+            {
+                "QS_BACKUPS_DB_URL": "postgresql://backup@db/target",
+                "DATABASE_PUBLIC_URL": "postgresql://public@db/public",
+                "DATABASE_URL": "postgresql://super@db/super",
+            }
+        )
+
+        assert resolved is not None
+        assert resolved.settings["NAME"] == "target"
+        assert resolved.source == "target runtime QS_BACKUPS_DB_URL"
+
+    def test_public_url_is_preferred_over_a_private_database_url(self) -> None:
+        resolved = resolve_target_runtime_connection(
+            {
+                "DATABASE_PUBLIC_URL": "postgresql://public@db/public",
+                "DATABASE_URL": "postgresql://super@db/super",
+            }
+        )
+
+        assert resolved is not None
+        assert resolved.settings["NAME"] == "public"
+        assert resolved.source == "target runtime DATABASE_PUBLIC_URL"
+
+    def test_missing_target_url_keeps_the_source_database(self) -> None:
+        assert resolve_target_runtime_connection({"MEDIA_ROOT": "/tmp/media"}) is None
+
+    def test_malformed_target_url_fails_closed(self) -> None:
+        with pytest.raises(BackupConfigurationError, match="DATABASE_URL"):
+            resolve_target_runtime_connection(
+                {"DATABASE_URL": "postgresql://backup@db:5432"}
             )
 
 

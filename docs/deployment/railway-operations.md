@@ -34,9 +34,9 @@ deploy, so the journal must live on a persistent volume.
   time in a database purge-history table that QuickScale's PostgreSQL dumps
   exclude, so restoring an older recovery point does not overwrite it. The
   restore preflight reads that table and the journal, and a database restore
-  re-applies every recorded purge afterwards inside the same lifecycle lease,
-  so a recovery point captured before a purge restores without resurrecting the
-  organization. A media sync keeps its refusal.
+  re-applies every recorded purge afterwards inside the same target-database
+  advisory lock, so a recovery point captured before a purge restores without
+  resurrecting the organization. A media sync keeps its refusal.
 
 ## Disaster Recovery and Environment Promotion Workflows
 
@@ -123,7 +123,7 @@ quickscale dr execute \
 - Railway variables are fetched per service and injected as route-specific runtime overrides
 - Database restore, media sync, and env-var sync are separate surfaces; choose them explicitly during `execute`
 - A DR snapshot restore runs its forward migration as a fresh privileged command bound to the restored target; the post-restore system check stays on the restricted serving connection
-- Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path
+- Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path; a routed media sync takes its lifecycle lock on the target service's database URL when the target variables provide one, so a private-only target database refuses the sync instead of locking the source database
 - Environment-variable sync is conservative: only portable variables are copied automatically, while provider-owned, target-owned, and sensitive keys are reported as manual actions
 - `quickscale dr execute --resume` uses the latest stored execute record for the same route and `snapshot_id` to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
 - Verification reports for `plan` and `execute` are stored per snapshot and can be reviewed with `quickscale dr report`

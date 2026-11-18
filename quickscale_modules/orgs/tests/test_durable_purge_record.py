@@ -31,7 +31,6 @@ from quickscale_core.runtime import (
     PurgeAuthorityError,
     get_purge_authority_directory,
     lifecycle_lease,
-    lifecycle_lease_directory,
 )
 from quickscale_modules_orgs import _purge_support
 from quickscale_modules_orgs.management.commands.quickscale_orgs_purge_organization import (
@@ -521,16 +520,15 @@ def test_dry_run_writes_no_intent(tmp_path: Path) -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_purge_refuses_while_a_restore_holds_the_lifecycle_lease(
+def test_purge_refuses_while_another_lifecycle_operation_holds_the_lock(
     tmp_path: Path,
 ) -> None:
     organization = Organization.objects.create(
         name="Leased Purge",
         slug="leased-purge",
     )
-    lock_directory = lifecycle_lease_directory(tmp_path, connection.settings_dict)
 
-    with lifecycle_lease(lock_directory):
+    with lifecycle_lease(tmp_path, connection.settings_dict):
         with pytest.raises(CommandError, match="purge was refused"):
             _purge(organization, base_dir=tmp_path)
 
@@ -539,7 +537,7 @@ def test_purge_refuses_while_a_restore_holds_the_lifecycle_lease(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_purge_refuses_when_the_lease_directory_cannot_be_prepared(
+def test_purge_refuses_when_the_legacy_lease_path_cannot_be_inspected(
     tmp_path: Path,
 ) -> None:
     organization = Organization.objects.create(
@@ -568,7 +566,7 @@ def test_purge_reports_a_lease_acquisition_failure(
         raise BackupError("lease storage unavailable")
 
     monkeypatch.setattr(
-        "quickscale_core.dr_engine._lock._acquire_backup_lock",
+        "quickscale_core.dr_engine._lock._open_lifecycle_connection",
         fail,
     )
 
@@ -588,20 +586,21 @@ def test_purge_reports_a_lease_release_failure_after_completion(
         slug="failed-lease-release",
     )
 
-    def fail(_lock_path: Path) -> None:
-        raise BackupError("lease file stuck")
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise BackupError("lease session stuck")
 
     monkeypatch.setattr(
-        "quickscale_core.dr_engine._lock._release_backup_lock",
+        "quickscale_core.dr_engine._lock._release_advisory_lock",
         fail,
     )
 
     with pytest.raises(
         CommandError,
         match="completed, but its lifecycle lease could not be released",
-    ):
+    ) as failure:
         _purge(organization, base_dir=tmp_path)
 
+    assert "PostgreSQL releases the advisory lock" in str(failure.value)
     assert not Organization.objects.filter(pk=organization.pk).exists()
 
 
