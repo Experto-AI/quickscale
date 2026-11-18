@@ -1628,3 +1628,11 @@ steps:
     title: "Adopt the in-place restore purge-history re-application"
     adoption_steps:
       - "Update the QuickScale dependency and refresh the embedded orgs module (`quickscale update`, or `quickscale apply` when it is not embedded): an in-place database restore reads the target's registered purge-history table before `pg_restore` and re-applies every recorded purge through the owning module's registered replayer inside the same lifecycle lease, so a recovery point captured before a completed purge cannot resurrect the organization. A forward restore reconciles the preserved history table with the restored migration recorder before advancing the schema, and a purge with no database history or an unreadable history refuses the restore; media sync keeps its refusal. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: sa439-purge-consumer-declaration
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the declared purge-journal consumer capability"
+    adoption_steps:
+      - "Update the QuickScale dependency and refresh the embedded orgs and backups modules (`quickscale update`, or `quickscale apply` when they are not embedded): `register_purge_authority_check()` is now the consumer's applicability declaration. Orgs declares unconditionally, an enabled backups app declares, and the production journal-location check reports only after a consumer declares; core no longer reads a module's app label or `QS_BACKUPS_ENABLED`. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
