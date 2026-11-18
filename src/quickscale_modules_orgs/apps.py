@@ -333,6 +333,7 @@ class QuickscaleOrgsConfig(AppConfig):
         # The journal-location check is a normal system check, not an eager
         # startup refusal: a serving process that never purges keeps running,
         # while the purge command refuses an undeclared location itself.
+        # Calling the registrar declares orgs as a purge-journal consumer.
         register_purge_authority_check()
 
         # Declare the database purge-history table to the DR engine, so every
