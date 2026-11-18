@@ -14,7 +14,12 @@ after enqueue.
 A restore into a different database also reads the source database's current
 purge history over the read-only connection declared in
 ``QS_BACKUPS_SOURCE_DB_URL``; an unreachable source refuses before the target
-database is replaced.
+database is replaced.  When the source database is permanently lost, the
+operator types its recorded name in ``--source-lost`` instead: that explicit
+acknowledgement skips the source read, applies the target's and artifact's
+history, warns that purges completed on the source after the capture cannot be
+re-applied, and records the acknowledgement in the restored artifact's
+metadata (``source_lost_acknowledgement``).
 
 The admin parent now persists Status.RESTORING before
 Popen (not after), so a fast child terminal update is never missed or
@@ -174,6 +179,18 @@ class Command(BaseCommand):
                 "still required."
             ),
         )
+        parser.add_argument(
+            "--source-lost",
+            dest="source_lost_confirmation",
+            metavar="SOURCE_DATABASE",
+            default=None,
+            help=(
+                "Acknowledge the recorded source database is permanently lost by "
+                "typing its exact recorded name. Skips the source read and warns "
+                "that purges completed on it after the capture cannot be "
+                "re-applied. Never implied by another flag."
+            ),
+        )
 
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
         _require_single_restore_source(options)
@@ -200,6 +217,7 @@ class Command(BaseCommand):
                 allow_production=bool(options["allow_production"]),
                 allow_restore=allow_restore,
                 resolution_mode=resolution_mode,
+                source_lost_confirmation=options["source_lost_confirmation"],
             )
         except Exception as exc:
             _record_restore_failure(artifact, exc)

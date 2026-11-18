@@ -408,8 +408,11 @@ captured from a different database, the source's current history over a connecti
 MUST apply the union of those reads, MUST reconcile a preserved history table with the restored migration state
 before any forward migration, MUST re-apply every recorded purge inside the same guarded operation, and MUST refuse
 when that history is unreadable, when a cross-database source history is unreachable, or when it records no
-database history for a purge. Media sync MUST copy the captured set, refuse a damaged capture, and name version 1
-live reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
+database history for a purge, unless the request explicitly acknowledges that the recorded source database is
+lost by typing that database's name; that acknowledgement MUST skip the source read, MUST ignore any declared
+`QS_BACKUPS_SOURCE_DB_URL`, MUST apply the target's and artifact's history only, and MUST record that purges
+completed on the source after the capture cannot be re-applied, and it MUST NOT be implied by another flag. Media sync MUST
+copy the captured set, refuse a damaged capture, and name version 1 live reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
 
 ---
 

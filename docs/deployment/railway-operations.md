@@ -88,11 +88,51 @@ and restore command as an in-place restore, with one extra declaration:
 
 The restore refuses before replacing the target database when the artifact
 records no source identity or captured history, when the declared source names
-another database, when the source connection is unreachable or unreadable, or
-when the source has no reachable registered purge-history table. The source
+another database, when the source connection is unreachable or unreadable
+(unless the restore carries the source-lost acknowledgement below), or when
+the source has no reachable registered purge-history table. The source
 connection is only read, and it must install the same history-producing
 modules as the target. A same-database restore ignores the declaration, and
 media sync does not use it.
+
+### Restoring after the source database is lost
+
+A lost source database cannot be read, so a copy restore refuses while the
+artifact records a different source database and no read-only connection is
+declared. When the loss is known and accepted, restore with an explicit
+acknowledgement that names the source database the artifact records:
+
+```bash
+python manage.py quickscale_backups_restore <artifact_id> \
+  --confirm <BACKUP_FILENAME.dump> --source-lost <source_database>
+```
+
+On the DR surface, pass the same value with the database surface:
+
+```bash
+quickscale dr execute \
+  --route railway-production-to-railway-develop \
+  --snapshot-id <snapshot_id> \
+  --source-service <source_service> \
+  --target-service <target_service> \
+  --database \
+  --source-lost <source_database> \
+  --rollback-pin-hours 24 \
+  --rollback-pin-reason "database-loss recovery"
+```
+
+The value must exactly match the `name` in the artifact's recorded
+`source_database_identity`; any other value refuses. The acknowledgement is
+never implied by `--allow-production`, `--yes` or another flag. It skips the
+source read even if `QS_BACKUPS_SOURCE_DB_URL` is still declared, applies the
+target's and artifact's purge history, and the restore report warns that
+purges completed on the source after the capture time cannot be re-applied;
+verify those before serving the restored database. A pre-feature artifact with
+no recorded source identity still refuses, because it cannot prove which
+recorded purges its recovery point predates. The backups command records the
+acknowledgement and warning in the restored artifact's
+`source_lost_acknowledgement` metadata, and the DR execute report stores them
+in the snapshot's promotion-verification record.
 
 ### Service targeting rules
 

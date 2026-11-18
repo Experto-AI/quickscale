@@ -126,22 +126,32 @@ def purge_replay_warnings(
     *,
     executed: bool,
     cross_database: bool = False,
+    source_lost: bool = False,
 ) -> tuple[RestoreWarning, ...]:
     """Return the operator warning for one restore's replay scope.
 
     *cross_database* names the artifact and source database as history sources
     when the restore carried a copy's union instead of only the target's rows.
+    *source_lost* says the copy skipped the source read because the request
+    acknowledged that database as lost; the scope must not claim its history
+    was read.
     """
     if not history:
         return ()
     organization_ids = sorted({str(record.organization_id) for record in history})
     count = len(organization_ids)
     noun = "purge" if count == 1 else "purges"
-    history_scope = (
-        "the target's, the backup's and the source database's purge history"
-        if cross_database
-        else "the target's database purge history"
-    )
+    if source_lost:
+        history_scope = (
+            "the target's and the backup's purge history; the source database "
+            "was acknowledged lost and could not be read"
+        )
+    elif cross_database:
+        history_scope = (
+            "the target's, the backup's and the source database's purge history"
+        )
+    else:
+        history_scope = "the target's database purge history"
     if executed:
         message = (
             f"This restore re-applied {count} recorded organization {noun} from "

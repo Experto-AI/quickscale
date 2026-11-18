@@ -372,11 +372,17 @@ class TestSa89bDelegation(TestSharedFixture):
         mock_snapshot = MagicMock()
         restored_at = datetime.now(timezone.utc)
         result = update_artifact_after_restore(
-            mock_art, restored_at=restored_at, snapshot=mock_snapshot
+            mock_art,
+            restored_at=restored_at,
+            snapshot=mock_snapshot,
+            metadata_updates={"source_lost_acknowledgement": {"source_database": "db"}},
         )
         assert result is artifact_prov.update_artifact_after_restore.return_value
         artifact_prov.update_artifact_after_restore.assert_called_once_with(
-            mock_art, restored_at=restored_at, snapshot=mock_snapshot
+            mock_art,
+            restored_at=restored_at,
+            snapshot=mock_snapshot,
+            metadata_updates={"source_lost_acknowledgement": {"source_database": "db"}},
         )
 
     def test_get_newest_live_artifact_delegates(

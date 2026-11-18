@@ -96,7 +96,7 @@ Out-of-repo unknowns: whether any live project installs the backups engine; whet
 | 2 | `tenant-m2m-through-unprotected` | Tenant M2M through tables are unscoped | 6–18 months | High | L | one-way door |
 
 Problem statements:
-1. The only purge authority now lives in the target database. After losing that database, a restore into a same-identity replacement silently undoes every purge completed after the restored capture, and a restore into a different-identity replacement is refused with no path forward.
+1. The only purge authority now lives in the target database. After losing that database, a restore into a same-identity replacement silently undoes every purge completed after the restored capture, and a restore into a different-identity replacement requires an explicit source-lost acknowledgement (SA450) that re-applies the captured history but cannot recover purges completed on the lost source after the capture.
 2. Three tenant-to-tenant M2M through tables still have no organization column, RLS or same-org constraint; they are detected, not protected.
 
 ## Machine-readable index
@@ -173,7 +173,7 @@ items:
 
 ### Finding 1: Purge authority dies with the database it protects
 
-**ID:** `purge-history-shares-database-fate` · **Status:** open, new. It is the residual of `media-ownership-unmodeled` after SA444b: the host-local mechanism is removed, and the authority's failure domain moved into the target database (see the fix-regression note).
+**ID:** `purge-history-shares-database-fate` · **Status:** open; the source-lost override half landed in SA450, and the retained-report union remains SA451. It is the residual of `media-ownership-unmodeled` after SA444b: the host-local mechanism is removed, and the authority's failure domain moved into the target database (see the fix-regression note).
 
 **Rank rationale:** High blast radius (3: an erasure is silently undone, or disaster recovery is blocked) × Medium likelihood (2: the same trigger the prior pass used for the parent finding — the first real erasure on a backups-enabled project — plus a database loss) = **6**, Linear.
 
@@ -183,13 +183,13 @@ items:
 
 **Evidence (newly established this pass):**
 - `purge_authority.py:1-17`: "The database purge-history table is the sole authority… Every dump excludes it, every capture carries its rows in the artifact metadata."
-- `_cross_database.py:267-345` (`resolve_cross_database_history`): the identity `(engine, host, port, name)` decides. If it matches the artifact's recorded source, history = the target's table ∪ that artifact's captured copy. If it differs, the restore requires `QS_BACKUPS_SOURCE_DB_URL` to the source and refuses otherwise ("without it a purge recorded after the capture could return").
+- `_cross_database.py:267-345` (`resolve_cross_database_history`): the identity `(engine, host, port, name)` decides. If it matches the artifact's recorded source, history = the target's table ∪ that artifact's captured copy. If it differs, the normal copy path requires `QS_BACKUPS_SOURCE_DB_URL` and reads the reachable source's current history, so a purge completed after the capture is re-applied; the explicit `--source-lost` acknowledgement (SA450) instead skips the source read, applies the captured history, and cannot recover a purge completed on the lost source after the capture.
 - `purge_barrier.py:157-230`: the decision reads only the history and the live tombstones, both of which were in the lost database.
-- The restore command (`quickscale_backups_restore.py:117-170`) has no flag for a lost source; a restore reads only the artifact or snapshot it restores, never other retained reports.
+- The restore command now has an explicit `--source-lost` acknowledgement (SA450); a restore still reads only the artifact or snapshot it restores, never other retained reports.
 - `quickscale_orgs_purge_organization.py`: a purge triggers no capture, so the window is the whole capture interval.
-- `roadmap.md:75` states the goal "without resurrecting a purged organization"; no document addresses database loss (searched `docs/` for "database lost", "total loss", "since the last capture": none).
+- `roadmap.md:75` states the goal "without resurrecting a purged organization"; the DR runbook now documents the source-lost recovery path (SA450), while no document records a cross-report history union.
 
-**Counter-evidence:** Searched for an out-of-database purge record (the file journal is retired; `read_legacy_purge_journal` serves only the import), a cross-report history union, a lost-source override, a capture triggered by purge, and a startup check comparing history with live organizations: none found. Found and credited: in-place and copy restores are coherent while the source database exists, the source is re-read inside the lease, unreadable history refuses, and a restore of a pre-feature artifact with a declared source refuses. Out of view: Railway physical volume backups would restore the history table together with the data, which would make this path secondary.
+**Counter-evidence:** Searched for an out-of-database purge record (the file journal is retired; `read_legacy_purge_journal` serves only the import), a cross-report history union, a lost-source override, a capture triggered by purge, and a startup check comparing history with live organizations: the override exists (SA450) but the cross-report union does not. Found and credited: in-place and copy restores are coherent while the source database exists, the source is re-read inside the lease, unreadable history refuses, and a restore of a pre-feature artifact with a declared source refuses. Out of view: Railway physical volume backups would restore the history table together with the data, which would make this path secondary.
 
 **Fix-regression audit (of `media-ownership-unmodeled`):**
 - (i) The host mechanism is removed: no restore path reads a file journal, and `QS_PURGE_AUTHORITY_DIRECTORY` refuses at startup. The authority's durability has moved from "whichever host's disk" to "the target database". That holds for rewinds, not for losing the database.
@@ -208,7 +208,7 @@ items:
 
 **Options:**
 1. **Purge writes a record to the backup store (M, preferred).** At purge commit, append one immutable history object to the backups storage, the store that by definition outlives the database. Restore unions those objects with the target's and the artifact's history. Spends availability: a purge refuses while the store is unreachable.
-2. **Restore unions every retained snapshot report (S).** Read the history captured in all retained reports, not just the restored one, and add a `--source-lost` acknowledgement for a different-identity replacement that requires the union and records the decision. This narrows the window to "purges since the newest capture"; it does not close it.
+2. **Restore unions every retained snapshot report (S).** Read the history captured in all retained reports, not just the restored one, and use the `--source-lost` acknowledgement for a different-identity replacement that requires the union and records the decision (the acknowledgement half landed in SA450; the retained-report union remains). This narrows the window to "purges since the newest capture"; it does not close it.
 3. **Accept and document (S).** State an erasure RPO equal to the capture interval, trigger a capture after every purge, and name platform volume backups as the database-loss path. Revoke on a recorded erasure obligation.
 
 **Recommendation:** Option 2 now: it is small, it reuses the reports and it fixes the blocked-DR branch. Add option 1 when SA339 activation schedules a real erasure.
@@ -233,7 +233,7 @@ items:
 | Add a field to the purge-history row (as `effects_completed_at` did) | orgs model, migration, `_PURGE_HISTORY_MIGRATIONS`, orgs reader and re-applier; core `PurgeHistoryRecord`, merge rule, `_read_source_table` SQL with a per-version fallback, `_record_from_row`, capture serializer, `_recorded_history` parser, barrier plan, `migration_hashes.json`: about 12 stations, partly gated | Watchlist evidence (`history-table-migration-hand-list`, `core-holds-module-vocabulary`); the tolerant reader fails closed |
 | SA395: hand-built forms on the kit control tags | each field hand-wires label, help and errors; the control tags cannot link descriptions | Watchlist `kit-controls-no-describedby` |
 | Rename distributions (N2) | roster plus pyproject files; release path derived; `make build`, `ci.yml:823`, `publish.sh:251`, and 3 wheel-rewrite rules across 5 stations | Mostly exonerated; residual on watchlist `roster-guard-station-list-open` |
-| Restore into a database lost with its source | no path, or a silent undo | **Finding 1 evidence** |
+| Restore into a database lost with its source | explicit `--source-lost` path (SA450); a purge after the newest capture stays unrecoverable, and a same-identity replacement can still undo it silently | **Finding 1 evidence** |
 
 ## Fix order and interactions
 
@@ -460,6 +460,6 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-18 — evidence corrections: the prior "adoption steps by class" were step-class counts (adoption entries at `68d55acb`: 209/30/10/3); the prior `quickscale_ui` importer count (59) was not reproducible (15 by the import-statement method); the prior index listed `resolved` items, which v12 keeps in this log only.
 - 2026-11-18 — prior red flags: none; none now. Prior questions: the journal-volume question is obsolete; the N2-schedule question is retired with the roster finding; the uploads question is carried; two new questions added.
 - 2026-11-18 — reconciliation counts: prior live **1 open + 2 resolved-pending-verification** → **2 resolved verified**, **1 still-open**, **0 regressed**, **1 new**; 1 accepted carried; 41 watchlist carried + 6 new, 1 retired; 0 red flags. Ranked total: **2**.
-
+- 2026-11-18 (post-delivery) — `purge-history-shares-database-fate`: **partially advanced** (SA450). A cross-database restore now accepts an explicit, typed `--source-lost <recorded source database>` acknowledgement on the backups restore command and `quickscale dr execute --database`; the value must match the artifact's recorded source database name, the source read is skipped, the target's and artifact's history are applied, and the report states that purges completed on the source after the capture cannot be re-applied. A mismatched name, a same-database restore, or a missing capture identity refuses; a declared `QS_BACKUPS_SOURCE_DB_URL` is ignored, and the restored artifact's metadata records the acknowledgement. The retained-report union and its isolated drill remain SA451, so the finding stays open at rank 1 and its detection signal is unchanged.
 - 2026-11-18 — `restore-outcome-not-durable`: **addressed** (SA452). The durable replay-pending marker and the orgs deploy-blocking check close the "nothing detects that" half; a replica already serving still needs the next deploy or restart.
 - 2026-11-18 — watchlist: `history-table-migration-hand-list` trigger evaluated (SA452). Its appended `0004_organizationpurgehistory_replay_pending` is a history-table migration and joins the 3-entry hand list and its substring-scan test; the non-history-migration-between-history-migrations hazard did not fire. The hand-maintained list remains the watch.
