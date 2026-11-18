@@ -97,8 +97,7 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA453 | Wave C: a lock-release error does not mask a completed restore | 3 | — | Required |
-| SA454 | Wave C: align the retired-env guard with manifests, decouple and deploy preflight | 2 | — | Required |
-| SA458 | Re-run the architecture, technical and coherence audits after wave C | 1 | SA453, SA454 | Required |
+| SA458 | Re-run the architecture, technical and coherence audits after wave C | 1 | SA453 | Required |
 | SA459 | Schedule the SA458 findings (wave D) | 1 | SA458 | Required |
 | SA448 | M5: general quality check and fix iteration after the SA458 audit | 1 | SA459 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
@@ -114,10 +113,10 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave C (2026-11-18 audit fixes)                Audit round       M5
 Track 1: ✓ SA455 ───────────────────────────────────┐
-Track 2: ✓ SA452 ─► SA454 ──────────────────────────┤
+Track 2: ✓ SA452 ─► ✓ SA454 (queue complete)        │
 Track 3: ✓ SA456 ─► ✓ SA451 ─► SA453 ───────────────┴─► SA458 ─► SA459 ─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: every wave-C sink ─► SA458 (1).
-Next ready work: SA454 (Track 2), SA453 (Track 3).
+Next ready work: SA453 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -130,16 +129,16 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA458 → SA459 → SA448 → SA441 → SA395 → SA396 → SA397 | SA458 waits for SA453 (3) and SA454 (2) | SA458 joins all tracks | Owns release stations and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`, `e2e.yml`), the workspace roster, `security_suppressions.json`, the vintage gate; audit rounds and M5 closeouts |
-| 2 | SA454 | — | SA458 joins all tracks | Owns `_purge_replay.py`, orgs `_purge_history.py` and its system check; SA452 has landed, so `_restore.py` passes to Track 3. SA454 owns `runtime/_env_retirement.py`, the five `module.yml` env-var options and `quickscale_cli/.../_deploy_service_config.py` (moved from Track 1; disjoint from SA455's E2E trigger work) |
-| 3 | SA453 | — | SA458 via SA453 (1) | Owns `_cross_database.py`, the backups restore command, `quickscale dr` restore wiring, `_lock.py`, `recovery.py`, the DR runbook sections of `railway-operations.md`/`module_architecture.md`; SA451 landed, so SA453 owns the restore command's lock-release fix |
+| 1 | SA458 → SA459 → SA448 → SA441 → SA395 → SA396 → SA397 | SA458 waits for SA453 (3) | SA458 joins all tracks | Owns release stations and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`, `e2e.yml`), the workspace roster, `security_suppressions.json`, the vintage gate; audit rounds and M5 closeouts |
+| 2 | — | — | — | Owns `_purge_replay.py`, orgs `_purge_history.py` and its system check; SA452 and SA454 have landed, so `_restore.py` passes to Track 3. SA454 owned `runtime/_env_retirement.py`, the five `module.yml` env-var options and `quickscale_cli/.../_deploy_service_config.py` (moved from Track 1; disjoint from SA455's E2E trigger work) |
+| 3 | SA453 | — | SA458 via SA453 (1) | Owns `_cross_database.py`, the backups restore command, `quickscale dr` restore wiring, `_lock.py`, `recovery.py`, the DR runbook sections of `railway-operations.md`/`module_architecture.md`, `rules_identity.py`'s rule 37 table and `_purge_barrier.py`'s listed-site text (SA456 landed); SA451 landed, so SA453 owns the restore command's lock-release fix |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA458 | no | — | after its gate | after review, serialized queue | SA453 (3), SA454 (2) |
-| 2 | SA454 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA458 | no — waits for SA453 | — | after its gate | after review, serialized queue | SA453 (Track 3) |
+| 2 | — | — | — | — | — | no queued item; SA459 schedules wave D |
 | 3 | SA453 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
@@ -147,7 +146,6 @@ and continue with ready independent work on that track. Mark landed tasks with �
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | SA453 | tech `restore-release-error-masks-completed-restore` (S4, batch J) | 1 | 3 | — | C |
-| SA454 | tech `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv`, `deploy-preflight-misses-guard-refused-vars` (S4, batch I) | 2-full | 2 | — | C |
 | SA458 | next audit round; coherence full census of the 24 sampled pairs and `packages/U` | 2-full | 1 | every wave-C sink | audit |
 | SA459 | schedule SA458's findings | 2-full | 1 | SA458 | audit |
 | SA448 | general quality check and fix iteration (as SA394) | 2-full | 1 | SA459 and its wave | M5 |
@@ -156,14 +154,15 @@ and continue with ready independent work on that track. Mark landed tasks with �
 **Sizing.** No wave-C task is Tier 3. The restore batch (tech batch H) is landed: SA450 delivered
 the lost-source override, SA451 the retained-report union, and SA452 the post-commit re-apply.
 Neither transition was incompatible: the override is additive and opt-in, the union only adds
-purges, and the marker plus check only refuse. The three env-guard S4s are one Tier 2-full concern (batch I: one
-guard, its manifest grammar and its one reuse) rather than three Tier 1 tasks. SA453 is a single
-bounded fix (Tier 1). Watch-only items (arch watchlist, tech watchlist, arch Finding 2)
-stay in Deferred and monitored.
+purges, and the marker plus check only refuse. The three env-guard S4s are one Tier 2-full concern
+(batch I landed with SA454: one guard, its manifest grammar and its one reuse) rather than three
+Tier 1 tasks. SA453 is a single bounded fix (Tier 1). Watch-only items (arch watchlist, tech
+watchlist, arch Finding 2) stay in Deferred and monitored.
 
-**Parallelism.** Tracks 1, 2 and 3 continue. SA454 moved to Track 2 because its env-guard files
+**Parallelism.** Track 3 continues with SA453 after SA451 landed; Track 1 is idle because SA458
+waits for SA453, and Track 2 has no queued item until SA459 schedules wave D. SA454's env-guard files
 (`runtime/_env_retirement.py`, the five `module.yml` env-var options and
-`quickscale_cli/.../_deploy_service_config.py`) are disjoint from SA455's E2E trigger generator and
+`quickscale_cli/.../_deploy_service_config.py`) were disjoint from SA455's E2E trigger generator and
 workflow. SA450 delivered the source-lost override, SA451 the retained-report union and SA452 the
 durable replay marker, so SA453 now works on the landed restore command. SA458 joins every track.
 These are the complete task dependencies.
@@ -268,8 +267,8 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   24 pairs at `runs_sampled: 3` (`modules` B–V, `commands/J`, `docs-content/O`,
   `project-contract-steps` R/L, `theme` P/Q, `generator-templates/L`), then `packages/U`, and arch
   `frontend-interaction-a11y`. Read-only on product code. **Files:** the three audit files.
-  **Acceptance:** each audit is `run: complete` on one clean commit. **Dependencies:** SA453, SA454
-  (with their predecessors, every wave-C task). **Gate:** none (read-only); the roadmap
+  **Acceptance:** each audit is `run: complete` on one clean commit. **Dependencies:** SA453
+  (with its predecessor; SA454, SA455 and SA456 landed). **Gate:** none (read-only); the roadmap
   consistency suite. **Why:** wave C changed the restore path again; the audit confirms it before M5.
 - [ ] **SA459 — Schedule the SA458 findings. Tier 2-full; Track 1.**
   **Scope:** as SA428: integrate every open SA458 finding into this roadmap as Tier 1/Tier 2 tasks
@@ -357,21 +356,7 @@ deletion is operator-gated.
 #### Wave-B audit fixes — restore re-apply and env guard (wave C)
 
 - [x] **SA452 — Guarantee the purge re-apply after `pg_restore` commits.**
-- [ ] **SA454 — Align the retired-env guard with manifests, decouple and deploy preflight. Tier 2-full; Track 2.**
-  **Scope:** tech batch I, one guard and its reuse. (a) `retired-env-guard-refuses-manifest-accepted-names`:
-  every `*_env_var` manifest pattern (backups, billing, notifications, storage, analytics) excludes
-  `^QUICKSCALE_` and `_DATABASE_`, so `plan` refuses up front; the guard consults the module rename
-  maps before the prefix rewrite (`QUICKSCALE_MODE` → `QS_ORGS_MODE`). (b)
-  `retired-env-guard-reads-only-project-dotenv`: resolve the file through decouple's `AutoConfig`
-  search path (`settings.ini` precedence included). (c) `deploy-preflight-misses-guard-refused-vars`:
-  `quickscale deploy railway` calls `require_no_retired_env_vars` on the Railway variable map before
-  any mutation. Add the tooling-gap check that each `*_env_var` pattern excludes the guard's refused
-  names. **Files:** `runtime/_env_retirement.py`, the five `module.yml` env-var options,
-  `quickscale_cli/.../commands/_deploy_service_config.py`, sa372b/SA434 adoption prose if it says
-  "keep unchanged". **Acceptance:** `plan` refuses a `QUICKSCALE_*` custom name; the guard reads the
-  file decouple reads; deploy preflight refuses before touching Railway; each with a rejecting and an
-  accepting control. **Dependencies:** —. **Gate:** change tier plus the generated-project lane.
-  **Why:** each gap fails a deploy at predeploy or silently ignores a value.
+- [x] **SA454 — Align the retired-env guard with manifests, decouple and deploy preflight.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 

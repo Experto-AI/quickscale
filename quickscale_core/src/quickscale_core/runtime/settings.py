@@ -39,7 +39,9 @@ Public API (SA206):
 * :func:`retired_env_var_replacements` and
   :func:`require_no_retired_env_vars` — the ENV rename map and the generated
   settings' refusal of a leftover ``QUICKSCALE_*`` or unprefixed ``RUNTIME_*``
-  environment name, naming the ``QS_*`` replacement.
+  environment name, naming the replacement the module manifest declares where
+  one exists and otherwise the ``QS_*`` rewrite.  The map itself is
+  Django-free so the CLI deploy preflight can reuse the same refusal.
 
 The import path ``quickscale_core.runtime.settings`` is public API; existing
 projects adopt it through a declared contract step.
@@ -51,6 +53,7 @@ import contextvars
 import importlib.util
 import json
 import logging
+import os
 import re
 import uuid
 from collections.abc import Mapping
@@ -62,7 +65,10 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.log import AdminEmailHandler
 
 from quickscale_core.runtime._env_retirement import (
-    require_no_retired_env_vars as require_no_retired_env_vars,
+    ImproperlyConfigured as _RetiredEnvironmentError,
+)
+from quickscale_core.runtime._env_retirement import (
+    require_no_retired_env_vars as _require_no_retired_env_vars,
 )
 from quickscale_core.runtime._env_retirement import (
     retired_env_var_replacements as retired_env_var_replacements,
@@ -92,6 +98,33 @@ __all__ = [
     "secure_proxy_ssl_header",
     "validated_proxy_settings",
 ]
+
+# ── Retired environment names ────────────────────────────────────────
+#
+# The map and refusal live in a Django-free sibling module so the CLI's
+# deploy preflight reuses them.  Generated settings load through this facade
+# and expect Django's configuration error, so the one call a generated
+# project makes is translated here.
+
+
+def require_no_retired_env_vars(
+    base_dir: str | os.PathLike[str] | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> None:
+    """Refuse every leftover retired QuickScale environment name.
+
+    ``BASE_DIR`` lets the check read the configuration file
+    ``python-decouple`` reads for the project; the process environment is
+    always checked, and *environ* overrides it for a caller that holds a
+    variable map instead (the CLI's Railway preflight).  The refusal names
+    each replacement declared by the ENV rename map or a module manifest.
+    """
+    try:
+        _require_no_retired_env_vars(base_dir, environ=environ)
+    except _RetiredEnvironmentError as exc:
+        raise ImproperlyConfigured(str(exc)) from exc
+
 
 # ── Trusted-proxy client-IP resolution ───────────────────────────────
 #

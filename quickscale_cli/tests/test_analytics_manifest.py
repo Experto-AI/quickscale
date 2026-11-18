@@ -92,7 +92,10 @@ class TestAnalyticsManifestDeclaration:
         for option_name in ("posthog_api_key_env_var", "posthog_host_env_var"):
             option = manifest.get_option(option_name)
             assert option is not None
-            assert option.validation.get("pattern") == "^(?:[A-Z][A-Z0-9_]*)?$"
+            pattern = option.validation.get("pattern", "")
+            # A custom name may not use a shape the startup guard refuses.
+            assert "QUICKSCALE_" in pattern
+            assert "_DATABASE_" in pattern
 
     def test_manifest_declares_the_host_pattern(self) -> None:
         option = _load_analytics_manifest().get_option("posthog_host")

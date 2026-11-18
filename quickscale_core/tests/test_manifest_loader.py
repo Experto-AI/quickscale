@@ -3774,6 +3774,8 @@ class TestLoadProjectContractVintage:
             "sa408-lifecycle-lease": "0.90.0",
             "sa436-purge-history-table": "0.90.0",
             "sa437-in-place-restore-purge-history": "0.90.0",
+            "sa439-purge-consumer-declaration": "0.90.0",
+            "sa454-retired-env-guard-v2": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

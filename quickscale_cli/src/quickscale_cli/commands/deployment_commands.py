@@ -160,9 +160,10 @@ def railway(
         if app_service_exists
         else None
     )
-    # Refuse an unmigrated service before creating or linking any remote
-    # resource, so the live runtime-role password is never rotated.
-    _deploy_service_config._refuse_unmigrated_runtime_role_variables(existing_vars)
+    # Refuse a service that still carries any retired name before creating
+    # or linking any remote resource, so the live runtime-role password is
+    # never rotated and the push cannot fail at predeploy.
+    _deploy_service_config._refuse_retired_service_variables(existing_vars)
 
     # Step 5: Check for PostgreSQL service
     click.echo("\n🗄️  Setting up PostgreSQL database...")
@@ -173,7 +174,7 @@ def railway(
         click.echo(f"\n📦 Creating application service: {app_service}...")
         _deploy_steps._create_app_service_step(app_service)
         existing_vars = _deploy_service_config._existing_service_variables(app_service)
-        _deploy_service_config._refuse_unmigrated_runtime_role_variables(existing_vars)
+        _deploy_service_config._refuse_retired_service_variables(existing_vars)
 
     # Step 7: Link DATABASE_URL from PostgreSQL to app service
     click.echo("\n🔗 Linking DATABASE_URL to app service...")

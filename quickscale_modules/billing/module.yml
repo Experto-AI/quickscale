@@ -21,7 +21,7 @@ config:
       django_setting: QS_BILLING_PUBLISHABLE_KEY_ENV_VAR
       description: "Environment-variable name containing the Stripe publishable key used by billing checkout flows."
       validation:
-        pattern: ^(?:[A-Z][A-Z0-9_]*)?$
+        pattern: ^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$
 
     secret_key_env_var:
       type: string
@@ -29,7 +29,7 @@ config:
       django_setting: QS_BILLING_SECRET_KEY_ENV_VAR
       description: "Environment-variable name containing the Stripe secret key for server-side API calls."
       validation:
-        pattern: ^(?:[A-Z][A-Z0-9_]*)?$
+        pattern: ^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$
 
     webhook_secret_env_var:
       type: string
@@ -37,7 +37,7 @@ config:
       django_setting: QS_BILLING_WEBHOOK_SECRET_ENV_VAR
       description: "Environment-variable name containing the Stripe webhook signing secret."
       validation:
-        pattern: ^(?:[A-Z][A-Z0-9_]*)?$
+        pattern: ^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$
         excludes:
           values: ["QUICKSCALE_BILLING_WEBHOOK_SECRET"]
 
