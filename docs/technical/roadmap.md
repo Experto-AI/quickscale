@@ -279,7 +279,10 @@ rerun the SA441 checks before continuing. Every push, deploy, restore and deleti
   `make ci-e2e`, then `make release-gate`; generate a project from the candidate with every module
   and walk its public and logged-in pages JS-off and JS-on. Fix every failure in QuickScale with its
   test and rerun until both the gates and the base project pass (a fix past Tier 2 splits into its
-  own ticket first). **Files:** whatever the failures name. **Acceptance:** gates green and every
+  own ticket first). The SA439 merge leaves
+  `quickscale_core/tests/test_manifest_loader.py::TestLoadProjectContractVintage::test_packaged_declaration_loads`
+  expecting the pre-SA439 package minimums; add the SA439 step to that expectation before the gates.
+  **Files:** whatever the failures name. **Acceptance:** gates green and every
   page renders on one commit. **Dependencies:** SA444 (with its predecessors,
   every wave-B task). **Gate:** release tier.
   **Why:** wave B changed restore, purge and release tooling; its fallout is fixed before the
