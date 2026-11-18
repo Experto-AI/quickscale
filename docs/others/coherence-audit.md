@@ -214,14 +214,14 @@ items:
     secondary_aspects: [B, N]
     cost: ["ambiguity", "tax"]
     population: core-module-name-sites
-    members_affected: ["dr_engine/_cross_database.py (backups; unlisted, SA443b)", "dr_engine/_purge_barrier.py (orgs; listed, trigger fired, no ticket)"] # SA445–SA447 cover the other listed sites
+    members_affected: [] # every site is listed; SA445–SA447 and SA457 retire the remaining temporary entries
     rule_ref: "module_conventions.md:169-170 (rule 5), :722 (rule 35), :738-775 (rule 37); decisions.md:377-378 vs module_architecture.md:140-142"
     check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: ["arch"]
     first_seen: "2026-11-17"
     last_verified: "2026-11-18"
-    regressed: false # the item never closed; the new site widens it
-    note: "rule 37 detector predicted (by source, not run) to reject _cross_database.py:43; gap 51"
+    regressed: false # the item never closed
+    note: "every site is listed; gap 51 closed with SA456"
   - id: view-as-banner-coverage
     kind: rule-violation
     status: resolved
@@ -504,6 +504,7 @@ gaps:
   - {id: 48, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 rule 37 string-form scan over core and kit; rejecting controls are the pre-SA438 restore-gate and purge-predicate forms, accepting controls runtime/urls.py and module_options.py"}
   - {id: 49, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: null, note: "SA432 reissues the step as sa413-log-redaction-v2 and parses every module-level LOGGING block so every handler's filters list must name redaction; rejecting control is a mail_admins handler without it, accepting control the current templates"}
   - {id: 50, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"}
+  - {id: 51, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA456 lists the cross-database site; check-module-conventions passes; rejecting control without the entry, accepting control _connection.py"}
 counts:
   unique_confirmed_open: 1
   cost_defect: 0
@@ -520,16 +521,16 @@ counts:
 
 ## 3. Summary table
 
-**One unique confirmed open item; one open enforcement gap (51).** Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**.
+**One unique confirmed open item; no open enforcement gap.** Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**.
 - Twelve current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- One enforcement gap is open: gap 51, a predicted detector failure on the SA443b site.
+- No enforcement gap is open; gap 51 closed when SA456 listed the site and the check ran.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | 2 of 10 sites need action: 1 unlisted (SA443b `QS_BACKUPS_SOURCE_DB_URL`), 1 listed with a fired trigger and no ticket; 7 listed sites are scheduled as SA445–SA447 | open / high (cost: medium) |
+| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
@@ -857,15 +858,15 @@ remaining listed exceptions retire with SA445–SA447.
 | core `contracts/module_options.py` → backups | restore-gate classifier name | listed | SA446 | `module_options.py:257-263` |
 | core `dr_engine/_connection.py` → backups | `QS_BACKUPS_DB_URL`, `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` | listed | SA446 | `_connection.py:43,49,51` |
 | core `runtime/_env_retirement.py` → backups | rename-map replacement | listed | SA446 | `_env_retirement.py:37-38` |
-| core `dr_engine/_cross_database.py` → backups | `QS_BACKUPS_SOURCE_DB_URL` constant + read; host-alias read | **absent** | none | `_cross_database.py:43,221,227` |
+| core `dr_engine/_cross_database.py` → backups | `QS_BACKUPS_SOURCE_DB_URL` constant + read; host-alias read | listed | SA446 | `_cross_database.py:47,249,255` |
 | core `dr_engine/_media.py` → storage | package-name tuple | listed | SA445 | `_media.py:375-376` |
 | core `dr_engine/_metadata.py` → storage | `import_module` | listed | SA445 | `_metadata.py:206` |
 | core `dr_engine/_sidecar.py` → storage | package-name tuple | listed | SA445 | `_sidecar.py:57-58` |
-| core `dr_engine/_purge_barrier.py` → orgs | `quickscale_orgs` app label | listed; trigger names this item | **none** | `_purge_barrier.py:32` |
+| core `dr_engine/_purge_barrier.py` → orgs | `quickscale_orgs` app label | listed | SA457 | `_purge_barrier.py:32` |
 | core `runtime/urls.py` → billing | template-URL table | listed (constant table) | — | `runtime/urls.py` `_TEMPLATE_MODULE_URLS` |
 | kit `templatetags/_shell.py` → orgs | app label + template path | listed | SA447 | `_shell.py:35-36` |
 
-Count: 10 sites. 9 are listed and 1 is unlisted. Of the listed sites, 7 have a scheduled ticket, 1 has none (`_purge_barrier.py`), and 1 is permanent (`runtime/urls.py`). `social_manifest.py` (orgs, social) is outside this population as before. In the delta, `recovery.py` and `runtime/purge_authority.py` no longer name a module.
+Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445–SA447 and SA457) and one is permanent (`runtime/urls.py`). `social_manifest.py` (orgs, social) is outside this population as before. In the delta, `recovery.py` and `runtime/purge_authority.py` no longer name a module.
 
 **Already consistent (keep):**
 - `contracts/module_options.py` and `manifest/social_manifest.py` constants are listed, with reasons.
@@ -1023,7 +1024,13 @@ shell sites (SA445–SA447).
 - **Listed site without a ticket.** The orgs tombstone probe (`_purge_barrier.py:32`) is listed, but its revisit trigger points at this item being scheduled. That has happened (`roadmap.md:389`), yet SA445–SA447 do not cover the probe. The conforming fix it records, an orgs-declared tombstone lookup through the purge-history registrar, belongs naturally with `register_purge_history_table` (`orgs/apps.py:352`).
 - **Counterevidence checked.** Neither the docstrings nor `social_manifest.py` are counted. The source-history connection is read-only by role, so the absence of the privilege guard there is a justified variant, not Item 1 drift.
 
-**Compliance work under the existing rule:** either list `_cross_database.py` → backups with a reason, a trigger (SA446) and a fix, and widen SA446 to all three connection names; or move the source URL into backups' DR request now, as SA438 did for the restore gate. Separately, give the `_purge_barrier.py` probe its own ticket, or fold it into a widened SA445–SA447 set, and replace its self-referential trigger.
+**Delivered (SA456, 2026-11-18).** `_cross_database.py` → backups is listed with its reason, the
+SA446 trigger and the conforming policy fix; SA446 already names all three connection variables.
+`_purge_barrier.py`'s orgs exception now names SA457, its own ticket. The backups README documents
+`QS_BACKUPS_SOURCE_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`.
+`poetry run python scripts/check_module_conventions.py` passed on the live tree; the rejecting
+control is the same source without the entry, and the accepting control is `_connection.py`'s
+listed site. The item stays open for the SA445–SA447 and SA457 retirements; gap 51 is closed.
 
 **Migration / acceptance:** depends on the option chosen.
 - Option (a) or (c) changes backups' policy dataclass and the restore request signature. The environment variable names and the operator documentation (`railway.md:204-206,254`; the backups README) stay valid, because backups would read them.
@@ -1044,7 +1051,7 @@ Compliance work under settled rules: none outstanding. SA417, SA422, SA423 and S
 
 ## 7. Enforcement gaps
 
-One gap is open (51); the five recorded gaps 44 and 47–50 are closed. Each is counted once per rule.
+No gap is open; the six recorded gaps 44 and 47–51 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1052,7 +1059,7 @@ One gap is open (51); the five recorded gaps 44 and 47–50 are closed. Each is 
 | 47 | closed (source) | SA435's `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`; the pre-fix restore form is the rejecting control, and capture and dry-run restore are accepting controls | `dr-backup-connection-guard-pairing` |
 | 48 | closed (source) | SA440's rule 37 scan reads core and the kit for module package names, app labels, stem paths and `QS_<MODULE>_` names in string constants, including `getattr`, `os.getenv`, `import_module` and `is_installed` arguments; `test_identity.py` holds the pre-SA438 restore-gate and purge-predicate rejecting controls and the `runtime/urls.py`/`module_options.py` accepting controls | `core-module-name-references` |
 | 49 | closed (source) | SA432 replaces the presence-only `sa413-log-redaction` check with `sa413-log-redaction-v2`: each settings target's module-level `LOGGING` dict is parsed, every handler's literal `filters` list must name `redaction`, and an indirect or extended block fails closed. `test_contract_adoption_checks.py` holds the rejecting `mail_admins` control and the accepting templates control, and `test_templates.py` pins the same coverage on the generated output | none: the three blocks agree today |
-| 51 | **open** (predicted, not run) | Rule 37's string-form scan reads core, but SA443b added an unlisted `QS_BACKUPS_` constant in `dr_engine/_cross_database.py` without touching the exception table. By source, the gate `check-module-conventions` (`gate_registry.json:765-785`) rejects it. No hosted run exists since 2026-11-01, so whether the gate ran locally on `414cefd0` is unknown. Acceptance: the check passes with the site listed or removed. Rejecting control: today's `_cross_database.py:43`. Accepting control: `_connection.py:43` (listed) | `core-module-name-references` |
+| 51 | closed (source and run) | SA456 lists the site in `RULE_37_ALLOWED_STRING_SITES`; `poetry run python scripts/check_module_conventions.py` exits 0 on the live tree. Rejecting control: the same `_cross_database.py` source without the entry fails; accepting control: `_connection.py`'s listed site passes | `core-module-name-references` |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 
 Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver is inferred. Actual required branch statuses remain unknown.
@@ -1144,6 +1151,8 @@ A continuation should start with those sampled pairs, then `packages/U`.
 **2026-11-18 — post-delivery SA439.** The purge predicate is now a declared capability: orgs and an enabled backups app call `register_purge_authority_check()` from their `AppConfig.ready()`, the location check reports only after such a declaration, and `runtime/purge_authority.py` no longer reads `apps.is_installed("quickscale_modules_orgs")` or `QS_BACKUPS_ENABLED`. Rule 37's two temporary purge-predicate exceptions are removed and the detector passes. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447). Counts: one open item, no open enforcement gaps.
 
 **2026-11-18 — post-delivery SA444b.** The file journal, its location check and `register_purge_authority_check()` are retired. An existing journal imports once through `quickscale_orgs_import_journal_history --directory`, and the database purge history is the sole authority for restore and media sync. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447). Counts: one open item, no open enforcement gaps.
+
+**2026-11-18 — post-delivery SA456.** `dr_engine/_cross_database.py` → backups is listed with its reason, the SA446 trigger and the conforming policy fix; `_purge_barrier.py`'s orgs trigger now names SA457; and the backups README names both backups connection names. `poetry run python scripts/check_module_conventions.py` passes on the live tree, with the unlisted constant as the rejecting control and `_connection.py`'s listed site as the accepting control. Gap 51 is closed. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447) and the tombstone probe (SA457). Counts: one open item, no open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

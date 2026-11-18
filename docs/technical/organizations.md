@@ -764,12 +764,15 @@ the generated settings at startup.
 
 The shared core exposes the database purge-history registry
 (`register_purge_history_table`) so a module that owns a history table declares
-its reader, re-applier and optional restore preparer. Every dump excludes the
-registered table, and a restore re-applies the union without core naming the
-owning module. The file purge journal and its module-neutral port are retired;
-only a read-only legacy reader remains for the import command, and a future
-retention decision must establish its own evidence across every retained
-recovery point.
+its reader, re-applier, optional restore preparer and the paired replay-pending
+marker hooks. Every dump excludes the registered table, and a restore re-applies
+the union without core naming the owning module. Every registered table's marker
+runs immediately before `pg_restore`, including when its history is empty, and
+its clearer runs only after the re-application succeeds; a table with recorded
+history that declares no marker hooks refuses the restore before the database is
+replaced. The file purge journal and its module-neutral port are retired; only a
+read-only legacy reader remains for the import command, and a future retention
+decision must establish its own evidence across every retained recovery point.
 
 A destructive database restore or media sync reconciles the recorded database
 history before it runs. A database restore reads the target's table, the
@@ -777,8 +780,17 @@ artifact's captured history and, for a copy, the source database's current
 history, and after `pg_restore` re-applies every recorded purge inside the same
 target-database advisory lock, so a recovery point captured before a completed
 purge restores without resurrecting the organization; a complete purge with no
-history row refuses instead of being replayed. Both paths refuse a live
-`OrganizationTombstone` with no history row and an unreadable history. The
+history row refuses instead of being replayed. Immediately before `pg_restore`
+the restore writes a restore-level replay-pending row and marks the known history
+rows, then clears both only after every recorded purge is re-applied; a failure
+after `pg_restore` leaves the marker set even when a fallback replay applied the
+purges already known, so a process that stops between the steps leaves a durable
+signal: the orgs system check reports
+`quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate`
+runs, blocking the deploy until a retry clears it. The same check reports
+`quickscale_orgs.E006` when a live organization still has a completed
+purge-history row. Both paths refuse a live `OrganizationTombstone` with no
+history row and an unreadable history. The
 preflight emits a dry-run replay plan naming each affected organization's
 `org/<organization-hex>/` media prefix and the discovered `DELETE_FILE`
 obligations; the media path executes no deletion, while the restore path

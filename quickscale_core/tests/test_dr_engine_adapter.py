@@ -36,7 +36,11 @@ from quickscale_core.dr_engine.adapter import (
     validate_artifact,
 )
 from quickscale_core.dr_engine.primitives import BackupError
-from quickscale_core.dr_engine.recovery import RestoreResult, RestoreWarning
+from quickscale_core.dr_engine.recovery import (
+    RestoreResult,
+    RestoreSourceResolutionMode,
+    RestoreWarning,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -580,6 +584,32 @@ class TestExecuteDatabaseRestore:
             "source_purge_history": [],
         }
 
+    def test_execute_forwards_the_source_lost_acknowledgement(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True, dry_run=False, message="done"
+        )
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            execute_database_restore(
+                dict(self._SNAPSHOT_REPORT),
+                source_lost_confirmation="source_db",
+            )
+
+        assert (
+            mock_orch.restore_backup_source.call_args.kwargs["source_lost_confirmation"]
+            == "source_db"
+        )
+
     def test_execute_migrates_in_a_privileged_child_bound_to_the_restore_target(
         self,
     ) -> None:
@@ -598,7 +628,7 @@ class TestExecuteDatabaseRestore:
 
         command = run.call_args.args[0]
         assert command[0] == sys.executable
-        assert command[-2:] == ["migrate", "--noinput"]
+        assert command[-3:] == ["migrate", "--noinput", "--skip-checks"]
         environment = run.call_args.kwargs["env"]
         assert environment["QS_PRIVILEGED_COMMAND"] == "migrate"
         assert environment["QS_RUNTIME_DB_URL"] == ""
@@ -739,7 +769,7 @@ class TestExecuteDatabaseRestore:
         run.assert_called_once()
         command = run.call_args.args[0]
         assert command[0] == sys.executable
-        assert command[-2:] == ["migrate", "--noinput"]
+        assert command[-3:] == ["migrate", "--noinput", "--skip-checks"]
         environment = run.call_args.kwargs["env"]
         assert "DATABASE_URL" not in environment
         assert "QS_PRIVILEGED_COMMAND" not in environment
@@ -813,6 +843,35 @@ class TestRestoreBackup:
 
         with pytest.raises(BackupError, match="Backup artifact not found"):
             restore_backup(artifact_id=999, confirmation="snap-001")
+
+    def test_forwards_the_source_lost_acknowledgement(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, mock_persistence, _ = _mock_orch_and_backups
+        artifact = MagicMock()
+        mock_persistence.get_backup_artifact.return_value = artifact
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=False, dry_run=True, message="validated"
+        )
+
+        result = restore_backup(
+            artifact_id=7,
+            confirmation="dump.dump",
+            source_lost_confirmation="source_db",
+        )
+
+        assert result == {"message": "validated", "warnings": []}
+        mock_orch.restore_backup_source.assert_called_once_with(
+            artifact=artifact,
+            file_path=None,
+            snapshot_id=None,
+            confirmation="dump.dump",
+            dry_run=False,
+            allow_production=False,
+            allow_restore=False,
+            resolution_mode=RestoreSourceResolutionMode.REMOTE_FALLBACK,
+            source_lost_confirmation="source_db",
+        )
 
 
 # ===================================================================

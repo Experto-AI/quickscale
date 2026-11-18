@@ -89,6 +89,11 @@ a DR snapshot restore the fresh privileged Django migration child bound to the s
 serving process keeps its restricted connection; the URL is never written into the serving
 process's `DATABASES`.
 
+A cross-database restore reads the source database's recorded purge history over the read-only
+`QS_BACKUPS_SOURCE_DB_URL` declaration. `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` accepts a documented
+proxy alias for a connection's host and port comparison, never a different database name; it
+relaxes the privileged backup connection and the source comparison alike.
+
 A PostgreSQL role with `NOBYPASSRLS` cannot dump a FORCE-RLS tenant table (`pg_dump` disables row
 security), and a role that does not own the tables cannot recreate them with
 `pg_restore --clean`. The engine therefore refuses the operation before running either command when
@@ -208,6 +213,10 @@ This module ships no URLs.
   and must exactly match the backup filename or the supplied file basename; `--dry-run`
   validates without executing; `--local-only` forbids remote materialization, and
   `--allow-production` records explicit destructive-restore intent.
+  `--source-lost SOURCE_DATABASE` acknowledges that the recorded source database is
+  permanently lost by typing its exact recorded name; it skips the source read, applies the
+  target's and artifact's captured history, and warns that purges completed on the source
+  after the capture cannot be re-applied. It is never implied by another flag.
 - `quickscale_backups_sync_media` — dry-run or execute media sync for a stored backup
   snapshot. It copies the captured media set from the snapshot; a version 1 snapshot without
   captured media falls back to the live source and reports `"source": "live"`. `--dry-run`
@@ -222,7 +231,10 @@ path and does not use `--confirm`. Only restore uses `--confirm`, which must exa
 backup filename or the supplied file basename.
 
 `quickscale_backups_restore` requires exactly one restore source: either the positional
-`artifact_id` or `--snapshot-id SNAPSHOT_ID`. The guarded restore surfaces
+`artifact_id` or `--snapshot-id SNAPSHOT_ID`. A cross-database restore normally requires the
+read-only `QS_BACKUPS_SOURCE_DB_URL` declaration; when the source is permanently lost,
+`--source-lost SOURCE_DATABASE` records the acknowledgement instead and the restored
+artifact's `metadata_json` carries `source_lost_acknowledgement`. The guarded restore surfaces
 include the `BackupPolicy` admin for row-backed local artifacts already present on disk or a
 staff-uploaded PostgreSQL custom dump, and the CLI entrypoint for a stored artifact id or a
 snapshot id. `--file PATH` stays a declared option, but an operator-supplied `--file` restore

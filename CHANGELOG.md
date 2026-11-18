@@ -564,6 +564,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     history before `pg_restore`, keeps it through the restore, and re-applies every recorded purge
     inside the same lifecycle lease, so a restore cannot resurrect a purged organization; an
     unreadable history refuses the restore.
+  - **An interrupted restore leaves a durable replay-pending mark.** A database restore writes a
+    restore-level replay-pending marker into the preserved purge history immediately before
+    `pg_restore` and clears it only after every recorded purge is re-applied; a process that stops
+    in between leaves the marker, so the orgs system check fails `manage.py check` and the next
+    deploy until a retry clears it.
   - **A capture carries the source's purge history.** Capture stores the database's registered
     purge history and a non-secret source database identity in the artifact metadata, and refuses
     the capture when that history cannot be read, so a cross-database restore can prove which
@@ -572,6 +577,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the target's, the artifact's and the source database's recorded purges over a declared
     read-only `QS_BACKUPS_SOURCE_DB_URL` connection and re-applies their union, and refuses before
     replacing the target when that source history is unreachable.
+  - **Backups documents its source connection.** The backups README names the read-only
+    `QS_BACKUPS_SOURCE_DB_URL` declaration and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`, which
+    relaxes only a connection's host and port comparison and never the database name.
+  - **A lost source no longer blocks disaster recovery.** A cross-database restore accepts a
+    typed `--source-lost` acknowledgement naming the recorded source database, applies the target's
+    and artifact's purge history without reading the lost source, and warns that purges completed
+    on it after the capture cannot be re-applied.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

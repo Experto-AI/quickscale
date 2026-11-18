@@ -146,6 +146,48 @@ def _collect_media_restore_warnings(
     )
 
 
+def _collect_source_lost_restore_warnings(
+    history: _cross_database.CrossDatabaseHistory,
+) -> tuple[RestoreWarning, ...]:
+    """Warn that a lost source's post-capture purges cannot be re-applied."""
+    if history.source_lost_database is None:
+        return ()
+    source_database = history.source_lost_database
+    return (
+        RestoreWarning(
+            code="source_lost_purges_not_reapplied",
+            message=(
+                f"The source database '{source_database}' was acknowledged lost; "
+                "purges completed on it after this backup's capture time cannot "
+                "be re-applied, so verify them before serving the restored "
+                "database."
+            ),
+            details={"source_database": source_database},
+        ),
+    )
+
+
+def _source_lost_restore_record(
+    history: _cross_database.CrossDatabaseHistory,
+    *,
+    restored_at: datetime,
+) -> dict[str, Any] | None:
+    """Return the durable record for an acknowledged lost source, if any."""
+    if history.source_lost_database is None:
+        return None
+    return {
+        "source_lost_acknowledgement": {
+            "source_database": history.source_lost_database,
+            "acknowledged_at": restored_at.isoformat(),
+            "warning_code": "source_lost_purges_not_reapplied",
+            "unrecoverable_window": (
+                "purges completed on the source database after the capture "
+                "time cannot be re-applied"
+            ),
+        }
+    }
+
+
 def _get_restore_compatibility_issues(artifact: Any) -> list[str]:
     """Return restore guardrail issues — delegates to the core implementation."""
     current_engine = str(
@@ -272,6 +314,7 @@ def _execute_restore_for_resolved_source(
     recorded_source_metadata: Mapping[str, Any] | None = None,
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
+    source_lost_confirmation: str | None = None,
     policy: BackupPolicySnapshot | None = None,
     guarded_connection_observer: (
         Callable[[_connection.ResolvedBackupConnection], None] | None
@@ -290,16 +333,25 @@ def _execute_restore_for_resolved_source(
     that history, and the restore re-applies every record inside the same
     lifecycle lease after ``pg_restore``.  A purge with no database history
     still refuses, and an unreadable history refuses before any destructive
-    step.
+    step.  Immediately before ``pg_restore`` the owners record a durable
+    restore-level replay-pending marker for the known history (and even when
+    that history is empty), and it is cleared only after every record is
+    re-applied; a failure after ``pg_restore`` re-applies the already-known
+    history before it is reported, while the marker keeps the incomplete
+    outcome detectable if the process stops or the replay is incomplete.
 
     An artifact captured from a different database contributes its captured
     history and requires the operator's read-only source declaration
     (``QS_BACKUPS_SOURCE_DB_URL``); the source's current history joins the same
     union and is re-read inside the lease.  An unreachable or unreadable source
     refuses before the database is replaced, because a purge recorded after the
-    capture could otherwise return.  *recorded_source_metadata* supplies the
-    same capture keys for a source with no artifact row, such as a snapshot
-    report restored by file path.
+    capture could otherwise return.  *source_lost_confirmation* is the typed
+    acknowledgement of that source database's name when it is permanently lost;
+    it skips the source read, keeps the captured history, emits a warning that
+    purges completed on the source after the capture cannot be re-applied, and
+    records the acknowledgement on the restored artifact's metadata.
+    *recorded_source_metadata* supplies the same capture keys for a source with
+    no artifact row, such as a snapshot report restored by file path.
 
     The restore resolves its target through
     :func:`resolve_guarded_backup_connection`, so the identity guard also
@@ -318,6 +370,7 @@ def _execute_restore_for_resolved_source(
         artifact=restore_source.artifact,
         target_settings=default_connection_settings,
         recorded_metadata=recorded_source_metadata,
+        source_lost_confirmation=source_lost_confirmation,
     )
 
     restore_snapshot: Any = None
@@ -363,6 +416,11 @@ def _execute_restore_for_resolved_source(
         restore_snapshot,
         recorded_manifest_version=recorded_manifest_version,
     )
+    source_lost_warnings = _collect_source_lost_restore_warnings(cross_database_history)
+
+    def _record_replay_marker() -> None:
+        """Record the durable restore-level marker before ``pg_restore``."""
+        _purge_replay.mark_replay_pending(purge_history)
 
     def _run() -> RestoreResult:
         nonlocal purge_history
@@ -385,44 +443,68 @@ def _execute_restore_for_resolved_source(
             recorded_manifest_version=recorded_manifest_version,
             recorded_project_migration_hashes=recorded_project_migration_hashes,
             allow_forward=allow_forward,
+            before_restore=None if dry_run else _record_replay_marker,
         )
 
         if result.executed:
-            # The history table is preserved while the migration recorder is
-            # restored from the archive; reconcile it before a forward
-            # migration would try to recreate it.
-            _purge_replay.prepare_recorded_purge_history()
-        if result.executed and post_restore is not None:
-            # A forward restore replaces the schema with the recovery point's
-            # older one.  Advance it before current-model purge logic or
-            # persistence touches tables that may not have caught up yet.
-            post_restore()
-        if result.executed:
-            # A purge can complete on the source while pg_restore runs; it is
-            # not covered by the target's advisory lock.  Re-read the source
-            # once the database is replaced, before re-applying the union, so
-            # the latest recorded purge still wins.
             try:
-                purge_history = _purge_replay.merge_purge_history(
-                    purge_history,
-                    cross_database_history.refresh(),
-                )
-            except BackupRestoreBlocked as exc:
-                raise _primitives.BackupError(
-                    "The database restore completed, but the source database "
-                    f"purge history could not be re-read: {exc}. Retry the "
-                    "restore before serving it."
-                ) from exc
-        if result.executed and purge_history:
-            # The restore replaced the database with the recovery point, so a
-            # purge recorded after that point is no longer reflected in it.
-            # Re-apply every recorded purge before the restore is reported
-            # complete; the caller still holds the lifecycle lease.
-            _purge_replay.reapply_recorded_purges(purge_history)
+                # The history table is preserved while the migration recorder is
+                # restored from the archive; reconcile it before a forward
+                # migration would try to recreate it.
+                _purge_replay.prepare_recorded_purge_history()
+                if post_restore is not None:
+                    # A forward restore replaces the schema with the recovery
+                    # point's older one.  Advance it before current-model purge
+                    # logic or persistence touches tables that may not have
+                    # caught up yet.
+                    post_restore()
+                # A purge can complete on the source while pg_restore runs; it is
+                # not covered by the target's advisory lock.  Re-read the source
+                # once the database is replaced, before re-applying the union, so
+                # the latest recorded purge still wins.
+                try:
+                    purge_history = _purge_replay.merge_purge_history(
+                        purge_history,
+                        cross_database_history.refresh(),
+                    )
+                except BackupRestoreBlocked as exc:
+                    raise _primitives.BackupError(
+                        "The database restore completed, but the source database "
+                        f"purge history could not be re-read: {exc}. Retry the "
+                        "restore before serving it."
+                    ) from exc
+            except Exception as exc:
+                # A step after pg_restore failed.  The database may already
+                # contain a purged organization, so re-apply every purge that
+                # was known before the failure.  The durable marker stays set
+                # even when that fallback replay succeeds: a failed source
+                # re-read may have missed a purge, so only a complete retry
+                # may clear it.
+                if purge_history:
+                    try:
+                        _purge_replay.reapply_recorded_purges(purge_history)
+                    except _primitives.BackupError as replay_exc:
+                        replay_exc.add_note(
+                            "The post-restore step that raised first was "
+                            f"{type(exc).__name__}: {exc}"
+                        )
+                        raise replay_exc from exc
+                raise
+            if purge_history:
+                # The restore replaced the database with the recovery point, so
+                # a purge recorded after that point is no longer reflected in
+                # it.  Re-apply every recorded purge before the restore is
+                # reported complete.
+                _purge_replay.reapply_recorded_purges(purge_history)
+            # A restore that started with no known purge still wrote the
+            # restore-level marker; clear it only after every step above
+            # succeeded.
+            _purge_replay.clear_replay_pending(purge_history)
         replay_warnings = _purge_replay.purge_replay_warnings(
             purge_history,
             executed=result.executed,
             cross_database=cross_database_history.cross_database,
+            source_lost=cross_database_history.source_lost_database is not None,
         )
         if replay_warnings:
             result = replace(
@@ -431,10 +513,15 @@ def _execute_restore_for_resolved_source(
             )
 
         if result.executed and restore_source.artifact is not None:
+            restored_at = _django_timezone.now()
             restore_warnings = _persist_restore_artifact_metadata(
                 restore_source.artifact,
-                restored_at=_django_timezone.now(),
+                restored_at=restored_at,
                 snapshot=restore_snapshot,
+                metadata_updates=_source_lost_restore_record(
+                    cross_database_history,
+                    restored_at=restored_at,
+                ),
             )
             if restore_warnings:
                 result = replace(
@@ -482,6 +569,8 @@ def _execute_restore_for_resolved_source(
 
     if media_warnings:
         result = replace(result, warnings=(*media_warnings, *result.warnings))
+    if source_lost_warnings:
+        result = replace(result, warnings=(*source_lost_warnings, *result.warnings))
     return result
 
 
@@ -506,6 +595,7 @@ def restore_backup_source(
     recorded_source_metadata: Mapping[str, Any] | None = None,
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
+    source_lost_confirmation: str | None = None,
     guarded_connection_observer: (
         Callable[[_connection.ResolvedBackupConnection], None] | None
     ) = None,
@@ -524,7 +614,9 @@ def restore_backup_source(
     identity and purge history for a report restored by file path.  An artifact
     captured from a different database reads that database's current purge
     history over the read-only connection declared in
-    ``QS_BACKUPS_SOURCE_DB_URL`` and refuses when it is unreachable.  Pass
+    ``QS_BACKUPS_SOURCE_DB_URL`` and refuses when it is unreachable; a request
+    that types the recorded source database name in
+    *source_lost_confirmation* skips that read when the database is lost.  Pass
     *allow_forward* only when the caller completes the forward migration; pass
     that step as *post_restore* so it runs inside the lease before the recorded
     purges are re-applied and the artifact metadata is persisted.  A caller
@@ -555,6 +647,7 @@ def restore_backup_source(
             recorded_source_metadata=recorded_source_metadata,
             recovery_point=recovery_point,
             allow_forward=allow_forward,
+            source_lost_confirmation=source_lost_confirmation,
             policy=policy,
             guarded_connection_observer=guarded_connection_observer,
             post_restore=post_restore,
@@ -574,6 +667,7 @@ def restore_backup_artifact(
     shell_runner: ShellCommandRunner | None = None,
     policy: BackupPolicySnapshot | None = None,
     remote_materializer: RemoteMaterializer | None = None,
+    source_lost_confirmation: str | None = None,
 ) -> RestoreResult:
     """Run guarded restore validation or execution for a backup artifact."""
     return restore_backup_source(
@@ -586,6 +680,7 @@ def restore_backup_artifact(
         shell_runner=shell_runner,
         policy=policy,
         remote_materializer=remote_materializer,
+        source_lost_confirmation=source_lost_confirmation,
     )
 
 
@@ -690,12 +785,15 @@ def _persist_restore_artifact_metadata(
     *,
     restored_at: datetime,
     snapshot: Any = None,
+    metadata_updates: dict[str, Any] | None = None,
 ) -> tuple[RestoreWarning, ...]:
     """Persist the restored artifact and snapshot metadata.
 
     The provider recreates the artifact row the restored database no longer
-    contains and relinks its snapshot.  A metadata failure raises; it is never
-    reported as a warning on an otherwise successful restore.
+    contains and relinks its snapshot.  *metadata_updates* records a
+    request-specific restore decision on the recreated artifact.  A metadata
+    failure raises; it is never reported as a warning on an otherwise
+    successful restore.
 
     SA89b Phase 1: delegates to the persistence provider.
     """
@@ -703,6 +801,7 @@ def _persist_restore_artifact_metadata(
         artifact,
         restored_at=restored_at,
         snapshot=snapshot,
+        metadata_updates=metadata_updates,
     )
 
 

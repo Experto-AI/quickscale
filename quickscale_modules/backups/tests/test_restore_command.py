@@ -48,6 +48,7 @@ class TestBackupsRestoreCommand:
             in help_text
         )
         assert "--file PATH" not in help_text
+        assert "--source-lost SOURCE_DATABASE" in help_text
         assert RestoreCommand.help == (
             "Validate or execute a guarded restore for a backup artifact or snapshot"
         )
@@ -108,6 +109,7 @@ class TestBackupsRestoreCommand:
             allow_production=False,
             allow_restore=False,
             resolution_mode=None,
+            source_lost_confirmation=None,
         )
         assert "Restore validation completed successfully" in stdout.getvalue()
 
@@ -144,6 +146,7 @@ class TestBackupsRestoreCommand:
             allow_production=False,
             allow_restore=False,
             resolution_mode=None,
+            source_lost_confirmation=None,
         )
         assert "Restore validation completed successfully" in stdout.getvalue()
 
@@ -194,12 +197,45 @@ class TestBackupsRestoreCommand:
             allow_production=False,
             allow_restore=True,
             resolution_mode=None,
+            source_lost_confirmation=None,
         )
         assert stdout.getvalue() == (
             f"Restore executed for {postgresql_backup_artifact.filename}.\n"
             "Warning [admin_restore_upload_cleanup_failed]: Restore completed, but the staged admin upload directory could not be cleaned up automatically.\n"
         )
         assert stderr.getvalue() == ""
+
+    def test_command_passes_the_source_lost_acknowledgement(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        stdout = StringIO()
+        mock_restore = MagicMock(
+            return_value={
+                "message": "Restore validation completed successfully (dry run).",
+                "warnings": [],
+            }
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                "--source-lost",
+                "production_db",
+                "--dry-run",
+                stdout=stdout,
+                stderr=StringIO(),
+            )
+
+        assert (
+            mock_restore.call_args.kwargs["source_lost_confirmation"] == "production_db"
+        )
 
     # ------------------------------------------------------------------
     # --local-only passes resolution_mode to the adapter

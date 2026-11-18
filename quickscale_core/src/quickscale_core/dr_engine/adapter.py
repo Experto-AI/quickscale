@@ -390,7 +390,19 @@ def _run_post_restore_migration(
 
     try:
         completed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            [sys.executable, "-m", "django", "migrate", "--noinput"],
+            [
+                sys.executable,
+                "-m",
+                "django",
+                "migrate",
+                "--noinput",
+                # The durable purge replay-pending marker is deliberately
+                # present while this recovery migration runs, so the
+                # deploy-blocking check that reports it must not stop the
+                # restore's own schema step.  The post-restore system check
+                # below runs the full check set once the purges are re-applied.
+                "--skip-checks",
+            ],
             capture_output=True,
             text=True,
             check=False,
@@ -446,6 +458,7 @@ def execute_database_restore(
     *,
     allow_production: bool = False,
     allow_restore: bool = False,
+    source_lost_confirmation: str | None = None,
 ) -> dict[str, Any]:
     """Execute a guarded database restore, advance it, replay purges, then check.
 
@@ -458,6 +471,9 @@ def execute_database_restore(
 
     *allow_restore* is the owning module's destructive-restore decision for
     this request; omitting it refuses execution outside local ``DEBUG``.
+    *source_lost_confirmation* is the typed acknowledgement of the recorded
+    source database's name when that database is permanently lost; it is never
+    implied by another flag.
     """
     from quickscale_core.dr_engine.orchestration import restore_backup_source
 
@@ -501,6 +517,7 @@ def execute_database_restore(
         recorded_source_metadata=_recorded_source_metadata_from_report(snapshot_report),
         recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
+        source_lost_confirmation=source_lost_confirmation,
         guarded_connection_observer=guarded_connections.append,
         post_restore=_advance_restored_schema,
     )
@@ -642,6 +659,7 @@ def restore_backup(
     allow_production: bool = False,
     allow_restore: bool = False,
     resolution_mode: Any | None = None,
+    source_lost_confirmation: str | None = None,
 ) -> dict[str, Any]:
     """Validate or execute a guarded restore from one of three source types.
 
@@ -652,7 +670,9 @@ def restore_backup(
     (``REMOTE_FALLBACK``).  Pass ``LOCAL_ONLY`` to forbid remote
     materialization.  *allow_restore* is the owning module's
     destructive-restore decision for this request; omitting it refuses
-    execution outside local ``DEBUG``.
+    execution outside local ``DEBUG``.  *source_lost_confirmation* is the
+    typed acknowledgement of the recorded source database's name when that
+    database is permanently lost.
     """
     from quickscale_core.dr_engine.recovery import RestoreSourceResolutionMode
     from quickscale_core.dr_engine.orchestration import restore_backup_source
@@ -674,6 +694,7 @@ def restore_backup(
         allow_production=allow_production,
         allow_restore=allow_restore,
         resolution_mode=resolution_mode,
+        source_lost_confirmation=source_lost_confirmation,
     )
 
     return {

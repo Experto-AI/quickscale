@@ -122,6 +122,18 @@ def test_replay_warnings_name_the_scope_and_tense() -> None:
     assert purge_replay_warnings((), executed=True) == ()
 
 
+def test_replay_warning_marks_a_lost_source_as_unread() -> None:
+    warning = purge_replay_warnings(
+        (_record(),),
+        executed=True,
+        cross_database=True,
+        source_lost=True,
+    )[0]
+
+    assert "source database was acknowledged lost" in warning.message
+    assert "could not be read" in warning.message
+
+
 def _restore_source(tmp_path: Path) -> ResolvedRestoreSource:
     return ResolvedRestoreSource(
         confirmation_value="dump",
@@ -138,8 +150,13 @@ def _patched_restore(
     decisions: list[PurgeRestoreBarrierDecision],
     result: RestoreResult,
     reapply: MagicMock | None = None,
+    marker: MagicMock | None = None,
+    clearer: MagicMock | None = None,
+    execute: MagicMock | None = None,
 ) -> Iterator[MagicMock]:
     reapply = reapply or MagicMock()
+    marker = marker or MagicMock()
+    clearer = clearer or MagicMock()
     with ExitStack() as stack:
         stack.enter_context(
             patch(
@@ -173,7 +190,7 @@ def _patched_restore(
             patch(
                 "quickscale_core.dr_engine._restore"
                 "._core_execute_restore_for_resolved_source",
-                return_value=result,
+                execute or MagicMock(return_value=result),
             )
         )
         stack.enter_context(
@@ -199,6 +216,18 @@ def _patched_restore(
                 "quickscale_core.dr_engine._restore._purge_replay"
                 ".reapply_recorded_purges",
                 reapply,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._purge_replay.mark_replay_pending",
+                marker,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._purge_replay.clear_replay_pending",
+                clearer,
             )
         )
         yield reapply
@@ -278,13 +307,17 @@ def test_dry_run_plans_the_replay_without_touching_the_database(
     }
 
 
-def test_restore_without_recorded_history_does_not_replay(tmp_path: Path) -> None:
+def test_restore_without_recorded_history_clears_the_restore_level_marker(
+    tmp_path: Path,
+) -> None:
     reapply = MagicMock()
+    clearer = MagicMock()
     with _patched_restore(
         tmp_path,
         decisions=[_decision(()), _decision(())],
         result=RestoreResult(executed=True, dry_run=False, message="done"),
         reapply=reapply,
+        clearer=clearer,
     ):
         result = _restore._execute_restore_for_resolved_source(
             _restore_source(tmp_path),
@@ -296,6 +329,7 @@ def test_restore_without_recorded_history_does_not_replay(tmp_path: Path) -> Non
         )
 
     reapply.assert_not_called()
+    clearer.assert_called_once_with(())
     assert all(
         warning.code not in {"purge_history_reapplied", "purge_history_replay_planned"}
         for warning in result.warnings
@@ -491,3 +525,295 @@ def test_history_reconciliation_does_not_run_for_a_dry_run(tmp_path: Path) -> No
             )
 
     prepare.assert_not_called()
+
+
+def test_marker_is_recorded_before_pg_restore(tmp_path: Path) -> None:
+    """The durable marker exists before the database is replaced."""
+    history = (_record(),)
+    marker = MagicMock()
+    result = RestoreResult(executed=True, dry_run=False, message="done")
+
+    def execute(*_args: object, **kwargs: object) -> RestoreResult:
+        before_restore = kwargs["before_restore"]
+        assert callable(before_restore)
+        before_restore()
+        return result
+
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=result,
+        marker=marker,
+        execute=MagicMock(side_effect=execute),
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    marker.assert_called_once_with(history)
+
+
+def test_dry_run_passes_no_marker_hook(tmp_path: Path) -> None:
+    result = RestoreResult(executed=False, dry_run=True, message="validated")
+    execute = MagicMock(return_value=result)
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),))],
+        result=result,
+        execute=execute,
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=True,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    assert execute.call_args.kwargs["before_restore"] is None
+
+
+def test_successful_replay_clears_the_marker(tmp_path: Path) -> None:
+    history = (_record(),)
+    order: list[str] = []
+    result = RestoreResult(executed=True, dry_run=False, message="done")
+
+    def execute(*_args: object, **kwargs: object) -> RestoreResult:
+        kwargs["before_restore"]()
+        return result
+
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=result,
+        reapply=MagicMock(side_effect=lambda _history: order.append("reapply")),
+        marker=MagicMock(side_effect=lambda _history: order.append("mark")),
+        clearer=MagicMock(side_effect=lambda _history: order.append("clear")),
+        execute=MagicMock(side_effect=execute),
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    assert order == ["mark", "reapply", "clear"]
+
+
+def test_marker_failure_refuses_before_pg_restore(tmp_path: Path) -> None:
+    history = (_record(),)
+    marker = MagicMock(side_effect=BackupError("marker unavailable"))
+    result = RestoreResult(executed=True, dry_run=False, message="done")
+
+    def execute(*_args: object, **kwargs: object) -> RestoreResult:
+        kwargs["before_restore"]()
+        raise AssertionError("pg_restore must not run without the marker")
+
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=result,
+        marker=marker,
+        execute=MagicMock(side_effect=execute),
+    ):
+        with pytest.raises(BackupError, match="marker unavailable"):
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+            )
+
+    marker.assert_called_once_with(history)
+
+
+def test_prepare_failure_reapplies_known_history_before_raising(
+    tmp_path: Path,
+) -> None:
+    history = (_record(),)
+    reapply = MagicMock()
+    clearer = MagicMock()
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+        clearer=clearer,
+    ):
+        with patch(
+            "quickscale_core.dr_engine._restore._purge_replay"
+            ".prepare_recorded_purge_history",
+            side_effect=BackupError("history reconciliation failed"),
+        ):
+            with pytest.raises(BackupError, match="reconciliation failed"):
+                _restore._execute_restore_for_resolved_source(
+                    _restore_source(tmp_path),
+                    confirmation="dump",
+                    dry_run=False,
+                    allow_production=False,
+                    shell_runner=None,
+                    recovery_point=NOW,
+                )
+
+    reapply.assert_called_once_with(history)
+    clearer.assert_not_called()
+
+
+def test_forward_migration_failure_reapplies_known_history_before_raising(
+    tmp_path: Path,
+) -> None:
+    history = (_record(),)
+    reapply = MagicMock()
+    clearer = MagicMock()
+
+    def post_restore() -> None:
+        raise BackupError("forward migration failed")
+
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+        clearer=clearer,
+    ):
+        with pytest.raises(BackupError, match="forward migration failed"):
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+                post_restore=post_restore,
+            )
+
+    reapply.assert_called_once_with(history)
+    clearer.assert_not_called()
+
+
+def test_source_refresh_failure_reapplies_known_history_before_raising(
+    tmp_path: Path,
+) -> None:
+    history = (_record(),)
+    reapply = MagicMock()
+    clearer = MagicMock()
+    refresh_calls: list[str] = []
+
+    def refresh() -> tuple[PurgeHistoryRecord, ...]:
+        refresh_calls.append("refresh")
+        if len(refresh_calls) == 1:
+            return ()
+        raise BackupRestoreBlocked("source unreachable")
+
+    cross_database_history = SimpleNamespace(
+        history=(),
+        cross_database=True,
+        refresh=refresh,
+        source_lost_database=None,
+    )
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+        clearer=clearer,
+    ):
+        with patch(
+            "quickscale_core.dr_engine._restore._cross_database"
+            ".resolve_cross_database_history",
+            return_value=cross_database_history,
+        ):
+            with pytest.raises(BackupError, match="could not be re-read"):
+                _restore._execute_restore_for_resolved_source(
+                    _restore_source(tmp_path),
+                    confirmation="dump",
+                    dry_run=False,
+                    allow_production=False,
+                    shell_runner=None,
+                    recovery_point=NOW,
+                )
+
+    assert refresh_calls == ["refresh", "refresh"]
+    reapply.assert_called_once_with(history)
+    clearer.assert_not_called()
+
+
+def test_reapply_failure_leaves_the_marker_set(tmp_path: Path) -> None:
+    clearer = MagicMock()
+    reapply = MagicMock(side_effect=BackupError("re-application failed"))
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),)), _decision((_record(),))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=reapply,
+        clearer=clearer,
+    ):
+        with pytest.raises(BackupError, match="re-application failed"):
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+            )
+
+    clearer.assert_not_called()
+
+
+def test_marker_clear_failure_is_a_backup_error(tmp_path: Path) -> None:
+    clearer = MagicMock(side_effect=BackupError("marker could not be cleared"))
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision((_record(),)), _decision((_record(),))],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        clearer=clearer,
+    ):
+        with pytest.raises(BackupError, match="marker could not be cleared"):
+            _restore._execute_restore_for_resolved_source(
+                _restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+                recovery_point=NOW,
+            )
+
+
+def test_marker_is_recorded_when_no_history_is_known(tmp_path: Path) -> None:
+    """A restore-level marker exists even when no purge row is known."""
+    marker = MagicMock()
+    result = RestoreResult(executed=True, dry_run=False, message="done")
+
+    def execute(*_args: object, **kwargs: object) -> RestoreResult:
+        kwargs["before_restore"]()
+        return result
+
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(()), _decision(())],
+        result=result,
+        marker=marker,
+        execute=MagicMock(side_effect=execute),
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    marker.assert_called_once_with(())

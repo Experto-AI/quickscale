@@ -233,12 +233,17 @@ def _execute_one_surface(
     snapshot_id: str,
     snapshot_report: dict[str, Any],
     env_sync_plan: dict[str, Any],
+    source_lost_confirmation: str | None,
 ) -> dict[str, Any]:
     """Run one selected DR surface and return its result payload."""
     if surface_name == "env_vars":
         return _dr_env_sync._execute_portable_env_sync(context, env_sync_plan)
     if surface_name == "database":
-        return _dr_adapter._execute_database_restore(context, snapshot_report)
+        return _dr_adapter._execute_database_restore(
+            context,
+            snapshot_report,
+            source_lost_confirmation=source_lost_confirmation,
+        )
     return _dr_adapter._run_media_sync(
         context,
         snapshot_id=snapshot_id,
@@ -256,6 +261,7 @@ def _execute_selected_surfaces(
     env_sync_plan: dict[str, Any],
     resume: bool,
     execute_payload: dict[str, Any],
+    source_lost_confirmation: str | None,
 ) -> bool:
     """Run each selected surface in order; True when a selected surface failed."""
     latest_surface_statuses = _dr_report._latest_execute_surface_statuses(
@@ -287,6 +293,7 @@ def _execute_selected_surfaces(
                 snapshot_id=snapshot_id,
                 snapshot_report=snapshot_report,
                 env_sync_plan=env_sync_plan,
+                source_lost_confirmation=source_lost_confirmation,
             )
         except click.ClickException as exc:
             execute_payload[surface_name] = {
@@ -359,6 +366,17 @@ def _mark_partial_execute_payload(execute_payload: dict[str, Any]) -> None:
     is_flag=True,
     help="Resume the latest execute record and skip completed surfaces.",
 )
+@click.option(
+    "--source-lost",
+    "source_lost_confirmation",
+    metavar="SOURCE_DATABASE",
+    help=(
+        "Acknowledge the recorded source database is permanently lost by typing "
+        "its exact recorded name. Requires --database; skips the source read and "
+        "warns that later source purges cannot be re-applied. Never implied by "
+        "another flag."
+    ),
+)
 @click.option("--json", "as_json", is_flag=True, help="Print the JSON payload.")
 def execute(
     route: str,
@@ -373,6 +391,7 @@ def execute(
     rollback_pin_hours: int | None,
     rollback_pin_reason: str | None,
     resume: bool,
+    source_lost_confirmation: str | None,
     as_json: bool,
 ) -> None:
     """Execute selected DR surfaces for one stored snapshot."""
@@ -424,6 +443,8 @@ def execute(
         env_vars=env_vars,
         resume=resume,
     )
+    if source_lost_confirmation is not None and "database" not in selected_surfaces:
+        raise click.ClickException("--source-lost requires the --database surface.")
 
     rollback_pin_payload = snapshot_report.get("rollback_pin")
     existing_rollback_pin = (
@@ -481,6 +502,7 @@ def execute(
         env_sync_plan=env_sync_plan,
         resume=resume,
         execute_payload=execute_payload,
+        source_lost_confirmation=source_lost_confirmation,
     )
     _mark_partial_execute_payload(execute_payload)
 

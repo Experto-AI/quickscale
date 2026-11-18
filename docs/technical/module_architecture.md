@@ -163,7 +163,12 @@ files.
   before any forward migration, and MUST re-apply every recorded purge inside
   the same guarded operation; it MUST refuse when that history is unreadable,
   when a cross-database source history is unreachable, or when it records no
-  database history for a purge
+  database history for a purge, unless the request explicitly acknowledges that
+  the recorded source database is lost by typing that database's name. That
+  acknowledgement MUST skip the source read, MUST ignore any declared
+  `QS_BACKUPS_SOURCE_DB_URL`, MUST apply the target's and artifact's history
+  only, and MUST record that purges completed on the source after the capture
+  cannot be re-applied; it MUST NOT be implied by another flag
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`
