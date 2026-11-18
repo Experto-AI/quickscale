@@ -776,9 +776,10 @@ decision must establish its own evidence across every retained recovery point.
 
 A destructive database restore or media sync reconciles the recorded database
 history before it runs. A database restore reads the target's table, the
-artifact's captured history and, for a copy, the source database's current
-history, and after `pg_restore` re-applies every recorded purge inside the same
-target-database advisory lock, so a recovery point captured before a completed
+restored artifact's captured history, every retained report's captured history
+and, for a copy, the source database's current history, and after `pg_restore`
+re-applies every recorded purge inside the same target-database advisory lock,
+so a recovery point captured before a completed
 purge restores without resurrecting the organization; a complete purge with no
 history row refuses instead of being replayed. Immediately before `pg_restore`
 the restore writes a restore-level replay-pending row and marks the known history

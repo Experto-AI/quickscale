@@ -629,6 +629,10 @@ def test_restore_passes_the_external_history_to_both_preflights(
         "source_database_identity": SOURCE_IDENTITY,
         "source_purge_history": [],
     }
+    assert (
+        resolver.call_args.kwargs["retained_reports_loader"]
+        is _restore._report.collect_retained_report_metadata
+    )
     assert barrier.call_args_list[0].kwargs["external_history"] == (captured,)
     assert barrier.call_args_list[1].kwargs["external_history"] == (refreshed,)
     reapply.assert_called_once_with((refreshed,))
@@ -910,3 +914,250 @@ def test_source_read_ignores_the_restore_level_marker_row() -> None:
     records = _cross_database._read_source_table(Cursor(), "history_table")
 
     assert [record.organization_id for record in records] == [real_organization_id]
+
+
+def _metadata(
+    identity: dict[str, str] | None,
+    history: list[dict[str, str]] | None,
+) -> dict[str, Any]:
+    """Return one retained report's capture metadata."""
+    metadata: dict[str, Any] = {}
+    if identity is not None:
+        metadata["source_database_identity"] = dict(identity)
+    if history is not None:
+        metadata["source_purge_history"] = [dict(record) for record in history]
+    return metadata
+
+
+def test_same_database_unions_every_retained_report_of_the_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only retained reports recorded from the restored source contribute."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    captured = _record()
+    retained = _record()
+    other_source = _record()
+    loader = MagicMock(
+        return_value=(
+            ("snap-newer", _metadata(TARGET_IDENTITY, [_serialized(retained)])),
+            ("snap-other", _metadata(SOURCE_IDENTITY, [_serialized(other_source)])),
+            ("snap-pre-feature", _metadata(None, None)),
+        )
+    )
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(
+            identity=TARGET_IDENTITY,
+            history=[_serialized(captured)],
+        ),
+        target_settings=TARGET_SETTINGS,
+        retained_reports_loader=loader,
+    )
+
+    loader.assert_called_once_with()
+    assert history.cross_database is False
+    assert history.history == merge_purge_history((captured,), (retained,))
+    assert history.refresh() == merge_purge_history((captured,), (retained,))
+
+
+def test_different_source_report_with_unreadable_history_is_excluded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A conclusively different source cannot block the restored source."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    captured = _record()
+    different_source = {
+        "source_database_identity": dict(SOURCE_IDENTITY),
+        "source_purge_history": "unreadable",
+    }
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(
+            identity=TARGET_IDENTITY,
+            history=[_serialized(captured)],
+        ),
+        target_settings=TARGET_SETTINGS,
+        retained_reports_loader=lambda: (("snap-other-source", different_source),),
+    )
+
+    assert history.history == (captured,)
+
+
+def test_retained_report_loader_is_not_called_for_a_pre_feature_artifact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An artifact with no capture keys has no provenance for the union."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    loader = MagicMock()
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(identity=None, history=None),
+        target_settings=TARGET_SETTINGS,
+        retained_reports_loader=loader,
+    )
+
+    loader.assert_not_called()
+    assert history.history == ()
+
+
+def test_unreadable_retained_report_refuses_and_names_the_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retained report with malformed history refuses the restore."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    malformed = _metadata(
+        TARGET_IDENTITY,
+        [
+            {
+                "table_name": "history_table",
+                "organization_id": "not-a-uuid",
+                "purge_id": str(uuid.uuid4()),
+                "completed_at": NOW.isoformat(),
+            }
+        ],
+    )
+
+    with pytest.raises(
+        BackupRestoreBlocked,
+        match="retained snapshot report 'snap-broken'.*no valid UUID",
+    ):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=TARGET_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+            retained_reports_loader=lambda: (("snap-broken", malformed),),
+        )
+
+
+def test_partial_retained_report_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retained report with only one capture key refuses the restore."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(
+        BackupRestoreBlocked,
+        match="retained snapshot report 'snap-partial'.*only one of",
+    ):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=TARGET_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+            retained_reports_loader=lambda: (
+                ("snap-partial", _metadata(TARGET_IDENTITY, None)),
+            ),
+        )
+
+
+def test_source_lost_unions_retained_reports_without_a_source_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lost-source path keeps every retained capture and skips the source."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    captured = _record()
+    retained = _record()
+
+    with patch.object(
+        _cross_database,
+        "_read_source_purge_history",
+    ) as reader:
+        history = _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=SOURCE_IDENTITY,
+                history=[_serialized(captured)],
+            ),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="source_db",
+            retained_reports_loader=lambda: (
+                ("snap-newer", _metadata(SOURCE_IDENTITY, [_serialized(retained)])),
+            ),
+        )
+
+    reader.assert_not_called()
+    assert history.cross_database is True
+    assert history.source_lost_database == "source_db"
+    assert history.history == merge_purge_history((captured,), (retained,))
+    assert history.refresh() == merge_purge_history((captured,), (retained,))
+
+
+def test_declared_source_unions_captured_retained_and_source_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The copy path adds retained captures to its captured/source union."""
+    monkeypatch.setenv(
+        _cross_database.SOURCE_DB_URL_ENV_VAR,
+        "postgresql://postgres@prod.example:5432/source_db",
+    )
+    captured = _record()
+    retained = _record()
+    source_record = _record()
+    expected = merge_purge_history((captured,), (retained,), (source_record,))
+
+    with patch.object(
+        _cross_database,
+        "_read_source_purge_history",
+        return_value=(source_record,),
+    ) as reader:
+        history = _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=SOURCE_IDENTITY,
+                history=[_serialized(captured)],
+            ),
+            target_settings=TARGET_SETTINGS,
+            retained_reports_loader=lambda: (
+                ("snap-newer", _metadata(SOURCE_IDENTITY, [_serialized(retained)])),
+            ),
+        )
+
+        assert history.cross_database is True
+        assert history.history == expected
+        assert history.refresh() == expected
+
+    assert reader.call_count == 2
+
+
+def test_retained_report_reader_returns_every_report_label_and_metadata() -> None:
+    """The report reader returns each retained snapshot's label and metadata."""
+    from quickscale_core.dr_engine import _report
+
+    first = SimpleNamespace(
+        pk=1,
+        snapshot_id="snap-001",
+        authoritative_dump=SimpleNamespace(metadata_json={"a": 1}),
+    )
+    second = SimpleNamespace(
+        pk=2,
+        snapshot_id="snap-002",
+        authoritative_dump=SimpleNamespace(metadata_json={"b": 2}),
+    )
+
+    with patch.object(
+        _report._persistence,
+        "iter_retained_snapshots",
+        return_value=iter([first, second]),
+    ):
+        reports = _report.collect_retained_report_metadata()
+
+    assert reports == (("snap-001", {"a": 1}), ("snap-002", {"b": 2}))
+
+
+def test_retained_report_reader_refuses_a_ready_snapshot_without_a_dump() -> None:
+    """A ready retained snapshot with no dump is an unreadable report."""
+    from quickscale_core.dr_engine import _report
+
+    snapshot = SimpleNamespace(
+        pk=9,
+        snapshot_id="snap-orphan",
+        authoritative_dump=None,
+    )
+
+    with (
+        patch.object(
+            _report._persistence,
+            "iter_retained_snapshots",
+            return_value=iter([snapshot]),
+        ),
+        pytest.raises(
+            BackupRestoreBlocked,
+            match="retained snapshot report 'snap-orphan'.*no authoritative",
+        ),
+    ):
+        _report.collect_retained_report_metadata()

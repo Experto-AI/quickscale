@@ -898,3 +898,68 @@ class TestPolicyProviderSaveDefault:
         assert backup_policy.automation_enabled is True
         assert backup_policy.schedule == "0 6 * * *"
         assert BackupPolicy.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_iter_retained_snapshots_keeps_reports_and_skips_absent_captures(
+    artifact_provider: _BackupArtifactPersistenceProvider,
+    postgresql_backup_artifact: BackupArtifact,
+    tmp_path: Path,
+) -> None:
+    """Deleted rows are excluded; a ready orphan is kept so the reader refuses."""
+    retained = BackupSnapshot.objects.create(
+        snapshot_id="retained-ready",
+        authoritative_dump=postgresql_backup_artifact,
+        status=BackupSnapshot.Status.READY,
+        local_root_path=str(tmp_path),
+    )
+    deleted_snapshot_artifact = BackupArtifact.objects.create(
+        filename="retained-deleted-snapshot.dump",
+        checksum_sha256="1" * 64,
+        size_bytes=1,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        status=BackupArtifact.Status.READY,
+    )
+    BackupSnapshot.objects.create(
+        snapshot_id="retained-deleted",
+        authoritative_dump=deleted_snapshot_artifact,
+        status=BackupSnapshot.Status.DELETED,
+        local_root_path=str(tmp_path),
+    )
+    BackupSnapshot.objects.create(
+        snapshot_id="retained-pending-no-dump",
+        authoritative_dump=None,
+        status=BackupSnapshot.Status.PENDING,
+        local_root_path=str(tmp_path),
+    )
+    ready_orphan = BackupSnapshot.objects.create(
+        snapshot_id="retained-ready-no-dump",
+        authoritative_dump=None,
+        status=BackupSnapshot.Status.READY,
+        local_root_path=str(tmp_path),
+    )
+    deleted_artifact = BackupArtifact.objects.create(
+        filename="retained-deleted.dump",
+        checksum_sha256="0" * 64,
+        size_bytes=1,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        status=BackupArtifact.Status.DELETED,
+        deleted_at=datetime.now(timezone.utc),
+    )
+    BackupSnapshot.objects.create(
+        snapshot_id="retained-deleted-dump",
+        authoritative_dump=deleted_artifact,
+        status=BackupSnapshot.Status.READY,
+        local_root_path=str(tmp_path),
+    )
+
+    retained_snapshots = list(artifact_provider.iter_retained_snapshots())
+
+    assert [snapshot.snapshot_id for snapshot in retained_snapshots] == [
+        retained.snapshot_id,
+        ready_orphan.snapshot_id,
+    ]

@@ -374,9 +374,10 @@ restored, the owner also registers a pre-migration reconciliation hook that
 records the table's migrations as applied before the forward migration runs.
 
 A destructive restore or media sync reconciles that history before it runs. A
-restore re-applies the union of the target's, the artifact's and, for a copy,
-the source database's history; a media sync refuses a recovery point at or
-before a completed purge or its recorded file-effects completion and does not
+restore re-applies the union of the target's, the restored artifact's, every
+retained report's and, for a copy, the source database's history; a media sync
+refuses a recovery point at or before a completed purge or its recorded
+file-effects completion and does not
 re-apply history. A live tombstone with no history row refuses both paths. An
 existing file journal imports once with
 `quickscale_orgs_import_journal_history --directory <journal path>` after the retired names are

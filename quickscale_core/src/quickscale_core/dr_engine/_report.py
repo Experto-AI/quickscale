@@ -23,7 +23,10 @@ from quickscale_core.dr_engine._recovery_compatibility import (
     _collect_artifact_migration_hashes,
     _collect_artifact_project_migration_hashes,
 )
-from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
+from quickscale_core.dr_engine.recovery import (
+    BackupRestoreBlocked,
+    _collect_local_backup_validation_issues,
+)
 import quickscale_core.dr_engine.persistence as _persistence
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._metadata as _metadata
@@ -69,6 +72,40 @@ def _collect_artifact_source_purge_history(
             return None
         collected.append({str(name): str(value) for name, value in record.items()})
     return collected
+
+
+def collect_retained_report_metadata() -> tuple[tuple[str, dict[str, Any]], ...]:
+    """Return every retained snapshot report's label and capture metadata.
+
+    The restore decision compares each report's recorded source database
+    identity with the restored artifact's and unions the matching captured
+    purge histories, so restoring an older point keeps purges recorded only in
+    newer reports.  A retained report that cannot supply readable metadata
+    refuses the restore: a partial catalog could omit a recorded purge.  A
+    pending or failed capture without a dump is not a report; a ready snapshot
+    without its authoritative dump refuses.
+    """
+    reports: list[tuple[str, dict[str, Any]]] = []
+    for snapshot in _persistence.iter_retained_snapshots():
+        label = str(getattr(snapshot, "snapshot_id", "") or "").strip()
+        if not label:
+            label = f"pk={snapshot.pk}"
+        artifact = getattr(snapshot, "authoritative_dump", None)
+        if artifact is None:
+            raise BackupRestoreBlocked(
+                "Restore blocked because retained snapshot report "
+                f"'{label}' has no authoritative database dump; repair or "
+                "remove the retained record before restoring."
+            )
+        metadata = getattr(artifact, "metadata_json", None)
+        if not isinstance(metadata, dict):
+            raise BackupRestoreBlocked(
+                "Restore blocked because retained snapshot report "
+                f"'{label}' records unreadable capture metadata; repair or "
+                "remove the retained record before restoring."
+            )
+        reports.append((label, metadata))
+    return tuple(reports)
 
 
 def _resolve_snapshot_provenance_value(

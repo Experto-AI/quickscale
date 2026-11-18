@@ -28,7 +28,7 @@ Source snapshot: HEAD `fbe6bda9`. The staged diff is empty. The unstaged source 
 **Released baseline.** The newest release is 0.89.0. It ships `OrganizationTombstone` and the purge command, but no file journal, no purge history and no lifecycle file lease. The file journal and the file lease existed only on unreleased v90 commits.
 
 **Declared oracles checked:**
-- A destructive restore MUST apply the union of the target's, the artifact's and the source's purge history. It MUST re-apply every recorded purge inside the same guarded operation, and it MUST refuse when the history records no database row for a purge (`module_architecture.md:155-167`).
+- A destructive restore MUST apply the union of the target's, the restored artifact's, every retained report's and the source's purge history. It MUST re-apply every recorded purge inside the same guarded operation, and it MUST refuse when the history records no database row for a purge (`module_architecture.md:155-167`).
 - Purge history in the target database is the sole authority (SA444b).
 - Lifecycle exclusion is a target-database session advisory lock (SA442).
 - Every retired `QUICKSCALE_*` or unprefixed `RUNTIME_*` name is refused at startup (SA434, ENV rules 1–4).
@@ -197,7 +197,7 @@ Finding numbers 1–12 are retired and stay reserved. Numbering continues at 13.
 
 ### Finding 15 — `dr-cross-db-restore-blocked-when-source-lost` (S2) — resolved
 
-Resolved by SA450 after the re-run: a cross-database restore accepts an explicit, typed `--source-lost <recorded source database>` acknowledgement on the backups restore command and `quickscale dr execute --database`, applies the target's and artifact's history without the source read, re-applies it after `pg_restore`, and warns that purges completed on the source after the capture cannot be re-applied. The backups command records the acknowledgement on the restored artifact's metadata, and the DR execute report stores it in the promotion-verification record. The normal copy path and the fail-closed refusal without the acknowledgement remain. The number stays reserved; the fix-regression evidence is in the reconciliation log.
+Resolved by SA450 after the re-run: a cross-database restore accepts an explicit, typed `--source-lost <recorded source database>` acknowledgement on the backups restore command and `quickscale dr execute --database`, applies the target's, the retained reports' and artifact's history without the source read, re-applies it after `pg_restore`, and warns that purges completed on the source after the newest retained capture cannot be re-applied. The backups command records the acknowledgement on the restored artifact's metadata, and the DR execute report stores it in the promotion-verification record. The normal copy path and the fail-closed refusal without the acknowledgement remain. The number stays reserved; the fix-regression evidence is in the reconciliation log.
 
 ### Finding 14 — `restore-reapply-not-guaranteed-after-pg-restore` (S3)
 
@@ -264,8 +264,8 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 | Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
 |---|---|---|---|---|
-| DR restore, in place | V privileged role (SA435) | V target history plus tombstone corroboration | V advisory lock (SA442); watch unfenced loss | V re-apply after commit; durable replay-pending marker and deploy-blocking check (SA452) |
-| DR restore, cross-db | V read-only source session | V source history; F15 override delivered (SA450) | V lock on target only | V refresh failure replays the known history; marker retained (SA452) |
+| DR restore, in place | V privileged role (SA435) | V target history, retained reports and tombstone corroboration (SA451) | V advisory lock (SA442); watch unfenced loss | V re-apply after commit; durable replay-pending marker and deploy-blocking check (SA452) |
+| DR restore, cross-db | V read-only source session | V source history and retained reports; F15 override delivered (SA450, SA451) | V lock on target only | V refresh failure replays the known history; marker retained (SA452) |
 | DR capture | V identity (SA407/SA443a) | V captured history and identity | V creation lock | V migration identity |
 | Media sync | V privileged role | V destination tombstones and history | V lock; watch the routed fallback | V effects proof required |
 | Orgs purge | V exact confirmation | V database history sole authority (SA444b) | V advisory lock | V heal keeps completion time (SA409) |
@@ -277,7 +277,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 ## Fix order and batching
 
 - **Batch H (restore):**
-  1. `dr-cross-db-restore-blocked-when-source-lost` (S2): **delivered by SA450** (typed `--source-lost`, capture-only history, warning and artifact record); the retained-report union remains SA451.
+  1. `dr-cross-db-restore-blocked-when-source-lost` (S2): **delivered by SA450** (typed `--source-lost`, capture-only history, warning and artifact record); the retained-report union was delivered by SA451.
   2. `restore-reapply-not-guaranteed-after-pg-restore`.
 
   Both touch the restore path, so land them in that order to avoid conflicts.
@@ -317,7 +317,7 @@ Batches H–J can run in parallel.
 
 ## Tooling gaps
 
-- **A DR drill test that restores into a fresh database with the source offline.** It would have caught F15.
+- **A DR drill test that restores into a fresh database with the source offline.** It would have caught F15. Partially delivered by SA451: the orgs acceptance restores an older report into a target with no purge evidence while a newer retained report supplies the only purge record, and the source read is asserted off; the fresh-database/source-offline end-to-end drill remains open.
 - **A fault-injection unit test that raises at each post-`pg_restore` step** and asserts the re-apply or the marker. It would have caught F14.
 - **A manifest-option check that every `*_env_var` pattern excludes the names the SA434 guard refuses.** It would have caught the env-guard S4.
 - **A Bandit suppression `max_count`, or a line-hash key**, so a new finding in a suppressed file is not absorbed.

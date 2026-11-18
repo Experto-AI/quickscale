@@ -17,8 +17,9 @@ The database purge history is the sole authority for completed organization
 purges. A purge writes its history row in the same transaction as the deletion,
 every QuickScale PostgreSQL dump excludes that table, and each capture records
 the source database's identity and current history in the artifact metadata. A
-restore reads the target's table, the artifact's history and, for a copy, the
-source database's current history, and re-applies the union inside the
+restore reads the target's table, the restored artifact's history, the captured
+history of every retained report of the same source and, for a copy, the source
+database's current history, and re-applies the union inside the
 target-database advisory lock, so a recovery point captured before a purge
 restores without resurrecting the organization.
 
@@ -83,14 +84,16 @@ and restore command as an in-place restore, with one extra declaration:
    on the registered purge-history tables and no write privilege.
 4. Run the restore. The engine opens the declared connection in a read-only
    session, reads the source's current purge history, and applies the union of
-   the target's, the artifact's and the source's records after `pg_restore`.
+   the target's, the restored artifact's, every retained report's and the
+   source's records after `pg_restore`.
 5. Unset `QS_BACKUPS_SOURCE_DB_URL` after the copy.
 
 The restore refuses before replacing the target database when the artifact
-records no source identity or captured history, when the declared source names
-another database, when the source connection is unreachable or unreadable
-(unless the restore carries the source-lost acknowledgement below), or when
-the source has no reachable registered purge-history table. The source
+records no source identity or captured history, when a retained report of the
+same source is unreadable, when the declared source names another database,
+when the source connection is unreachable or unreadable (unless the restore
+carries the source-lost acknowledgement below), or when the source has no
+reachable registered purge-history table. The source
 connection is only read, and it must install the same history-producing
 modules as the target. A same-database restore ignores the declaration, and
 media sync does not use it.
@@ -125,9 +128,10 @@ The value must exactly match the `name` in the artifact's recorded
 `source_database_identity`; any other value refuses. The acknowledgement is
 never implied by `--allow-production`, `--yes` or another flag. It skips the
 source read even if `QS_BACKUPS_SOURCE_DB_URL` is still declared, applies the
-target's and artifact's purge history, and the restore report warns that
-purges completed on the source after the capture time cannot be re-applied;
-verify those before serving the restored database. A pre-feature artifact with
+target's and every retained report's purge history, and the restore report
+warns that purges completed on the source after the newest retained capture
+cannot be re-applied; verify those before serving the restored database. A
+pre-feature artifact with
 no recorded source identity still refuses, because it cannot prove which
 recorded purges its recovery point predates. The backups command records the
 acknowledgement and warning in the restored artifact's

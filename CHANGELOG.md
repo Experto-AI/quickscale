@@ -276,9 +276,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     history row in the same transaction as the deletion, and the retired file journal is never
     written; a failed write rolls the deletion back.
   - **Purge history is the sole restore authority.** A database restore reads the target's, the
-    artifact's and, for a copy, the source database's recorded purges and re-applies their union,
-    while a media sync refuses a recovery point at or before a completed purge or its recorded
-    file-effects completion, and a live tombstone with no history row refuses both paths.
+    restored artifact's and every retained report's recorded purges and, for a copy, the source
+    database's, then re-applies their union, while a media sync refuses a recovery point at or
+    before a completed purge or its recorded file-effects completion, and a live tombstone with no
+    history row refuses both paths.
   - **Purge and recovery operations exclude each other.** The organization purge, a database
     restore and media sync take one PostgreSQL advisory lock on the target database over the direct
     backup connection for the whole operation, so they exclude each other across hosts; a routed
@@ -574,16 +575,20 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the capture when that history cannot be read, so a cross-database restore can prove which
     recorded purges the dump predates.
   - **A copy restore carries the source purge history.** A restore into a different database reads
-    the target's, the artifact's and the source database's recorded purges over a declared
-    read-only `QS_BACKUPS_SOURCE_DB_URL` connection and re-applies their union, and refuses before
-    replacing the target when that source history is unreachable.
+    the target's, the restored artifact's, every retained report's and the source database's
+    recorded purges over a declared read-only `QS_BACKUPS_SOURCE_DB_URL` connection and re-applies
+    their union, and refuses before replacing the target when that source history is unreachable.
   - **Backups documents its source connection.** The backups README names the read-only
     `QS_BACKUPS_SOURCE_DB_URL` declaration and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`, which
     relaxes only a connection's host and port comparison and never the database name.
   - **A lost source no longer blocks disaster recovery.** A cross-database restore accepts a
     typed `--source-lost` acknowledgement naming the recorded source database, applies the target's
-    and artifact's purge history without reading the lost source, and warns that purges completed
-    on it after the capture cannot be re-applied.
+    and every retained report's purge history without reading the lost source, and warns that
+    purges completed on it after the newest retained capture cannot be re-applied.
+  - **An older recovery point keeps newer purges.** A database restore unions the purge history
+    captured by every retained report of the same source, so restoring an older point in place, as
+    a copy, or with `--source-lost` cannot resurrect an organization purged only after that point;
+    an unreadable retained report refuses the restore.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

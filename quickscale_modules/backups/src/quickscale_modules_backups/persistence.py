@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from django.db import DatabaseError, transaction
+from django.db.models import Q
 
 if TYPE_CHECKING:
     from quickscale_core.runtime import PersistedBackupPolicy
@@ -525,6 +526,36 @@ class _BackupArtifactPersistenceProvider:
         yield from BackupSnapshot.objects.filter(
             created_at__lt=cutoff,
         ).exclude(status=BackupSnapshot.Status.DELETED)
+
+    def iter_retained_snapshots(self) -> Iterator[Any]:
+        """Yield every snapshot whose report is retained in the catalog.
+
+        Deleted snapshots and deleted authoritative dumps are excluded.  A
+        pending or failed capture without a dump is not a report and is
+        skipped; a ready snapshot without its dump is yielded so the report
+        reader can refuse it instead of silently omitting a recorded purge.
+        """
+        from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
+
+        snapshots = (
+            BackupSnapshot.objects.select_related("authoritative_dump")
+            .filter(
+                Q(authoritative_dump__isnull=True)
+                | (
+                    Q(authoritative_dump__deleted_at__isnull=True)
+                    & ~Q(authoritative_dump__status=BackupArtifact.Status.DELETED)
+                )
+            )
+            .exclude(status=BackupSnapshot.Status.DELETED)
+            .order_by("created_at", "pk")
+        )
+        for snapshot in snapshots:
+            if (
+                snapshot.authoritative_dump is None
+                and snapshot.status != BackupSnapshot.Status.READY
+            ):
+                continue
+            yield snapshot
 
     def get_newest_live_snapshot(self) -> Any | None:
         """Return the newest complete snapshot that counts as a recovery point."""

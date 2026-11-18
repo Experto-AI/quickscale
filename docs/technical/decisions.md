@@ -402,16 +402,16 @@ no media. Capture MUST refuse while the database has an unapplied migration, so 
 the dump. Restore MUST refuse a missing or unknown version, a manifest without project identity, any recorded
 migration file absent or changed, and a newer installed migration unless the caller completes it through a fresh
 privileged command bound to the restored target, never elevating the serving connection, and MUST hold a restore
-lock for its whole run. A database restore MUST read the target's registered purge-history tables before it
-overwrites the database, MUST read the artifact's captured history when the artifact records it and, when it was
-captured from a different database, the source's current history over a connection the operator declares read-only,
-MUST apply the union of those reads, MUST reconcile a preserved history table with the restored migration state
-before any forward migration, MUST re-apply every recorded purge inside the same guarded operation, and MUST refuse
-when that history is unreadable, when a cross-database source history is unreachable, or when it records no
-database history for a purge, unless the request explicitly acknowledges that the recorded source database is
-lost by typing that database's name; that acknowledgement MUST skip the source read, MUST ignore any declared
-`QS_BACKUPS_SOURCE_DB_URL`, MUST apply the target's and artifact's history only, and MUST record that purges
-completed on the source after the capture cannot be re-applied, and it MUST NOT be implied by another flag. Media sync MUST
+lock for its whole run. A database restore MUST read the target's registered purge-history tables before it overwrites the database, MUST
+read the restored artifact's captured history, MUST read every retained report of the same recorded source and include
+its captured history, and, when captured from a different database, MUST read the source's current history over a
+connection the operator declares read-only, MUST apply that union, MUST reconcile a preserved history table with the
+restored migration state before any forward migration, MUST re-apply every recorded purge inside the same guarded
+operation, and MUST refuse an unreadable history or matching report, an unreachable cross-database source history, or
+a purge with no database history, unless the request explicitly acknowledges that the recorded source database is
+lost by typing its name; that acknowledgement MUST skip the source read, ignore any declared
+`QS_BACKUPS_SOURCE_DB_URL`, apply the target's, retained reports' and artifact's history, and record the
+post-newest-capture window; it MUST NOT be implied by another flag. Media sync MUST
 copy the captured set, refuse a damaged capture, and name version 1 live reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
 
 ---

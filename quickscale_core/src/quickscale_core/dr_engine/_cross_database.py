@@ -5,20 +5,23 @@ recorded after the artifact's capture.  This module reads the non-secret
 ``source_database_identity`` and ``source_purge_history`` capture metadata,
 detects a database change against the target's default connection, and reads
 the source database's current history over the operator-declared read-only
-``QS_BACKUPS_SOURCE_DB_URL`` connection.  The caller unions the target, the
-artifact and the source reads and re-applies the result inside the guarded
-restore.
+``QS_BACKUPS_SOURCE_DB_URL`` connection.  It also reads every retained snapshot
+report whose recorded source identity matches the restored artifact, so a purge
+recorded only in a newer capture survives a restore of an older point.  The
+caller unions the target, the restored artifact, the retained reports and the
+source reads and re-applies the result inside the guarded restore.
 
 The source connection opens in a read-only session and only reads the
 registered history tables.  A missing, malformed, unreachable or unreadable
 source history refuses the restore before any destructive step, unless the
 request explicitly acknowledges that the source database is permanently lost
 by typing its recorded name.  That acknowledgement skips the source read,
-applies the captured history only, and is carried on the returned history so
-the caller reports the unrecoverable window.  An artifact with neither capture
-key keeps the in-place behavior when no source is declared; a source declared
-for it refuses, because the artifact cannot prove which recorded purges its
-recovery point predates.
+applies the captured history of every retained report of that source, and is
+carried on the returned history so the caller reports the unrecoverable window.
+A retained report that cannot supply readable capture metadata refuses for the
+same reason.  An artifact with neither capture key keeps the in-place behavior
+when no source is declared; a source declared for it refuses, because the
+artifact cannot prove which recorded purges its recovery point predates.
 """
 
 from __future__ import annotations
@@ -48,6 +51,9 @@ SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"
 
 _IDENTITY_KEYS = ("engine", "host", "port", "name")
 
+#: One retained report's label and its capture metadata.
+RetainedSourceReport = tuple[str, Mapping[str, Any]]
+
 #: A restore-level replay-pending marker is stored under the nil organization
 #: UUID.  It is never a real organization and never joins a purge-history read.
 _RESTORE_MARKER_ORGANIZATION_ID = uuid.UUID(int=0)
@@ -58,9 +64,10 @@ class CrossDatabaseHistory:
     """One restore's captured/source history and how to refresh the source read.
 
     *source_lost_database* names the recorded source database that the request
-    explicitly acknowledged as lost.  Its presence selects the captured-only
-    history and a source-free refresh, so the caller can warn that purges
-    completed on the lost source after the capture cannot be re-applied.
+    explicitly acknowledged as lost.  Its presence selects the captured history
+    of every retained report of that source and a source-free refresh, so the
+    caller can warn that purges completed on the lost source after the newest
+    retained capture cannot be re-applied.
     """
 
     history: tuple[PurgeHistoryRecord, ...]
@@ -189,6 +196,52 @@ def _recorded_history(
     return _purge_replay.merge_purge_history(records)
 
 
+def _retained_history(
+    recorded_identity: Mapping[str, str],
+    reports: Sequence[RetainedSourceReport],
+) -> tuple[PurgeHistoryRecord, ...]:
+    """Return the union of every same-source retained report's history.
+
+    Each report's source identity is parsed first.  A report whose readable
+    identity conclusively names another database is excluded before its purge
+    history is read, so an unrelated source cannot block the restore.  Every
+    other report is parsed with the same strict reader as the restored
+    artifact; one that cannot supply both its source identity and its captured
+    history refuses, because a partial catalog could omit a recorded purge.  A
+    report with neither capture key predates the metadata and contributes
+    nothing.
+    """
+    histories: list[Sequence[PurgeHistoryRecord]] = []
+    for label, metadata in reports:
+        try:
+            identity = _recorded_identity(None, metadata)
+        except BackupRestoreBlocked as exc:
+            raise BackupRestoreBlocked(
+                "Restore blocked because retained snapshot report "
+                f"'{label}' records unreadable capture metadata: {exc}"
+            ) from exc
+        if identity is not None and not _same_database(identity, recorded_identity):
+            continue
+        try:
+            history = _recorded_history(None, metadata)
+        except BackupRestoreBlocked as exc:
+            raise BackupRestoreBlocked(
+                "Restore blocked because retained snapshot report "
+                f"'{label}' records unreadable capture metadata: {exc}"
+            ) from exc
+        if identity is None and history is None:
+            continue
+        if identity is None or history is None:
+            raise BackupRestoreBlocked(
+                "Restore blocked because retained snapshot report "
+                f"'{label}' records only one of its source database identity "
+                "and captured purge history; repair or remove the retained "
+                "record before restoring."
+            )
+        histories.append(history)
+    return _purge_replay.merge_purge_history(*histories)
+
+
 def _parse_uuid(value: object) -> uuid.UUID:
     """Parse one metadata UUID, refusing a missing or malformed value."""
     if isinstance(value, uuid.UUID):
@@ -302,18 +355,25 @@ def resolve_cross_database_history(
     target_settings: Mapping[str, Any],
     recorded_metadata: Mapping[str, Any] | None = None,
     source_lost_confirmation: str | None = None,
+    retained_reports_loader: (
+        Callable[[], Sequence[RetainedSourceReport]] | None
+    ) = None,
 ) -> CrossDatabaseHistory:
     """Resolve one restore's captured/source history against the target database.
 
     *recorded_metadata* supplies the artifact's capture keys for a restore
     source that has no artifact row, such as a snapshot report restored by
-    file path.  *source_lost_confirmation* is the operator's explicit,
-    typed acknowledgement that the recorded source database is permanently
-    lost; it must name that database exactly, it is never implied by another
-    flag, and it skips the source read (a declared source connection is
-    ignored).  Returns no external history for a
-    non-PostgreSQL target or for a pre-feature artifact restored with no
-    declared source.  An artifact that carries only one capture key is
+    file path.  *retained_reports_loader* returns the label and capture
+    metadata of every retained snapshot report; it is called only after the
+    restored source proves both capture keys, and each report from the same
+    recorded source contributes its captured history.  An unreadable report
+    refuses.  *source_lost_confirmation* is the operator's explicit, typed
+    acknowledgement that the recorded source database is permanently lost; it
+    must name that database exactly, it is never implied by another flag, and
+    it skips the source read (a declared source connection is ignored) while
+    keeping the captured history of every retained report.  Returns no external
+    history for a non-PostgreSQL target or for a pre-feature artifact restored
+    with no declared source.  An artifact that carries only one capture key is
     refused.  An artifact captured from the same database contributes its
     captured history, and one captured from a different database requires
     either the read-only source declaration or the source-lost
@@ -354,14 +414,26 @@ def resolve_cross_database_history(
             "fresh recovery point before restoring."
         )
 
+    retained_history: tuple[PurgeHistoryRecord, ...] = ()
+    if retained_reports_loader is not None:
+        retained_history = _retained_history(
+            recorded_identity,
+            retained_reports_loader(),
+        )
+    captured_and_retained = _purge_replay.merge_purge_history(
+        captured_history,
+        retained_history,
+    )
+
     target_identity = _metadata._source_database_identity(target_settings)
     allow_host_alias = _allow_host_alias()
     if _same_database(recorded_identity, target_identity):
         # The target's live history is authoritative for the same database;
-        # including the captured records keeps the decision's union rule even
-        # when a history row was lost locally.  The host-alias declaration is
-        # deliberately not used here: it describes the privileged backup
-        # connection's proxy alias, not the artifact's captured source.
+        # including the captured and retained records keeps the decision's
+        # union rule even when a history row was lost locally.  The host-alias
+        # declaration is deliberately not used here: it describes the
+        # privileged backup connection's proxy alias, not the artifact's
+        # captured source.
         if source_lost_name is not None:
             raise BackupRestoreBlocked(
                 "Restore blocked because the source-lost acknowledgement does "
@@ -370,9 +442,9 @@ def resolve_cross_database_history(
                 "the acknowledgement."
             )
         return CrossDatabaseHistory(
-            captured_history,
+            captured_and_retained,
             False,
-            lambda: captured_history,
+            lambda: captured_and_retained,
         )
 
     if source_lost_name is not None:
@@ -387,9 +459,9 @@ def resolve_cross_database_history(
                 "recorded source database name to acknowledge it is lost."
             )
         return CrossDatabaseHistory(
-            captured_history,
+            captured_and_retained,
             True,
-            lambda: captured_history,
+            lambda: captured_and_retained,
             source_lost_database=recorded_identity["name"],
         )
 
@@ -411,10 +483,10 @@ def resolve_cross_database_history(
     )
     source_history = _read_source_purge_history(source_connection, captured_history)
     return CrossDatabaseHistory(
-        _purge_replay.merge_purge_history(captured_history, source_history),
+        _purge_replay.merge_purge_history(captured_and_retained, source_history),
         True,
         lambda: _purge_replay.merge_purge_history(
-            captured_history,
+            captured_and_retained,
             _read_source_purge_history(source_connection, captured_history),
         ),
     )

@@ -92,7 +92,8 @@ environment variable from the per-environment list in the Railway guide.
   parse-error class, never the URL or its credentials.
 - **Purge history lives in the database.** A completed organization purge writes its history row
   in the same transaction as the deletion, and a database restore re-applies the recorded history
-  so a recovery point captured before a purge cannot resurrect the organization; a media sync also
+  of every retained report of the same source so a recovery point captured before a purge cannot
+  resurrect the organization; a media sync also
   requires the recorded file-effects completion. The retired
   `QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` names fail the generated
   settings at startup, and an existing file journal imports once with

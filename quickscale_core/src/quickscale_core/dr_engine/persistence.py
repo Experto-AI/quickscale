@@ -42,6 +42,7 @@ __all__ = [
     "has_any_policy",
     "iter_expired_snapshots",
     "iter_expired_unlinked_artifacts",
+    "iter_retained_snapshots",
     "load_default_policy",
     "refresh_snapshot",
     "register_backup_persistence",
@@ -219,6 +220,16 @@ class BackupArtifactPersistence(Protocol):
         self,
         cutoff: datetime,
     ) -> Iterator[PersistedBackupSnapshot]: ...
+
+    def iter_retained_snapshots(self) -> Iterator[PersistedBackupSnapshot]:
+        """Yield every snapshot whose report is retained in the catalog.
+
+        A retained snapshot is not deleted and still carries a non-deleted
+        authoritative dump.  A pending or failed capture without a dump is not
+        a report and is skipped; a ready snapshot without its dump is yielded
+        so the report reader can refuse the unreadable report.
+        """
+        ...
 
     def get_newest_live_snapshot(self) -> PersistedBackupSnapshot | None:
         """Return the newest complete snapshot that counts as a recovery point."""
@@ -427,6 +438,18 @@ def iter_expired_snapshots(
 ) -> Iterator[PersistedBackupSnapshot]:
     """Yield expired snapshots that have not yet been deleted."""
     return _get_artifact_persistence().iter_expired_snapshots(cutoff)
+
+
+def iter_retained_snapshots() -> Iterator[PersistedBackupSnapshot]:
+    """Yield every snapshot whose report is retained in the catalog.
+
+    The restore decision reads the capture metadata of every retained report
+    of the same source, so this listing is the catalog input to that union.
+    Deleted snapshots and deleted authoritative dumps are excluded; a pending
+    or failed capture without a dump is not a report and is skipped; a ready
+    snapshot whose dump is missing is yielded so the reader can refuse it.
+    """
+    return _get_artifact_persistence().iter_retained_snapshots()
 
 
 def get_newest_live_snapshot() -> PersistedBackupSnapshot | None:

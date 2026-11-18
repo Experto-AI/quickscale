@@ -155,20 +155,23 @@ files.
 - ✅ Capture MUST refuse while the database has an unapplied migration, so the
   recorded module and project migration identity describes the dumped schema
 - ✅ A destructive restore MUST read the target's database purge history before it
-  overwrites the database, MUST read the artifact's captured history when it
-  records one and, for an artifact captured from a different database, the
-  source database's current history over the operator-declared read-only
+  overwrites the database, MUST read the restored artifact's captured history
+  when it records one, MUST read every retained snapshot report whose recorded
+  source identity matches the artifact and include that report's captured
+  history, and, for an artifact captured from a different database, MUST read
+  the source database's current history over the operator-declared read-only
   `QS_BACKUPS_SOURCE_DB_URL` connection, MUST apply the union before replay,
   MUST reconcile a preserved history table with the restored migration state
   before any forward migration, and MUST re-apply every recorded purge inside
-  the same guarded operation; it MUST refuse when that history is unreadable,
-  when a cross-database source history is unreachable, or when it records no
-  database history for a purge, unless the request explicitly acknowledges that
-  the recorded source database is lost by typing that database's name. That
-  acknowledgement MUST skip the source read, MUST ignore any declared
-  `QS_BACKUPS_SOURCE_DB_URL`, MUST apply the target's and artifact's history
-  only, and MUST record that purges completed on the source after the capture
-  cannot be re-applied; it MUST NOT be implied by another flag
+  the same guarded operation; it MUST refuse when that history or a matching
+  retained report is unreadable, when a cross-database source history is
+  unreachable, or when it records no database history for a purge, unless the
+  request explicitly acknowledges that the recorded source database is lost by
+  typing that database's name. That acknowledgement MUST skip the source read,
+  MUST ignore any declared `QS_BACKUPS_SOURCE_DB_URL`, MUST apply the target's,
+  the retained reports' and the artifact's history, and MUST record that purges
+  completed on the source after the newest retained capture cannot be
+  re-applied; it MUST NOT be implied by another flag
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`

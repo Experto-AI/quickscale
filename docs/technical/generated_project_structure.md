@@ -242,8 +242,9 @@ artifact carries:
   `QS_ALLOW_LOCAL_MEDIA=1` marks a development or test deployment; bootstrap command modes
   are exempt. `docker-compose.yml` remains local development only.
 - A project with the backups or orgs module records each completed purge in a database history
-  table that every QuickScale dump excludes. A restore re-applies the recorded history and a media
-  sync refuses a recovery point at or before a completed purge. Fresh projects declare neither
+  table that every QuickScale dump excludes. A restore re-applies the recorded history of every
+  retained report of the same source and a media sync refuses a recovery point at or before a
+  completed purge. Fresh projects declare neither
   `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`; both names are refused at
   startup, and an existing file journal imports once with
   `quickscale_orgs_import_journal_history --directory <journal path>` after the retired names are

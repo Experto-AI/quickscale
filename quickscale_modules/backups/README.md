@@ -215,8 +215,9 @@ This module ships no URLs.
   `--allow-production` records explicit destructive-restore intent.
   `--source-lost SOURCE_DATABASE` acknowledges that the recorded source database is
   permanently lost by typing its exact recorded name; it skips the source read, applies the
-  target's and artifact's captured history, and warns that purges completed on the source
-  after the capture cannot be re-applied. It is never implied by another flag.
+  target's and every retained report's captured history, and warns that purges completed on
+  the source after the newest retained capture cannot be re-applied. It is never implied by
+  another flag.
 - `quickscale_backups_sync_media` — dry-run or execute media sync for a stored backup
   snapshot. It copies the captured media set from the snapshot; a version 1 snapshot without
   captured media falls back to the live source and reports `"source": "live"`. `--dry-run`
@@ -231,7 +232,10 @@ path and does not use `--confirm`. Only restore uses `--confirm`, which must exa
 backup filename or the supplied file basename.
 
 `quickscale_backups_restore` requires exactly one restore source: either the positional
-`artifact_id` or `--snapshot-id SNAPSHOT_ID`. A cross-database restore normally requires the
+`artifact_id` or `--snapshot-id SNAPSHOT_ID`. A restore unions the purge history captured by
+the restored artifact and by every retained report of the same recorded source, so restoring
+an older point keeps purges recorded only in newer captures; an unreadable retained report
+refuses. A cross-database restore normally requires the
 read-only `QS_BACKUPS_SOURCE_DB_URL` declaration; when the source is permanently lost,
 `--source-lost SOURCE_DATABASE` records the acknowledgement instead and the restored
 artifact's `metadata_json` carries `source_lost_acknowledgement`. The guarded restore surfaces

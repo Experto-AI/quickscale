@@ -1,11 +1,11 @@
 """Re-apply the recorded purges across a database restore.
 
-The preflight reads the target's database purge history before ``pg_restore``
-and, for a copy, the artifact and source database histories over the declared
-read-only source connection.  This module merges those reads (the union rule:
-a purge recorded by any read still wins) and re-applies every record through
-its registered source after the database is restored, inside the same guarded
-operation.  A failure is reported as a backup error instead of a warning: the
+The preflight reads the target's database purge history before ``pg_restore``,
+the retained snapshot reports of the same source and, for a copy, the artifact
+and source database histories over the declared read-only source connection.
+This module merges those reads (the union rule: a purge recorded by any read
+still wins) and re-applies every record through its registered source after
+the database is restored, inside the same guarded operation.  A failure is reported as a backup error instead of a warning: the
 restored database may contain a purged organization, so the operator must retry
 before serving it.
 """
@@ -143,15 +143,18 @@ def purge_replay_warnings(
     noun = "purge" if count == 1 else "purges"
     if source_lost:
         history_scope = (
-            "the target's and the backup's purge history; the source database "
-            "was acknowledged lost and could not be read"
+            "the target's and the retained backup reports' purge history; the "
+            "source database was acknowledged lost and could not be read"
         )
     elif cross_database:
         history_scope = (
-            "the target's, the backup's and the source database's purge history"
+            "the target's, the retained backup reports' and the source "
+            "database's purge history"
         )
     else:
-        history_scope = "the target's database purge history"
+        history_scope = (
+            "the target's database purge history and the recorded backup reports"
+        )
     if executed:
         message = (
             f"This restore re-applied {count} recorded organization {noun} from "

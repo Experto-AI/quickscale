@@ -46,6 +46,7 @@ from quickscale_core.dr_engine.recovery import (
 )
 import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine._purge_replay as _purge_replay
+import quickscale_core.dr_engine._report as _report
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
@@ -158,9 +159,9 @@ def _collect_source_lost_restore_warnings(
             code="source_lost_purges_not_reapplied",
             message=(
                 f"The source database '{source_database}' was acknowledged lost; "
-                "purges completed on it after this backup's capture time cannot "
-                "be re-applied, so verify them before serving the restored "
-                "database."
+                "purges completed on it after the newest retained backup's "
+                "capture cannot be re-applied, so verify them before serving "
+                "the restored database."
             ),
             details={"source_database": source_database},
         ),
@@ -181,8 +182,8 @@ def _source_lost_restore_record(
             "acknowledged_at": restored_at.isoformat(),
             "warning_code": "source_lost_purges_not_reapplied",
             "unrecoverable_window": (
-                "purges completed on the source database after the capture "
-                "time cannot be re-applied"
+                "purges completed on the source database after the newest "
+                "retained backup's capture cannot be re-applied"
             ),
         }
     }
@@ -345,13 +346,18 @@ def _execute_restore_for_resolved_source(
     (``QS_BACKUPS_SOURCE_DB_URL``); the source's current history joins the same
     union and is re-read inside the lease.  An unreachable or unreadable source
     refuses before the database is replaced, because a purge recorded after the
-    capture could otherwise return.  *source_lost_confirmation* is the typed
-    acknowledgement of that source database's name when it is permanently lost;
-    it skips the source read, keeps the captured history, emits a warning that
-    purges completed on the source after the capture cannot be re-applied, and
-    records the acknowledgement on the restored artifact's metadata.
-    *recorded_source_metadata* supplies the same capture keys for a source with
-    no artifact row, such as a snapshot report restored by file path.
+    capture could otherwise return.  Every retained snapshot report of the
+    artifact's recorded source contributes its captured history too, so a
+    restore of an older point keeps purges recorded only in a newer capture; an
+    unreadable retained report refuses before any destructive step.
+    *source_lost_confirmation* is the typed acknowledgement of that source
+    database's name when it is permanently lost; it skips the source read,
+    keeps the captured history of every retained report, emits a warning that
+    purges completed on the source after the newest retained capture cannot be
+    re-applied, and records the acknowledgement on the restored artifact's
+    metadata.  *recorded_source_metadata* supplies the same capture keys for a
+    source with no artifact row, such as a snapshot report restored by file
+    path.
 
     The restore resolves its target through
     :func:`resolve_guarded_backup_connection`, so the identity guard also
@@ -371,6 +377,7 @@ def _execute_restore_for_resolved_source(
         target_settings=default_connection_settings,
         recorded_metadata=recorded_source_metadata,
         source_lost_confirmation=source_lost_confirmation,
+        retained_reports_loader=_report.collect_retained_report_metadata,
     )
 
     restore_snapshot: Any = None
@@ -614,9 +621,10 @@ def restore_backup_source(
     identity and purge history for a report restored by file path.  An artifact
     captured from a different database reads that database's current purge
     history over the read-only connection declared in
-    ``QS_BACKUPS_SOURCE_DB_URL`` and refuses when it is unreachable; a request
-    that types the recorded source database name in
-    *source_lost_confirmation* skips that read when the database is lost.  Pass
+    ``QS_BACKUPS_SOURCE_DB_URL`` and refuses when it is unreachable; every
+    retained report of the same source contributes its captured history, and a
+    request that types the recorded source database name in
+    *source_lost_confirmation* skips the source read when the database is lost.  Pass
     *allow_forward* only when the caller completes the forward migration; pass
     that step as *post_restore* so it runs inside the lease before the recorded
     purges are re-applied and the artifact metadata is persisted.  A caller
