@@ -42,7 +42,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 - The public cache stores only anonymous, session-free, CSRF-free responses.
 - The client-report sink is bounded and redacted, and generated logs redact tokens, query strings and email addresses (SA413).
 - `QS_BACKUPS_DB_URL` must name the default database; a different host or port needs `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` (answered question 2 of the prior pass).
-- Purge, restore and media sync share one lifecycle lease and re-run the purge preflight inside it (SA408).
+- Purge, restore and media sync share one target-database advisory lock and re-run the purge preflight inside it (SA408; SA442 moved the lifecycle lock to PostgreSQL).
 - The purge journal must live at a declared durable location (SA410).
 - A changed contract step gets a new ID, and adopted IDs are bound to their evidence (SA412).
 - An update resume never restores over later operator work (SA411).
@@ -51,7 +51,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 
 **Data sensitivity.** The previous pass's line still holds. The kit report sink now keeps only allowlisted, token-stripped fields, and the forms log records a recipient count instead of addresses.
 
-**Guarantees and platforms.** Unchanged from the previous pass: Django 6.0.x, PostgreSQL 18, single-transaction restore, and same-host filesystem leases. Cross-host coordination is outside the supported path (answered question 3).
+**Guarantees and platforms.** Django 6.0.x, PostgreSQL 18, single-transaction restore, and a target-database PostgreSQL session advisory lock for lifecycle exclusion (SA442). Cross-host purge/restore/media-sync exclusion is supported over a direct session; a transaction-mode pooler is outside the supported path. The purge journal remains host-local until SA444.
 
 **Measurements.** In re-run mode the delta replaces the churn ranking.
 
@@ -95,7 +95,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
   - The `test_media_purge.py` inversion in `d4a9ef14` matches the new SA409 semantics.
   - The global `QS_ALLOW_LOCAL_PURGE_AUTHORITY=1` in the backups test settings (`1f0ecc9f`) leaves the production refusal covered by `test_purge_authority_location.py`.
   - The removed literal-hash, banner and `spa_routes` asserts each have a structural replacement or went away with the retired field.
-- **Chains.** The resolved `dr-restore-target-identity-unchecked` no longer pairs with `lifecycle-lease-host-local`; the remaining lease watch concerns the operator's restore target. No other pairing raises a severity.
+- **Chains.** The resolved `dr-restore-target-identity-unchecked` no longer pairs with the lifecycle lease; SA442 resolved `lifecycle-lease-host-local` by moving the lock to the target database. No other pairing raises a severity.
 - **Failure scenarios (§3b):**
   - Interrupted between steps: the SA411 resume fails closed (`update-resume-fail-closed-wedges`).
   - Old work resumes: the SA408 lease is held by flock, and its owner-token release was verified clean.
@@ -156,7 +156,6 @@ items:
   - {id: restore-lock-tmp-predictable, status: watchlist, last_verified: 2026-11-17}
   - {id: script-name-path-prefix-gaps, status: watchlist, last_verified: 2026-11-17}
   - {id: log-redaction-email-regex-quadratic, status: watchlist, last_verified: 2026-11-17}
-  - {id: lifecycle-lease-host-local, status: watchlist, last_verified: 2026-11-17}
   - {id: purge-authority-check-blocks-manage-commands, status: watchlist, last_verified: 2026-11-17}
   - {id: update-resume-records-disk-not-writes, status: watchlist, last_verified: 2026-11-17}
   - {id: update-resume-fail-closed-wedges, status: watchlist, last_verified: 2026-11-17}
@@ -170,7 +169,7 @@ items:
 Open: **S1 0 · S2 0 · S3 0 · S4 0**.
 - **New:** 2 (both resolved by SA433 and SA435).
 - **Resolved this pass:** 1 (`kit-report-sink-unthrottled-unredacted`).
-- **Watchlist:** 34 (26 carried, 8 new). No accepted items.
+- **Watchlist:** 33 (26 carried, 7 new; 1 new resolved). No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
@@ -190,9 +189,9 @@ V = verified at the named layer; U = unverified (missing evidence named); N/A = 
 |---|---|---|---|---|
 | Kit report endpoint | N/A anonymous by design; CSRF exemption deliberate | V allowlists, bounded fields, token-stripped URLs (SA413) | V 10-entry cap and per-user/IP cache throttle on a shared cache | V redaction filter + JSON formatter; watch quadratic regex |
 | Generated htmx / shell | V page auth reused | V CSRF meta only on never-public pages (SA416); watch render-time decision | V `get_token` forces private | V VIEW-AS banner only for superuser session |
-| DR restore | V privileged role | V target identity (SA435) | V lifecycle lease (flock, owner token) | V single-transaction; V preflight inside lease |
-| DR capture | V privileged role | V identity NAME/HOST/PORT (SA407); V URL redaction | V lease | V migration identity |
-| Orgs purge | V exact confirmation | V journal at declared location (SA410) | V shared lease; U cross-host (watch) | V heal keeps completion time (SA409) |
+| DR restore | V privileged role | V target identity (SA435) | V lifecycle advisory lock (PostgreSQL session) | V single-transaction; V preflight inside the lock |
+| DR capture | V privileged role | V identity NAME/HOST/PORT (SA407); V URL redaction | V backup-creation file lock | V migration identity |
+| Orgs purge | V exact confirmation | V journal at declared location (SA410) | V target-database advisory lock (SA442) | V heal keeps completion time (SA409) |
 | CLI update/remove | N/A local operator | V digest-bound resume (SA411) | V journal lock | V refuses unowned commits; watch fail-closed wedges |
 | Tenant M2M | V derived classification (SA421) | N/A | N/A | U mixed tenant/non-tenant through tables (watch) |
 | CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); V price-error attribution (SA433) | V | V conditional saves, 409 (SA418) |
@@ -234,7 +233,7 @@ All other rows (public pages, auth/org pages, forms public, contract/UI package,
 
 ## Structural smells
 
-- **Lease and journal live in different failure domains.** SA410 moved the purge journal to a declared durable volume, but the lifecycle lease stays host-local under `BASE_DIR`. Whether the coordination boundary is the host or the shared volume is a structural decision (see the watch `lifecycle-lease-host-local`).
+- **Lease and journal live in different failure domains.** SA442 moved the lifecycle lease to a target-database advisory lock; SA410's purge journal stays on a declared durable volume until SA444 retires it, so the two stores remain deliberately different while the journal migration is pending.
 - **The gate roster drives the section list but not the per-section recipes.** Make and CI still enumerate sections by hand (see the watch `gate-recipes-not-roster-derived`). The architecture companion owns the station inventory.
 
 ## Tooling gaps
@@ -274,7 +273,6 @@ No team-accepted items. Not fired means the mechanism remains and no trigger evi
 | `restore-lock-tmp-predictable` | an unconfigured process falls back to a predictable `/tmp` lease | a supported run without project state | not fired: SA410 refuses ephemeral journal roots for configured projects |
 | `script-name-path-prefix-gaps` | cache and redirect prefixes break under `SCRIPT_NAME` | a supported subpath deployment | not fired |
 | `log-redaction-email-regex-quadratic` | `redact_sensitive_text` costs about 2.9 s on 64 KB of input with no `@` (measured); every generated log record passes through it, but no log site was found carrying unbounded attacker text, because the report view bounds its fields first | a log message or traceback carrying tens of KB of request-controlled text | **new** |
-| `lifecycle-lease-host-local` | the lease lives under host-local `BASE_DIR` while the SA410 journal is on a durable volume, so purge and restore in different containers do not exclude each other; the `_lock.py` docstring "beside the journal" is stale | a supported cross-container or cross-host recovery topology (question 3 says same-host only) | **new** |
 | `purge-authority-check-blocks-manage-commands` | the Error-level `quickscale_purge_authority.E001` fails every checked management command when the variable is unset; it is deliberate and fails closed with a clear fix message | an upgrade note omits it, or a scheduled job wedges silently | **new** |
 | `update-resume-records-disk-not-writes` | SA411 records on-disk digests, not the bytes it wrote, so an editor save made during `poetry lock`, followed by a crash, is restored away on resume | two rare preconditions line up, or a report of lost edits | **new** |
 | `update-resume-fail-closed-wedges` | a v1 journal from the old CLI, a kill during wiring or lock, `apply`/`embed` after an interrupted update, and symlinked tracked paths all leave the resume refusing, so a manual reconcile is needed | users hit it; no recovery doc yet | **new** |
@@ -284,15 +282,15 @@ No team-accepted items. Not fired means the mechanism remains and no trigger evi
 
 ## Questions that would change severity
 
-1. Is a cross-container purge/restore (Railway web replica vs `railway run`) a supported operator path? A yes promotes `lifecycle-lease-host-local` to a finding (about S2, since it reopens the SA408 race).
+1. Is a cross-container purge/restore (Railway web replica vs `railway run`) a supported operator path? SA442 moved the exclusion to the target database; the remaining caveat is a transaction-mode pooler, which cannot hold a session advisory lock.
 2. (Answered for 0.90; enforced by SA435.) `QS_BACKUPS_DB_URL` must name the default database at capture and restore; a different host or port needs `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`.
 3. Carried: is `SCRIPT_NAME`/subpath mounting supported? (`script-name-path-prefix-gaps`)
 4. Carried: are generated logs centralized and retained beyond the operator? This affects `log-redaction-email-regex-quadratic` only as a cost and availability question now that redaction exists.
 
 ## Coherence hand-offs
 
-- **Identity check membership:** capture, restore and the post-restore target resolve through `resolve_guarded_backup_connection`; media sync does not resolve the connection. F12 is resolved by SA435.
-- **Lease docstrings:** `_lock.py`'s "beside the durable journal" no longer matches SA410's journal location.
+- **Identity check membership:** capture, restore and the post-restore target resolve through `resolve_guarded_backup_connection`; a routed media sync resolves its target runtime's direct database for the lifecycle lock. F12 is resolved by SA435.
+- **Lease docstrings:** resolved; `_lock.py` now describes the database advisory lock and the legacy file-lease transition.
 
 ## Reconciliation log
 
@@ -340,3 +338,4 @@ Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in gi
   - the publish API answers an unattributed write error with its 500 `publish_failed` shape, while
     an out-of-range price still answers the shaped `price` field error.
   Total open after SA433 was **1** (S3 1 · S4 0); SA435 then resolved the S3, so the current total is **0** and the watchlist stays **34**.
+- 2026-11-18 — `lifecycle-lease-host-local`: **resolved** (SA442). The lifecycle lease is a PostgreSQL session advisory lock on the target database, acquired over the direct privileged connection through the guarded resolver; purge, restore and media sync contend across hosts and two host spellings of one database take one lock, while a file lease from an earlier release still blocks during the transition. The `_lock.py` docstring no longer says "beside the journal". The `session-advisory-lock-pooling` watch remains: a transaction-mode pooler cannot hold a session advisory lock, so the lock connection must be direct. Watchlist **34 → 33**.

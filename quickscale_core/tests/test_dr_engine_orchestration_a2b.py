@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 import quickscale_core.dr_engine._restore as _restore
+from quickscale_core.dr_engine._lock import (
+    _LIFECYCLE_LOCK_FILENAME,
+    lifecycle_lease_directory,
+)
 
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -225,10 +229,6 @@ class TestRestoreResolutionAndGuards:
                 "quickscale_core.dr_engine.persistence.get_authoritative_snapshot_for_artifact",
                 return_value=restore_snapshot,
             ) as resolve_snapshot,
-            patch(
-                "quickscale_core.dr_engine._restore._resolve_restore_lock_directory",
-                return_value=tmp_path,
-            ),
             patch(
                 "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
@@ -774,6 +774,12 @@ class TestRestoreLeaseAndMediaWarnings:
         )
         return _source(tmp_path / "trusted.dump", artifact), tmp_path
 
+    def _legacy_lock_path(self) -> Path:
+        return (
+            lifecycle_lease_directory(_AUTHORITY_BASE, {"ENGINE": "pg"})
+            / _LIFECYCLE_LOCK_FILENAME
+        )
+
     def _patched_environment(
         self,
         *,
@@ -823,12 +829,6 @@ class TestRestoreLeaseAndMediaWarnings:
         )
         stack.enter_context(
             patch(
-                "quickscale_core.dr_engine._restore._resolve_restore_lock_directory",
-                return_value=tmp_path,
-            )
-        )
-        stack.enter_context(
-            patch(
                 "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             )
@@ -853,12 +853,11 @@ class TestRestoreLeaseAndMediaWarnings:
         source, lock_directory = self._locked_source(tmp_path)
         snapshot = _snapshot(local_root_path=str(tmp_path / "snapshots" / "snap-1"))
         result = RestoreResult(executed=True, dry_run=False, message="done")
+        lock_path = self._legacy_lock_path()
         observed_lock_states: list[bool] = []
 
         def persist_side_effect(*_args: Any, **_kwargs: Any) -> tuple[()]:
-            observed_lock_states.append(
-                (lock_directory / ".quickscale-lifecycle.lock").exists()
-            )
+            observed_lock_states.append(lock_path.exists())
             return ()
 
         with self._patched_environment(
@@ -877,7 +876,7 @@ class TestRestoreLeaseAndMediaWarnings:
 
         assert executed.executed is True
         assert observed_lock_states == [True]
-        assert not (lock_directory / ".quickscale-lifecycle.lock").exists()
+        assert not lock_path.exists()
 
     def test_execute_restore_rechecks_the_purge_barrier_inside_the_lease(
         self, tmp_path: Path
@@ -934,7 +933,7 @@ class TestRestoreLeaseAndMediaWarnings:
 
         assert calls == ["Restore", "Restore"]
         execute.assert_not_called()
-        assert not (lock_directory / ".quickscale-lifecycle.lock").exists()
+        assert not self._legacy_lock_path().exists()
 
     def test_execute_restore_refuses_while_another_lifecycle_operation_holds_the_lease(
         self, tmp_path: Path
@@ -950,7 +949,7 @@ class TestRestoreLeaseAndMediaWarnings:
         snapshot = _snapshot(local_root_path=str(tmp_path / "snapshots" / "snap-1"))
         result = RestoreResult(executed=True, dry_run=False, message="done")
         lock_path = _acquire_backup_lock(
-            lock_directory,
+            self._legacy_lock_path().parent,
             lock_filename=_LIFECYCLE_LOCK_FILENAME,
         )
         try:
@@ -1084,107 +1083,11 @@ class TestRestoreLeaseAndMediaWarnings:
             )
 
         assert [warning.code for warning in executed.warnings] == ["media_not_captured"]
-        assert not (lock_directory / ".quickscale-lifecycle.lock").exists()
+        assert not self._legacy_lock_path().exists()
 
 
-class TestRestoreLockDirectory:
-    def test_role_differences_share_the_database_lock(self) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-
-        serving_role = {
-            "ENGINE": "django.db.backends.postgresql",
-            "HOST": "db.internal",
-            "PORT": "5432",
-            "NAME": "app",
-            "USER": "serving_role",
-        }
-        backup_role = {
-            "ENGINE": "django.db.backends.postgresql",
-            "HOST": "db.internal",
-            "PORT": "5432",
-            "NAME": "app",
-            "USER": "backup_role",
-        }
-
-        assert restore_module._resolve_restore_lock_directory(
-            serving_role
-        ) == restore_module._resolve_restore_lock_directory(backup_role)
-        assert "quickscale-backup-restore" in str(
-            restore_module._resolve_restore_lock_directory(serving_role)
-        )
-
-    def test_resolver_uses_the_supplied_connection_settings(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-        from quickscale_core.dr_engine._connection import _resolve_backup_connection
-
-        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
-        monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
-        monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
-        monkeypatch.setenv(
-            "DATABASE_URL",
-            "postgresql://backup_role:secret@db.internal:5432/app",
-        )
-        resolved = _resolve_backup_connection(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "serving.internal",
-                "PORT": "5432",
-                "NAME": "serving",
-                "USER": "serving_role",
-            }
-        )
-
-        directory = restore_module._resolve_restore_lock_directory(resolved.settings)
-
-        assert directory.name == restore_module._restore_lock_identity(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
-                "PORT": "5432",
-                "NAME": "app",
-            }
-        )
-
-    def test_default_port_matches_an_explicit_default_port(self) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-
-        base = {
-            "ENGINE": "django.db.backends.postgresql",
-            "HOST": "DB.internal",
-            "NAME": "app",
-        }
-
-        assert restore_module._restore_lock_identity(
-            base
-        ) == restore_module._restore_lock_identity({**base, "PORT": "5432"})
-
-    def test_a_different_target_database_uses_a_different_lock(self) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-
-        first = restore_module._resolve_restore_lock_directory(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
-                "PORT": "5432",
-                "NAME": "app_one",
-                "USER": "app",
-            }
-        )
-        second = restore_module._resolve_restore_lock_directory(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
-                "PORT": "5432",
-                "NAME": "app_two",
-                "USER": "app",
-            }
-        )
-
-        assert first != second
-
-    def test_wrapper_lease_follows_the_serving_database(
+class TestRestoreLockIntegration:
+    def test_restore_lease_receives_serving_settings_and_guarded_connection(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextlib import contextmanager
@@ -1194,11 +1097,17 @@ class TestRestoreLockDirectory:
         monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
         monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
-        observed: list[Path] = []
+        observed: list[tuple[Any, dict[str, Any], Any]] = []
 
         @contextmanager
-        def fake_restore_lock(directory: Path, **_kwargs: Any) -> Any:
-            observed.append(directory)
+        def fake_restore_lock(
+            base_dir: Any,
+            settings: dict[str, Any],
+            **kwargs: Any,
+        ) -> Any:
+            observed.append(
+                (base_dir, dict(settings), kwargs.get("resolved_connection"))
+            )
             yield
 
         def run_with_serving_host(serving_host: str) -> None:
@@ -1230,7 +1139,8 @@ class TestRestoreLockDirectory:
                     SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
                 ),
                 patch(
-                    "quickscale_core.dr_engine._connection._ensure_backup_connection_is_privileged"
+                    "quickscale_core.dr_engine._connection"
+                    "._ensure_backup_connection_is_privileged"
                 ),
                 patch(
                     "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
@@ -1261,23 +1171,43 @@ class TestRestoreLockDirectory:
         run_with_serving_host("serving-one.internal")
         run_with_serving_host("serving-two.internal")
 
-        assert observed[0] != observed[1]
-        assert observed[0].name == restore_module._restore_lock_identity(
+        first_base, first_settings, first_connection = observed[0]
+        second_base, second_settings, second_connection = observed[1]
+        assert first_base == _AUTHORITY_BASE
+        assert second_base == _AUTHORITY_BASE
+        assert first_settings["NAME"] == second_settings["NAME"] == "serving"
+        assert first_settings["HOST"] == "serving-one.internal"
+        assert second_settings["HOST"] == "serving-two.internal"
+        assert first_connection.settings["NAME"] == "serving"
+        assert second_connection.settings["NAME"] == "serving"
+        assert first_connection.source == "DATABASE_URL"
+
+    def test_advisory_key_is_the_same_for_two_serving_hosts(self) -> None:
+        from quickscale_core.dr_engine._lock import _lifecycle_advisory_lock_key
+
+        first = _lifecycle_advisory_lock_key(
             {
                 "ENGINE": "django.db.backends.postgresql",
-                "HOST": "serving-one.internal",
-                "PORT": "5432",
                 "NAME": "serving",
+                "HOST": "one",
             }
         )
-        assert observed[1].name == restore_module._restore_lock_identity(
+        second = _lifecycle_advisory_lock_key(
             {
                 "ENGINE": "django.db.backends.postgresql",
-                "HOST": "serving-two.internal",
-                "PORT": "5432",
                 "NAME": "serving",
+                "HOST": "two",
             }
         )
+
+        assert first == second
+
+    def test_a_different_target_database_uses_a_different_key(self) -> None:
+        from quickscale_core.dr_engine._lock import _lifecycle_advisory_lock_key
+
+        assert _lifecycle_advisory_lock_key(
+            {"NAME": "app_one"}
+        ) != _lifecycle_advisory_lock_key({"NAME": "app_two"})
 
     def test_v2_artifact_without_a_snapshot_warns_database_only(
         self, tmp_path: Path

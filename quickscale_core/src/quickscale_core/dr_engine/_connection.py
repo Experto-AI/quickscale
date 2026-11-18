@@ -47,6 +47,11 @@ _RETIRED_BACKUP_DB_URL_ENV_VARS = (
 )
 _DB_URL_ENV_VAR = "DATABASE_URL"
 _ALLOW_DB_HOST_ALIAS_ENV_VAR = "QS_BACKUPS_ALLOW_DB_HOST_ALIAS"
+_TARGET_RUNTIME_DB_URL_ENV_VARS = (
+    "QS_BACKUPS_DB_URL",
+    "DATABASE_PUBLIC_URL",
+    "DATABASE_URL",
+)
 
 #: The URL parameters that become Django connection ``OPTIONS``.  The one
 #: translation table in ``primitives`` owns the libpq environment variable each
@@ -319,7 +324,7 @@ def _ensure_backup_connection_is_privileged(
                 )
 
 
-_SUPPORTED_OPERATIONS = frozenset({"capture", "restore"})
+_SUPPORTED_OPERATIONS = frozenset({"capture", "restore", "lifecycle"})
 
 
 def resolve_guarded_backup_connection(
@@ -332,10 +337,13 @@ def resolve_guarded_backup_connection(
 
     Every production caller resolves through this function; the bare
     ``_resolve_backup_connection`` name is private to it.  The identity guard
-    always runs, because a capture and a restore must both name the database
-    the project serves.  A dry-run restore passes *verify_role* ``False`` so it
-    keeps its deliberate no-role-query variant while still refusing a
-    mismatched target.  *operation* is ``"capture"`` or ``"restore"``.
+    always runs, because a capture, a restore and the lifecycle advisory lock
+    must all name the database the project serves.  A dry-run restore passes
+    *verify_role* ``False`` so it keeps its deliberate no-role-query variant
+    while still refusing a mismatched target.  *operation* is ``"capture"``,
+    ``"restore"`` or ``"lifecycle"``; the lifecycle lock skips the role guard
+    because a purge or media sync needs a direct session, not the
+    capture/restore role.
     """
     if operation not in _SUPPORTED_OPERATIONS:
         raise ValueError(f"Unsupported backup connection operation {operation!r}")
@@ -345,9 +353,37 @@ def resolve_guarded_backup_connection(
         default_settings,
         operation=operation,
     )
-    if verify_role:
+    if verify_role and operation != "lifecycle":
         _ensure_backup_connection_is_privileged(connection, operation=operation)
     return connection
+
+
+def resolve_target_runtime_connection(
+    runtime_settings: Mapping[str, str],
+) -> ResolvedBackupConnection | None:
+    """Resolve a routed operation's target database from runtime variables.
+
+    A ``quickscale dr`` media sync runs in the source process while writing into
+    a target environment's media store.  Its lifecycle lock belongs in that
+    target project's database, so the target runtime payload's database URL is
+    parsed here.  The target database is intentionally not compared with the
+    source default: the two environments name different databases.  A missing
+    URL keeps the caller's source database; a malformed URL fails closed.
+    """
+    for environment_variable in _TARGET_RUNTIME_DB_URL_ENV_VARS:
+        database_url = str(runtime_settings.get(environment_variable) or "").strip()
+        if not database_url:
+            continue
+        settings = _postgresql_settings_from_url(
+            database_url,
+            environment_variable=environment_variable,
+        )
+        return ResolvedBackupConnection(
+            settings=settings,
+            url=database_url,
+            source=f"target runtime {environment_variable}",
+        )
+    return None
 
 
 def _refuse_retired_backup_db_url() -> None:

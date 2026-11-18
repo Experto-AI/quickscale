@@ -95,9 +95,13 @@ environment variable from the per-environment list in the Railway guide.
   directory on a mounted persistent volume, and a missing journal store is never recreated
   silently while a recovery point exists.
 - **Purge and recovery operations exclude each other.** The organization purge, a database
-  restore and media sync take one project lifecycle lease for the whole operation, and restore and
-  media sync re-run the purge-authority preflight after acquiring it, so a completed erasure is not
-  resurrected by an overlapping recovery point; a refused operation reports that another lifecycle operation is running and asks the operator to wait.
+  restore and media sync take one PostgreSQL advisory lock on the target database over the direct
+  backup connection for the whole operation, so they exclude each other across hosts; a routed
+  media sync locks the target service's database when the target runtime supplies one, and a lease
+  file from an earlier release still blocks during the transition. Restore and media sync re-run
+  the purge-authority preflight after acquiring the lock, so a completed erasure is not resurrected
+  by an overlapping recovery point. A refused operation reports that another lifecycle operation is
+  running and asks the operator to wait.
 - **An interrupted apply resumes only for the same intent.** `quickscale apply` binds the desired
   configuration and invocation options before the first step and refuses a changed, legacy or
   newer-format recovery before embedding; `--discard-recovery` starts a reviewed fresh apply and

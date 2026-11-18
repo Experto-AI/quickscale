@@ -2,7 +2,7 @@ Audited: 68d55acb62c451a7e372ee5e50e086adf34cefd2 (v90) · 2026-11-17 · working
 
 ## Orientation summary
 
-QuickScale is a Python 3.14/Django 6 code generator, CLI and runtime library. It has twelve first-party modules embedded into generated projects by git subtree. It also ships four lockstep distributions: `quickscale-core`, `quickscale-cli`, `quickscale` and `quickscale-ui`, the UI kit with its partials, the `qs_ui` tags, the stylesheet, htmx helpers, CSP reporting and caching. Generated projects are Django/PostgreSQL 18 apps rendered on kit partials with per-page islands and a strict CSP. They are documented as one Railway service plus PostgreSQL. There are two deployment realities: (A) the maintainer/release toolchain and (B) the generated application. Persistence is local YAML generator state in reality A. In reality B it is PostgreSQL rows, local/S3 media, private backups, the purge-authority journal and, since SA408, a filesystem lifecycle lease. Configuration axes are unchanged since the prior pass. This is a single-maintainer repository delivered as three parallel AI tracks. This pass is **SA427**, the human-launched re-audit after wave A (SA407–SA426). **Growth direction:** SA400, then SA428 (fixes from this audit), then SA395/SA396, which migrate the SPA-era sites experto-ai-web and bap-web onto the kit. After that comes the unscheduled migration release (the `qs_` label and package renames). Scope: a fix-regression audit of every wave-A remediation, re-verification of every prior ID, and new structural commitments introduced by the delta. Leaf business logic is sampled.
+QuickScale is a Python 3.14/Django 6 code generator, CLI and runtime library. It has twelve first-party modules embedded into generated projects by git subtree. It also ships four lockstep distributions: `quickscale-core`, `quickscale-cli`, `quickscale` and `quickscale-ui`, the UI kit with its partials, the `qs_ui` tags, the stylesheet, htmx helpers, CSP reporting and caching. Generated projects are Django/PostgreSQL 18 apps rendered on kit partials with per-page islands and a strict CSP. They are documented as one Railway service plus PostgreSQL. There are two deployment realities: (A) the maintainer/release toolchain and (B) the generated application. Persistence is local YAML generator state in reality A. In reality B it is PostgreSQL rows, local/S3 media, private backups, the purge-authority journal and, since SA442, a target-database lifecycle advisory lock. Configuration axes are unchanged since the prior pass. This is a single-maintainer repository delivered as three parallel AI tracks. This pass is **SA427**, the human-launched re-audit after wave A (SA407–SA426). **Growth direction:** SA400, then SA428 (fixes from this audit), then SA395/SA396, which migrate the SPA-era sites experto-ai-web and bap-web onto the kit. After that comes the unscheduled migration release (the `qs_` label and package renames). Scope: a fix-regression audit of every wave-A remediation, re-verification of every prior ID, and new structural commitments introduced by the delta. Leaf business logic is sampled.
 
 This pass is a v12 re-run. Four parallel lens workers did the enumeration: contract/kit, redaction/gates, state/trust/recovery, and lifecycle/extension/measurements. The §0 gates, steelmen, ranking and every status were decided centrally. The main agent re-read each ranked anchor itself, so no separate cold verifier ran. Scratch ledgers live outside the repository.
 
@@ -31,7 +31,7 @@ Unchanged from the prior pass (see git history), with three wave-A additions:
 | Edge | Kind | Invariant owner | Assumption |
 |---|---|---|---|
 | Kit ↔ user-owned shell | build/config | the kit, for behavior inside its three slots | A new slot still needs a manual step (SA417) |
-| Purge, restore, media sync ↔ lifecycle lease | shared state | `dr_engine/_lock.py:87-123`, a file under `BASE_DIR/.quickscale/backups/lifecycle/` | Every caller is on one host (Finding 2) |
+| Purge, restore, media sync ↔ lifecycle lock | shared state | `dr_engine/_lock.py`, a PostgreSQL session advisory lock on the target database (SA442) | Two host spellings of one database take one lock; a transaction-mode pooler is unsupported |
 | Production settings ↔ journal path | config | `runtime/purge_authority.py:50-89` path rule | "Absolute, outside the checkout and not under /tmp" is taken to mean durable (Finding 2) |
 | Workspace roster → gates | build | `scripts/workspace_packages.py`; closed-world under `make ci` | Release stations do not read it (Finding 1) |
 | Client report → sink → logs | authority/effect | `reporting.py` allowlist and throttle; core `RedactionFilter` | Three copies of the redaction policy |
@@ -138,7 +138,7 @@ Source establishes mechanisms, not incident frequency.
 | CSRF | middleware; htmx meta from `qs_shell_head`, omitted on public-cache pages | structural | SA416 |
 | Logging and reporting redaction | `RedactionFilter` and `JsonFormatter`; redacting admin-mail handler; report allowlist, per-request cap and throttle | structural (3 policy copies, no parity test) | **SA413: was absent** |
 | Purge journal durability | production path rule; refusal at purge, capture, restore and sync; no silent recreation | structural refusal on a path heuristic; inert under `DEBUG` | Partial (Finding 2) |
-| Purge / restore / media-sync exclusion | lifecycle lease file on the host filesystem | structural, single host | **New (Finding 2)** |
+| Purge / restore / media-sync exclusion | target-database PostgreSQL advisory lock over a direct session (SA442) | structural, cross-host | SA442; pooler caveat remains |
 | Applied state and resume intent | StateManager; intent digest | structural | Stable |
 | Update content and resume ownership | seal, journal v2 with output digests, guard; remove refuses an open journal | structural | Strengthened (SA411) |
 | Adopted step identity | per-step semantic digest; reissue or `prose_only` | gated per step | SA412; marker is sticky (watchlist) |
@@ -156,7 +156,7 @@ Ranks 1 and 2 tie at 6. Both have High confidence and Linear compounding, so the
 
 Problem statements:
 1. SA425 derived the gate roots, but the 9 release stations still restate the distribution set by hand, and kit Bandit findings are suppressed by line number. The next rename or new distribution edits every release station, and a miss is silent.
-2. The purge journal's durability is a path heuristic. The new lifecycle lease and the journal live on whichever host's filesystem runs the command, and `quickscale dr` runs in a different place from a container purge.
+2. The purge journal's durability is a path heuristic. The lifecycle lease is now a target-database advisory lock (SA442), but the journal still lives on whichever host's filesystem runs the command, and `quickscale dr` runs in a different place from a container purge.
 3. Three tenant-to-tenant M2M through tables still have no organization column, RLS or same-org constraint. They are now detected, not protected.
 
 ## Machine-readable index
@@ -205,7 +205,6 @@ items:
   - {id: tenant-removal-coverage, status: watchlist, last_verified: 2026-11-17}
   - {id: admin-tenant-authority, status: watchlist, last_verified: 2026-11-17}
   - {id: generator-autoescape-off, status: watchlist, last_verified: 2026-11-17}
-  - {id: restore-lock-local-host, status: watchlist, last_verified: 2026-11-17}
   - {id: cli-prompt-guard-hand-list, status: watchlist, last_verified: 2026-11-17}
   - {id: postgres-image-pin-duplication, status: watchlist, last_verified: 2026-11-17}
   - {id: extension-setting-environment, status: watchlist, last_verified: 2026-11-17}
@@ -289,57 +288,54 @@ items:
 
 ### Finding 2: Recovery authority lives on whichever host runs it
 
-**ID:** `media-ownership-unmodeled` · **Status:** open. SA410 and SA437 partially advanced it, and SA408 relocated part of it.
+**ID:** `media-ownership-unmodeled` · **Status:** open. SA410 and SA437 partially advanced it, SA408 relocated part of it, and SA442 moved the lifecycle lease to the target database.
 
-**Rank rationale:** High blast radius (3) × Medium likelihood (2) = **6**, Linear. It can recreate a purged organization, or let a concurrent purge and restore run on two hosts. The trigger needs a real erasure on a backups-enabled Railway project.
+**Rank rationale:** High blast radius (3) × Medium likelihood (2) = **6**, Linear. It can recreate a purged organization after a redeploy or a second operator's restore. The lifecycle lease is now database-backed (SA442), so a concurrent purge and restore no longer run on two hosts; the journal remains host-local. The trigger needs a real erasure on a backups-enabled Railway project.
 
 **Horizon & trigger:** **6–18 months.** The trigger is the first real erasure on a deployed project with the backups engine, or a second operator host. **Confidence:** High for the mechanism; whether a Railway volume is mounted is unknown. **Context dependence:** wrong-for-now, in the generated application.
 
-**Problem:** Purge authority and its new mutual-exclusion lease both live on the filesystem of whichever process runs the command. Production accepts the journal location by path shape, not by durability. The operator's `quickscale dr` path still reads a different host's journal and lease from a Railway-container purge.
+**Problem:** Purge authority and its journal live on the filesystem of whichever process runs the command. The mutual-exclusion lease is now a PostgreSQL advisory lock on the target database (SA442). Production still accepts the journal location by path shape, not by durability, and the operator's `quickscale dr` path still reads a different host's journal from a Railway-container purge.
 
 **Evidence (re-verified this pass):**
 - `runtime/purge_authority.py:50-52,57-89`: production refuses a relative path, a path under `BASE_DIR`, or one under `/tmp`, `/var/tmp` or `/dev/shm`. It never checks for a mount or volume. `railway.json.j2` and `Dockerfile.j2` still declare no volume.
 - The refusal runs only when `DEBUG` is off. `quickscale dr` still `docker exec`s into the local backend container, which runs `settings.local` with `DEBUG=True` (`_dr_adapter.py`), and so reads `BASE_DIR/.quickscale/backups/purge-authority`. The split is now documented as an operator obligation (`railway-operations.md:24-27`), not enforced.
-- SA408 lease: `dr_engine/_lock.py:87-123` puts it at `BASE_DIR/.quickscale/backups/lifecycle/<sha16(ENGINE,HOST,PORT,NAME)>`, as an O_EXCL plus flock file.
-  - It sits on the checkout filesystem, not the journal location, and it is not a database advisory lock.
-  - Two hosts, or two spellings of one database host, take different leases.
-  - A stale-clear timeout can admit a second operation while a long one is still running.
+- SA442 lock: `dr_engine/_lock.py` takes a PostgreSQL session advisory lock on the target database over a direct `QS_BACKUPS_DB_URL`/`DATABASE_URL` session, keyed by the database name. A purge on one host blocks a restore on another, two host spellings of one database take one lock, and an old-path file lease still blocks during the transition. A transaction-mode pooler cannot carry a session advisory lock.
 - Removed: `_journal_lock` no longer recreates a missing store. Only `ensure_purge_authority_store` creates one, and only when no recovery point is retained.
 
-**Counter-evidence:** Searched for a mount check, a volume declaration, a database-backed lease and a `DEBUG`-independent refusal: none found. Restore stays fail-closed after journal loss while the live tombstone exists (`purge_barrier.py`). A purge-barrier recheck now runs inside the lease, which closes the same-host race. Whether operators always run everything from one checkout is out of repository; it caps the likelihood.
+**Counter-evidence:** Searched for a mount check, a volume declaration and a `DEBUG`-independent journal refusal: none found. The lifecycle lock is database-backed (SA442); restore stays fail-closed after journal loss while the live tombstone exists (`purge_barrier.py`), and a purge-barrier recheck runs inside the lock. Whether operators always run everything from one checkout is out of repository; it caps the likelihood for the journal.
 
 **Fix-regression audit:**
 - (i) Silent recreation is removed (good). Durability is relocated from "under `BASE_DIR`" to "absolute, outside `BASE_DIR`", a heuristic.
 - (ii) Fail-closed restore and module-owned executors are preserved.
-- (iii) SA408 minted a new host-local shared-state commitment, the lifecycle lease, in the same failure domain as the original problem. The prior watchlist items `recovery-state-host-local` (merged here earlier) and `restore-lock-local-host` now share this root.
+- (iii) SA442 replaced SA408's host-local lifecycle lease with a target-database advisory lock. The journal still shares the original host assumption; `restore-lock-local-host` is resolved, while `recovery-state-host-local` remains for the journal.
 
-**Why it compounds:** Growth variable = completed purges × recovery points × execution locations (container, `railway run`, `quickscale dr` local container, a second operator). Every recovery-related safeguard added so far (journal, barrier, lease) inherits the "one host" assumption, so each new one adds another file in the wrong failure domain.
+**Why it compounds:** Growth variable = completed purges × recovery points × execution locations (container, `railway run`, `quickscale dr` local container, a second operator). The journal and barrier still inherit the "one host" assumption; the lease no longer does (SA442).
 
 **Detection signal:**
 - `BackupConfigurationError` naming a lost journal after a redeploy;
-- lease files under two different `sha16` names for one database;
+- a purge and a restore on one database that do not exclude each other because the lock connection is missing or pooled;
 - purge IDs present in the container journal but absent locally.
 
-**Steelman:** The documented operating model is a single operator running DR from one checkout with persistent disk. In that reality the journal, lease and backups do share a durable filesystem, and SA410 refuses the obviously ephemeral paths. That holds only while the model is enforced. Nothing enforces it under `DEBUG`, and the path rule accepts unmounted container paths.
+**Steelman:** The documented operating model is a single operator running DR from one checkout with persistent disk. In that reality the journal and backups share a durable filesystem, the lease is database-backed, and SA410 refuses the obviously ephemeral paths. That holds only while the model is enforced. Nothing enforces it under `DEBUG` for the journal, and the path rule accepts unmounted container paths.
 
-**Correct shape:** Purge intent and recovery exclusion live in one store that every execution location reaches, that survives redeploys, and whose identity is the target database, not a host path. Where that cannot be guaranteed, the command refuses regardless of `DEBUG`.
+**Correct shape:** Purge intent lives in one store that every execution location reaches, that survives redeploys, and whose identity is the target database, not a host path; the lifecycle exclusion already is a target-database advisory lock (SA442). Where the journal cannot be guaranteed, the command refuses regardless of `DEBUG`.
 
 **Do-nothing cost:**
 - The first Railway project with backups and a real purge risks a split history or a capture refusal after a redeploy.
-- Each new recovery safeguard adds another host-local file.
+- The journal remains the host-local safeguard; the lease no longer adds one.
 
 **Options:**
-1. **Database-scoped lease plus target-bound journal (M, preferred).**
-   - Move the lease to a PostgreSQL advisory lock keyed by the database identity. The DR engine already resolves that identity (SA407).
+1. **Database-scoped lease plus target-bound journal (M, preferred; the lease half is delivered by SA442).**
+   - The lease is now a PostgreSQL advisory lock keyed by the database identity (SA442).
    - Store purge intent beside the backup artifacts, which every capture and restore already reads, or in a dedicated non-restored schema.
    - Removes the host assumption for both.
 2. **Mount verification (S–M).** Require the declared directory to be a distinct mount (st_dev differs from `BASE_DIR`'s) and apply the refusal regardless of `DEBUG` whenever the target database is remote. This stays host-local, but it is honest about it.
 3. **Accept the single-checkout operating model (S).** Refuse purge inside any container that detects `RAILWAY_*` env vars, and document the model. Revoke on the first real erasure or a second operator.
 
-**Recommendation:** Option 2 now, because it is contained and fits SA410's style. Do option 1 with SA339 production activation.
+**Recommendation:** The lease half of option 1 is delivered (SA442). Finish the journal half with SA339/SA444, and use option 2's mount check for the journal until then.
 - **Size:** M.
 - **Reversibility:** one-way door once real purges depend on the store.
-- **Guard:** a settings check that refuses a journal or lease on the same device as `BASE_DIR`.
+- **Guard:** a settings check that refuses the journal on the same device as `BASE_DIR`.
 - **Acceptance check:** from source, the dr adapter refuses a remote target whose journal is local and unmounted. Proposed isolated test (not run): purge in the container, redeploy, then restore through dr; the restore must refuse.
 - **First step:** apply the location refusal in the dr path regardless of `DEBUG` when the target is remote.
 
@@ -430,8 +426,8 @@ Carried, with this pass's evaluations:
   - `ci-provisioning-hand-pins`: not fired (12).
   - `cli-prompt-guard-hand-list`: not fired.
 - **Recovery and authority**
-  - `recovery-deletion-no-shared-exclusion`: **partially addressed** by SA408 (same host). The cross-host remainder is folded into Finding 2.
-  - `restore-lock-local-host`: not fired, but its impact widened because the lease now covers purge (Finding 2).
+  - `recovery-deletion-no-shared-exclusion`: **lease half resolved by SA442**; the journal half remains in Finding 2.
+  - `restore-lock-local-host`: **resolved by SA442**; the purge/restore/media-sync lease is now a target-database advisory lock, so the restore lock is no longer container-local.
   - `two-filesystem-lock-implementations`: 3 owners (the lease reuses the backup lock).
   - Not fired: `restore-outcome-not-durable`, `recovery-point-cross-store`, `session-advisory-lock-pooling`, `media-row-lifecycle-unowned`, `tenant-fk-equality-advisory`, `session-org-get-mutation`, `subscription-status-single-writer`, `tenant-removal-coverage`, `admin-tenant-authority`.
 
@@ -594,3 +590,4 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-17 — reconciliation counts: prior live **3 open + 4 resolved-pending-verification** → **4 resolved verified** (contract identity, kit wiring, log redaction, process ledgers), **1 regressed** (package roster, narrowed), **2 still-open**, **0 new findings**; 1 accepted carried; 42 watchlist carried + 4 new; 0 red flags. Ranked total: **3**.
 - 2026-11-17 — `env-retirement-no-generic-refusal`: **resolved** (SA434). Generated settings call `require_no_retired_env_vars(BASE_DIR)` from the runtime settings facade; the ENV rename map rewrites `QUICKSCALE_*` to `QS_*` and a QuickScale-owned `_DATABASE_` name to `_DB_`, with an explicit entry only for the backups URL family, whose two old spellings merge into one current name, and the unprefixed runtime-role names derived by the same prefix and marker rules. A leftover name in the environment or the project `.env` fails settings load and names its replacement; `DATABASE_URL` stays exempt, and a retired module setting stays with its module's own check.
 - 2026-11-17 — `media-ownership-unmodeled`: **partially advanced** (SA437, in-place restore). A database restore reads the target's registered database purge history before `pg_restore` and re-applies every recorded purge through its owning module's registered re-applier inside the same lifecycle lease; a purge with no database history, a pending intent, or an unreadable history still refuses. Media sync keeps its refusal, and the lease remains host-local (SA442) with backup-carried history (SA443) and the file-journal retirement (SA444) still open, so the finding remains open.
+- 2026-11-18 — `media-ownership-unmodeled`: **partially advanced** (SA442, database advisory lock). The purge/restore/media-sync exclusion is now a PostgreSQL session advisory lock on the target database, acquired over the direct privileged connection; a purge on one host blocks a restore on another, two host spellings of one database take one lock, and a file lease from an earlier release still blocks during the transition. `restore-lock-local-host` is resolved by the same change. The file purge journal remains, so the finding stays open for SA443/SA444.

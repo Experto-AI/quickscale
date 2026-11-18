@@ -61,11 +61,6 @@ import django.core.exceptions as _django_exceptions
 import django.utils.timezone as _django_timezone
 
 
-def _restore_lock_identity(connection_settings: Mapping[str, Any]) -> str:
-    """Return one stable exclusion identity for the target database."""
-    return _lock._lifecycle_lock_identity(connection_settings)
-
-
 def _configured_base_dir() -> Path | None:
     """Return the project state root, or ``None`` for an unconfigured process."""
     try:
@@ -75,28 +70,6 @@ def _configured_base_dir() -> Path | None:
     if base_dir is None or not str(base_dir).strip():
         return None
     return Path(base_dir)
-
-
-def _resolve_restore_lock_directory(
-    connection_settings: Mapping[str, Any] | None = None,
-) -> Path:
-    """Resolve the database-scoped directory that holds the restore lease.
-
-    The identity comes from the project's target database connection, never
-    from the backup source or the privileged restore role: an artifact-backed
-    and a file-backed restore, and the org purge command, must contend for the
-    same database even when the privileged URL uses a documented host alias or
-    the artifact lives in another backup directory.
-    """
-    resolved_settings = (
-        connection_settings
-        if connection_settings is not None
-        else django.db.connections["default"].settings_dict
-    )
-    return _lock.lifecycle_lease_directory(
-        _configured_base_dir(),
-        resolved_settings,
-    )
 
 
 def _collect_media_restore_warnings(
@@ -437,12 +410,16 @@ def _execute_restore_for_resolved_source(
     if dry_run:
         result = _run()
     else:
-        # The lease follows the project's serving database, not the privileged
-        # restore role: the org purge takes the same lease from its default
-        # connection, and SA407 allows the privileged URL to use a documented
-        # host alias for that same database.
-        lock_directory = _resolve_restore_lock_directory(default_connection_settings)
-        with _lock.lifecycle_lease(lock_directory):
+        # The advisory lock follows the project's serving database, not the
+        # privileged restore role: the org purge takes the same lock from its
+        # default connection, and SA407 allows the privileged URL to use a
+        # documented host alias for that same database.  The already-resolved
+        # guarded connection carries the lock on one direct session.
+        with _lock.lifecycle_lease(
+            _configured_base_dir(),
+            default_connection_settings,
+            resolved_connection=backup_connection,
+        ):
             # A purge that completed after the first preflight must not be
             # overwritten by this restore's recovery point.  The second read
             # also carries any history the first read did not see into the

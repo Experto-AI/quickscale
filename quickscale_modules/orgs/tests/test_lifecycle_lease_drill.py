@@ -32,6 +32,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from quickscale_core.dr_engine import _lock
+from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine._restore import restore_backup_artifact
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
 from quickscale_core.runtime import get_purge_authority_directory
@@ -90,11 +91,12 @@ def test_purge_between_restore_preflight_and_load_is_reapplied(
     real_lease = _lock.lifecycle_lease
 
     @contextmanager
-    def paused_lease(lock_directory: Path) -> Any:
-        observed["lock_directory"] = lock_directory
+    def paused_lease(base_dir: Any, settings: dict[str, Any], **kwargs: Any) -> Any:
+        observed["base_dir"] = base_dir
+        observed["settings"] = settings
         checkpoint.set()
         assert resume.wait(30), "the drill did not resume the paused restore"
-        with real_lease(lock_directory):
+        with real_lease(base_dir, settings, **kwargs):
             yield
 
     def run_restore() -> None:
@@ -147,4 +149,58 @@ def test_purge_between_restore_preflight_and_load_is_reapplied(
     assert observed.get("executed") is True
     assert "error" not in observed
     execute.assert_called_once()
-    assert not (observed["lock_directory"] / ".quickscale-lifecycle.lock").exists()
+    assert not (
+        _lock.lifecycle_lease_directory(observed["base_dir"], observed["settings"])
+        / ".quickscale-lifecycle.lock"
+    ).exists()
+    # The restore released the target-database lock for the next operation.
+    with real_lease(observed["base_dir"], observed["settings"]):
+        pass
+
+
+def test_restore_is_refused_while_another_session_holds_the_lock(
+    tmp_path: Path,
+) -> None:
+    """A restore on another connection cannot run under an active purge lock."""
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    artifact = _artifact(tmp_path, captured_at=timezone.now() - timedelta(hours=2))
+    execute = MagicMock(
+        return_value=RestoreResult(executed=True, dry_run=False, message="restored")
+    )
+    settings = dict(connection.settings_dict)
+    alternate_host = str(settings.get("HOST") or "localhost").upper()
+    resolved = ResolvedBackupConnection(
+        settings={**settings, "HOST": alternate_host},
+        url=None,
+        source="test",
+    )
+
+    with override_settings(BASE_DIR=tmp_path):
+        with _lock.lifecycle_lease(
+            tmp_path,
+            settings,
+            resolved_connection=resolved,
+        ):
+            with (
+                patch(
+                    "quickscale_core.dr_engine._connection"
+                    "._ensure_backup_connection_is_privileged"
+                ),
+                patch(
+                    "quickscale_core.dr_engine._restore"
+                    "._core_execute_restore_for_resolved_source",
+                    execute,
+                ),
+            ):
+                with pytest.raises(
+                    _lock.BackupLockError,
+                    match="purge, restore or media sync is already",
+                ):
+                    restore_backup_artifact(
+                        artifact,
+                        confirmation=artifact.filename,
+                        dry_run=False,
+                        shell_runner=MagicMock(),
+                    )
+
+    execute.assert_not_called()

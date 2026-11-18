@@ -184,12 +184,6 @@ def _patched_restore(
         )
         stack.enter_context(
             patch(
-                "quickscale_core.dr_engine._restore._resolve_restore_lock_directory",
-                return_value=tmp_path,
-            )
-        )
-        stack.enter_context(
-            patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 return_value={},
             )

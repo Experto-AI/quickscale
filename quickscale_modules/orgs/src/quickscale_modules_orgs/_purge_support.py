@@ -38,7 +38,6 @@ from quickscale_core.runtime import (
     ensure_purge_authority_store,
     get_purge_authority,
     lifecycle_lease,
-    lifecycle_lease_directory,
 )
 from quickscale_modules_orgs._current_org_priming import reset_current_org_id
 from quickscale_modules_orgs._purge_plan import (
@@ -207,21 +206,21 @@ class _PurgeSupportMixin:
 
     @contextmanager
     def _lifecycle_lease(self) -> Iterator[None]:
-        """Hold the purge/restore/media-sync lease shared across the project.
+        """Hold the purge/restore/media-sync lock shared across the project.
 
-        The lease excludes a concurrent restore or media sync, so a recovery
-        point cannot overwrite the rows this purge erases.  A second operation
-        is refused with the shared busy message and the operator is told to
-        wait, rather than the purge mutating while the other operation runs.
-        Acquisition and release failures keep the command's ``CommandError``
-        boundary; a post-completion release failure reports the completed
-        purge instead of pretending the purge was refused.
+        The target-database advisory lock excludes a concurrent restore or
+        media sync, so a recovery point cannot overwrite the rows this purge
+        erases.  A second operation is refused with the shared busy message and
+        the operator is told to wait, rather than the purge mutating while the
+        other operation runs.  Acquisition and release failures keep the
+        command's ``CommandError`` boundary; a post-completion release failure
+        reports the completed purge instead of pretending the purge was
+        refused.
         """
-        lease_directory = lifecycle_lease_directory(
+        lease = lifecycle_lease(
             self._base_dir(),
             connection.settings_dict,
         )
-        lease = lifecycle_lease(lease_directory)
         try:
             lease.__enter__()
         except (BackupError, OSError) as exc:
@@ -243,10 +242,16 @@ class _PurgeSupportMixin:
         try:
             lease.__exit__(None, None, None)
         except (BackupError, OSError) as exc:
+            engine = str(connection.settings_dict.get("ENGINE") or "").lower()
+            release_guidance = (
+                "The lock session is closed, so PostgreSQL releases the "
+                "advisory lock with it."
+                if "postgresql" in engine
+                else "The lease clears after the stale timeout."
+            )
             raise CommandError(
                 "The organization purge completed, but its lifecycle lease "
-                f"could not be released: {exc}. The lease clears after the "
-                "stale timeout."
+                f"could not be released: {exc}. {release_guidance}"
             ) from exc
 
     def _record_purge_intent(
