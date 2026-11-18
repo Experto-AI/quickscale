@@ -458,6 +458,66 @@ class TestBackupsRestoreCommand:
         assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
         assert "unexpected null" in postgresql_backup_artifact.restore_error
 
+    def test_command_keeps_restore_warnings_alongside_the_lifecycle_warning(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A completed result keeps its warnings when only the lock release fails."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORED
+        postgresql_backup_artifact.restore_error = ""
+        postgresql_backup_artifact.save(
+            update_fields=["status", "restore_error", "updated_at"]
+        )
+        stdout = StringIO()
+        mock_restore = MagicMock(
+            return_value={
+                "message": (
+                    f"Restore executed for {postgresql_backup_artifact.filename}."
+                ),
+                "warnings": [
+                    {
+                        "code": "source_lost_purges_not_reapplied",
+                        "message": (
+                            "The source database was acknowledged lost; verify "
+                            "its later purges before serving."
+                        ),
+                    },
+                    {
+                        "code": "lifecycle_lock_release_failed",
+                        "message": (
+                            "The restore completed and the database was replaced, "
+                            "but its lifecycle lock could not be released: session "
+                            "lost. Do not re-run the restore."
+                        ),
+                    },
+                ],
+            }
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                stdout=stdout,
+                stderr=StringIO(),
+            )
+
+        output = stdout.getvalue()
+        assert f"Restore executed for {postgresql_backup_artifact.filename}." in output
+        assert "Warning [source_lost_purges_not_reapplied]:" in output
+        assert "Warning [lifecycle_lock_release_failed]:" in output
+        assert "Do not re-run the restore." in output
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORED
+        assert postgresql_backup_artifact.restore_error == ""
+
     def test_command_does_not_record_failed_for_non_restoring_artifact(
         self,
         postgresql_backup_artifact: BackupArtifact,
