@@ -12,19 +12,39 @@ restores the history row (and the tombstone) if an archive overwrote them.  It
 skips provider reconciliation and its guards because the original purge already
 performed that work and the restored rows are pre-purge snapshots; repeating a
 provider call or refusing on stale restored state would break the recovery.
+
+The importer reads the append-only file journal without appending to, rewriting,
+or pruning it, and records each terminal purge in the same history table.  A
+pending intent with no later terminal attempt means the journal cannot prove a
+complete history, so the whole import refuses before any row is written.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import os
+import stat
+import uuid
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
 from io import StringIO
+from pathlib import Path
 
-from django.db import connections
+from django.conf import settings
+from django.db import IntegrityError, connection, connections, transaction
 from django.db.migrations.recorder import MigrationRecorder
 
 from quickscale_core.runtime import (
+    BackupError,
     PurgeAuthorityError,
+    PurgeAuthorityPort,
     PurgeHistoryRecord,
+    PurgeIntentState,
+    PurgeTerminal,
+    configured_purge_authority_directory,
+    get_purge_authority,
+    lifecycle_lease,
 )
 
 from quickscale_modules_orgs.models import (
@@ -106,6 +126,324 @@ def read_organization_purge_history() -> tuple[PurgeHistoryRecord, ...]:
             completed_at=completed_at,
         )
         for organization_id, purge_id, completed_at in rows
+    )
+
+
+@dataclass(frozen=True)
+class PurgeHistoryImportEntry:
+    """One terminal purge the file journal records for one organization."""
+
+    organization_id: uuid.UUID
+    purge_id: uuid.UUID
+    completed_at: datetime
+
+
+@dataclass(frozen=True)
+class PurgeHistoryImportSummary:
+    """The outcome of one file-journal import."""
+
+    terminal_records: int
+    organization_count: int
+    created: int
+    updated: int
+    unchanged: int
+    dry_run: bool
+
+
+def import_organization_purge_history(
+    *,
+    dry_run: bool = False,
+) -> PurgeHistoryImportSummary:
+    """Import every terminal purge the configured file journal records.
+
+    The journal is read exactly as the purge command wrote it and is never
+    appended to, rewritten, or pruned.  A pending intent with no later terminal
+    outcome makes the journal incomplete, so the whole import refuses before any
+    database row is written.  A repeated run updates only a history row whose
+    recorded purge identity changed and leaves every other row untouched.
+
+    One history row is written per organization: a retried purge appends a new
+    intent and may carry several terminal records for that organization, and the
+    latest terminal is the completed purge the database records.
+    """
+    directory = _configured_journal_directory()
+    with _journal_import_lease():
+        authority = _journal_authority(directory)
+        pending_states = authority.read_pending()
+        terminal_states = authority.read_terminal()
+        latest_terminal = _latest_terminal_states(terminal_states)
+        unreconciled = _unreconciled_pending_organization_ids(
+            pending_states,
+            latest_terminal,
+        )
+        if unreconciled:
+            raise PurgeAuthorityError(
+                "The file purge journal has pending intent(s) with no later terminal "
+                "outcome for organization(s): "
+                + ", ".join(str(item) for item in unreconciled)
+                + ". Import refused; no purge-history rows were written."
+            )
+        entries = tuple(
+            PurgeHistoryImportEntry(
+                organization_id=organization_id,
+                purge_id=latest_terminal[organization_id].intent.intent_id,
+                completed_at=_require_terminal(
+                    latest_terminal[organization_id]
+                ).completed_at,
+            )
+            for organization_id in sorted(latest_terminal, key=str)
+        )
+        return _write_purge_history_entries(
+            entries,
+            terminal_records=len(terminal_states),
+            dry_run=dry_run,
+        )
+
+
+def _configured_journal_directory() -> Path:
+    """Return the declared journal directory, refusing a missing store."""
+    directory = configured_purge_authority_directory()
+    try:
+        directory_stat = os.stat(directory, follow_symlinks=False)
+    except FileNotFoundError:
+        raise PurgeAuthorityError(
+            f"The durable purge-authority store is missing at {directory}; "
+            "there is no file journal to import."
+        ) from None
+    except OSError as exc:
+        raise PurgeAuthorityError(
+            f"The durable purge-authority store at {directory} is unavailable: {exc}"
+        ) from exc
+    if stat.S_ISLNK(directory_stat.st_mode) or not stat.S_ISDIR(directory_stat.st_mode):
+        raise PurgeAuthorityError(
+            f"The durable purge-authority path {directory} is not a directory"
+        )
+    return directory
+
+
+def _configured_base_dir() -> Path:
+    """Return the project's ``BASE_DIR``, refusing an unavailable project root."""
+    try:
+        base_dir = settings.BASE_DIR
+    except AttributeError as exc:
+        raise PurgeAuthorityError(
+            "The project declares no BASE_DIR, so the file purge journal cannot "
+            "be located."
+        ) from exc
+    if base_dir is None or not str(base_dir).strip():
+        raise PurgeAuthorityError(
+            "The project declares no BASE_DIR, so the file purge journal cannot "
+            "be located."
+        )
+    return Path(base_dir)
+
+
+def _journal_authority(directory: Path) -> PurgeAuthorityPort:
+    """Return the read-only journal port rooted at the project's base dir."""
+    return get_purge_authority(
+        _configured_base_dir(),
+        journal_directory=directory,
+    )
+
+
+@contextmanager
+def _journal_import_lease() -> Iterator[None]:
+    """Hold the purge/restore/media-sync lease across the whole import.
+
+    The journal's readers take no lock, and a purge appends its intent while
+    holding the shared lifecycle lease.  Taking the same lease means a concurrent
+    purge cannot append a pending intent between the pending and terminal reads,
+    and a restore or media sync cannot read the database history this import is
+    changing.
+    """
+    try:
+        lease = lifecycle_lease(
+            _configured_base_dir(),
+            connection.settings_dict,
+        )
+        lease.__enter__()
+    except (BackupError, OSError) as exc:
+        raise PurgeAuthorityError(
+            "The purge-history import was refused because another lifecycle "
+            f"operation is running: {exc}"
+        ) from exc
+    try:
+        yield
+    except BaseException as body_error:
+        try:
+            lease.__exit__(
+                type(body_error),
+                body_error,
+                body_error.__traceback__,
+            )
+        except (BackupError, OSError) as release_error:
+            body_error.add_note(
+                f"The lifecycle lease could not be released: {release_error}"
+            )
+        raise
+    try:
+        lease.__exit__(None, None, None)
+    except (BackupError, OSError) as exc:
+        raise PurgeAuthorityError(
+            "The purge-history import completed, but its lifecycle lease could "
+            f"not be released: {exc}"
+        ) from exc
+
+
+def _latest_terminal_states(
+    terminal_states: Sequence[PurgeIntentState],
+) -> dict[uuid.UUID, PurgeIntentState]:
+    """Return the latest terminal state per organization.
+
+    A retried purge appends a new intent, so one organization may carry several
+    terminal records.  The latest attempt wins by its intent's recording time: a
+    tombstone heal records a later intent but backdates its terminal to the
+    original purge completion, so ordering by completion time would select the
+    earlier normal terminal and undo the heal.
+
+    Repeated heals share the same backdated intent and terminal times.  Each
+    successful heal records its actual execution time as the deferred-effects
+    completion before it marks the terminal, so that time orders repeated heals.
+    """
+    latest: dict[uuid.UUID, PurgeIntentState] = {}
+    for state in terminal_states:
+        organization_id = state.intent.organization_id
+        current = latest.get(organization_id)
+        if current is None or _attempt_sort_key(state) > _attempt_sort_key(current):
+            latest[organization_id] = state
+    return latest
+
+
+def _attempt_sort_key(state: PurgeIntentState) -> tuple[datetime, datetime, str]:
+    """Return the deterministic order of one journal attempt."""
+    effects_completed_at = (
+        state.effects.completed_at
+        if state.effects is not None
+        else state.intent.recorded_at
+    )
+    return (
+        state.intent.recorded_at,
+        effects_completed_at,
+        str(state.intent.intent_id),
+    )
+
+
+def _require_terminal(state: PurgeIntentState) -> PurgeTerminal:
+    """Return one state's terminal outcome, refusing an impossible pending state."""
+    terminal = state.terminal
+    if terminal is None:
+        raise PurgeAuthorityError(
+            "The file purge journal returned a terminal state without a terminal "
+            "outcome."
+        )
+    return terminal
+
+
+def _unreconciled_pending_organization_ids(
+    pending_states: Sequence[PurgeIntentState],
+    latest_terminal: dict[uuid.UUID, PurgeIntentState],
+) -> tuple[uuid.UUID, ...]:
+    """Return organizations whose pending intent no later terminal reconciles.
+
+    A retried purge leaves its earlier attempt pending beside a later terminal;
+    the retry re-ran the same idempotent effects, so a terminal whose intent was
+    recorded after the pending attempt proves it complete.  A heal backdates its
+    intent to the original purge time, so an older terminal cannot reconcile a
+    later failed heal; an equal or earlier terminal intent remains unreconciled.
+    """
+    unreconciled: set[uuid.UUID] = set()
+    for state in pending_states:
+        organization_id = state.intent.organization_id
+        terminal_state = latest_terminal.get(organization_id)
+        if terminal_state is None:
+            unreconciled.add(organization_id)
+            continue
+        if terminal_state.intent.recorded_at <= state.intent.recorded_at:
+            unreconciled.add(organization_id)
+    return tuple(sorted(unreconciled, key=str))
+
+
+def _write_purge_history_entries(
+    entries: Sequence[PurgeHistoryImportEntry],
+    *,
+    terminal_records: int,
+    dry_run: bool,
+) -> PurgeHistoryImportSummary:
+    """Write one history row per entry, or report what a dry run would write."""
+    organization_ids = [entry.organization_id for entry in entries]
+    purge_ids = [entry.purge_id for entry in entries]
+    if len(set(purge_ids)) != len(purge_ids):
+        raise PurgeAuthorityError(
+            "The file purge journal names one purge ID for more than one "
+            "organization; import refused."
+        )
+    created = 0
+    updated = 0
+    unchanged = 0
+    owners = {entry.purge_id: entry.organization_id for entry in entries}
+    try:
+        with transaction.atomic():
+            existing = {
+                row.organization_id: row
+                for row in OrganizationPurgeHistory.objects.select_for_update().filter(
+                    organization_id__in=organization_ids
+                )
+            }
+            conflicting = tuple(
+                sorted(
+                    {
+                        str(row.purge_id)
+                        for row in OrganizationPurgeHistory.objects.filter(
+                            purge_id__in=purge_ids
+                        )
+                        if owners[row.purge_id] != row.organization_id
+                    }
+                )
+            )
+            if conflicting:
+                raise PurgeAuthorityError(
+                    "The file purge journal reuses purge ID(s) already recorded "
+                    "for another organization: "
+                    + ", ".join(conflicting)
+                    + "; import refused."
+                )
+            for entry in entries:
+                current = existing.get(entry.organization_id)
+                if current is None:
+                    created += 1
+                    completed_at = entry.completed_at
+                elif current.purge_id == entry.purge_id:
+                    # The database already records this purge.  Its completion
+                    # time is the purge transaction's, which is earlier than the
+                    # journal's post-commit terminal; never advance it.
+                    unchanged += 1
+                    continue
+                else:
+                    # A heal re-points the row to its new intent while keeping
+                    # the original purge completion the database already holds.
+                    updated += 1
+                    completed_at = current.completed_at
+                if dry_run:
+                    continue
+                OrganizationPurgeHistory.objects.update_or_create(
+                    organization_id=entry.organization_id,
+                    defaults={
+                        "purge_id": entry.purge_id,
+                        "completed_at": completed_at,
+                    },
+                )
+    except IntegrityError as exc:
+        raise PurgeAuthorityError(
+            "The purge-history import conflicted with a concurrent history write; "
+            "no rows were imported. Re-run the command."
+        ) from exc
+    return PurgeHistoryImportSummary(
+        terminal_records=terminal_records,
+        organization_count=len(entries),
+        created=created,
+        updated=updated,
+        unchanged=unchanged,
+        dry_run=dry_run,
     )
 
 
