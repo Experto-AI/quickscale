@@ -21,7 +21,6 @@ import os
 
 
 import quickscale_core.dr_engine._connection as _connection
-import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._types as _types
 import quickscale_core.dr_engine.primitives as _primitives
 import quickscale_core.purge_authority as _purge_authority
@@ -403,17 +402,15 @@ def _source_database_identity(
     The identity names the database the project serves, not the privileged
     backup role: the capture guard already proved the dump names the same
     database, while a documented proxy alias may give the privileged URL a
-    different host.  Engine, host, port and name use the lifecycle lease's
-    normalization, and *fingerprint* carries that canonical digest so a later
-    restore can compare the artifact's source with its own target without
-    re-deriving the recipe.  Credentials never enter the metadata.
+    different host.  The four components use the engine's connection
+    normalization, and a later restore applies its own identity rule to them.
+    Credentials never enter the metadata.
     """
     return {
         "engine": str(connection_settings.get("ENGINE") or "").strip(),
         "host": str(connection_settings.get("HOST") or "").strip().lower(),
         "port": str(connection_settings.get("PORT") or "").strip() or "5432",
         "name": str(connection_settings.get("NAME") or "").strip(),
-        "fingerprint": _lock._lifecycle_lock_identity(connection_settings),
     }
 
 

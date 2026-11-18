@@ -220,13 +220,12 @@ class TestMetadataOrchestration:
             }
         )
 
-        assert identity["engine"] == "django.db.backends.postgresql"
-        assert identity["host"] == "db.example.com"
-        assert identity["port"] == "5432"
-        assert identity["name"] == "app"
-        assert len(identity["fingerprint"]) == 16
-        assert "backup_role" not in str(identity)
-        assert "s3cr3t" not in str(identity)
+        assert identity == {
+            "engine": "django.db.backends.postgresql",
+            "host": "db.example.com",
+            "port": "5432",
+            "name": "app",
+        }
 
     def test_source_purge_history_serializes_every_record(self) -> None:
         organization_id = uuid.UUID("11111111-1111-4111-8111-111111111111")
@@ -269,7 +268,6 @@ class TestMetadataOrchestration:
             "host": "",
             "port": "5432",
             "name": "db",
-            "fingerprint": "0123456789abcdef",
         }
         history = [
             {
@@ -1089,12 +1087,12 @@ class TestCaptureResumeOrchestration:
 
         assert result is artifact
         metadata = create_artifact.call_args.kwargs["metadata_json"]
-        identity = metadata["source_database_identity"]
-        assert identity["engine"] == "django.db.backends.sqlite3"
-        assert identity["host"] == ""
-        assert identity["port"] == "5432"
-        assert identity["name"] == "db"
-        assert len(identity["fingerprint"]) == 16
+        assert metadata["source_database_identity"] == {
+            "engine": "django.db.backends.sqlite3",
+            "host": "",
+            "port": "5432",
+            "name": "db",
+        }
         assert metadata["source_purge_history"] == [
             {
                 "table_name": "quickscale_orgs_purgehistory",
