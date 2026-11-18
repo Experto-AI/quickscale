@@ -769,8 +769,7 @@ obligation remains.
   new module joins the scan without an edit. The remaining sites are recorded with their reason,
   revisit trigger and conforming fix: storage's `dr_engine` imports (SA445); backups' connection
   environment names, its ENV rename-map replacement (`runtime/_env_retirement.py`) and its
-  restore-gate classifier (SA446); the purge-journal predicate
-  (`runtime/purge_authority.py`, temporary, SA439); the orgs tombstone probe
+  restore-gate classifier (SA446); the orgs tombstone probe
   (`dr_engine/_purge_barrier.py`, the recovery-authority history slices); social's generated views
   (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's
   orgs banner (`quickscale_ui`, SA447). The harness fails an entry missing any of the three.
