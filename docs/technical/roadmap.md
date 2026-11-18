@@ -115,7 +115,7 @@ Track 2: ✓ SA437 ─► SA442 ─┼───────┤
 Track 3: SA444 (waits for SA442 and SA443b)
 Cross-track: SA437's history path unblocked SA443a (1); SA443a (1) ─► SA443b (1);
 SA442 (2) ─► SA443b (1) and SA444 (3); SA443b (1) ─► SA444 (3).
-Next ready work: SA443a (Track 1), SA442 (Track 2); SA443b (Track 1) waits for
+Next ready work: none; SA443a (Track 1) and SA442 (Track 2) are in progress, SA443b waits for
 SA442, SA444 (Track 3) waits for SA442 and SA443b, and SA448 (Track 1) waits for SA444.
 ```
 
@@ -137,8 +137,8 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA443a | yes | yes | after its gate | after review, serialized queue | — |
-| 2 | SA442 | yes | yes | after its gate | after review, serialized queue | — |
+| 1 | SA443a | in progress | yes | after its gate | after review, serialized queue | — |
+| 2 | SA442 | in progress | yes | after its gate | after review, serialized queue | — |
 | 3 | SA444 | no | yes | after SA442, SA443b | after review, serialized queue | SA442, SA443b |
 
 ### Audit integration — tiering, tracks and batches
