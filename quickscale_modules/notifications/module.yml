@@ -69,7 +69,7 @@ config:
       django_setting: QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR
       description: "Environment-variable name containing the Resend API key."
       validation:
-        pattern: '^(?:[A-Z][A-Z0-9_]*)?$'
+        pattern: '^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$'
         required_when:
           enabled: true
           resend_domain: {not_empty: true}
@@ -80,7 +80,7 @@ config:
       django_setting: QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR
       description: "Environment-variable name containing the Resend Svix webhook signing secret."
       validation:
-        pattern: '^(?:[A-Z][A-Z0-9_]*)?$'
+        pattern: '^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$'
         excludes:
           values: ["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"]
 

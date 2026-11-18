@@ -834,8 +834,8 @@ class TestPlanApplyEnforcement:
                 validate_config(
                     self._config(f"  {module}:\n    webhook_secret_env_var: {old}\n")
                 )
-            assert old in str(exc_info.value)
-            assert "must not be one of" in str(exc_info.value)
+            assert "webhook_secret_env_var" in str(exc_info.value)
+            assert "must match pattern" in str(exc_info.value)
             validate_config(
                 self._config(f"  {module}:\n    webhook_secret_env_var: {new}\n")
             )

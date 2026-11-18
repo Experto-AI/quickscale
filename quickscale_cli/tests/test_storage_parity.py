@@ -116,7 +116,10 @@ class TestManifestDeclaration:
         access_pattern = access_option.validation.get("pattern", "")
         # The access-key option keeps the literal-AWS-key guard in its pattern.
         assert "AKIA" in access_pattern and "ASIA" in access_pattern
-        assert secret_option.validation.get("pattern") == "^(?:[A-Z][A-Z0-9_]*)?$"
+        secret_pattern = secret_option.validation.get("pattern", "")
+        # A custom name may not use a shape the startup guard refuses.
+        assert "QUICKSCALE_" in secret_pattern
+        assert "_DATABASE_" in secret_pattern
 
     def test_retired_raw_credential_and_domain_keys_are_declared(self) -> None:
         retired = _manifest().retired_options

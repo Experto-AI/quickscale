@@ -60,6 +60,7 @@ The `quickscale deploy railway` command automatically:
 - ✅ Verifies railway.json exists and is valid JSON
 - ✅ Verifies Dockerfile exists
 - ✅ Checks for required Railway dependencies (gunicorn, psycopg2-binary, dj-database-url, whitenoise)
+- ✅ Refuses a service whose live Railway variable map still carries any retired `QUICKSCALE_*` or `RUNTIME_*` name, naming each replacement before the deploy writes variables or deploys
 
 **Railway CLI Management:**
 - ✅ Checks if npm is installed (warns with instructions if missing)
@@ -187,8 +188,12 @@ railway run --service myapp ./predeploy.sh
 This release retires every core, CLI and deploy `QUICKSCALE_*` and `RUNTIME_*` name. Values do not
 change; only the variable names do. Re-set the names on every deployed environment before deploying
 the renamed image, then delete the old ones. A generated project's settings load refuses a retired
-name still present in the environment or its `.env` and names the `QS_*` replacement, so a
-deployment that keeps only the old names fails closed at boot instead of silently ignoring them.
+name still present in the environment or the project configuration file `python-decouple` reads
+(`settings.ini` preferred over `.env`) and names the replacement: the `QS_*` rewrite, the backups
+URL family's current name, or the module manifest's declared name (`QUICKSCALE_MODE` becomes
+`QS_ORGS_MODE`), so a deployment that keeps an old name fails closed at boot instead of silently
+ignoring it. `quickscale deploy railway` applies the same refusal to the service's live variable map before it
+writes variables or deploys, so a deployment cannot reach predeploy with a retired name still set.
 
 | Environment | Old variable (delete) | New variable (set to the same value) |
 |---|---|---|

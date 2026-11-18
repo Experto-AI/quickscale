@@ -130,9 +130,6 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
     - {id: failure-scenarios, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: paper traces found two S3s; live interruption needs a scratch PostgreSQL drill"}
 items:
-  - {id: retired-env-guard-refuses-manifest-accepted-names, status: open, severity: S4, category: VI, title: "Startup guard refuses custom QUICKSCALE_* names that manifests accept", effort: Small, confidence: High, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py, quickscale_modules/backups/module.yml], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
-  - {id: retired-env-guard-reads-only-project-dotenv, status: open, severity: S4, category: VI, title: "Guard reads BASE_DIR/.env while decouple searches settings.ini and parents", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
-  - {id: deploy-preflight-misses-guard-refused-vars, status: open, severity: S4, category: VI, title: "Railway deploy preflight checks fewer names than the startup guard refuses", effort: Small, confidence: Medium, reality: cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: restore-release-error-masks-completed-restore, status: open, severity: S4, category: VI, title: "Lock-release error after a completed restore marks the artifact FAILED", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_lock.py, quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: e2e-trigger-paths-omit-roster-inputs, status: open, severity: S4, category: VII, title: "E2E PR path filter omits the roster files its wheel build now reads", effort: Trivial, confidence: Medium, reality: release-toolchain, anchors: [.github/workflows/e2e.yml], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-18}
@@ -179,13 +176,10 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 0 · S4 5**. Seven were new this pass; five remain open and none regressed, and two were resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
+Open: **S1 0 · S2 0 · S3 0 · S4 2**. Seven were new this pass; two remain open, and five were resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
 
 | ID | Sev | Cat | Effort | Conf | Since |
 |---|---|---|---|---|---|
-| `retired-env-guard-refuses-manifest-accepted-names` | S4 | VI | Small | High | new |
-| `retired-env-guard-reads-only-project-dotenv` | S4 | VI | Small | Medium | new |
-| `deploy-preflight-misses-guard-refused-vars` | S4 | VI | Small | Medium | new |
 | `restore-release-error-masks-completed-restore` | S4 | VI | Small | Medium | new |
 | `e2e-trigger-paths-omit-roster-inputs` | S4 | VII | Trivial | Medium | new |
 
@@ -242,19 +236,20 @@ Resolved by SA450 after the re-run: a cross-database restore accepts an explicit
 
 ### S4 findings
 
-- **`retired-env-guard-refuses-manifest-accepted-names`.**
-  - Location: `runtime/_env_retirement.py:84-90` (prefix rule) against `backups/module.yml:93-107` and the other `*_env_var` patterns in billing, notifications, storage and analytics.
-  - Defect: the manifests accept any `[A-Z][A-Z0-9_]*` name and exclude only the old default. A custom `QUICKSCALE_S3_SECRET` (which sa372b says to "keep unchanged") or a `QS_*_DATABASE_*` name is therefore refused by every Django process. The advice names a `QS_*` name that no setting reads. The same prefix rewrite also gives wrong advice for `QUICKSCALE_MODE` (`QS_MODE`; orgs reads `QS_ORGS_MODE`).
-  - Effect: the deploy fails at predeploy, and the old release keeps serving.
-  - Fix: add `^QUICKSCALE_` and `_DATABASE_` to every `*_env_var` exclusion, so `plan` refuses up front. Also consult the module rename maps before the prefix rewrite.
-- **`retired-env-guard-reads-only-project-dotenv`.**
-  - Location: `runtime/_env_retirement.py:96-110`.
-  - Defect: the guard reads `BASE_DIR/.env`, but the settings' `decouple.config` searches from `settings/` upward and prefers `settings.ini`. A retired name in a file decouple actually reads is missed, so its value is silently ignored. A `.env` decouple never reads can also trigger a refusal.
-  - Fix: resolve the file through decouple's own `AutoConfig` search path.
-- **`deploy-preflight-misses-guard-refused-vars`.**
-  - Location: `quickscale_cli/.../_deploy_service_config.py:27-31, 66-89`.
-  - Defect: `quickscale deploy railway` checks only three `RUNTIME_*` names, and only when they are non-empty and no `QS_RUNTIME_*` is present. The startup guard refuses any present retired name, so the deploy mutates Railway and pushes an image whose predeploy then fails.
-  - Fix: call `require_no_retired_env_vars` on the Railway variable map in the preflight.
+- **`retired-env-guard-refuses-manifest-accepted-names` — resolved (SA454).** Every `*_env_var`
+  pattern in the five manifests refuses the `^QUICKSCALE_` prefix and the `_DATABASE_` marker, so
+  `plan` refuses a name the startup guard would refuse, and the guard reads the module manifests'
+  `retired_settings` rename maps before the prefix rewrite (`QUICKSCALE_MODE` names
+  `QS_ORGS_MODE`). The manifest-option conformance test cross-checks each pattern against the
+  guard's own refusal and pins the accepting controls.
+- **`retired-env-guard-reads-only-project-dotenv` — resolved (SA454).** The guard resolves the
+  configuration file through decouple's `AutoConfig` search path from the settings package
+  directory (`settings.ini` before `.env`; nearest directory first, then parents), so it reads the
+  file decouple reads and no other.
+- **`deploy-preflight-misses-guard-refused-vars` — resolved (SA454).** `quickscale deploy railway`
+  calls the shared `require_no_retired_env_vars` on the live Railway variable map before its first
+  remote mutation; the runtime-role names keep their rotation-specific message first, and every
+  other retired name is refused with its replacement.
 - **`restore-release-error-masks-completed-restore`.**
   - Location: `dr_engine/_lock.py:238-248`; `backups/.../quickscale_backups_restore.py:197-199`.
   - Defect: an advisory-lock release error after a successful restore raises. The command then marks the artifact FAILED and reports failure, without saying the database was already replaced. The orgs purge wrapper does say so (`_purge_support.py:219-229`).
@@ -276,7 +271,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 | Media sync | V privileged role | V destination tombstones and history | V lock; watch the routed fallback | V effects proof required |
 | Orgs purge | V exact confirmation | V database history sole authority (SA444b) | V advisory lock | V heal keeps completion time (SA409) |
 | Journal import | V operator-only command | U legacy reader tests deleted (watch) | V lease check | V idempotent rerun |
-| Startup env guard | N/A | **S4 env-guard** prefix vs manifest grammar; wrong file | N/A | V names only, no values echoed |
+| Startup env guard | N/A | V every *_env_var pattern refuses prefix/marker names; decouple search path; deploy preflight refuses first (SA454) | N/A | V names only, no values echoed |
 | LOGGING handlers | N/A | U the gate checks the filter name, not the class (watch) | N/A | V generated settings redact |
 | Gates / CI / publish | V roster fails closed | U Bandit file-scope suppressions (watch) | N/A | U E2E path filter (S4) |
 
@@ -287,7 +282,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
   2. `restore-reapply-not-guaranteed-after-pg-restore`.
 
   Both touch the restore path, so land them in that order to avoid conflicts.
-- **Batch I (env guard):** `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv` and `deploy-preflight-misses-guard-refused-vars`. They share `_env_retirement.py`, and the preflight should reuse the guard.
+- **Batch I (env guard):** `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv` and `deploy-preflight-misses-guard-refused-vars`. They share `_env_retirement.py`, and the preflight reuses the guard. **Delivered by SA454**: the manifests refuse the prefix and marker shapes at `plan`, the guard reads decouple's file and the module rename maps, and the deploy preflight applies the guard to the live variable map.
 - **Batch J:** `restore-release-error-masks-completed-restore`. It is independent.
 - **Batch K:** `e2e-trigger-paths-omit-roster-inputs`. It is an independent quick win.
 
@@ -481,4 +476,11 @@ The prior log is preserved verbatim below the 2026-11-18 entries for this pass. 
   - an orgs system check errors at `manage.py check` and the pre-deploy `migrate` while a marker is
     set or a live organization has a completed history row; the restore command and its forward
     migration are exempt so a retry can clear the marker.
-  Total open is **6** (S1 0 · S2 1 · S3 0 · S4 5); the watchlist is **40**.
+  Total open is **5** (S1 0 · S2 0 · S3 0 · S4 5); the watchlist is **40**.
+
+- 2026-11-18 — `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv` and `deploy-preflight-misses-guard-refused-vars`: **resolved** (SA454); SA458 re-verifies them independently:
+  - every `*_env_var` pattern in backups, billing, notifications, storage and analytics refuses a name starting with `QUICKSCALE_` or containing `_DATABASE_`, so `plan` refuses the shape instead of rendering a read the startup guard refuses;
+  - the guard reads the configuration file `python-decouple` reads (`settings.ini` before `.env`; nearest directory from the settings package upward, then parents) and consults each module manifest's `retired_settings` rename map before the prefix rewrite, so `QUICKSCALE_MODE` names `QS_ORGS_MODE` and a removed setting names its removal;
+  - `quickscale deploy railway` applies the same refusal to the service's live Railway variable map before its first remote mutation, so a service with any retired name never reaches a variable write or a deploy;
+  - rejecting and accepting controls: a `QUICKSCALE_*` or `QS_*_DATABASE_*` custom variable name is refused at plan while a genuinely custom name passes; the guard refuses a retired name in the file decouple reads and ignores a `.env` it does not read; the preflight refuses before the batch variable write and passes a current-name map.
+  Total open is **2** (S1 0 · S2 0 · S3 0 · S4 2); the watchlist is **40**.

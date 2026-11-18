@@ -29,7 +29,7 @@ config:
       django_setting: QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR
       description: "Environment-variable name containing the PostHog project API key."
       validation:
-        pattern: ^(?:[A-Z][A-Z0-9_]*)?$
+        pattern: ^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$
 
     posthog_host_env_var:
       type: string
@@ -37,7 +37,7 @@ config:
       django_setting: QS_ANALYTICS_POSTHOG_HOST_ENV_VAR
       description: "Optional environment-variable name containing the PostHog ingestion host override."
       validation:
-        pattern: ^(?:[A-Z][A-Z0-9_]*)?$
+        pattern: ^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$
 
     posthog_host:
       type: string

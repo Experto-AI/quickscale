@@ -18,6 +18,10 @@ import quickscale_core.generator.runtime_database as _runtime_database
 import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_cli.utils._railway_project as _railway_project
 import pathlib as _pathlib
+from quickscale_core.contracts.module_discovery import (
+    ImproperlyConfigured as _ConfigurationError,
+)
+from quickscale_core.runtime._env_retirement import require_no_retired_env_vars
 
 
 #: Runtime-role variables retired by the QS_ rename.  A service that still
@@ -63,15 +67,20 @@ def _existing_service_variables(app_service: str) -> dict[str, str]:
     return variables
 
 
-def _refuse_unmigrated_runtime_role_variables(
+def _refuse_retired_service_variables(
     existing: dict[str, str] | None,
 ) -> None:
-    """Refuse a service whose only runtime-role variables are the retired names.
+    """Refuse a service whose Railway variable map carries a retired name.
 
-    The check runs before the deploy's first remote mutation so an unmigrated
-    service is never partially rewritten and the live role password is never
-    rotated underneath the still-serving deployment.  Old values are never
-    read as fallback configuration.
+    The startup guard refuses every present retired name, so the preflight
+    reuses it on the live variable map before the deploy's first remote
+    mutation: a service left on any retired name would otherwise pass the
+    deploy and then fail its predeploy, leaving the old release serving.  The
+    runtime-role names get their own refusal first because it also explains
+    the live-password rotation the deploy would otherwise cause; the guard
+    then covers every other retired name (the module settings and core names
+    it names replacements for).  Old values are never read as fallback
+    configuration.
     """
     if not existing:
         return
@@ -88,6 +97,10 @@ def _refuse_unmigrated_runtime_role_variables(
             "QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD with the same values and "
             "delete the old names before deploying; see docs/deployment/railway.md."
         )
+    try:
+        require_no_retired_env_vars(environ=existing)
+    except _ConfigurationError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 def _runtime_role_variables(
@@ -101,7 +114,7 @@ def _runtime_role_variables(
       rotates the password underneath the container still serving traffic.
     - Otherwise a new URL-safe (hex) password is generated.
     """
-    _refuse_unmigrated_runtime_role_variables(existing)
+    _refuse_retired_service_variables(existing)
     if existing.get("QS_RUNTIME_DB_URL") and not existing.get("QS_RUNTIME_DB_PASSWORD"):
         return {}
     password = existing.get("QS_RUNTIME_DB_PASSWORD") or secrets.token_hex(24)

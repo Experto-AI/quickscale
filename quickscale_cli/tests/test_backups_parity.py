@@ -112,7 +112,10 @@ class TestManifestDeclaration:
         access_pattern = access_option.validation.get("pattern", "")
         # The access-key option keeps the literal-AWS-key guard in its pattern.
         assert "AKIA" in access_pattern and "ASIA" in access_pattern
-        assert secret_option.validation.get("pattern") == "^(?:[A-Z][A-Z0-9_]*)?$"
+        secret_pattern = secret_option.validation.get("pattern", "")
+        # A custom name may not use a shape the startup guard refuses.
+        assert "QUICKSCALE_" in secret_pattern
+        assert "_DATABASE_" in secret_pattern
 
     def test_retired_raw_secret_keys_are_declared(self) -> None:
         retired = _manifest().retired_options
@@ -293,8 +296,11 @@ class TestBackupsValidation:
         issues = validate_module_options(
             _manifest(), {**_private_remote(), option_name: retired_name}
         )
-        assert len(issues) == 1
-        assert retired_name in issues[0]
+        assert len(issues) == 2
+        assert any("must match pattern" in issue for issue in issues)
+        assert any(
+            "must not be one of" in issue and retired_name in issue for issue in issues
+        )
 
     def test_secret_option_accepts_an_aws_shaped_name(self) -> None:
         """The literal-key guard applies to the access-key option only."""

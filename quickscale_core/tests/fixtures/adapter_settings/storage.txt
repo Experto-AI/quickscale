@@ -38,7 +38,7 @@ MODULE_SETTINGS: dict[str, object] = {'AWS_ACCESS_KEY_ID': os.environ.get("AWS_A
 
 MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'storage': {'access_key_id_env_var': {'setting': 'QS_STORAGE_ACCESS_KEY_ID_ENV_VAR',
                                        'type': 'string',
-                                       'validation': {'pattern': '^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?:[A-Z][A-Z0-9_]*)?$',
+                                       'validation': {'pattern': '^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$',
                                                       'required_when': {'backend': ['s3',
                                                                                     'r2']}}},
              'backend': {'setting': 'QS_STORAGE_BACKEND',
@@ -68,7 +68,7 @@ MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'storage': {'
                              'validation': {}},
              'secret_access_key_env_var': {'setting': 'QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR',
                                            'type': 'string',
-                                           'validation': {'pattern': '^(?:[A-Z][A-Z0-9_]*)?$',
+                                           'validation': {'pattern': '^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$',
                                                           'required_when': {'backend': ['s3',
                                                                                         'r2']}}}}}
 
