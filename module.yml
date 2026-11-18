@@ -67,7 +67,7 @@ config:
       validation:
         required_when:
           backend: ["s3", "r2"]
-        pattern: '^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?:[A-Z][A-Z0-9_]*)?$'
+        pattern: '^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$'
 
     secret_access_key_env_var:
       type: string
@@ -77,7 +77,7 @@ config:
       validation:
         required_when:
           backend: ["s3", "r2"]
-        pattern: '^(?:[A-Z][A-Z0-9_]*)?$'
+        pattern: '^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$'
 
     default_acl:
       type: string
