@@ -188,6 +188,7 @@ __all__ = [
     "sync_media",
     # DR orchestration surface
     "BackupLockError",
+    "BackupLockReleaseError",
     "StagedAdminRestoreUpload",
     "lifecycle_lease",
     "lifecycle_lease_directory",

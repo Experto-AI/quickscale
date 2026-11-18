@@ -311,7 +311,10 @@ Guardrails:
   for the maintenance window before executing it. A successful restore re-records the restored
   backup's artifact and snapshot rows in the restored database, and a metadata failure fails the
   command visibly instead of reporting a clean restore. The restore holds a dedicated advisory
-  lock, so a second restore waits or fails instead of replacing the database concurrently.
+  lock, so a second restore waits or fails instead of replacing the database concurrently; when
+  the restore completed and only the lock release failed, the command reports success with its
+  existing warnings plus a `lifecycle_lock_release_failed` warning, and the restore must not be
+  re-run.
 - Media sync restores the captured set, not live media: a missing or changed captured file blocks
   the sync, and only a version 1 snapshot reads live media. Dry-run checks the captured checksums
   before any copy.

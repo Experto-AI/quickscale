@@ -537,6 +537,7 @@ def _execute_restore_for_resolved_source(
                 )
         return result
 
+    result: RestoreResult | None = None
     if dry_run:
         result = _run()
     else:
@@ -545,35 +546,57 @@ def _execute_restore_for_resolved_source(
         # default connection, and SA407 allows the privileged URL to use a
         # documented host alias for that same database.  The already-resolved
         # guarded connection carries the lock on one direct session.
-        with _lock.lifecycle_lease(
-            _configured_base_dir(),
-            default_connection_settings,
-            resolved_connection=backup_connection,
-        ):
-            # A purge that completed after the first preflight must not be
-            # overwritten by this restore's recovery point.  The second read
-            # also carries any history the first read did not see into the
-            # re-application below.
-            second_decision = _purge_barrier._require_restore_purge_barrier(
-                recovery_point=resolved_recovery_point,
-                operation="Restore",
-                replay_allowed=True,
-                external_history=cross_database_history.refresh(),
-            )
-            purge_history = _purge_replay.merge_purge_history(
-                purge_history,
-                second_decision.replay_history,
-            )
-            if allow_forward and purge_history and post_restore is None:
-                # A purge that completed after the first read must not reach
-                # replay against the recovery point's older schema either.
-                raise BackupRestoreBlocked(
-                    "A forward database restore must advance the restored "
-                    "schema before it re-applies the target's recorded purges; "
-                    "pass the forward migration step as *post_restore*."
+        try:
+            with _lock.lifecycle_lease(
+                _configured_base_dir(),
+                default_connection_settings,
+                resolved_connection=backup_connection,
+            ):
+                # A purge that completed after the first preflight must not be
+                # overwritten by this restore's recovery point.  The second read
+                # also carries any history the first read did not see into the
+                # re-application below.
+                second_decision = _purge_barrier._require_restore_purge_barrier(
+                    recovery_point=resolved_recovery_point,
+                    operation="Restore",
+                    replay_allowed=True,
+                    external_history=cross_database_history.refresh(),
                 )
-            result = _run()
+                purge_history = _purge_replay.merge_purge_history(
+                    purge_history,
+                    second_decision.replay_history,
+                )
+                if allow_forward and purge_history and post_restore is None:
+                    # A purge that completed after the first read must not reach
+                    # replay against the recovery point's older schema either.
+                    raise BackupRestoreBlocked(
+                        "A forward database restore must advance the restored "
+                        "schema before it re-applies the target's recorded purges; "
+                        "pass the forward migration step as *post_restore*."
+                    )
+                result = _run()
+        except _lock.BackupLockReleaseError as exc:
+            # The lease raises this only after its body completed, so the
+            # restore already replaced the database and its result exists.
+            # Keep every warning that result carries instead of replacing the
+            # operator's only success report with the lock error.
+            assert result is not None  # noqa: S101 - raised only after the body
+            result = replace(
+                result,
+                warnings=(
+                    *result.warnings,
+                    RestoreWarning(
+                        code="lifecycle_lock_release_failed",
+                        message=(
+                            "The restore completed and the database was replaced, "
+                            f"but its lifecycle lock could not be released: {exc} "
+                            "Do not re-run the restore."
+                        ),
+                    ),
+                ),
+            )
 
+    assert result is not None  # noqa: S101 - both branches assign a result
     if media_warnings:
         result = replace(result, warnings=(*media_warnings, *result.warnings))
     if source_lost_warnings:

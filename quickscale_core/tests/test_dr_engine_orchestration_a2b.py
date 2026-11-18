@@ -4,6 +4,7 @@ from __future__ import annotations
 import quickscale_core.dr_engine._restore as _restore
 from quickscale_core.dr_engine._lock import (
     _LIFECYCLE_LOCK_FILENAME,
+    _release_backup_lock,
     lifecycle_lease_directory,
 )
 
@@ -908,6 +909,63 @@ class TestRestoreLeaseAndMediaWarnings:
         assert executed.executed is True
         assert observed_lock_states == [True]
         assert not lock_path.exists()
+
+    def test_release_only_failure_keeps_warnings_and_reports_completion(
+        self, tmp_path: Path
+    ) -> None:
+        source = _source(
+            tmp_path / "trusted.dump",
+            _artifact(
+                local_path=str(
+                    tmp_path / "snapshots" / "snap-1" / "database" / "trusted.dump"
+                ),
+                metadata_json={"manifest_version": 2},
+            ),
+        )
+        result = RestoreResult(
+            executed=True,
+            dry_run=False,
+            message="Restore executed for trusted.dump.",
+            warnings=(RestoreWarning(code="purge_replay", message="replayed"),),
+        )
+        lock_path = self._legacy_lock_path()
+
+        with (
+            self._patched_environment(
+                restore_snapshot=None,
+                result=result,
+                tmp_path=tmp_path,
+            ),
+            patch(
+                "quickscale_core.dr_engine._lock._release_backup_lock",
+                side_effect=BackupError("lease file could not be removed"),
+            ),
+        ):
+            executed = _restore._execute_restore_for_resolved_source(
+                source,
+                confirmation="trusted.dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+            )
+
+        try:
+            _release_backup_lock(lock_path)
+        finally:
+            lock_path.unlink(missing_ok=True)
+
+        codes = [warning.code for warning in executed.warnings]
+        assert executed.message == "Restore executed for trusted.dump."
+        assert "purge_replay" in codes
+        assert "media_not_captured" in codes
+        assert "lifecycle_lock_release_failed" in codes
+        lifecycle_warning = next(
+            warning
+            for warning in executed.warnings
+            if warning.code == "lifecycle_lock_release_failed"
+        )
+        assert "database was replaced" in lifecycle_warning.message
+        assert "Do not re-run" in lifecycle_warning.message
 
     def test_execute_restore_rechecks_the_purge_barrier_inside_the_lease(
         self, tmp_path: Path

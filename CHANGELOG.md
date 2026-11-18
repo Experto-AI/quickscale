@@ -592,6 +592,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     captured by every retained report of the same source, so restoring an older point in place, as
     a copy, or with `--source-lost` cannot resurrect an organization purged only after that point;
     an unreadable retained report refuses the restore.
+  - **A lock-release error does not mask a completed restore.** When the restore lifecycle lock
+    cannot be released after the database was replaced, `quickscale_backups_restore` keeps the
+    restore's existing warnings, adds a `lifecycle_lock_release_failed` warning, and leaves the
+    artifact restored; only a restore failure marks it `failed`.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

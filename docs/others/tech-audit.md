@@ -130,7 +130,6 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
     - {id: failure-scenarios, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: paper traces found two S3s; live interruption needs a scratch PostgreSQL drill"}
 items:
-  - {id: restore-release-error-masks-completed-restore, status: open, severity: S4, category: VI, title: "Lock-release error after a completed restore marks the artifact FAILED", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_lock.py, quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-18}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-18}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-18}
@@ -175,11 +174,10 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 0 · S4 1**. Seven were new this pass; one remains open, and six were resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
+Open: **S1 0 · S2 0 · S3 0 · S4 0**. All seven new findings are resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
 
 | ID | Sev | Cat | Effort | Conf | Since |
 |---|---|---|---|---|---|
-| `restore-release-error-masks-completed-restore` | S4 | VI | Small | Medium | new |
 
 ## Findings
 
@@ -248,10 +246,14 @@ Resolved by SA450 after the re-run: a cross-database restore accepts an explicit
   calls the shared `require_no_retired_env_vars` on the live Railway variable map before its first
   remote mutation; the runtime-role names keep their rotation-specific message first, and every
   other retired name is refused with its replacement.
-- **`restore-release-error-masks-completed-restore`.**
-  - Location: `dr_engine/_lock.py:238-248`; `backups/.../quickscale_backups_restore.py:197-199`.
-  - Defect: an advisory-lock release error after a successful restore raises. The command then marks the artifact FAILED and reports failure, without saying the database was already replaced. The orgs purge wrapper does say so (`_purge_support.py:219-229`).
-  - Fix: on a release-only error, report success with a warning, or add a note that the restore completed.
+- **`restore-release-error-masks-completed-restore` — resolved (SA453).** The lifecycle lease
+  raises a dedicated `BackupLockReleaseError` when its body completed and only the release
+  failed; the restore wrapper converts it into a `lifecycle_lock_release_failed` warning on the
+  completed result, so every warning the restore already carried survives and the backups restore
+  command reports the completed restore and the replaced database without marking the artifact
+  failed. A body failure still re-raises the original error with the release failure as a note,
+  so a real restore failure still marks the artifact failed. Tests pin both directions and the
+  release-only file-lease path.
 
 ## Safeguard matrix
 
@@ -259,8 +261,8 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 | Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
 |---|---|---|---|---|
-| DR restore, in place | V privileged role (SA435) | V target history, retained reports and tombstone corroboration (SA451) | V advisory lock (SA442); watch unfenced loss | V re-apply after commit; durable replay-pending marker and deploy-blocking check (SA452) |
-| DR restore, cross-db | V read-only source session | V source history and retained reports; F15 override delivered (SA450, SA451) | V lock on target only | V refresh failure replays the known history; marker retained (SA452) |
+| DR restore, in place | V privileged role (SA435) | V target history, retained reports and tombstone corroboration (SA451) | V advisory lock (SA442); watch unfenced loss | V re-apply after commit; durable replay-pending marker and deploy-blocking check (SA452); a release-only failure reports completion (SA453) |
+| DR restore, cross-db | V read-only source session | V source history and retained reports; F15 override delivered (SA450, SA451) | V lock on target only | V refresh failure replays the known history; marker retained (SA452); a release-only failure reports completion (SA453) |
 | DR capture | V identity (SA407/SA443a) | V captured history and identity | V creation lock | V migration identity |
 | Media sync | V privileged role | V destination tombstones and history | V lock; watch the routed fallback | V effects proof required |
 | Orgs purge | V exact confirmation | V database history sole authority (SA444b) | V advisory lock | V heal keeps completion time (SA409) |
@@ -277,7 +279,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
   Both touch the restore path, so land them in that order to avoid conflicts.
 - **Batch I (env guard):** `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv` and `deploy-preflight-misses-guard-refused-vars`. They share `_env_retirement.py`, and the preflight reuses the guard. **Delivered by SA454**: the manifests refuse the prefix and marker shapes at `plan`, the guard reads decouple's file and the module rename maps, and the deploy preflight applies the guard to the live variable map.
-- **Batch J:** `restore-release-error-masks-completed-restore`. It is independent.
+- **Batch J:** `restore-release-error-masks-completed-restore`. **Delivered by SA453**; it was independent.
 
 Batches H–J can run in parallel.
 
@@ -315,6 +317,7 @@ Batches H–J can run in parallel.
 - **A DR drill test that restores into a fresh database with the source offline.** It would have caught F15. Partially delivered by SA451: the orgs acceptance restores an older report into a target with no purge evidence while a newer retained report supplies the only purge record, and the source read is asserted off; the fresh-database/source-offline end-to-end drill remains open.
 - **A fault-injection unit test that raises at each post-`pg_restore` step** and asserts the re-apply or the marker. It would have caught F14.
 - **A manifest-option check that every `*_env_var` pattern excludes the names the SA434 guard refuses.** It would have caught the env-guard S4.
+- **A release-only lock fault test.** It would have caught the lock-release S4: fail only the lifecycle release after a successful restore and assert the command reports completion with a warning and leaves the artifact restored. Delivered by SA453.
 - **A Bandit suppression `max_count`, or a line-hash key**, so a new finding in a suppressed file is not absorbed.
 
 ## Watchlist and accepted trade-offs
@@ -477,3 +480,15 @@ The prior log is preserved verbatim below the 2026-11-18 entries for this pass. 
   - `quickscale deploy railway` applies the same refusal to the service's live Railway variable map before its first remote mutation, so a service with any retired name never reaches a variable write or a deploy;
   - rejecting and accepting controls: a `QUICKSCALE_*` or `QS_*_DATABASE_*` custom variable name is refused at plan while a genuinely custom name passes; the guard refuses a retired name in the file decouple reads and ignores a `.env` it does not read; the preflight refuses before the batch variable write and passes a current-name map.
   With SA455 landed too, total open is **1** (S1 0 · S2 0 · S3 0 · S4 1); the watchlist is **40**.
+
+- 2026-11-18 — `restore-release-error-masks-completed-restore`: **resolved** (SA453); SA458 re-verifies it independently:
+  - a release-only failure after the lease body completes raises `BackupLockReleaseError`, and a
+    body failure still re-raises the original error with the release failure as a note;
+  - the restore wrapper appends a `lifecycle_lock_release_failed` warning to the completed result
+    instead of raising, so the restore's existing media and source-lost warnings survive; the
+    backups restore command prints them with the completion message, leaves the artifact restored
+    and does not write `failed`, while a restore failure still records `failed`;
+  - the tests pin the advisory release-only path, the body-failure note, the file-lease release-only
+    path, the preserved warnings, and the command's output for both warnings and a restored
+    artifact.
+  Total open is **0** (S1 0 · S2 0 · S3 0 · S4 0); the watchlist is **40**.

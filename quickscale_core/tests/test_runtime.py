@@ -50,6 +50,7 @@ class TestRuntimeAllExport:
     def test_all_contains_backup_orchestration_surface(self) -> None:
         backup_symbols = {
             "BackupLockError",
+            "BackupLockReleaseError",
             "StagedAdminRestoreUpload",
             "build_backup_filename",
             "build_backup_snapshot_report",
@@ -144,6 +145,7 @@ class TestRuntimeAllExport:
             "BackupConfigurationError",
             "BackupError",
             "BackupLockError",
+            "BackupLockReleaseError",
             "BackupPolicyPersistence",
             "BackupPolicySnapshot",
             "BackupRestoreBlocked",
@@ -661,6 +663,7 @@ class TestRuntimeDrEagerSurface:
         """Key orchestration symbols exist as direct module attributes on dr."""
         for name in (
             "BackupLockError",
+            "BackupLockReleaseError",
             "StagedAdminRestoreUpload",
             "create_backup",
             "build_backup_filename",
@@ -763,6 +766,7 @@ class TestCallerParityPassEagerSurface:
         [
             # Orchestration
             ("BackupLockError", "quickscale_core.dr_engine.orchestration"),
+            ("BackupLockReleaseError", "quickscale_core.dr_engine.orchestration"),
             ("StagedAdminRestoreUpload", "quickscale_core.dr_engine.orchestration"),
             ("build_backup_filename", "quickscale_core.dr_engine.orchestration"),
             ("build_backup_snapshot_report", "quickscale_core.dr_engine.orchestration"),

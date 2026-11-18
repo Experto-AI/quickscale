@@ -30,6 +30,7 @@ from quickscale_core.dr_engine.primitives import BackupError as BackupError
 # ---------------------------------------------------------------------------
 from quickscale_core.dr_engine._lock import (
     BackupLockError as BackupLockError,
+    BackupLockReleaseError as BackupLockReleaseError,
     StagedAdminRestoreUpload as StagedAdminRestoreUpload,
     _cleanup_local_backup_file as _cleanup_local_backup_file,
     _release_backup_lock as _release_backup_lock,

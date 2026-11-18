@@ -3775,6 +3775,7 @@ class TestLoadProjectContractVintage:
             "sa436-purge-history-table": "0.90.0",
             "sa437-in-place-restore-purge-history": "0.90.0",
             "sa439-purge-consumer-declaration": "0.90.0",
+            "sa453-restore-lock-release-completion": "0.90.0",
             "sa454-retired-env-guard-v2": "0.90.0",
         }
 

@@ -16,6 +16,7 @@ import pytest
 from quickscale_core.dr_engine import _lock as lock_module
 from quickscale_core.dr_engine._lock import (
     BackupLockError,
+    BackupLockReleaseError,
     StagedAdminRestoreUpload,
     _LIFECYCLE_LOCK_FILENAME,
     _acquire_backup_lock,
@@ -590,6 +591,31 @@ class TestLifecycleLeaseFileFallback:
             assert lock_path.exists()
         assert not lock_path.exists()
 
+    def test_release_failure_after_the_body_completes_is_release_only(
+        self, tmp_path: Path
+    ) -> None:
+        lock_path = (
+            lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+            / _LIFECYCLE_LOCK_FILENAME
+        )
+
+        with patch.object(
+            lock_module,
+            "_release_backup_lock",
+            side_effect=BackupError("lease file could not be removed"),
+        ):
+            with pytest.raises(
+                BackupLockReleaseError,
+                match="could not be released after the operation completed",
+            ):
+                with lifecycle_lease(tmp_path, _SQLITE_SETTINGS):
+                    pass
+
+        try:
+            _release_backup_lock(lock_path)
+        finally:
+            lock_path.unlink(missing_ok=True)
+
 
 class TestLifecycleAdvisoryLock:
     def test_postgresql_uses_the_database_key_and_a_direct_session(
@@ -618,6 +644,57 @@ class TestLifecycleAdvisoryLock:
             ("SELECT pg_try_advisory_lock(%s)", (key,)),
             ("SELECT pg_advisory_unlock(%s)", (key,)),
         ]
+        assert fake.closed is True
+
+    def test_release_failure_after_the_body_completes_is_release_only(
+        self, tmp_path: Path
+    ) -> None:
+        fake = _FakeDatabaseConnection([True, False])
+        key = lock_module._lifecycle_advisory_lock_key(_POSTGRESQL_SETTINGS)
+
+        with patch.object(
+            lock_module,
+            "_open_lifecycle_connection",
+            return_value=fake,
+        ):
+            with pytest.raises(
+                BackupLockReleaseError,
+                match="could not be released after the operation completed",
+            ) as exc:
+                with lifecycle_lease(
+                    tmp_path,
+                    _POSTGRESQL_SETTINGS,
+                    resolved_connection=_resolved_postgres(),
+                ):
+                    pass
+
+        assert fake.cursor_instance.executed == [
+            ("SELECT pg_try_advisory_lock(%s)", (key,)),
+            ("SELECT pg_advisory_unlock(%s)", (key,)),
+        ]
+        assert fake.closed is True
+        assert "not held at release" in str(exc.value)
+
+    def test_body_failure_keeps_the_body_error_when_release_also_fails(
+        self, tmp_path: Path
+    ) -> None:
+        fake = _FakeDatabaseConnection([True, False])
+
+        with patch.object(
+            lock_module,
+            "_open_lifecycle_connection",
+            return_value=fake,
+        ):
+            with pytest.raises(ValueError, match="restore body failed") as exc:
+                with lifecycle_lease(
+                    tmp_path,
+                    _POSTGRESQL_SETTINGS,
+                    resolved_connection=_resolved_postgres(),
+                ):
+                    raise ValueError("restore body failed")
+
+        assert not isinstance(exc.value, BackupLockReleaseError)
+        assert any("could not be released" in note for note in exc.value.__notes__)
         assert fake.closed is True
 
     def test_busy_lock_refuses_and_closes_the_session(self, tmp_path: Path) -> None:

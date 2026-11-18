@@ -30,6 +30,7 @@ from quickscale_core.dr_engine.recovery import (  # noqa: F401
 
 from quickscale_core.dr_engine._lock import (  # noqa: F401
     BackupLockError as BackupLockError,
+    BackupLockReleaseError as BackupLockReleaseError,
     StagedAdminRestoreUpload as StagedAdminRestoreUpload,
 )
 

@@ -64,6 +64,17 @@ class BackupLockError(BackupError):
     """Raised when a backup operation is already running."""
 
 
+class BackupLockReleaseError(BackupError):
+    """Raised when completed work could not release its lifecycle lock.
+
+    The work's effects are already committed when this is raised, so a caller
+    reports the completion with a warning instead of marking the work failed;
+    a retry would repeat an operation the database already reflects.  Closing
+    the lock session releases a PostgreSQL advisory lock, and a file lease
+    clears after its stale timeout.
+    """
+
+
 @dataclass(frozen=True)
 class StagedAdminRestoreUpload:
     """Quarantined admin-uploaded restore input plus trusted-match metadata."""
@@ -183,7 +194,9 @@ def lifecycle_lease(
 
     *resolved_connection* lets a caller that already resolved the guarded
     connection (the restore path) reuse it.  *now* bounds the legacy file
-    lease's stale check and the non-PostgreSQL fallback.
+    lease's stale check and the non-PostgreSQL fallback.  When the body
+    completes and only the release fails, the lease raises
+    :class:`BackupLockReleaseError`; the body's effects are already committed.
     """
     lock_time = now or datetime.now(timezone.utc)
     engine = str(connection_settings.get("ENGINE") or "").strip()
@@ -197,8 +210,21 @@ def lifecycle_lease(
         )
         try:
             yield
-        finally:
+        except BaseException as body_error:
+            try:
+                _release_backup_lock(lock_path)
+            except BackupError as release_error:
+                body_error.add_note(
+                    f"The lifecycle lease could not be released: {release_error}"
+                )
+            raise
+        try:
             _release_backup_lock(lock_path)
+        except BackupError as release_error:
+            raise BackupLockReleaseError(
+                "The lifecycle lock could not be released after the operation "
+                f"completed: {release_error}"
+            ) from release_error
         return
 
     connection = resolved_connection
@@ -243,7 +269,13 @@ def _postgresql_lifecycle_lock(
                 )
             raise
         else:
-            _release_advisory_lock(database_connection, key=key)
+            try:
+                _release_advisory_lock(database_connection, key=key)
+            except BackupError as release_error:
+                raise BackupLockReleaseError(
+                    "The lifecycle advisory lock could not be released after "
+                    f"the operation completed: {release_error}"
+                ) from release_error
     finally:
         database_connection.close()
 
@@ -592,6 +624,7 @@ def _cleanup_local_backup_file(local_path: Path) -> str | None:
 
 __all__ = [
     "BackupLockError",
+    "BackupLockReleaseError",
     "StagedAdminRestoreUpload",
     "_acquire_backup_lock",
     "_backup_creation_lock",
