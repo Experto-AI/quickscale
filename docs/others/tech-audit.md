@@ -51,7 +51,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 
 **Data sensitivity.** The previous pass's line still holds. The kit report sink now keeps only allowlisted, token-stripped fields, and the forms log records a recipient count instead of addresses.
 
-**Guarantees and platforms.** Django 6.0.x, PostgreSQL 18, single-transaction restore, and a target-database PostgreSQL session advisory lock for lifecycle exclusion (SA442). Cross-host purge/restore/media-sync exclusion is supported over a direct session; a transaction-mode pooler is outside the supported path. The purge journal remains host-local until SA444.
+**Guarantees and platforms.** Django 6.0.x, PostgreSQL 18, single-transaction restore, and a target-database PostgreSQL session advisory lock for lifecycle exclusion (SA442). Cross-host purge/restore/media-sync exclusion is supported over a direct session; a transaction-mode pooler is outside the supported path. The purge journal remains host-local until SA444b.
 
 **Measurements.** In re-run mode the delta replaces the churn ranking.
 
@@ -233,7 +233,7 @@ All other rows (public pages, auth/org pages, forms public, contract/UI package,
 
 ## Structural smells
 
-- **Lease and journal live in different failure domains.** SA442 moved the lifecycle lease to a target-database advisory lock; SA410's purge journal stays on a declared durable volume until SA444 retires it, so the two stores remain deliberately different while the journal migration is pending.
+- **Lease and journal live in different failure domains.** SA442 moved the lifecycle lease to a target-database advisory lock; SA410's purge journal stays on a declared durable volume until SA444b retires it, so the two stores remain deliberately different while the journal migration is pending.
 - **The gate roster drives the section list but not the per-section recipes.** Make and CI still enumerate sections by hand (see the watch `gate-recipes-not-roster-derived`). The architecture companion owns the station inventory.
 
 ## Tooling gaps

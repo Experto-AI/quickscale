@@ -332,7 +332,7 @@ items:
 2. **Mount verification (S–M).** Require the declared directory to be a distinct mount (st_dev differs from `BASE_DIR`'s) and apply the refusal regardless of `DEBUG` whenever the target database is remote. This stays host-local, but it is honest about it.
 3. **Accept the single-checkout operating model (S).** Refuse purge inside any container that detects `RAILWAY_*` env vars, and document the model. Revoke on the first real erasure or a second operator.
 
-**Recommendation:** The lease half of option 1 is delivered (SA442). Finish the journal half with SA339/SA444, and use option 2's mount check for the journal until then.
+**Recommendation:** The lease half of option 1 is delivered (SA442). Finish the journal half with SA339/SA444b, and use option 2's mount check for the journal until then.
 - **Size:** M.
 - **Reversibility:** one-way door once real purges depend on the store.
 - **Guard:** a settings check that refuses the journal on the same device as `BASE_DIR`.
