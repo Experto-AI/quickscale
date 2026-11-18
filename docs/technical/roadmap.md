@@ -163,8 +163,9 @@ guard, its manifest grammar and its one reuse) rather than three Tier 1 tasks. S
 bounded fix (Tier 1). Watch-only items (arch watchlist, tech watchlist, arch Finding 2)
 stay in Deferred and monitored.
 
-**Parallelism.** Tracks 1 and 3 continue; Track 2 completed its queue with SA454, whose env-guard
-files (`runtime/_env_retirement.py`, the five `module.yml` env-var options and
+**Parallelism.** Track 3 continues with SA451 after SA456 landed; Track 1 is idle because SA458
+waits for SA453, and Track 2 has no queued item until SA459 schedules wave D. SA454's env-guard files
+(`runtime/_env_retirement.py`, the five `module.yml` env-var options and
 `quickscale_cli/.../_deploy_service_config.py`) were disjoint from SA455's E2E trigger generator and
 workflow. SA450 delivered the source-lost override and SA452 the durable replay marker, so SA451
 now re-reads the landed `_restore.py`. SA458 joins every track. These are the complete task
