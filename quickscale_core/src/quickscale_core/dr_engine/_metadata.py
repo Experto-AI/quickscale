@@ -432,15 +432,20 @@ def _collect_source_purge_history() -> list[dict[str, str]]:
             "not be read, so the recovery point cannot prove which recorded "
             f"purges it carries: {exc}"
         ) from exc
-    return [
-        {
+    history: list[dict[str, str]] = []
+    for record in records:
+        entry = {
             "table_name": record.table_name,
             "organization_id": str(record.organization_id),
             "purge_id": str(record.purge_id),
             "completed_at": record.completed_at.astimezone(timezone.utc).isoformat(),
         }
-        for record in records
-    ]
+        if record.effects_completed_at is not None:
+            entry["effects_completed_at"] = record.effects_completed_at.astimezone(
+                timezone.utc
+            ).isoformat()
+        history.append(entry)
+    return history
 
 
 def _build_backup_metadata(

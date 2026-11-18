@@ -1,59 +1,19 @@
-"""Durable deletion-intent authority outside the restorable database.
+"""Database purge-history registry for the DR restore preflight.
 
-The authority is a module-neutral port (:class:`PurgeAuthorityPort`) with one
-filesystem adapter (:class:`FilesystemPurgeAuthority`).  The adapter keeps an
-append-only JSON Lines journal per organization under the project's private
-``.quickscale/backups/purge-authority/`` directory, which sits outside both the
-database and ``MEDIA_ROOT``.  Restoring a pre-purge database dump therefore
-does not erase the intent or its terminal outcome.
+The database purge-history table is the sole authority for a completed
+organization purge.  Every dump excludes it, every capture carries its rows in
+the artifact metadata, and a cross-database restore reads the source database's
+current rows.  A restore therefore cannot rewind past a purge the recorded
+history still names, and an unreadable history refuses the recovery instead of
+resurrecting a purged organization.
 
-The journal is append-only.  Each append publishes the existing content plus
-the new event by atomically replacing the journal file, so an interrupted
-append leaves the previous complete journal readable.  Writes for one
-organization are serialized by an advisory filesystem lock whose lock file
-survives journal replacement, so concurrent writers cannot erase an
-acknowledged event.  A stream header names
-the organization and the schema version; each ``intent`` event records one
-approved deletion intent, each ``terminal`` event records the completion of
-one intent, and each ``effects`` event records that the intent's deferred file
-effects completed.  A pending intent has no terminal event.  A retry appends a new intent instead of rewriting the
-previous attempt.  Repeating an identical write is idempotent; repeating one
-with different content fails closed, so the journal never silently changes
-history.  The first terminal event for an intent wins and later conflicting
-terminals are refused.
-
-Storage is fail-closed.  A missing directory means no records, but an
-unreadable, malformed, truncated, symlinked, or otherwise unexpected journal
-raises :class:`PurgeAuthorityError` instead of being skipped.  The directory is
-owner-only (``0700``) and each journal is owner-only (``0600``).  There is no
-pruning or removal method: records are retained until an explicit future
-retention decision establishes its own evidence across every retained recovery
-point.  The first backup capture creates the directory when it is absent and
-the project retains no recovery point, and the orgs purge command creates it
-only when the project retains no recovery point; the adapter itself never
-creates a missing store, so a configured project that cannot locate one treats
-it as unavailable rather than as a fresh project.
-
-The existing ``.quickscale/backups/purge-records/`` records remain readable as
-legacy terminal history through :meth:`FilesystemPurgeAuthority.read_legacy_terminal`;
-:meth:`FilesystemPurgeAuthority.read_legacy_provisional` exposes an unfinished
-v1 attempt whose own terminal mark is missing.  This module does not convert,
-rewrite, or prune the legacy records.  The orgs purge command is bound to this
-port, and the DR restore preflight reads the journal and both legacy readers
-before a destructive restore or media sync.
-
-The organizations module also records each completed purge in a database table
-beside the journal.  Its owner registers that table with
-:func:`register_purge_history_table`; the DR engine excludes every registered
-table from a database dump, and because ``pg_restore --clean`` drops only the
-objects present in the archive, the live history survives a restore.  The
-registration also carries the owner's reader and re-applier, so an in-place
-restore reads the target's recorded purges before ``pg_restore`` and re-applies
-them afterwards without the DR engine naming the owning module.
-
-The port names no Django model, module setting, or ``dr_engine`` internal.  A
-future object-store adapter implements the same protocol; this slice ships only
-the local filesystem adapter.
+A module that owns a purge-history table registers it with
+:func:`register_purge_history_table`; the registration carries the owner's
+reader and re-applier, so the DR engine excludes the table from dumps and
+re-applies its rows without naming the owning module.  The file journal that
+earlier releases wrote is retired: a read-only legacy reader remains for the
+:mod:`quickscale_modules_orgs` import command, but no restore path reads it and
+no purge path writes it.
 """
 
 from __future__ import annotations
@@ -63,19 +23,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from quickscale_core._purge_authority_journal import (
-    FilesystemPurgeAuthority as FilesystemPurgeAuthority,
-    get_purge_authority as get_purge_authority,
-    get_purge_authority_directory as get_purge_authority_directory,
-)
 from quickscale_core._purge_authority_types import (
-    PURGE_AUTHORITY_SCHEMA_VERSION as PURGE_AUTHORITY_SCHEMA_VERSION,
     PurgeAuthorityError as PurgeAuthorityError,
-    PurgeAuthorityPort as PurgeAuthorityPort,
-    PurgeEffects as PurgeEffects,
-    PurgeIntent as PurgeIntent,
-    PurgeIntentState as PurgeIntentState,
-    PurgeTerminal as PurgeTerminal,
 )
 
 
@@ -85,15 +34,17 @@ class PurgeHistoryRecord:
 
     ``table_name`` names the registered source it was read from, so a record
     stays bound to its owning module's reader and re-applier without the DR
-    engine naming that module.  ``purge_id`` is the purge-authority intent the
-    completed purge recorded, and ``completed_at`` is the purge completion the
-    recovery point is compared with.
+    engine naming that module.  ``purge_id`` is the purge identity the completed
+    purge recorded, ``completed_at`` is the purge completion the recovery point
+    is compared with, and ``effects_completed_at`` is when the deferred file
+    deletion completed; ``None`` leaves the media proof unproven.
     """
 
     table_name: str
     organization_id: uuid.UUID
     purge_id: uuid.UUID
     completed_at: datetime
+    effects_completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -212,6 +163,55 @@ def read_purge_history() -> tuple[PurgeHistoryRecord, ...]:
     )
 
 
+def merge_purge_history(
+    *histories: Sequence[PurgeHistoryRecord],
+) -> tuple[PurgeHistoryRecord, ...]:
+    """Return the union of history reads as one record per table and organization.
+
+    The later purge completion wins.  The effects completion is the later
+    non-null value seen for that organization, because a retried media deletion
+    proves the captured set safe at its own time.  A caller that has no effects
+    evidence keeps the other source's evidence instead of erasing it.
+    """
+    merged: dict[tuple[str, uuid.UUID], PurgeHistoryRecord] = {}
+    for history in histories:
+        for record in history:
+            key = (record.table_name, record.organization_id)
+            current = merged.get(key)
+            if current is None:
+                merged[key] = record
+                continue
+            chosen = record if record.completed_at >= current.completed_at else current
+            effects = _latest_effects(
+                current.effects_completed_at,
+                record.effects_completed_at,
+            )
+            if chosen.effects_completed_at != effects:
+                chosen = PurgeHistoryRecord(
+                    table_name=chosen.table_name,
+                    organization_id=chosen.organization_id,
+                    purge_id=chosen.purge_id,
+                    completed_at=chosen.completed_at,
+                    effects_completed_at=effects,
+                )
+            merged[key] = chosen
+    return tuple(
+        merged[key] for key in sorted(merged, key=lambda item: (item[0], str(item[1])))
+    )
+
+
+def _latest_effects(
+    left: datetime | None,
+    right: datetime | None,
+) -> datetime | None:
+    """Return the later non-null effects completion."""
+    if left is None:
+        return right
+    if right is None:
+        return left
+    return max(left, right)
+
+
 def prepare_purge_history_restore() -> None:
     """Run every owner's pre-migration reconciliation after ``pg_restore``.
 
@@ -248,7 +248,7 @@ def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
     restore closed.
     """
     grouped: dict[str, dict[uuid.UUID, PurgeHistoryRecord]] = {}
-    for record in records:
+    for record in merge_purge_history(records):
         validated = _validate_purge_history_record(
             record,
             table_name=getattr(record, "table_name", ""),
@@ -315,22 +315,99 @@ def _validate_purge_history_record(
             f"the purge-history table {table_name!r} returned a record whose "
             "completion time is not timezone-aware"
         )
+    effects_completed_at = record.effects_completed_at
+    if effects_completed_at is not None and (
+        not isinstance(effects_completed_at, datetime)
+        or effects_completed_at.tzinfo is None
+        or effects_completed_at.utcoffset() is None
+    ):
+        raise PurgeAuthorityError(
+            f"the purge-history table {table_name!r} returned a record whose "
+            "effects completion time is not timezone-aware"
+        )
     return record
 
 
+@dataclass(frozen=True)
+class RecordedPurgeSource:
+    """One module-owned table that records live organization tombstones.
+
+    The source names the table and its two columns so a routed media sync can
+    read a destination database's tombstones without core naming the owning
+    module or importing its ORM model.  The owner registers it from
+    ``AppConfig.ready`` beside its purge-history table.
+    """
+
+    table_name: str
+    organization_column: str
+    purged_at_column: str
+
+
+_RECORDED_PURGE_SOURCES: dict[str, RecordedPurgeSource] = {}
+
+
+def register_recorded_purge_table(
+    table_name: str,
+    *,
+    organization_column: str = "organization_id",
+    purged_at_column: str = "purged_at",
+) -> None:
+    """Declare one live-tombstone table a routed media sync must corroborate.
+
+    Registration is idempotent.  The table and column names must be plain SQL
+    identifiers, so a source cannot inject SQL through model metadata.
+    """
+    normalized = _validated_sql_identifier(table_name, label="purge-recorded table")
+    organization = _validated_sql_identifier(
+        organization_column,
+        label="purge-recorded organization column",
+    )
+    purged_at = _validated_sql_identifier(
+        purged_at_column,
+        label="purge-recorded timestamp column",
+    )
+    _RECORDED_PURGE_SOURCES[normalized] = RecordedPurgeSource(
+        table_name=normalized,
+        organization_column=organization,
+        purged_at_column=purged_at,
+    )
+
+
+def registered_recorded_purge_tables() -> tuple[str, ...]:
+    """Return every declared live-tombstone table in stable order."""
+    return tuple(sorted(_RECORDED_PURGE_SOURCES))
+
+
+def registered_recorded_purge_sources() -> tuple[RecordedPurgeSource, ...]:
+    """Return every declared live-tombstone source in stable order."""
+    return tuple(
+        _RECORDED_PURGE_SOURCES[name] for name in sorted(_RECORDED_PURGE_SOURCES)
+    )
+
+
+def _validated_sql_identifier(value: str, *, label: str) -> str:
+    """Return a plain SQL identifier or refuse a malformed registration."""
+    if not isinstance(value, str):
+        raise TypeError(f"{label} must be a string")
+    normalized = value.strip()
+    if (
+        not normalized
+        or not normalized.replace("_", "").isalnum()
+        or normalized[0].isdigit()
+    ):
+        raise ValueError(f"{label} must be a plain SQL identifier, got {value!r}")
+    return normalized
+
+
 __all__ = [
-    "PURGE_AUTHORITY_SCHEMA_VERSION",
-    "FilesystemPurgeAuthority",
     "PurgeAuthorityError",
-    "PurgeAuthorityPort",
-    "PurgeEffects",
     "PurgeHistoryRecord",
     "PurgeHistorySource",
-    "PurgeIntent",
-    "PurgeIntentState",
-    "PurgeTerminal",
-    "get_purge_authority",
-    "get_purge_authority_directory",
+    "RecordedPurgeSource",
+    "merge_purge_history",
+    "register_recorded_purge_table",
+    "registered_recorded_purge_sources",
+    "registered_recorded_purge_tables",
     "prepare_purge_history_restore",
     "read_purge_history",
     "reapply_purge_history",

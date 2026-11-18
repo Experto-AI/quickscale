@@ -3,7 +3,9 @@
 ``quickscale_orgs_import_journal_history`` moves the terminal outcomes the
 append-only file journal records into ``OrganizationPurgeHistory`` so a project
 can retire the journal.  The journal is read-only: the command never appends,
-rewrites, prunes, or deletes it.
+rewrites, prunes, or deletes it.  Pass ``--directory`` to name the legacy
+journal explicitly, because the generated settings now refuse the retired
+``QS_PURGE_AUTHORITY_DIRECTORY`` variable at startup.
 
 The database history is control-plane data outside the tenant-isolation
 contract, and the generated runtime role writes it during a purge, so this
@@ -38,11 +40,22 @@ from quickscale_modules_orgs._purge_history import (
 
 class Command(BaseCommand):
     help = (
-        "Import the terminal organization purges the configured file purge "
-        "journal records into the database purge history; a rerun is idempotent."
+        "Import the terminal organization purges a legacy file purge journal "
+        "records into the database purge history; a rerun is idempotent."
     )
 
     def add_arguments(self, parser: Any) -> None:
+        parser.add_argument(
+            "--directory",
+            dest="directory",
+            type=str,
+            default=None,
+            help=(
+                "Absolute path to the legacy file purge journal directory. "
+                "Required: the retired QS_PURGE_AUTHORITY_DIRECTORY setting is "
+                "no longer read."
+            ),
+        )
         parser.add_argument(
             "--dry-run",
             action="store_true",
@@ -55,8 +68,12 @@ class Command(BaseCommand):
     def handle(self, *args: object, **options: Any) -> None:
         del args
         dry_run = bool(options["dry_run"])
+        directory = options.get("directory")
         try:
-            summary = import_organization_purge_history(dry_run=dry_run)
+            summary = import_organization_purge_history(
+                directory=directory,
+                dry_run=dry_run,
+            )
         except PurgeAuthorityError as exc:
             raise CommandError(
                 f"The purge-history import failed or was refused: {exc}"

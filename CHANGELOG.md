@@ -272,41 +272,30 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **An organization purge deletes its media.** Blog post images, blog media assets, and listing
     images are removed from storage under the organization's owner prefix after the purge's row
     transaction commits, and a failed object delete is retried by re-running the purge.
-  - **An organization purge records approved intent outside the database.** The purge appends an
-    intent to the append-only `.quickscale/backups/purge-authority/` journal before deleting any row
-    appends its deferred-file-effects completion and marks it terminal, so a failed write refuses the purge and an aborted
-    purge is never read as complete; existing `.quickscale/backups/purge-records/` entries remain
-    readable as legacy history, and a caller-owned outer transaction or disabled autocommit is
-    refused.
-  - **Purge authority records intent outside the database.** `quickscale_core.runtime` exposes a
-    module-neutral purge-authority port whose append-only journal under
-    `.quickscale/backups/purge-authority/` records pending and terminal deletion intent, fails closed
-    on unavailable or malformed storage, and keeps the existing `purge-records/` entries readable as
-    legacy history.
-  - **Restore refuses an unreconciled purge history.** A database restore or media sync reads the
-    independent purge-authority journal before any destructive step and refuses a recovery point
-    at or before a completed purge, a pending or provisional intent, an unreadable or missing
-    authority, or a live purge record with no independent history. A media sync also requires a
-    durable file-effects completion before the recovery point; the first capture creates the store
-    only when no recovery point is retained, so a lost store stays a refusal. The refusal names the
-    affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations, and
-    no replay executes.
+  - **An organization purge records its history in the database.** The purge writes its
+    history row in the same transaction as the deletion, and the retired file journal is never
+    written; a failed write rolls the deletion back.
+  - **Purge history is the sole restore authority.** A database restore reads the target's, the
+    artifact's and, for a copy, the source database's recorded purges and re-applies their union,
+    while a media sync refuses a recovery point at or before a completed purge or its recorded
+    file-effects completion, and a live tombstone with no history row refuses both paths.
   - **Purge and recovery operations exclude each other.** The organization purge, a database
     restore and media sync take one PostgreSQL advisory lock on the target database over the direct
     backup connection for the whole operation, so they exclude each other across hosts; a routed
     media sync locks the target service's database when the target runtime supplies one, and a lease
     file from an earlier release still blocks during the transition. Restore and media sync re-run
-    the purge-authority preflight after acquiring the lock, so a completed erasure is not
+    the purge-history preflight after acquiring the lock, so a completed erasure is not
     resurrected by an overlapping recovery point, and a refused operation reports that another
     lifecycle operation is running and asks the operator to wait.
-  - **Purge authority requires a durable journal location.** Production serving refuses the
-    organization purge and backup capture unless `QS_PURGE_AUTHORITY_DIRECTORY` names an
-    absolute directory on a mounted persistent volume, and a missing journal store is never
-    recreated silently while a recovery point exists.
+  - **Purge-journal variables are retired.** Fresh projects declare neither
+    `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`, a leftover name fails the
+    generated settings at startup, and an existing file journal imports once with
+    `quickscale_orgs_import_journal_history --directory <journal path>` after the retired names are
+    removed from the environment.
   - **A no-op purge heal keeps the original completion time.** Re-running the organization purge on
-    an already-purged organization records the tombstone's original purge completion and the heal's
-    later effects completion, so a backup captured between the purge and the heal no longer reads as
-    predating a completed purge while a media sync still requires the heal's effects.
+    an already-purged organization keeps the tombstone's original purge completion and writes a
+    missing history row for an older tombstone, so a backup captured between the purge and the heal
+    stays post-purge.
   - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
     configured local or S3-compatible backend's keys that no installed model's file field or text
     content references and keys written before owner-scoped uploads, and deletes nothing; `--json`
@@ -564,18 +553,15 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     organization UUID, purge ID and completion time to a purge-history table that every QuickScale
     database dump excludes, so restoring an older recovery point cannot overwrite it.
   - **An existing purge journal imports into the database history.**
-    `quickscale_orgs_import_journal_history` reads the configured file purge journal without
-    changing it and records each terminal purge in `OrganizationPurgeHistory`; a missing or
-    unreadable journal, a pending intent with no terminal intent recorded after it, or another lifecycle
-    operation running refuses with no rows written, a rerun adds nothing, and `--dry-run` reports
-    the counts.
+    `quickscale_orgs_import_journal_history` reads a legacy file purge journal without changing it
+    and records each terminal purge in `OrganizationPurgeHistory`; pass `--directory` to name the
+    journal explicitly. A missing or unreadable journal, a pending intent with no terminal intent
+    recorded after it, or another lifecycle operation running refuses with no rows written, a rerun
+    adds nothing, and `--dry-run` reports the counts.
   - **An in-place restore re-applies recorded purges.** A database restore reads the target's purge
     history before `pg_restore`, keeps it through the restore, and re-applies every recorded purge
     inside the same lifecycle lease, so a restore cannot resurrect a purged organization; an
     unreadable history refuses the restore.
-  - **Purge-journal applicability is declared.** A module that uses the purge journal declares
-    itself through the runtime registrar, and the production journal-location check reports an
-    undeclared directory for exactly the installed consumers that declared it.
   - **A capture carries the source's purge history.** Capture stores the database's registered
     purge history and a non-secret source database identity in the artifact metadata, and refuses
     the capture when that history cannot be read, so a cross-database restore can prove which

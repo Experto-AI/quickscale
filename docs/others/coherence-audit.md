@@ -46,7 +46,7 @@ The prior `manifest-wiring-fields` population counted five fields, including `sp
 
 All namespace rows from the prior run hold. The delta added no new public name.
 
-**New consumer edge.** SA410 added a core-owned check, `quickscale_purge_authority.E001` (`runtime/purge_authority.py:48`). It is registered by both orgs and backups through one shared registrar, `register_purge_authority_check()`, which is idempotent (`purge_authority.py:229-235`; `orgs/apps.py:336`; `backups/apps.py:84`). At the audit basis, whether the check applied was decided in core, from orgs' app label and backups' `QS_BACKUPS_ENABLED` setting (`purge_authority.py:220-226`); that predicate was a member of `core-module-name-sites`. SA439 replaced it with the consumer declaration recorded in Item 2.
+**Consumer edge retired.** SA410 added a core-owned `quickscale_purge_authority.E001` location check and `register_purge_authority_check()` registrar; SA439 made the call the consumer declaration, and SA444b retired both with the file journal. The current core-facing declaration is `register_purge_history_table`, which carries the owner's reader and re-applier without naming the module.
 
 ### Delta after the prior source basis (`ce5933b7..68d55acb`)
 
@@ -63,7 +63,7 @@ All namespace rows from the prior run hold. The delta added no new public name.
 
 **Convention-breaking / observed residue:**
 - SA407 added the backup-database identity check to capture only; at the audit basis the restore and post-restore resolvers still skipped it (Item 1, resolved by SA435).
-- SA410 added a new core predicate that names orgs and a backups setting (Item 2).
+- SA410 added a core predicate that names orgs and a backups setting; SA439 made it a declaration and SA444b retired it with the file journal (Item 2).
 - The SA413 redaction policy was copied into three generated `LOGGING` blocks, and its adoption check tested only for presence at the audit basis (gap 49, closed by SA432).
 
 **Unrelated:** the roadmap rebalances, the changelog, and release notes. SA408, SA409, SA411, SA414, SA416, SA418, SA419 and SA420 are behaviour fixes owned by the technical audit; none of them changed a sibling convention. No commit message was used as proof.
@@ -593,10 +593,10 @@ Item 1 is resolved by SA435; item 2 is the remaining open item.
 |---|---|---|
 | present `on_commit` for inspected post-write effects | notifications, forms, orgs, social, blog, CRM / 6 | Respective services/views/receivers |
 | explicit vendor-before-write exception | billing / 1 | Rule 21; checkout/reservation services |
-| purge authority / restore preflight | orgs + backups / 2 | Purge authority port, journal, restore preflight |
+| purge authority / restore preflight | orgs + backups / 2 | Database purge history and restore preflight |
 | unknown: full effect closure | analytics, auth, backups, listings, storage / 5 | Unread paths not called absent |
 
-**Already consistent:** the effect owner schedules inspected callbacks; purge intent is recorded before deletion and restore refuses an unreconciled pre-journal point. **Items:** none. **Unknowns:** not all rollback negatives were read; no tests were run.
+**Already consistent:** the effect owner schedules inspected callbacks; a purge history row is written in the deletion transaction and restore refuses an unreconciled point. **Items:** none. **Unknowns:** not all rollback negatives were read; no tests were run.
 
 ### G — Model basics and extensions
 
@@ -973,7 +973,7 @@ forms, and every remaining site is listed with its reason, revisit trigger and c
 exceptions were retired by SA439, and the storage, backups and kit shell sites retire with
 SA445–SA447.
 
-**Partial resolution (SA439, 2026-11-18).** `register_purge_authority_check()` is now the
+**Partial resolution (SA439, 2026-11-18; retired by SA444b).** `register_purge_authority_check()` was the
 capability declaration: orgs always declares, backups declares while its module is enabled, and
 the location check reports only after a declaration. Core's `apps.is_installed("quickscale_modules_orgs")`
 and `QS_BACKUPS_ENABLED` predicate is deleted, and rule 37's two temporary purge-predicate
@@ -1015,7 +1015,7 @@ Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver i
 
 All prior entries hold. The delta adds the following:
 
-- **`register_purge_authority_check()` in two `apps.py` files** (arch lead). Both modules call one core registrar, which is idempotent. This is a shared helper, not a copy, and since SA439 the call also declares whether the check applies. Registering a startup check is not an `extension_surfaces` mechanism, because rule 52's vocabulary covers project-facing extension points.
+- **`register_purge_history_table()` registration** (arch lead). Orgs registers its database purge-history table through one core registrar, and the DR engine excludes and replays it without naming the module. The file-journal consumer registrar this section once listed is retired with the journal.
 - **Three generated `LOGGING` blocks** (arch lead). `local` and `production` legitimately differ from `base`:
   - `local` has no file handler and logs at DEBUG;
   - `production` adds `mail_admins` through `RedactingAdminEmailHandler` and `require_debug_false`, and writes process and thread fields.
@@ -1024,7 +1024,7 @@ All prior entries hold. The delta adds the following:
 - **`frontend_resources`.** The compatibility exception still holds: it stays "until the naming release removes it" (`plan-apply-system.md:170-175`). It is parsed by `loader_frontend.py` and declared by five manifests, with no consumer. Revisit trigger: the naming release.
 - **Historical contract step `sa235-module-shell-routes-v2`** cites `spa_routes` (`project_contract.yml:377`). This is dated adoption text for a 0.89.0 minimum, and `sa390-spa-retirement` supersedes it.
 - **DataError attribution** (tech lead). Listings maps `DataError` to a price-field error (`listings/services.py:190-196`). Blog maps `DatabaseError` generically. No other module catches `DataError`. This is one defect in one member, owned by the technical audit (`listing-dataerror-misattributed-to-price`). It is not a sibling convention: the payloads differ, and no shared write-error contract exists to drift from.
-- **`_lock.py` docstring** (tech lead). The text "beside the durable purge-authority journal" (`_lock.py:112`) is one stale sentence after SA410. It has no peer population, so it is not an item and is left to the technical audit's doc pass.
+- **`_lock.py` docstring** (tech lead). The stale "beside the durable purge-authority journal" sentence is no longer present; the current docstring names the target database, and SA444b retired the journal it referred to.
 
 ## 9. Hand-offs
 
@@ -1047,7 +1047,7 @@ All prior entries hold. The delta adds the following:
 | DataError attribution | Consistent by design (single-member defect, technical) |
 | Lease docstring | Rejected: single text, technical |
 | `frontend_resources` / contract-step citation | Consistent by design (recorded exception; dated step) |
-| `register_purge_authority_check()` copies | Consistent by design (shared registrar); SA439 made the call the consumer declaration |
+| `register_purge_history_table()` registration | Consistent by design (shared registrar); SA444b retired the journal consumer declaration |
 | Kit shell tag names orgs | Item 2 (gap 50) plus the architectural lead |
 | LOGGING copies | Consistent by design; SA432 checks every handler lists the shared filter (gap 49 closed) |
 
@@ -1057,7 +1057,7 @@ No new aspect letter is needed.
 
 **Add-one-more probe (paper):**
 - A new DR operation author now finds one guarded entry point and an AST check that refuses a bare resolver call (Item 1, resolved).
-- A new module that needs a purge-journal check declares it through the registrar; a new shell fragment still edits the kit tag (Item 2).
+- A new module that records purge history registers its table through core's registry; a new shell fragment still edits the kit tag (Item 2).
 
 The rest of the prior probe holds. A new wiring field must join `_WIRING_FIELDS`, and a retired field is refused by name.
 
@@ -1096,6 +1096,8 @@ A continuation should start with those sampled pairs, then `packages/U`.
 **2026-11-17 — post-delivery SA432.** The log-redaction adoption step is reissued as `sa413-log-redaction-v2`, and its check now parses each generated settings file's module-level `LOGGING` blocks and requires every handler's `filters` list to name `redaction`; a value built outside a dict literal or extended after assignment fails closed. The generator test pins the same coverage, and the rejecting `mail_admins` control and accepting template control are recorded. Gap 49 is closed. Counts: one open item, no open enforcement gaps.
 
 **2026-11-18 — post-delivery SA439.** The purge predicate is now a declared capability: orgs and an enabled backups app call `register_purge_authority_check()` from their `AppConfig.ready()`, the location check reports only after such a declaration, and `runtime/purge_authority.py` no longer reads `apps.is_installed("quickscale_modules_orgs")` or `QS_BACKUPS_ENABLED`. Rule 37's two temporary purge-predicate exceptions are removed and the detector passes. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447). Counts: one open item, no open enforcement gaps.
+
+**2026-11-18 — post-delivery SA444b.** The file journal, its location check and `register_purge_authority_check()` are retired. An existing journal imports once through `quickscale_orgs_import_journal_history --directory`, and the database purge history is the sole authority for restore and media sync. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447). Counts: one open item, no open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

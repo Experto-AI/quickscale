@@ -90,16 +90,20 @@ environment variable from the per-environment list in the Railway guide.
   captured schema; a fully migrated capture is unchanged. The privileged backup URL must also name
   the same database as the running project, and a malformed backup URL reports only its variable and
   parse-error class, never the URL or its credentials.
-- **Purge authority requires a durable journal location.** Production serving refuses the
-  organization purge and backup capture unless `QS_PURGE_AUTHORITY_DIRECTORY` names an absolute
-  directory on a mounted persistent volume, and a missing journal store is never recreated
-  silently while a recovery point exists.
+- **Purge history lives in the database.** A completed organization purge writes its history row
+  in the same transaction as the deletion, and a database restore re-applies the recorded history
+  so a recovery point captured before a purge cannot resurrect the organization; a media sync also
+  requires the recorded file-effects completion. The retired
+  `QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` names fail the generated
+  settings at startup, and an existing file journal imports once with
+  `quickscale_orgs_import_journal_history --directory <journal path>` after the retired names are
+  removed from the environment.
 - **Purge and recovery operations exclude each other.** The organization purge, a database
   restore and media sync take one PostgreSQL advisory lock on the target database over the direct
   backup connection for the whole operation, so they exclude each other across hosts; a routed
   media sync locks the target service's database when the target runtime supplies one, and a lease
   file from an earlier release still blocks during the transition. Restore and media sync re-run
-  the purge-authority preflight after acquiring the lock, so a completed erasure is not resurrected
+  the purge-history preflight after acquiring the lock, so a completed erasure is not resurrected
   by an overlapping recovery point. A refused operation reports that another lifecycle operation is
   running and asks the operator to wait.
 - **An interrupted apply resumes only for the same intent.** `quickscale apply` binds the desired

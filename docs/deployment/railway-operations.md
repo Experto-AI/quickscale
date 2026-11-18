@@ -11,35 +11,31 @@
 - Capture refuses while the database has an unapplied migration; run `./predeploy.sh` on a deployment (or `quickscale manage migrate` locally), then capture again. The refusal happens before the dump, so no artifact is created.
 - `quickscale apply` does not rewrite user-owned Docker, CI, or E2E files in already-generated projects. Older projects adopt the PostgreSQL 18 tooling from the current Docker, CI and E2E templates manually.
 
-## Durable Purge-Authority Journal
+## Database Purge History
 
-The purge journal records which organizations were erased, so a restore cannot
-resurrect them. On Railway the container filesystem is replaced on every
-deploy, so the journal must live on a persistent volume.
+The database purge history is the sole authority for completed organization
+purges. A purge writes its history row in the same transaction as the deletion,
+every QuickScale PostgreSQL dump excludes that table, and each capture records
+the source database's identity and current history in the artifact metadata. A
+restore reads the target's table, the artifact's history and, for a copy, the
+source database's current history, and re-applies the union inside the
+target-database advisory lock, so a recovery point captured before a purge
+restores without resurrecting the organization.
 
-- Create a Railway volume for the backend service and mount it at an absolute
-  path outside the application checkout, for example `/data/quickscale`.
-- Set `QS_PURGE_AUTHORITY_DIRECTORY` to the journal directory on that volume,
-  for example `/data/quickscale/purge-authority`.
-- Run `quickscale_orgs_purge_organization` and backup capture in the location
-  whose journal the restore reads. `quickscale dr` executes inside the local
-  backend container, so a production journal on Railway must be reachable from
-  every restore execution location that can read it.
-- While serving, purge, capture, restore and media sync refuse an undeclared or
-  container-local location. The first capture or purge creates the store only
-  when no recovery point exists; if the volume is lost while backups exist, the
-  command refuses and names the lost history instead of starting a new empty
-  journal.
-- A completed purge also records the organization UUID, purge ID and completion
-  time in a database purge-history table that QuickScale's PostgreSQL dumps
-  exclude, so restoring an older recovery point does not overwrite it. Every
-  capture records the source database's identity and its current purge history
-  in the artifact metadata. The restore preflight reads the target's table, the
-  artifact's history and, for a copy, the source database's current history
-  over a read-only connection, and a database restore re-applies the union
-  inside the same target-database advisory lock, so a recovery point captured
-  before a purge restores without resurrecting the organization. A media sync
-  keeps its refusal.
+- Run the purge, capture and restore under a role that can write and read the
+  registered history table.
+- A media sync refuses a recovery point at or before a completed purge or its
+  recorded file-effects completion because it does not re-apply recorded purges;
+  a row with no effects completion is unproven.
+- A live organization tombstone with no history row refuses both recovery paths
+  until the missing history is supplied.
+- The file purge journal and `QS_PURGE_AUTHORITY_DIRECTORY` are retired.
+  Before starting the updated release, remove both retired names from the
+  process environment and `.env` while keeping the journal path and volume.
+  Update, run `quickscale_orgs_import_journal_history --directory <journal path>`
+  once (add `--dry-run` first to see the counts), adopt the current production
+  settings, and unmount the volume. A leftover name fails the generated
+  settings at startup.
 
 ## Disaster Recovery and Environment Promotion Workflows
 

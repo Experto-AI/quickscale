@@ -11,8 +11,10 @@ from typing import Any
 
 
 import quickscale_core.dr_engine._connection as _connection
+import quickscale_core.dr_engine._cross_database as _cross_database
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._purge_barrier as _purge_barrier
+import quickscale_core.dr_engine.purge_barrier as _barrier
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._sidecar as _sidecar
 import quickscale_core.dr_engine.primitives as _primitives
@@ -25,6 +27,7 @@ import shutil
 import stat
 import tempfile
 import quickscale_core.dr_engine._types as _types
+from quickscale_core.purge_authority import PurgeHistoryRecord
 
 
 # At most this many bytes of one relayed object stay in memory during an
@@ -530,6 +533,32 @@ def _copy_media_item(
     return True
 
 
+def _target_purge_state(
+    target_runtime_settings: dict[str, str],
+) -> tuple[tuple[PurgeHistoryRecord, ...], tuple[_barrier.RecordedPurge, ...]]:
+    """Read the routed target database's purge history and tombstones.
+
+    A routed media sync writes into the target environment's media store, so
+    the target database is the authority for an organization purged there.  A
+    sync without a routed target keeps the default database's history.  An
+    unreachable or unreadable target state refuses the sync.
+    """
+    target_connection = _connection.resolve_target_runtime_connection(
+        target_runtime_settings
+    )
+    if target_connection is None:
+        return (), ()
+    history = _cross_database.read_purge_history_over_connection(
+        target_connection,
+        label="the media-sync target database",
+    )
+    recorded = _cross_database.read_recorded_purges_over_connection(
+        target_connection,
+        label="the media-sync target database",
+    )
+    return history, tuple(recorded)
+
+
 def _media_recovery_point(
     media_manifest: dict[str, Any],
     snapshot: Any,
@@ -721,10 +750,15 @@ def sync_backup_snapshot_media(
     snapshot = _state.get_backup_snapshot(snapshot_id)
     media_manifest, inventory = _load_media_sync_manifest(snapshot)
     recovery_point = _media_recovery_point(media_manifest, snapshot)
+    destination_history, destination_recorded = _target_purge_state(
+        target_runtime_settings
+    )
     _purge_barrier._require_restore_purge_barrier(
         recovery_point=recovery_point,
         operation="Media sync",
         require_effects_proof=True,
+        external_history=destination_history,
+        external_recorded_purges=destination_recorded,
     )
 
     def _run() -> dict[str, Any]:
@@ -766,9 +800,14 @@ def sync_backup_snapshot_media(
     if dry_run:
         return _run()
     with _media_lifecycle_lease(target_runtime_settings):
+        destination_history, destination_recorded = _target_purge_state(
+            target_runtime_settings
+        )
         _purge_barrier._require_restore_purge_barrier(
             recovery_point=recovery_point,
             operation="Media sync",
             require_effects_proof=True,
+            external_history=destination_history,
+            external_recorded_purges=destination_recorded,
         )
         return _run()

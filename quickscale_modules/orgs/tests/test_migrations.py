@@ -1,7 +1,7 @@
 """Migration contract tests for the orgs module.
 
 The module ships one consolidated ``0001_initial`` (clean-break history) and
-the appended purge-history migration; these tests prove the chain reproduces
+the appended purge-history migrations; these tests prove the chain reproduces
 today's models and installs the module's tables.
 """
 
@@ -20,7 +20,7 @@ pytestmark = [
 ]
 
 APP_LABEL = "quickscale_orgs"
-MIG_LATEST = (APP_LABEL, "0002_organizationpurgehistory")
+MIG_LATEST = (APP_LABEL, "0003_organizationpurgehistory_effects_completed_at")
 
 
 def _shipped_models() -> list[type[Model]]:
@@ -38,7 +38,11 @@ def test_module_ships_the_initial_and_purge_history_migrations() -> None:
     names = sorted(
         name for (app_label, name) in loader.disk_migrations if app_label == APP_LABEL
     )
-    assert names == ["0001_initial", "0002_organizationpurgehistory"]
+    assert names == [
+        "0001_initial",
+        "0002_organizationpurgehistory",
+        "0003_organizationpurgehistory_effects_completed_at",
+    ]
 
 
 def test_latest_migration_reproduces_the_current_models() -> None:

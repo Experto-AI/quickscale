@@ -12,7 +12,6 @@ before serving it.
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Sequence
 
 from quickscale_core.dr_engine._recovery_compatibility import RestoreWarning
@@ -20,6 +19,7 @@ from quickscale_core.dr_engine.primitives import BackupError
 from quickscale_core._purge_authority_types import PurgeAuthorityError
 from quickscale_core.purge_authority import (
     PurgeHistoryRecord,
+    merge_purge_history as _merge_purge_history,
     prepare_purge_history_restore,
     reapply_purge_history,
 )
@@ -33,18 +33,10 @@ def merge_purge_history(
     The restore reads the target's history before the first preflight and again
     inside the lifecycle lease.  Keeping the later completion for each key means
     a purge recorded by either read still wins, even when the archive overwrote
-    the table's rows during ``pg_restore``.
+    the table's rows during ``pg_restore``; the later effects completion is kept
+    so a media capture can prove its set postdates the deferred deletion.
     """
-    merged: dict[tuple[str, uuid.UUID], PurgeHistoryRecord] = {}
-    for history in histories:
-        for record in history:
-            key = (record.table_name, record.organization_id)
-            current = merged.get(key)
-            if current is None or record.completed_at >= current.completed_at:
-                merged[key] = record
-    return tuple(
-        merged[key] for key in sorted(merged, key=lambda item: (item[0], str(item[1])))
-    )
+    return _merge_purge_history(*histories)
 
 
 def prepare_recorded_purge_history() -> None:

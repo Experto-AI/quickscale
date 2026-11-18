@@ -1,8 +1,9 @@
-"""Internal types for the durable purge-authority contract.
+"""Internal types for the legacy purge-journal reader.
 
-The public facade :mod:`quickscale_core.purge_authority` re-exports these
-names.  The types carry no filesystem or Django dependency, so a future
-adapter can share the same intent, terminal, and state records.
+The file journal is retired; these records are used only to parse an existing
+journal for the database-history import.  The types carry no filesystem or
+Django dependency, so the reader can share the same intent, terminal, and state
+records.
 """
 
 from __future__ import annotations

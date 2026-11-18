@@ -348,45 +348,36 @@ executor (a hook or the `purge_executor` callable), a boundary that stops
 routing its stages through the coordinator, and reconciliation at the anonymize boundary of provider fields no
 boundary guard covers — so `manage.py check` and `migrate` refuse them.
 
-The purge records approved deletion intent in the project's append-only
-`.quickscale/backups/purge-authority/` journal (or the declared
-`QS_PURGE_AUTHORITY_DIRECTORY`) before any row is deleted, then
-appends its deferred-file-effects completion and marks it terminal, so a database restore cannot erase
-the fact that the organization was purged and a failed write refuses the purge
-before deletion. A destructive purge must be a top-level transaction; a
-caller-owned outer transaction or disabled autocommit is refused before any
-provider or destructive work. Existing `.quickscale/backups/purge-records/`
-entries remain readable as legacy terminal history.
+The purge writes its history row in the same transaction as the deletion:
+organization UUID, purge ID and completion time. The history table is the sole
+purge authority; the retired file journal is never written, and the existing
+`.quickscale/backups/purge-records/` entries remain readable as legacy terminal
+history. A destructive purge must be a top-level transaction; a caller-owned
+outer transaction or disabled autocommit is refused before any provider or
+destructive work.
 
-The same transaction also writes the organization UUID, purge ID and
-completion time to a database purge-history table. The owning module registers
-that table through `register_purge_history_table`, and the DR engine excludes
-every registered table from a database dump, so a restore of an older recovery
-point does not overwrite the live history. The same registration carries the
-owner's history reader and re-applier; before an in-place restore the DR engine
-reads the target's recorded purges, and after `pg_restore` it re-applies every
-one of them through the owner's re-applier inside the same target-database advisory lock. A
-registered table without a reader, or a complete purge with no database
-history, refuses the restore. Because the table is preserved while the archive's
-migration recorder is restored, the owner also registers a pre-migration
-reconciliation hook that records the table's migrations as applied before the
-forward migration runs.
+The owning module registers that table through `register_purge_history_table`,
+and the DR engine excludes every registered table from a database dump, so a
+restore of an older recovery point does not overwrite the live history. The
+same registration carries the owner's history reader and re-applier; before an
+in-place restore the DR engine reads the target's recorded purges, and after
+`pg_restore` it re-applies every one of them through the owner's re-applier
+inside the same target-database advisory lock. A registered table without a
+reader, or a complete purge with no database history, refuses the restore.
+Because the table is preserved while the archive's migration recorder is
+restored, the owner also registers a pre-migration reconciliation hook that
+records the table's migrations as applied before the forward migration runs.
 
-The shared core also exposes the module-neutral purge-authority port
-(`quickscale_core.runtime.PurgeAuthorityPort`) and its append-only filesystem
-journal under `.quickscale/backups/purge-authority/`. The journal records
-approved intent, pending and terminal outcomes, and retries without rewriting
-prior events; writes for one organization are serialized by an advisory
-filesystem lock, and the existing `.quickscale/backups/purge-records/` records
-remain readable as legacy terminal history. The port is the module-neutral path for
-recording approved deletion intent without naming a `dr_engine` internal, and
-an unavailable or malformed journal fails closed. Before a destructive restore
-or media sync, the DR preflight reads that journal and both legacy readers; it
-refuses an unreconciled recovery point, and a media sync also requires a durable
-file-effects completion before the recovery point. The refusal lists the affected
-organization prefixes and discovered `DELETE_FILE` obligations without executing
-a deletion in production; isolated acceptance fixtures drive the same app-owned
-idempotent executors through the port.
+A destructive restore or media sync reconciles that history before it runs. A
+restore re-applies the union of the target's, the artifact's and, for a copy,
+the source database's history; a media sync refuses a recovery point at or
+before a completed purge or its recorded file-effects completion and does not
+re-apply history. A live tombstone with no history row refuses both paths. An
+existing file journal imports once with
+`quickscale_orgs_import_journal_history --directory <journal path>` after the retired names are
+removed from the environment; the retired
+`QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` names fail
+the generated settings at startup.
 
 A project app (or a module) also declares the personal-data treatment of each of
 its own user-linked fields, beside its anonymization handler where it has one,

@@ -341,14 +341,7 @@ deletion is operator-gated.
 - [x] **SA432 — Contract check that every LOGGING handler redacts.**
 - [x] **SA439 — Declare purge-journal applicability as a capability.**
 - [x] **SA440 — Detect string-form module names in core and kit.**
-- [ ] **SA444b — Retire the file purge journal. Tier 2-full; Track 3.**
-  **Scope:** remove the file journal, `QS_PURGE_AUTHORITY_DIRECTORY`, the SA410 path rule and the
-  volume guidance, with an adoption step that runs the SA444a import and a startup refusal that
-  names the retired variable. **Files:**
-  `runtime/purge_authority.py`, generated settings and `railway.json.j2` notes, `project_contract.yml`,
-  operator docs, tests. **Acceptance:** a fresh project has no journal setting; an existing journal
-  imports with matching counts; the vintage gate passes. **Dependencies:** —.
-  **Gate:** task tier plus generated-project lane. **Why:** one authority, not two.
+- [x] **SA444b — Retire the file purge journal.**
 
 ## Out of scope for this release
 

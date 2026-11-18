@@ -50,6 +50,17 @@ _RETIRED_UNPREFIXED_ENV_NAMES = frozenset(
     }
 )
 
+#: QuickScale names retired without a successor.  The purge history lives in the
+#: database, so the file-journal location and its local-storage allowance have
+#: nothing to rename to; the operator deletes them after importing an existing
+#: journal.
+_RETIRED_WITHOUT_REPLACEMENT_ENV_NAMES = frozenset(
+    {
+        "QS_PURGE_AUTHORITY_DIRECTORY",
+        "QS_ALLOW_LOCAL_PURGE_AUTHORITY",
+    }
+)
+
 
 def _env_var_replacement(name: str) -> str | None:
     """Return the current name replacing retired *name*, or ``None``.
@@ -111,16 +122,57 @@ def retired_env_var_replacements(
     the project root, the generated ``.env`` file is read too, because
     ``python-decouple`` reads it for a current name.  Presence is the trigger,
     so an empty or whitespace-only value is refused as well: the leftover name
-    is what the operator must delete.
+    is what the operator must delete.  Names retired without a successor are
+    not included here; they are reported by
+    :func:`retired_without_replacement_env_names`.
     """
+    return {
+        name: replacement
+        for name, replacement in _retired_env_var_candidates(
+            environ, base_dir=base_dir
+        ).items()
+        if replacement is not None
+    }
+
+
+def retired_without_replacement_env_names(
+    environ: Mapping[str, str] | None = None,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+) -> tuple[str, ...]:
+    """Return every present retired name that has no replacement.
+
+    The purge-journal names are the current set: the file journal is retired,
+    so the operator deletes the name instead of renaming it.
+    """
+    return tuple(
+        sorted(
+            name
+            for name, replacement in _retired_env_var_candidates(
+                environ, base_dir=base_dir
+            ).items()
+            if replacement is None
+        )
+    )
+
+
+def _retired_env_var_candidates(
+    environ: Mapping[str, str] | None,
+    *,
+    base_dir: str | os.PathLike[str] | None,
+) -> dict[str, str | None]:
+    """Return every present retired name and its replacement, if any."""
     process_names = set(os.environ if environ is None else environ)
     dotenv = _dotenv_values(base_dir) if base_dir is not None else {}
-    found: dict[str, str] = {}
+    candidates: dict[str, str | None] = {}
     for name in sorted(process_names | set(dotenv)):
+        if name in _RETIRED_WITHOUT_REPLACEMENT_ENV_NAMES:
+            candidates[name] = None
+            continue
         replacement = _env_var_replacement(name)
         if replacement is not None:
-            found[name] = replacement
-    return found
+            candidates[name] = replacement
+    return candidates
 
 
 def require_no_retired_env_vars(
@@ -134,17 +186,26 @@ def require_no_retired_env_vars(
     ``BASE_DIR``.  A project that still sets a retired ``QUICKSCALE_*`` or
     unprefixed ``RUNTIME_*`` name, in the process environment or its ``.env``,
     fails at settings load in every Django process and is told the ``QS_*``
-    name to set instead.  Values are never read, copied or logged.
-    ``DATABASE_URL`` is the one platform-provided name and is never refused.
-    A retired module setting is refused by that module's own generic settings
-    check, which names its replacement; core names no module setting here.
+    name to set instead.  A retired purge-journal name fails the same way and
+    names the database history that replaced the file journal, so the operator
+    deletes it.  Values are never read, copied or logged.  ``DATABASE_URL`` is
+    the one platform-provided name and is never refused.  A retired module
+    setting is refused by that module's own generic settings check, which names
+    its replacement; core names no module setting here.
     """
-    retired = retired_env_var_replacements(environ, base_dir=base_dir)
-    if not retired:
+    candidates = _retired_env_var_candidates(environ, base_dir=base_dir)
+    if not candidates:
         return
     details = "\n".join(
-        f"  - {name} is retired; set {replacement} and delete the old name."
-        for name, replacement in retired.items()
+        (
+            f"  - {name} is retired; set {replacement} and delete the old name."
+            if replacement is not None
+            else (
+                f"  - {name} is retired; purge history lives in the database, "
+                "so delete the old name."
+            )
+        )
+        for name, replacement in sorted(candidates.items())
     )
     raise ImproperlyConfigured(
         "Retired QuickScale environment variables are still set. There is no "

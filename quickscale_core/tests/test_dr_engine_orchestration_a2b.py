@@ -16,8 +16,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from quickscale_core.purge_authority import get_purge_authority_directory
-
 from quickscale_core.dr_engine.primitives import (
     BackupConfigurationError,
     BackupError,
@@ -35,9 +33,8 @@ from quickscale_core.dr_engine.recovery import (
 
 _ORCH = "quickscale_core.dr_engine.orchestration"
 _NOW = datetime(2026, 6, 22, 12, 0, tzinfo=timezone.utc)
-#: A known-empty authority store for the mocked restore settings.
+#: A project state root for the mocked restore settings.
 _AUTHORITY_BASE = Path(tempfile.mkdtemp(prefix="qs-purge-barrier-base-"))
-get_purge_authority_directory(_AUTHORITY_BASE).mkdir(parents=True, exist_ok=True)
 
 
 def _artifact(**overrides: object) -> SimpleNamespace:

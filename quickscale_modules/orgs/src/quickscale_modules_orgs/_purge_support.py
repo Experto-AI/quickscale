@@ -30,13 +30,7 @@ from django.utils import timezone
 
 from quickscale_core.runtime import (
     BackupError,
-    PurgeAuthorityError,
-    PurgeAuthorityPort,
     PurgeHistoryRecord,
-    PurgeIntent,
-    configured_purge_authority_directory,
-    ensure_purge_authority_store,
-    get_purge_authority,
     lifecycle_lease,
 )
 from quickscale_modules_orgs._current_org_priming import reset_current_org_id
@@ -133,14 +127,13 @@ class _PurgeSupportMixin:
     ) -> None:
         """Report a recorded purge, retrying its missing post-commit effects.
 
-        A normal purge records the durable intent before its row deletes; a
-        re-run that finds a tombstone re-attempts the intent when it is missing,
-        then media deletion and cache invalidation.  The tombstone records the
-        purge, so a transient provider or filesystem failure heals without
-        repeating the destructive work.  The heal preserves the tombstone's
-        original completion time, so a recovery point captured between the purge
-        and the heal is still treated as post-purge.  A dry run passes ``False``
-        because it never performed a purge.
+        A normal purge writes its tombstone and database purge-history row in
+        the destructive transaction.  A re-run that finds a tombstone re-attempts
+        media deletion and cache invalidation, and writes a missing history row
+        for an older tombstone that predates the history table.  The heal
+        preserves the tombstone's original completion time, so a recovery point
+        captured between the purge and the heal is still treated as post-purge.
+        A dry run passes ``False`` because it never performed a purge.
         """
         try:
             tombstone = OrganizationTombstone.objects.get(organization_id=org_id)
@@ -148,7 +141,7 @@ class _PurgeSupportMixin:
             return
 
         if heal_post_commit_effects:
-            # The intent, media deletion, and terminal outcome run at the
+            # The retried media deletion and cache invalidation run at the
             # commit boundary; cache invalidation is safe to run immediately.
             transaction.on_commit(
                 lambda: self._heal_purged_organization(
@@ -181,28 +174,13 @@ class _PurgeSupportMixin:
             base_dir = settings.BASE_DIR
         except AttributeError as exc:
             raise CommandError(
-                "BASE_DIR must be configured to record the durable purge intent "
-                "and take the shared lifecycle lease."
+                "BASE_DIR must be configured to take the shared lifecycle lease."
             ) from exc
         if base_dir is None or not str(base_dir).strip():
             raise CommandError(
-                "BASE_DIR must be configured to record the durable purge intent "
-                "and take the shared lifecycle lease."
+                "BASE_DIR must be configured to take the shared lifecycle lease."
             )
         return Path(base_dir)
-
-    def _durable_purge_authority(self) -> PurgeAuthorityPort:
-        """Return the project's module-neutral purge-authority port."""
-        try:
-            directory = configured_purge_authority_directory()
-            return get_purge_authority(
-                self._base_dir(),
-                journal_directory=directory,
-            )
-        except PurgeAuthorityError as exc:
-            raise CommandError(
-                f"Cannot resolve the durable purge-authority directory: {exc}"
-            ) from exc
 
     @contextmanager
     def _lifecycle_lease(self) -> Iterator[None]:
@@ -254,122 +232,71 @@ class _PurgeSupportMixin:
                 f"could not be released: {exc}. {release_guidance}"
             ) from exc
 
-    def _record_purge_intent(
-        self,
-        organization_id: uuid.UUID,
-        *,
-        recorded_at: datetime,
-    ) -> PurgeIntent:
-        """Record approved intent before any destructive deletion.
-
-        The intent is appended to the append-only authority journal before the
-        first row is deleted.  A write failure raises before the transaction
-        can commit, so the purge rolls back and nothing is deleted without a
-        recorded intent.  The intent stays pending until the deferred file
-        effects complete and the terminal outcome is appended.  The store is
-        prepared only when the project retains no recovery point: a missing
-        store while one exists is lost history, never a fresh project.
-        """
-        try:
-            ensure_purge_authority_store()
-            intent = PurgeIntent(
-                intent_id=uuid.uuid4(),
-                organization_id=organization_id,
-                recorded_at=recorded_at,
-            )
-            self._durable_purge_authority().record_intent(intent)
-        except PurgeAuthorityError as exc:
-            raise CommandError(
-                f"Organization {organization_id} was not purged because its "
-                f"durable purge intent could not be recorded: {exc}. Nothing was "
-                "deleted."
-            ) from exc
-        return intent
-
-    def _mark_purge_effects_complete(
-        self,
-        intent: PurgeIntent,
-        *,
-        completed_at: datetime,
-    ) -> None:
-        """Append the deferred-file-effects completion for one intent."""
-        try:
-            self._durable_purge_authority().mark_effects_complete(
-                intent,
-                completed_at=completed_at,
-            )
-        except PurgeAuthorityError as exc:
-            raise CommandError(
-                f"Organization {intent.organization_id} was purged, but its "
-                f"durable file-effects completion could not be recorded: {exc}. "
-                "Re-run this command with the same --organization-id to retry "
-                "the remaining effects."
-            ) from exc
-
-    def _mark_purge_terminal(
-        self,
-        intent: PurgeIntent,
-        *,
-        completed_at: datetime,
-    ) -> None:
-        """Append the terminal outcome with the purge's completion time.
-
-        A tombstone heal passes the original purge completion, so the heal does
-        not advance the time a recovery point is compared with.
-        """
-        try:
-            self._durable_purge_authority().mark_terminal(
-                intent,
-                completed_at=completed_at,
-            )
-        except PurgeAuthorityError as exc:
-            raise CommandError(
-                f"Organization {intent.organization_id} was purged, but its "
-                f"durable purge intent could not be marked terminal durably: {exc}. "
-                "The intent may still be pending or visible as terminal without a "
-                "durable confirmation; re-run this command with the same "
-                "--organization-id to retry the mark and the remaining effects."
-            ) from exc
-
-    def _record_purge_history(
-        self,
-        org_id: uuid.UUID,
-        *,
-        intent: PurgeIntent,
-        completed_at: datetime,
-    ) -> None:
-        """Write the database record of one completed purge.
-
-        The row is written in the same transaction as the destructive work, so
-        it commits or rolls back with the deletion it records, and its table is
-        excluded from every DR dump.  A tombstone heal updates the same
-        organization's row to the heal intent after that intent's terminal is
-        recorded, while keeping the original purge completion time, so the
-        table and the journal name the same completed purge after a retry.
-        """
-        self._record_purge_history_values(
-            org_id,
-            purge_id=intent.intent_id,
-            completed_at=completed_at,
-        )
-
     def _record_purge_history_values(
         self,
         org_id: uuid.UUID,
         *,
         purge_id: uuid.UUID,
         completed_at: datetime,
+        effects_completed_at: datetime | None = None,
     ) -> None:
         """Write one purge-history row from its recorded values.
 
-        The restore re-application has no new intent: it puts the row a
-        pre-restore read captured back in place, so an archive that replaced
-        the table cannot erase the purge it must not resurrect.
+        The row is written in the same transaction as the destructive work, so
+        it commits or rolls back with the deletion it records, and its table is
+        excluded from every DR dump.  The restore re-application and the
+        tombstone heal also use it to put a missing row back in place.
         """
         OrganizationPurgeHistory.objects.update_or_create(
             organization_id=org_id,
             defaults={
                 "purge_id": purge_id,
+                "completed_at": completed_at,
+                "effects_completed_at": effects_completed_at,
+            },
+        )
+
+    def _record_purge_effects_completion(
+        self,
+        org_id: uuid.UUID,
+        *,
+        completed_at: datetime,
+    ) -> None:
+        """Record the purge's deferred file-effects completion.
+
+        The row is updated after the media deletion succeeds, so a media sync
+        can prove that a capture made between the row transaction and the
+        retried deletion is not free of purged objects.  A missing row is
+        created only when the tombstone heal already established the purge
+        completion; a normal purge always wrote its row in the transaction.
+        """
+        updated = OrganizationPurgeHistory.objects.filter(
+            organization_id=org_id
+        ).update(effects_completed_at=completed_at)
+        if updated:
+            return
+        raise CommandError(
+            f"Organization {org_id} has no purge-history row to mark with its "
+            "file-effects completion; re-run the purge to heal it."
+        )
+
+    def _ensure_purge_history(
+        self,
+        org_id: uuid.UUID,
+        *,
+        completed_at: datetime,
+    ) -> None:
+        """Write the history row for a purge that predates the history table.
+
+        A tombstone from an earlier release may have no history row.  The heal
+        creates one with a new purge identity while keeping the tombstone's
+        original completion time, so a later restore still refuses to resurrect
+        the organization.
+        """
+        OrganizationPurgeHistory.objects.get_or_create(
+            organization_id=org_id,
+            defaults={
+                "purge_id": uuid.uuid4(),
                 "completed_at": completed_at,
             },
         )
@@ -381,31 +308,21 @@ class _PurgeSupportMixin:
         purged_at: datetime,
         coordinator: RemovalCoordinator,
     ) -> None:
-        """Record a missing intent, retry the effects, then keep the completion.
+        """Retry the deferred effects and keep a missing history row.
 
-        The terminal outcome is appended after the retried file effects
-        succeed, so it proves those effects complete; a failure leaves the
-        intent pending for the next tombstone retry.  The terminal carries the
-        tombstone's original purge completion, while the effects completion
-        carries this heal's time: the new intent is the heal's provenance, so a
-        recovery point captured between the purge and the heal stays post-purge
-        while a media capture that predates the heal still fails the effects
-        proof.  The database history row follows the heal's intent only after
-        its terminal is recorded, so a completed history row never names an
-        intent the journal leaves pending.
+        The media deletion is idempotent: a failure fails the command and the
+        next tombstone retry repeats it.  The tombstone keeps the original
+        purge completion, so a recovery point captured between the purge and
+        the heal stays post-purge.  The history row is the authority the
+        restore reads and is created only when an older tombstone lacks one;
+        its effects completion is marked only after this retry's media deletion
+        succeeds.
         """
-        intent = self._record_purge_intent(org_id, recorded_at=purged_at)
+        self._ensure_purge_history(org_id, completed_at=purged_at)
         self._delete_organization_media(org_id, coordinator=coordinator)
-        effects_completed_at = timezone.now()
-        self._mark_purge_effects_complete(
-            intent,
-            completed_at=effects_completed_at,
-        )
-        self._mark_purge_terminal(intent, completed_at=purged_at)
-        self._record_purge_history(
+        self._record_purge_effects_completion(
             org_id,
-            intent=intent,
-            completed_at=purged_at,
+            completed_at=timezone.now(),
         )
 
     # ------------------------------------------------------------------
@@ -426,27 +343,22 @@ class _PurgeSupportMixin:
         Organization,
         dict[str, int],
         OrganizationTombstone,
-        PurgeIntent | None,
     ]:
         """Delete the organization and all owned rows in one transaction.
 
         Locks the organization row, re-checks the reserved-org guard and the
         confirmation under that lock, establishes the RLS context, runs the
-        refusal guards, builds the pre-delete ownership map, records approved
-        intent, deletes the tenant plan and the org-level rows, then records the
-        tombstone and the database purge-history row.  The intent is recorded in
-        the append-only authority journal before the first delete; a failure
-        after that point leaves the pending intent as recovery evidence while
-        the database transaction rolls back, so the tombstone and the history
-        row commit only with the deletion they record.
+        refusal guards, builds the pre-delete ownership map, deletes the tenant
+        plan and the org-level rows, then records the tombstone and the
+        database purge-history row.  The history row commits or rolls back with
+        the deletion it records, and its table is excluded from every DR dump.
 
         *replay_history* is the restore re-application mode: an in-place
         restore is enforcing a purge that already completed, so the provider
         guards and their reconciliation are skipped and the original history
-        row is written back instead of recording a new intent.  The caller
+        row is written back instead of recording a new purge.  The caller
         holds the lifecycle lease, so the replay takes none.
         """
-        intent: PurgeIntent | None = None
         with transaction.atomic():
             # This row is the per-organization billing mutation mutex.
             # Lock it before checking provider state and keep the lock
@@ -478,16 +390,6 @@ class _PurgeSupportMixin:
                 # the pre-delete snapshot with org context already active.
                 ownership_map = self._build_ownership_map(organization)
 
-                # Record approved intent before the first destructive
-                # delete.  The journal is outside the database, so even a
-                # rollback from here on leaves the pending intent as
-                # recovery evidence.
-                if replay_history is None:
-                    intent = self._record_purge_intent(
-                        org_id,
-                        recorded_at=timezone.now(),
-                    )
-
                 # Cross-module owned rows (FK-safe delete order).
                 self._delete_owned_rows(organization)
 
@@ -515,14 +417,12 @@ class _PurgeSupportMixin:
                     tombstone = OrganizationTombstone.objects.create(
                         organization_id=org_id,
                     )
-                    # The database history sits beside the file journal and
-                    # commits with the purge.  Its table is excluded from every
-                    # DR dump, so a restore of an older recovery point cannot
-                    # erase it.
-                    assert intent is not None  # noqa: S101 - recorded above
-                    self._record_purge_history(
+                    # The history row commits with the deletion it records.
+                    # Its table is excluded from every DR dump, so a restore of
+                    # an older recovery point cannot erase it.
+                    self._record_purge_history_values(
                         org_id,
-                        intent=intent,
+                        purge_id=uuid.uuid4(),
                         completed_at=tombstone.purged_at,
                     )
                 else:
@@ -535,10 +435,11 @@ class _PurgeSupportMixin:
                         org_id,
                         purge_id=replay_history.purge_id,
                         completed_at=replay_history.completed_at,
+                        effects_completed_at=replay_history.effects_completed_at,
                     )
             finally:
                 reset_current_org_id()
-        return organization, ownership_map, tombstone, intent
+        return organization, ownership_map, tombstone
 
     def _execute_dry_run_transaction(
         self,

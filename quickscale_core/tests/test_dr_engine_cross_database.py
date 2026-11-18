@@ -52,12 +52,14 @@ def _record(
     *,
     organization_id: uuid.UUID | None = None,
     completed_at: datetime = NOW,
+    effects_completed_at: datetime | None = None,
 ) -> PurgeHistoryRecord:
     return PurgeHistoryRecord(
         table_name=table_name,
         organization_id=organization_id or uuid.uuid4(),
         purge_id=uuid.uuid4(),
         completed_at=completed_at,
+        effects_completed_at=effects_completed_at,
     )
 
 
@@ -315,7 +317,14 @@ def test_source_reader_reads_the_registered_table_over_a_read_only_session(
 ) -> None:
     record = _record()
     cursor = _FakeCursor(
-        rows=[(record.organization_id, record.purge_id, record.completed_at)]
+        rows=[
+            (
+                record.organization_id,
+                record.purge_id,
+                record.completed_at,
+                record.effects_completed_at,
+            )
+        ]
     )
     monkeypatch.setattr(
         _cross_database,

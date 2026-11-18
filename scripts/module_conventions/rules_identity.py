@@ -368,7 +368,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "optional, so a project without orgs records no such history"
         ),
         trigger=(
-            "the recovery-authority history slices land (SA437, SA443, SA444) or a "
+            "the `core-module-name-references` coherence item is scheduled, or a "
             "second module records purge history"
         ),
         fix=(

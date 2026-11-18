@@ -2,6 +2,7 @@
   "_provenance": {
     "baseline_evidence": {
 "sa410": "Regenerated 2026-11-17 \u2014 the generated production settings declare QS_PURGE_AUTHORITY_DIRECTORY and QS_ALLOW_LOCAL_PURGE_AUTHORITY for the durable purge-authority journal (SA410). 1 fixture hash updated per variant: testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa444b": "Regenerated 2026-11-18 \u2014 the generated production settings retire the file purge journal: QS_PURGE_AUTHORITY_DIRECTORY and QS_ALLOW_LOCAL_PURGE_AUTHORITY are refused by the base settings and the database purge history is the sole authority (SA444b). 1 fixture hash updated per variant: testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "compose-frontend-install-retries": "Regenerated 2026-09-25 \u2014 docker-compose.yml frontend startup raises pnpm's fetch retry budget (--config.fetch-retries=5) so a single stalled registry request does not abort the dev install and leave `quickscale up` with a failed-to-start frontend. 1 fixture hash updated per variant: docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative.",
       "sa105": "Regenerated 2026-07-20 \u2014 all frontend/src module files are now unconditionally emitted as dormant files (SA105). All three variants carry identical frontend/src trees. Recorded deltas: App.tsx,j2\u2192static, main.tsx.j2\u2192static, App.test.tsx.j2\u2192static, PublicSocialPages.test.tsx.j2\u2192static, useModules.ts.j2 all-modules-unconditional, Sidebar.tsx.j2 all-nav-unconditional, Dashboard.tsx.j2 all-cards-unconditional, templates/index.html.j2 all-module-flags-unconditional.",
       "sa106": "Regenerated 2026-07-20 \u2014 three identity-bearing frontend source templates converted from .j2 to static verbatim-copy files (SA106). projectName reads from window.__QUICKSCALE__.projectName at runtime via useProjectConfig. defaultConfig.projectName set to empty string. Deltas: useModules.ts.j2\u2192static, Dashboard.tsx.j2\u2192static, Sidebar.tsx.j2\u2192static. 3 fixture hashes updated: useModules.ts, Dashboard.tsx, Sidebar.tsx.",
@@ -457,7 +458,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "0012e633adba2f8a23f9e87aff21ef229a85687819de7e97e944d3bd9fe63f82"
+      "sha256": "0fc92dfc547f6db92a411007bc609a32284b7226c605d137431e0a688a669246"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -811,7 +812,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "0012e633adba2f8a23f9e87aff21ef229a85687819de7e97e944d3bd9fe63f82"
+      "sha256": "0fc92dfc547f6db92a411007bc609a32284b7226c605d137431e0a688a669246"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -1169,7 +1170,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "0012e633adba2f8a23f9e87aff21ef229a85687819de7e97e944d3bd9fe63f82"
+      "sha256": "0fc92dfc547f6db92a411007bc609a32284b7226c605d137431e0a688a669246"
     },
     "testproject/urls.py": {
       "mode": "644",

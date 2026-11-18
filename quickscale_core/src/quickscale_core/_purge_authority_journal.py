@@ -1,18 +1,15 @@
-"""Filesystem adapter for the durable purge-authority contract.
+"""Legacy filesystem purge-journal reader for the organizations import.
 
-The public facade :mod:`quickscale_core.purge_authority` re-exports the
-adapter and its factory.  This private module owns the append-only journal,
-its fail-closed readers, the directory permissions, and the legacy v1
-read-through.  A journal carries ``intent``, ``terminal``, and ``effects``
-events; the effects event proves the intent's deferred file work completed.  An append publishes the existing content plus the new event by
-atomically replacing the journal file, so an interrupted append leaves the
-previous complete journal readable.  Writes for one organization are
-serialized by an advisory lock file that survives journal replacement.
+The file journal is retired: no production path writes it or reads it as purge
+authority.  This private module keeps the fail-closed readers and the legacy v1
+read-through that ``quickscale_orgs_import_journal_history`` needs to move an
+existing journal into the database purge history.  A journal carries ``intent``,
+``terminal``, and ``effects`` events; the effects event proves the intent's
+deferred file work completed.
 
-The adapter never creates its store.  A missing store is unavailable authority,
-not a fresh project: a redeploy or a dropped volume must not look like an empty
-history.  The settings-aware callers create the store only when they can prove
-the project retains no recovery point.
+The reader never creates its store.  A missing store is unavailable authority,
+not an empty history: a redeploy or a dropped volume must not look like an empty
+history.
 """
 
 from __future__ import annotations

@@ -15,7 +15,7 @@ HEAD is the commit in the header line above. The working tree was clean at start
 Unchanged from the prior pass (see git history), with three wave-A additions:
 - the kit owns its page-shell wiring through `qs_shell_head`, `qs_shell_banner` and `qs_shell_scripts` and the `quickscale_ui.settings` exports;
 - one workspace-package roster in `scripts/gate_registry.json` feeds the gates;
-- production refuses an undeclared or ephemeral purge-journal location.
+- a completed purge writes its history row in the target database, and a restore or media sync reads it (SA444b).
 
 ### Quality scenarios
 
@@ -23,7 +23,7 @@ Unchanged from the prior pass (see git history), with three wave-A additions:
 |---|---|---|---|
 | Kit release changes shell wiring | Existing project's user-owned `base.html` and settings | No hand edit for behavior inside an existing slot; hand-edit target unknown | SA415 · ownership versus upgrade reach |
 | Migrate an SPA-era site onto the kit | User-owned theme, renamed env vars, interrupted update | The site serves and stays isolated; no leftover variable is silently ignored | SA395/SA396 · speed versus safety |
-| Redeploy, or restore from another host, after a purge | Journal, lifecycle lease, database | The purged organization stays absent, or the restore refuses; RPO/RTO unknown | SA339/SA410/SA408 · erasure continuity versus availability |
+| Redeploy, or restore from another host, after a purge | Database purge history, lifecycle lease | The purged organization stays absent, or the restore refuses; RPO/RTO unknown | SA339/SA444b/SA442 · erasure continuity versus availability |
 | Rename or add a distribution (N2+) | Gates, CI lanes, release stations | Every gate and release station follows without hand edits | SA425 · gate breadth versus pipeline cost |
 
 ### Boundary map (changes since the prior pass only)
@@ -32,7 +32,7 @@ Unchanged from the prior pass (see git history), with three wave-A additions:
 |---|---|---|---|
 | Kit ↔ user-owned shell | build/config | the kit, for behavior inside its three slots | A new slot still needs a manual step (SA417) |
 | Purge, restore, media sync ↔ lifecycle lock | shared state | `dr_engine/_lock.py`, a PostgreSQL session advisory lock on the target database (SA442) | Two host spellings of one database take one lock; a transaction-mode pooler is unsupported |
-| Production settings ↔ journal path | config | `runtime/purge_authority.py:50-89` path rule | "Absolute, outside the checkout and not under /tmp" is taken to mean durable (Finding 2) |
+| Production settings ↔ purge history | config | `register_purge_history_table`; generated settings refuse the retired journal names | The history table is excluded from every dump, and media sync requires its effects completion (Finding 2 resolved) |
 | Workspace roster → gates | build | `scripts/workspace_packages.py`; closed-world under `make ci` | Release stations do not read it (Finding 1) |
 | Client report → sink → logs | authority/effect | `reporting.py` allowlist and throttle; core `RedactionFilter` | Three copies of the redaction policy |
 
@@ -137,7 +137,7 @@ Source establishes mechanisms, not incident frequency.
 | Tenant M2M through rows | derived classification; W008 warning; `KNOWN_UNPROTECTED_TENANT_M2M` pin (3) | gated detection, no database protection | Detection added (Finding 3) |
 | CSRF | middleware; htmx meta from `qs_shell_head`, omitted on public-cache pages | structural | SA416 |
 | Logging and reporting redaction | `RedactionFilter` and `JsonFormatter`; redacting admin-mail handler; report allowlist, per-request cap and throttle | structural (3 policy copies, no parity test) | **SA413: was absent** |
-| Purge journal durability | production path rule; refusal at purge, capture, restore and sync; no silent recreation | structural refusal on a path heuristic; inert under `DEBUG` | Partial (Finding 2) |
+| Database purge history | history table excluded from dumps; restore replay; media effects proof | structural, database-backed | SA444b (Finding 2 resolved) |
 | Purge / restore / media-sync exclusion | target-database PostgreSQL advisory lock over a direct session (SA442) | structural, cross-host | SA442; pooler caveat remains |
 | Applied state and resume intent | StateManager; intent digest | structural | Stable |
 | Update content and resume ownership | seal, journal v2 with output digests, guard; remove refuses an open journal | structural | Strengthened (SA411) |
@@ -180,7 +180,7 @@ continuation:
        note: "delta touched only shell fragments (read in full); a third sampled run must examine kit partial semantics fully"}
 items:
   - {id: package-roster-hand-enumerated, status: resolved, rank: 1, title: "Release stations still hand-list distributions", lenses: [XIII, XV], horizon: now, confidence: High, size: S, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [.github/workflows/publish.yml, scripts/check_release_published.py, scripts/install_global.sh, scripts/security_suppressions.json, scripts/workspace_packages.py], first_seen: 2026-11-15, last_verified: 2026-11-17}
-  - {id: media-ownership-unmodeled, status: open, rank: 2, title: "Recovery authority lives on whichever host runs it", lenses: [I, IV, X, XVI, XVIII], horizon: 6-18 months, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/runtime/purge_authority.py, quickscale_core/src/quickscale_core/dr_engine/_lock.py, quickscale_cli/src/quickscale_cli/commands/_dr_adapter.py, quickscale_core/src/quickscale_core/generator/templates/railway.json.j2], first_seen: 2026-11-02, last_verified: 2026-11-17}
+  - {id: media-ownership-unmodeled, status: resolved, rank: 2, title: "Recovery authority lives on whichever host runs it", lenses: [I, IV, X, XVI, XVIII], horizon: 6-18 months, confidence: High, size: M, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_core/src/quickscale_core/runtime/purge_authority.py, quickscale_core/src/quickscale_core/dr_engine/_lock.py, quickscale_cli/src/quickscale_cli/commands/_dr_adapter.py, quickscale_core/src/quickscale_core/generator/templates/railway.json.j2], first_seen: 2026-11-02, last_verified: 2026-11-18}
   - {id: tenant-m2m-through-unprotected, status: open, rank: 3, title: "Tenant M2M through tables are unscoped", lenses: [I, II], horizon: 6-18 months, confidence: High, size: L, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/tenancy.py, quickscale_modules/orgs/tests/_tenant_table_registry.py, quickscale_modules/crm/src/quickscale_modules_crm/models.py, quickscale_modules/blog/src/quickscale_modules_blog/models.py], first_seen: 2026-11-15, last_verified: 2026-11-17}
   - {id: production-local-media-flag, status: accepted, title: "Recorded local ephemeral production-media exception", last_verified: 2026-11-17}
   - {id: shell-slot-set-open, status: watchlist, last_verified: 2026-11-17}
@@ -288,7 +288,9 @@ items:
 
 ### Finding 2: Recovery authority lives on whichever host runs it
 
-**ID:** `media-ownership-unmodeled` · **Status:** open. SA410, SA437, SA442, SA443a and SA443b partially advanced it, and SA408 relocated part of it.
+**ID:** `media-ownership-unmodeled` · **Status:** resolved (SA444b). SA410, SA437, SA442, SA443a, SA443b and SA444b advanced it, and SA408 relocated part of it.
+
+**Resolution (SA444b):** the file journal, its location check and the `QS_PURGE_AUTHORITY_DIRECTORY` deployment requirement are retired. The target-database purge-history table is the sole authority: every dump excludes it, a capture carries its rows, a restore re-applies the union, and a media sync also requires the database-recorded effects completion. A live tombstone with no history refuses both recovery paths.
 
 **Rank rationale:** High blast radius (3) × Medium likelihood (2) = **6**, Linear. It can recreate a purged organization after a redeploy or a second operator's restore. The lifecycle lease is now database-backed (SA442), so a concurrent purge and restore no longer run on two hosts; the journal remains host-local. The trigger needs a real erasure on a backups-enabled Railway project.
 
@@ -332,12 +334,12 @@ items:
 2. **Mount verification (S–M).** Require the declared directory to be a distinct mount (st_dev differs from `BASE_DIR`'s) and apply the refusal regardless of `DEBUG` whenever the target database is remote. This stays host-local, but it is honest about it.
 3. **Accept the single-checkout operating model (S).** Refuse purge inside any container that detects `RAILWAY_*` env vars, and document the model. Revoke on the first real erasure or a second operator.
 
-**Recommendation:** The lease half of option 1 is delivered (SA442). Finish the journal half with SA339/SA444b, and use option 2's mount check for the journal until then.
+**Recommendation:** Resolved by SA444b. The lease half of option 1 was delivered by SA442 and the journal half by the database purge history; the mount-check option is no longer needed.
 - **Size:** M.
 - **Reversibility:** one-way door once real purges depend on the store.
-- **Guard:** a settings check that refuses the journal on the same device as `BASE_DIR`.
-- **Acceptance check:** from source, the dr adapter refuses a remote target whose journal is local and unmounted. Proposed isolated test (not run): purge in the container, redeploy, then restore through dr; the restore must refuse.
-- **First step:** apply the location refusal in the dr path regardless of `DEBUG` when the target is remote.
+- **Guard:** the database history is excluded from every dump, and a media sync refuses an unproven effects completion.
+- **Acceptance check:** a purge writes its database history row, a restore re-applies it, a media sync refuses an unproven effects completion, and no file journal is read as authority.
+- **First step:** none; the file journal is retired.
 
 ### Finding 3: Tenant M2M through tables are unscoped
 
@@ -383,7 +385,7 @@ items:
 ## Fix order and interactions
 
 - Finding 1 must land before the N2 rename.
-- Finding 2 is independent. Option 2 must preserve fail-closed restore and the in-lease barrier recheck.
+- Finding 2 is resolved by SA444b; the database purge history replaces the journal and no mount-check work remains.
 - Finding 3 lands with the migration release; coordinate with `migration-release-unlisted-label-state`.
 - All three are independent of each other.
 
@@ -415,7 +417,7 @@ Carried, with this pass's evaluations:
 - **Module and configuration**
   - `managed-output-set-hand-enumerated`: **improved**, 6 → 5 sites (SA411 moved one onto `_update_tracking_paths`); not fired.
   - `manifest-dsl-vocabulary-growth`: not fired. There are still 19 keys; `frontend_resources` is parsed with no consumer, which is a cleanup ticket.
-  - `extension-mechanism-plurality`: not fired. SA410 added a `register_purge_authority_check()` registration copied into two `apps.py` files, a coherence note.
+  - `extension-mechanism-plurality`: not fired. SA410 added a `register_purge_authority_check()` registration copied into two `apps.py` files; SA444b retired it with the file journal.
   - `env-retirement-no-generic-refusal`: **resolved 2026-11-17** (SA434). Generated settings call the ENV rename-map refusal at load and name the `QS_*` replacement for a leftover `QUICKSCALE_*` or unprefixed `RUNTIME_*` name in the environment or `.env`; `DATABASE_URL` stays the platform-provided exception.
   - Not fired: `core-holds-module-vocabulary`, `migration-release-unlisted-label-state`, `modules-english-only`, `extension-setting-environment`, `test-settings-default-copies`, `public-page-contract-unenforced`, `social-theme-template-coupling`, `island-tri-contract-unlinked`, `island-consumer-path-hand-synced`, `never-public-prefix-table-drift`, `generator-autoescape-off`.
 - **Gates and platform**
@@ -426,7 +428,7 @@ Carried, with this pass's evaluations:
   - `ci-provisioning-hand-pins`: not fired (12).
   - `cli-prompt-guard-hand-list`: not fired.
 - **Recovery and authority**
-  - `recovery-deletion-no-shared-exclusion`: **lease half resolved by SA442**; the journal half remains in Finding 2.
+  - `recovery-deletion-no-shared-exclusion`: **lease half resolved by SA442**; the history half moved to the database in SA444b.
   - `restore-lock-local-host`: **resolved by SA442**; the purge/restore/media-sync lease is now a target-database advisory lock, so the restore lock is no longer container-local.
   - `two-filesystem-lock-implementations`: 3 owners (the lease reuses the backup lock).
   - Not fired: `restore-outcome-not-durable`, `recovery-point-cross-store`, `session-advisory-lock-pooling`, `media-row-lifecycle-unowned`, `tenant-fk-equality-advisory`, `session-org-get-mutation`, `subscription-status-single-writer`, `tenant-removal-coverage`, `admin-tenant-authority`.
@@ -442,7 +444,7 @@ Carried, with this pass's evaluations:
 
 ## Questions that would change the ranking
 
-- Is a Railway volume mounted at `QS_PURGE_AUTHORITY_DIRECTORY` on any live project, and where do operators run purge and DR? "Never in the container" demotes Finding 2.
+- Resolved (SA444b): the journal volume question no longer affects the ranking; the database purge history replaced the file journal.
 - Is the N2 distribution rename scheduled before the release toolchain changes? "Not before 1.0" demotes Finding 1 to 6–18 months.
 - Does experto-ai-web store uploads (`production-local-media-flag`)?
 
@@ -453,7 +455,7 @@ None. The nearest item is htmx POSTs on public-cache pages; ticket-sized.
 ## Coherence hand-offs
 
 - `frontend_resources` is still parsed and declared by 5 manifests with no consumer, and `project_contract.yml:377` still cites `spa_routes`.
-- `register_purge_authority_check()` is copied into the backups and orgs `apps.py`, and is not listed in `extension_surfaces`.
+- The database purge-history table is registered through one core registrar; the retired journal consumer registrar is removed from both `apps.py` files.
 - The kit shell tag names the orgs app and its partial path; other cross-module shell needs should follow one registration pattern.
 - The LOGGING dict is copied across the base, local and production settings templates.
 
@@ -593,3 +595,4 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-18 — `media-ownership-unmodeled`: **partially advanced** (SA442, database advisory lock). The purge/restore/media-sync exclusion is now a PostgreSQL session advisory lock on the target database, acquired over the direct privileged connection; a purge on one host blocks a restore on another, two host spellings of one database take one lock, and a file lease from an earlier release still blocks during the transition. `restore-lock-local-host` is resolved by the same change. The file purge journal remains, so the finding stays open for SA444.
 - 2026-11-18 — `media-ownership-unmodeled`: **partially advanced** (SA443a, capture-carried history). A capture reads the source database's registered purge history and stores every record with a non-secret source database identity in the artifact metadata; an unreadable history refuses the capture, and an artifact that records no capture-time state refuses reuse instead of being relabeled with resume-time values. The cross-database restore union (SA443b) and the file-journal retirement (SA444) remain open, so the finding remains open.
 - 2026-11-18 — `media-ownership-unmodeled`: **partially advanced** (SA443b, cross-database restore union). A restore into a different database reads the target's, the artifact's and the source database's current purge history over a declared read-only source connection and re-applies the union; an unreachable, unreadable or unresolvable source history refuses before the target is replaced. The file-journal retirement (SA444a/b) remains open, so the finding remains open.
+- 2026-11-18 — `media-ownership-unmodeled`: **resolved** (SA444b). The file journal, its location check and `QS_PURGE_AUTHORITY_DIRECTORY`/`QS_ALLOW_LOCAL_PURGE_AUTHORITY` are retired; the generated settings refuse either retired name at startup, and an existing journal imports once through `quickscale_orgs_import_journal_history --directory`. The database purge-history table is the sole authority for restore and media sync, including a recorded file-effects completion, and the private legacy reader serves only the import. Ranked total: **1 open**.

@@ -770,9 +770,10 @@ obligation remains.
   revisit trigger and conforming fix: storage's `dr_engine` imports (SA445); backups' connection
   environment names, its ENV rename-map replacement (`runtime/_env_retirement.py`) and its
   restore-gate classifier (SA446); the orgs tombstone probe
-  (`dr_engine/_purge_barrier.py`, the recovery-authority history slices); social's generated views
-  (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's
-  orgs banner (`quickscale_ui`, SA447). The harness fails an entry missing any of the three.
+  (`dr_engine/_purge_barrier.py`, the `core-module-name-references` coherence item); social's
+  generated views (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and
+  the kit shell's orgs banner (`quickscale_ui`, SA447). The harness fails an entry missing any of
+  the three.
 - ✅ The CLI reaches module-specific behaviour through a manifest field or a generic adapter
   hook: option values are judged by each module's manifest-declared checks, and a module's
   adapter may implement the generic `option_validation_guidance` hook to carry its own

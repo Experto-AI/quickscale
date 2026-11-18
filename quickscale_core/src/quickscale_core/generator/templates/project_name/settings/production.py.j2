@@ -25,12 +25,6 @@ OPTIONAL ENVIRONMENT VARIABLES:
 - QS_ALLOW_LOCAL_MEDIA: Defaults to ``False``. Set ``1`` only for a development or
   test deployment that deliberately accepts container-local media; production serving refuses
   ``FileSystemStorage`` uploads without it.
-- QS_PURGE_AUTHORITY_DIRECTORY: Absolute directory on a mounted persistent volume for the
-  durable purge-authority journal. Required while serving with the backups or orgs module: the
-  journal-location system check reports a missing value, and purge, capture, restore and media
-  sync refuse an undeclared or container-local location.
-- QS_ALLOW_LOCAL_PURGE_AUTHORITY: Defaults to ``False``. Set ``1`` only for a development or
-  test deployment that deliberately accepts a purge journal on container-local storage.
 - ADMIN_EMAIL: Address that receives Django error mail. A module that owns outbound email
   supplies its applied sender address as the default instead; without either, ``ADMINS`` stays
   empty rather than sending to an invented ``<project>.com`` mailbox.
@@ -199,21 +193,14 @@ require_production_media_backend(
     serving=not (_privileged_command or _non_db_command),
 )
 
-# Durable purge-authority journal.  The journal proves which organizations were
-# erased, so a restore cannot resurrect them.  A container replaces its
-# filesystem on every deploy: name an absolute directory on a mounted persistent
-# volume.  While serving, purge, capture, restore and media sync refuse the
-# default container path; the first capture or purge creates the store only when
-# no recovery point exists.
-QS_PURGE_AUTHORITY_DIRECTORY = config(
-    "QS_PURGE_AUTHORITY_DIRECTORY",
-    default="",
-).strip()
-QS_ALLOW_LOCAL_PURGE_AUTHORITY = config(
-    "QS_ALLOW_LOCAL_PURGE_AUTHORITY",
-    default=False,
-    cast=bool,
-)
+# Purge history lives in the database.  A completed organization purge writes
+# its history row in the same transaction as the deletion, every DR dump
+# excludes that table, and a restore re-applies the recorded purge before the
+# recovered database is served.  The retired QS_PURGE_AUTHORITY_DIRECTORY and
+# QS_ALLOW_LOCAL_PURGE_AUTHORITY names are refused by the generated base
+# settings; remove them from the environment, keep the journal path, import an
+# existing file journal once with the documented organization import command,
+# then delete the old setting declarations and unmount the volume.
 
 DATABASES = {
     "default": cast(

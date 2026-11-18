@@ -21,11 +21,9 @@ from django.core.management.base import CommandError
 from django.db import IntegrityError, connection
 from django.test import override_settings
 
-from quickscale_core.runtime import (
-    FilesystemPurgeAuthority,
-    PurgeIntent,
-    lifecycle_lease,
-)
+from quickscale_core._purge_authority_journal import FilesystemPurgeAuthority
+from quickscale_core._purge_authority_types import PurgeIntent
+from quickscale_core.runtime import lifecycle_lease
 from quickscale_modules_orgs.models import (
     Organization,
     OrganizationPurgeHistory,
@@ -102,32 +100,9 @@ def _record_pending(
     return intent
 
 
-def _purge(organization: Organization, *, base_dir: Path) -> None:
-    with override_settings(BASE_DIR=base_dir):
-        call_command(
-            "quickscale_orgs_purge_organization",
-            organization_id=str(organization.pk),
-            confirm=str(organization.pk),
-            stdout=StringIO(),
-            stderr=StringIO(),
-            verbosity=0,
-        )
-
-
-def _purge_by_id(organization_id: uuid.UUID, *, base_dir: Path) -> None:
-    with override_settings(BASE_DIR=base_dir):
-        call_command(
-            "quickscale_orgs_purge_organization",
-            organization_id=str(organization_id),
-            confirm=str(organization_id),
-            stdout=StringIO(),
-            stderr=StringIO(),
-            verbosity=0,
-        )
-
-
 def _run_import(*, base_dir: Path, **options: Any) -> str:
     stdout = StringIO()
+    options.setdefault("directory", str(_journal_directory(base_dir)))
     with override_settings(BASE_DIR=base_dir):
         call_command(
             "quickscale_orgs_import_journal_history",
@@ -166,7 +141,11 @@ def test_import_records_one_history_row_per_terminal_purge(tmp_path: Path) -> No
     assert set(rows) == {first_organization, second_organization}
     assert rows[first_organization].purge_id == first_intent.intent_id
     assert rows[first_organization].completed_at == _COMPLETED_AT
+    assert rows[first_organization].effects_completed_at == _COMPLETED_AT
     assert rows[second_organization].purge_id == second_intent.intent_id
+    assert rows[second_organization].effects_completed_at == _COMPLETED_AT + timedelta(
+        seconds=1
+    )
     assert rows[second_organization].completed_at == _COMPLETED_AT + timedelta(
         seconds=1
     )
@@ -193,6 +172,7 @@ def test_rerun_adds_nothing(tmp_path: Path) -> None:
     )
     assert rerun_row.purge_id == first_row.purge_id
     assert rerun_row.completed_at == first_row.completed_at
+    assert rerun_row.effects_completed_at == first_row.effects_completed_at
     assert "Created 0 row(s), updated 0 row(s), left 1 unchanged." in output
 
 
@@ -356,7 +336,7 @@ def test_normal_terminal_does_not_advance_the_recorded_completion(
     row = OrganizationPurgeHistory.objects.get(organization_id=organization_id)
     assert row.purge_id == normal.intent_id
     assert row.completed_at == _RECORDED_AT
-    assert "Created 0 row(s), updated 0 row(s), left 1 unchanged." in output
+    assert "Created 0 row(s), updated 1 row(s), left 0 unchanged." in output
 
 
 @pytest.mark.django_db
@@ -390,7 +370,8 @@ def test_healed_terminal_keeps_the_heal_identity_and_original_completion(
     assert row.purge_id == heal.intent_id
     assert row.purge_id != normal.intent_id
     assert row.completed_at == _COMPLETED_AT
-    assert "Created 0 row(s), updated 0 row(s), left 1 unchanged." in output
+    assert row.effects_completed_at is not None
+    assert "Created 0 row(s), updated 1 row(s), left 0 unchanged." in output
 
 
 @pytest.mark.django_db
@@ -580,61 +561,6 @@ def test_repeated_heals_keep_the_latest_completion_identity(tmp_path: Path) -> N
     assert row.completed_at == _COMPLETED_AT
 
 
-@pytest.mark.django_db(transaction=True)
-def test_writer_produced_repeated_heals_survive_the_import(tmp_path: Path) -> None:
-    organization = Organization.objects.create(
-        name="Imported Repeated Heals",
-        slug="imported-repeated-heals",
-    )
-    _purge(organization, base_dir=tmp_path)
-    for _ in range(2):
-        with pytest.raises(CommandError, match="already purged"):
-            _purge_by_id(organization.pk, base_dir=tmp_path)
-
-    healed = OrganizationPurgeHistory.objects.get(organization_id=organization.pk)
-    terminal_states = [
-        state
-        for state in _authority(tmp_path).read_terminal()
-        if state.intent.organization_id == organization.pk
-    ]
-    assert len(terminal_states) == 3
-
-    _run_import(base_dir=tmp_path)
-
-    row = OrganizationPurgeHistory.objects.get(organization_id=organization.pk)
-    assert row.purge_id == healed.purge_id
-    assert row.completed_at == healed.completed_at
-
-
-@pytest.mark.django_db(transaction=True)
-def test_writer_produced_heal_identity_survives_the_import(tmp_path: Path) -> None:
-    organization = Organization.objects.create(
-        name="Imported Heal",
-        slug="imported-heal",
-    )
-    _purge(organization, base_dir=tmp_path)
-    with pytest.raises(CommandError, match="already purged"):
-        _purge_by_id(organization.pk, base_dir=tmp_path)
-
-    healed = OrganizationPurgeHistory.objects.get(organization_id=organization.pk)
-    terminal_states = [
-        state
-        for state in _authority(tmp_path).read_terminal()
-        if state.intent.organization_id == organization.pk
-    ]
-    assert len(terminal_states) == 2
-    heal_state = max(terminal_states, key=lambda state: state.intent.recorded_at)
-    assert healed.purge_id == heal_state.intent.intent_id
-    assert heal_state.terminal is not None
-    assert healed.completed_at == heal_state.terminal.completed_at
-
-    _run_import(base_dir=tmp_path)
-
-    row = OrganizationPurgeHistory.objects.get(organization_id=organization.pk)
-    assert row.purge_id == healed.purge_id
-    assert row.completed_at == healed.completed_at
-
-
 @pytest.mark.django_db
 def test_import_refuses_while_another_lifecycle_operation_holds_the_lock(
     tmp_path: Path,
@@ -659,3 +585,17 @@ def test_empty_journal_directory_imports_nothing(tmp_path: Path) -> None:
     assert OrganizationPurgeHistory.objects.count() == 0
     assert "0 terminal record(s) for 0 organization(s)" in output
     assert "Created 0 row(s), updated 0 row(s), left 0 unchanged." in output
+
+
+@pytest.mark.django_db
+def test_import_requires_an_explicit_directory_after_retirement(tmp_path: Path) -> None:
+    """The import never falls back to the retired project setting."""
+    _prepare_journal_directory(tmp_path)
+    authority = _authority(tmp_path)
+    _record_terminal(authority, uuid.uuid4())
+
+    with override_settings(
+        QS_PURGE_AUTHORITY_DIRECTORY=str(_journal_directory(tmp_path)),
+    ):
+        with pytest.raises(CommandError, match="--directory"):
+            _run_import(base_dir=tmp_path, directory=None)

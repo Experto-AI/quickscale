@@ -37,10 +37,10 @@ adapters.  It re-exports all symbols from its sub-modules:
 * ``runtime.purge_records`` — the durable organization-purge record surface
   (write, commit, read committed and provisional, and remove, plus the fixed
   project-state path), loaded only when one of its symbols is requested.
-* ``runtime.purge_authority`` — the module-neutral deletion-intent port and
-  its append-only filesystem journal (intent and terminal events, pending and
-  terminal reads, and legacy v1 history), loaded only when one of its symbols
-  is requested.
+* ``runtime.purge_authority`` — the database purge-history registry and the
+  shared purge error (registered history tables, dump exclusion, and restore
+  re-application), loaded only when one of its symbols is requested.  The file
+  journal that earlier releases wrote is retired.
 
 Module-owned adapters (e.g. ``quickscale_modules_social.adapter``) should
 import from ``quickscale_core.runtime.manifest`` directly to avoid pulling
@@ -146,28 +146,21 @@ _LAZY_PURGE_RECORD_SYMBOLS: frozenset[str] = frozenset(
 )
 
 #: Symbols served lazily by ``runtime.purge_authority``.  A process that never
-#: records deletion intent never imports the append-only authority helpers.
+#: records or restores a purge never imports the database history helpers.
 _LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
     {
-        "PURGE_AUTHORITY_SCHEMA_VERSION",
-        "FilesystemPurgeAuthority",
+        "LegacyPurgeJournalState",
         "PurgeAuthorityError",
-        "PurgeAuthorityPort",
-        "PurgeEffects",
         "PurgeHistoryRecord",
         "PurgeHistorySource",
-        "PurgeIntent",
-        "PurgeIntentState",
-        "PurgeTerminal",
-        "check_purge_authority_location",
-        "configured_purge_authority_directory",
-        "ensure_purge_authority_store",
-        "get_purge_authority",
-        "get_purge_authority_directory",
+        "RecordedPurgeSource",
         "prepare_purge_history_restore",
+        "register_recorded_purge_table",
+        "registered_recorded_purge_sources",
+        "registered_recorded_purge_tables",
+        "read_legacy_purge_journal",
         "read_purge_history",
         "reapply_purge_history",
-        "register_purge_authority_check",
         "register_purge_history_table",
         "registered_purge_history_tables",
     }
@@ -325,26 +318,19 @@ __all__ = [
     "read_purge_records",
     "remove_canonical_purge_record",
     "write_canonical_purge_record",
-    # Durable purge-authority surface (from purge_authority)
-    "PURGE_AUTHORITY_SCHEMA_VERSION",
-    "FilesystemPurgeAuthority",
+    # Durable purge-history surface (from purge_authority)
+    "LegacyPurgeJournalState",
     "PurgeAuthorityError",
-    "PurgeAuthorityPort",
-    "PurgeEffects",
     "PurgeHistoryRecord",
     "PurgeHistorySource",
-    "PurgeIntent",
-    "PurgeIntentState",
-    "PurgeTerminal",
-    "check_purge_authority_location",
-    "configured_purge_authority_directory",
-    "ensure_purge_authority_store",
-    "get_purge_authority",
-    "get_purge_authority_directory",
+    "RecordedPurgeSource",
     "prepare_purge_history_restore",
+    "register_recorded_purge_table",
+    "registered_recorded_purge_sources",
+    "registered_recorded_purge_tables",
+    "read_legacy_purge_journal",
     "read_purge_history",
     "reapply_purge_history",
-    "register_purge_authority_check",
     "register_purge_history_table",
     "registered_purge_history_tables",
 ]

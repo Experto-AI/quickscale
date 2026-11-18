@@ -20,12 +20,14 @@ def _record(
     *,
     organization_id: uuid.UUID | None = None,
     completed_at: datetime = NOW,
+    effects_completed_at: datetime | None = None,
 ) -> PurgeHistoryRecord:
     return PurgeHistoryRecord(
         table_name=table_name,
         organization_id=organization_id or uuid.uuid4(),
         purge_id=uuid.uuid4(),
         completed_at=completed_at,
+        effects_completed_at=effects_completed_at,
     )
 
 
@@ -271,3 +273,54 @@ def test_prepare_restore_failure_names_its_table() -> None:
         match="could not be reconciled",
     ):
         purge_authority.prepare_purge_history_restore()
+
+
+def test_merge_keeps_live_effects_when_captured_evidence_is_null() -> None:
+    organization = uuid.uuid4()
+    live = _record(
+        organization_id=organization,
+        completed_at=NOW,
+        effects_completed_at=NOW + timedelta(hours=2),
+    )
+    captured = _record(
+        organization_id=organization,
+        completed_at=NOW,
+        effects_completed_at=None,
+    )
+
+    assert purge_authority.merge_purge_history((live,), (captured,))[
+        0
+    ].effects_completed_at == NOW + timedelta(hours=2)
+    assert purge_authority.merge_purge_history((captured,), (live,))[
+        0
+    ].effects_completed_at == NOW + timedelta(hours=2)
+
+
+def test_merge_keeps_the_later_effects_completion() -> None:
+    organization = uuid.uuid4()
+    earlier = _record(
+        organization_id=organization,
+        completed_at=NOW,
+        effects_completed_at=NOW + timedelta(hours=1),
+    )
+    later = _record(
+        organization_id=organization,
+        completed_at=NOW,
+        effects_completed_at=NOW + timedelta(hours=2),
+    )
+
+    merged = purge_authority.merge_purge_history((later,), (earlier,))[0]
+    assert merged.effects_completed_at == NOW + timedelta(hours=2)
+    merged = purge_authority.merge_purge_history((earlier,), (later,))[0]
+    assert merged.effects_completed_at == NOW + timedelta(hours=2)
+
+
+def test_merge_keeps_an_unknown_effects_completion_unknown() -> None:
+    organization = uuid.uuid4()
+    first = _record(organization_id=organization, completed_at=NOW)
+    second = _record(organization_id=organization, completed_at=NOW)
+
+    assert (
+        purge_authority.merge_purge_history((first,), (second,))[0].effects_completed_at
+        is None
+    )

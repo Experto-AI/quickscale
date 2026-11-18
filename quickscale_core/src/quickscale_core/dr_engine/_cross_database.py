@@ -135,11 +135,15 @@ def _recorded_history(
         organization_id = _parse_uuid(raw_record.get("organization_id"))
         purge_id = _parse_uuid(raw_record.get("purge_id"))
         completed_at = _parse_completed_at(raw_record.get("completed_at"))
+        effects_completed_at = _parse_optional_completed_at(
+            raw_record.get("effects_completed_at")
+        )
         record = PurgeHistoryRecord(
             table_name=table_name,
             organization_id=organization_id,
             purge_id=purge_id,
             completed_at=completed_at,
+            effects_completed_at=effects_completed_at,
         )
         try:
             records.append(
@@ -181,6 +185,13 @@ def _parse_completed_at(value: object) -> datetime:
             "history carries a naive completion time."
         )
     return parsed
+
+
+def _parse_optional_completed_at(value: object) -> datetime | None:
+    """Parse an optional effects completion; a missing value stays unknown."""
+    if value is None or str(value).strip() == "":
+        return None
+    return _parse_completed_at(value)
 
 
 def _same_database(
@@ -397,8 +408,10 @@ def _require_read_only_session(cursor: Any) -> None:
 def _read_source_purge_history(
     connection: _connection.ResolvedBackupConnection,
     captured_history: Sequence[PurgeHistoryRecord],
+    *,
+    label: str = SOURCE_DB_URL_ENV_VAR,
 ) -> tuple[PurgeHistoryRecord, ...]:
-    """Read every registered history table over the read-only source session."""
+    """Read every registered history table over the read-only connection."""
     table_names = sorted(
         {
             *registered_purge_history_tables(),
@@ -409,13 +422,80 @@ def _read_source_purge_history(
     with _read_only_source_cursor(connection) as cursor:
         _require_read_only_session(cursor)
         for table_name in table_names:
-            records.extend(_read_source_table(cursor, table_name))
+            records.extend(_read_source_table(cursor, table_name, label=label))
     return _purge_replay.merge_purge_history(records)
+
+
+def read_purge_history_over_connection(
+    connection: _connection.ResolvedBackupConnection,
+    *,
+    label: str,
+) -> tuple[PurgeHistoryRecord, ...]:
+    """Read every registered history table over *connection*, read-only.
+
+    A routed media sync uses this to read the destination database's history
+    before it copies the captured set.  An unreachable or unreadable destination
+    refuses the sync instead of treating the destination as purge-free.
+    """
+    return _read_source_purge_history(connection, (), label=label)
+
+
+def read_recorded_purges_over_connection(
+    connection: _connection.ResolvedBackupConnection,
+    *,
+    label: str,
+) -> tuple[Any, ...]:
+    """Read every registered live-tombstone table over *connection*.
+
+    A routed media sync must corroborate the destination's tombstones against
+    its history before copying.  A missing tombstone table means that database
+    installs no module that records one; an unreadable table refuses the sync.
+    """
+    from psycopg2 import errors as pg_errors
+    from psycopg2 import sql
+
+    from quickscale_core.dr_engine.purge_barrier import RecordedPurge
+    from quickscale_core.purge_authority import registered_recorded_purge_sources
+
+    sources = registered_recorded_purge_sources()
+    if not sources:
+        return ()
+    records: list[Any] = []
+    with _read_only_source_cursor(connection) as cursor:
+        _require_read_only_session(cursor)
+        for source in sources:
+            statement = sql.SQL("SELECT {}, {} FROM {}").format(
+                sql.Identifier(source.organization_column),
+                sql.Identifier(source.purged_at_column),
+                sql.Identifier(source.table_name),
+            )
+            try:
+                cursor.execute(statement)
+            except pg_errors.UndefinedTable:
+                continue
+            except Exception as exc:
+                raise BackupRestoreBlocked(
+                    "Restore blocked because the recorded-purge table "
+                    f"{source.table_name!r} could not be read over {label} "
+                    f"({type(exc).__name__})."
+                ) from None
+            for organization_id, purged_at in cursor.fetchall():
+                records.append(
+                    RecordedPurge(
+                        organization_id=_parse_uuid(organization_id),
+                        purged_at=_parse_completed_at(purged_at),
+                    )
+                )
+    return tuple(
+        sorted(records, key=lambda item: (item.purged_at, str(item.organization_id)))
+    )
 
 
 def _read_source_table(
     cursor: Any,
     table_name: str,
+    *,
+    label: str = SOURCE_DB_URL_ENV_VAR,
 ) -> tuple[PurgeHistoryRecord, ...]:
     """Read one history table, refusing an absent or unreadable table."""
     try:
@@ -423,28 +503,36 @@ def _read_source_table(
         from psycopg2 import sql
     except ImportError as exc:  # pragma: no cover - generated projects pin psycopg2
         raise BackupRestoreBlocked(
-            f"{SOURCE_DB_URL_ENV_VAR} requires psycopg2 to read the source "
-            "purge history."
+            f"{label} requires psycopg2 to read the purge history."
         ) from exc
 
     statement = sql.SQL(
-        "SELECT organization_id, purge_id, completed_at FROM {}"
+        "SELECT organization_id, purge_id, completed_at, effects_completed_at FROM {}"
     ).format(sql.Identifier(table_name))
     try:
         cursor.execute(statement)
+    except pg_errors.UndefinedColumn:
+        # A source database from before the effects column existed is still
+        # readable; its effects completion is unknown, so a media sync will
+        # treat the purge as unproven while a database restore can replay it.
+        cursor.execute(
+            sql.SQL("SELECT organization_id, purge_id, completed_at FROM {}").format(
+                sql.Identifier(table_name)
+            )
+        )
     except pg_errors.UndefinedTable:
         raise BackupRestoreBlocked(
-            "Restore blocked because the source database has no reachable "
+            "Restore blocked because the database has no reachable "
             f"purge-history table {table_name!r} over "
-            f"{SOURCE_DB_URL_ENV_VAR}; the source history is unresolved, so a "
+            f"{label}; the history is unresolved, so a "
             "recorded purge could return. Install the same history-producing "
-            "modules on the source and confirm the role can resolve its "
+            "modules on that database and confirm the role can resolve its "
             "schema."
         ) from None
     except Exception as exc:
         raise BackupRestoreBlocked(
             "Restore blocked because the source purge-history table "
-            f"{table_name!r} could not be read over {SOURCE_DB_URL_ENV_VAR} "
+            f"{table_name!r} could not be read over {label} "
             f"({type(exc).__name__}); the source history is unreadable."
         ) from None
 
@@ -456,18 +544,24 @@ def _record_from_row(
     row: Sequence[object],
 ) -> PurgeHistoryRecord:
     """Validate one source history row against the shared record contract."""
-    if len(row) != 3:
+    if len(row) not in (3, 4):
         raise BackupRestoreBlocked(
             "Restore blocked because the source purge-history table "
             f"{table_name!r} returned a row that does not carry an "
-            "organization, purge ID and completion time."
+            "organization, purge ID, completion time and optional effects "
+            "completion."
         )
-    organization_id, purge_id, completed_at = row
+    if len(row) == 3:
+        organization_id, purge_id, completed_at = row
+        effects_completed_at = None
+    else:
+        organization_id, purge_id, completed_at, effects_completed_at = row
     record = PurgeHistoryRecord(
         table_name=table_name,
         organization_id=_parse_uuid(organization_id),
         purge_id=_parse_uuid(purge_id),
         completed_at=completed_at,  # type: ignore[arg-type]
+        effects_completed_at=effects_completed_at,  # type: ignore[arg-type]
     )
     try:
         return _validate_purge_history_record(record, table_name=table_name)
@@ -481,5 +575,7 @@ def _record_from_row(
 __all__ = [
     "CrossDatabaseHistory",
     "SOURCE_DB_URL_ENV_VAR",
+    "read_purge_history_over_connection",
+    "read_recorded_purges_over_connection",
     "resolve_cross_database_history",
 ]

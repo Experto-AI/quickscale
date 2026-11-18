@@ -111,40 +111,6 @@ class TestAppConfigReady:
             )
 
 
-def test_ready_declares_the_purge_authority_check(monkeypatch) -> None:
-    """An enabled backups app declares its purge-journal consumer."""
-    from django.apps import apps
-
-    declared: list[bool] = []
-    monkeypatch.setattr(
-        "quickscale_modules_backups.apps.register_purge_authority_check",
-        lambda: declared.append(True),
-    )
-
-    apps.get_app_config("quickscale_backups").ready()
-
-    assert declared == [True]
-
-
-def test_ready_skips_the_purge_authority_declaration_when_switched_off(
-    settings,
-    monkeypatch,
-) -> None:
-    """A switched-off backups app leaves the location check inert."""
-    from django.apps import apps
-
-    settings.QS_BACKUPS_ENABLED = False
-    declared: list[bool] = []
-    monkeypatch.setattr(
-        "quickscale_modules_backups.apps.register_purge_authority_check",
-        lambda: declared.append(True),
-    )
-
-    apps.get_app_config("quickscale_backups").ready()
-
-    assert declared == []
-
-
 # ===================================================================
 # Registration identity checks (integration-level)
 # ===================================================================

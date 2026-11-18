@@ -3,18 +3,15 @@
 The organizations suite installs every first-party module plus the test-only
 ``tests.media_obligation_app``, so the restore preflight's plan discovers blog,
 listings and a newly installed app's ``DELETE_FILE`` executors without a
-hand-list.  An in-place database restore now reads the target's database purge
+hand-list.  An in-place database restore reads the target's database purge
 history and re-applies every recorded purge inside the same lifecycle lease;
-the media-sync path still refuses an unreconciled recovery point.  The harness
-in ``quickscale_core.testing.purge_replay`` remains test support for the
-isolated media replay scenario, against disposable local storage and a
-temporary ``BASE_DIR``.
+the media-sync path still refuses an unreconciled recovery point.  The file
+journal is retired and the database history is the sole authority.
 
-The acceptance is deliberately split into the refusal scenario, the isolated
-replay/crash scenario, the unavailable-history scenario, and the in-place
-restore re-application.  Each uses its own temporary project, media root and
-backup directory, and the real organization purge command with the suite's
-local default storage.
+The acceptance is deliberately split into the refusal scenario, the
+unavailable-history scenario, and the in-place restore re-application.  Each
+uses its own temporary project, media root and backup directory, and the real
+organization purge command with the suite's local default storage.
 """
 
 from __future__ import annotations
@@ -48,15 +45,6 @@ from quickscale_core.dr_engine.primitives import (
 )
 from quickscale_core.dr_engine.purge_barrier import format_purge_replay_plan
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
-from quickscale_core.purge_authority import (
-    get_purge_authority,
-    get_purge_authority_directory,
-)
-from quickscale_core.testing.purge_replay import (
-    PurgeReplayExecutor,
-    discover_delete_file_executors,
-    run_purge_replay,
-)
 from quickscale_modules_orgs._purge_history import (
     _PURGE_HISTORY_MIGRATIONS,
     prepare_organization_purge_history_restore,
@@ -68,7 +56,6 @@ from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationTombstone,
 )
-from quickscale_modules_storage.exceptions import StorageError
 from tests.media_obligation_app.apps import (
     MEDIA_OBLIGATION_NAME,
     MEDIA_OBLIGATION_SEGMENT,
@@ -347,30 +334,6 @@ def _seed_organizations_and_media(
     return organization, unrelated, organization_media, unrelated_media
 
 
-def _restore_media_after_purge(
-    media_root: Path,
-    organization: Organization,
-) -> dict[str, Path]:
-    """Recreate objects a pre-purge recovery point would bring back."""
-    return {
-        "blog": _write_media(
-            media_root,
-            organization.pk,
-            "blog/uploads/restored.png",
-        ),
-        "listings": _write_media(
-            media_root,
-            organization.pk,
-            "listings/images/restored.png",
-        ),
-        "obligation": _write_media(
-            media_root,
-            organization.pk,
-            f"{MEDIA_OBLIGATION_SEGMENT}/restored.bin",
-        ),
-    }
-
-
 def test_guarded_restore_replays_a_pre_purge_capture_and_media_sync_refuses_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -378,7 +341,7 @@ def test_guarded_restore_replays_a_pre_purge_capture_and_media_sync_refuses_it(
 ) -> None:
     """The database restore re-applies the purge; media sync still refuses."""
     with _isolated_environment(tmp_path, monkeypatch) as (
-        base_dir,
+        _base_dir,
         media_root,
         backup_directory,
     ):
@@ -396,16 +359,6 @@ def test_guarded_restore_replays_a_pre_purge_capture_and_media_sync_refuses_it(
         ).exists()
         assert all(not path.exists() for path in organization_media.values())
         assert all(path.exists() for path in unrelated_media.values())
-
-        authority = get_purge_authority(base_dir)
-        terminal = tuple(
-            state
-            for state in authority.read_terminal()
-            if state.intent.organization_id == organization.pk
-        )
-        assert len(terminal) == 1
-        assert terminal[0].terminal is not None
-        assert terminal[0].effects is not None
 
         decision = _purge_barrier._build_restore_purge_barrier_decision(
             recovery_point=snapshot.created_at,
@@ -482,104 +435,9 @@ def test_guarded_restore_replays_a_pre_purge_capture_and_media_sync_refuses_it(
 
         restored = _purge_barrier._build_restore_purge_barrier_decision(
             recovery_point=second_snapshot.created_at,
-            require_effects_proof=True,
         )
         assert restored.allowed
         assert second_snapshot.authoritative_dump_id == second_artifact.pk
-
-
-def test_isolated_replay_is_idempotent_and_resumes_after_a_crash(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    superuser: object,
-) -> None:
-    """A crash leaves the replay pending; a retry reconciles it idempotently."""
-    with _isolated_environment(tmp_path, monkeypatch) as (
-        base_dir,
-        media_root,
-        backup_directory,
-    ):
-        organization, unrelated, _, unrelated_media = _seed_organizations_and_media(
-            media_root
-        )
-        capture_time = timezone.now()
-        _, snapshot = _capture(backup_directory, superuser, now=capture_time)
-        _purge(organization)
-
-        decision = _purge_barrier._build_restore_purge_barrier_decision(
-            recovery_point=snapshot.created_at,
-        )
-        plan = decision.plan
-        assert not decision.allowed
-
-        discovered = discover_delete_file_executors()
-        assert {
-            MEDIA_OBLIGATION_NAME,
-            _BLOG_OBLIGATION,
-            _LISTINGS_OBLIGATION,
-        } <= {executor.name for executor in discovered}
-
-        restored = _restore_media_after_purge(media_root, organization)
-        authority = get_purge_authority(base_dir)
-
-        def crash(organization_id: object) -> None:
-            assert organization_id == organization.pk
-            raise StorageError("simulated replay crash")
-
-        crashing_executors = tuple(
-            PurgeReplayExecutor(
-                name=executor.name,
-                execute=crash
-                if executor.name == _BLOG_OBLIGATION
-                else executor.execute,
-            )
-            for executor in discovered
-        )
-        crash_time = timezone.now() + timedelta(seconds=1)
-        with pytest.raises(StorageError, match="simulated replay crash"):
-            run_purge_replay(
-                plan,
-                authority=authority,
-                executors=crashing_executors,
-                now=crash_time,
-            )
-
-        assert not restored["obligation"].exists()
-        assert restored["blog"].exists()
-        assert restored["listings"].exists()
-        pending = authority.read_pending()
-        assert len(pending) == 1
-        assert pending[0].terminal is None
-        assert pending[0].effects is None
-        assert pending[0].intent.recorded_at == crash_time
-
-        retry_time = crash_time + timedelta(seconds=1)
-        attempts = run_purge_replay(plan, authority=authority, now=retry_time)
-
-        assert len(attempts) == 1
-        assert attempts[0].organization_id == organization.pk
-        assert attempts[0].obligations == (
-            MEDIA_OBLIGATION_NAME,
-            _BLOG_OBLIGATION,
-            _LISTINGS_OBLIGATION,
-        )
-        assert all(not path.exists() for path in restored.values())
-        assert all(path.exists() for path in unrelated_media.values())
-        assert len(authority.read_pending()) == 1
-        retry_states = tuple(
-            state
-            for state in authority.read_terminal()
-            if state.intent.intent_id == attempts[0].intent_id
-        )
-        assert len(retry_states) == 1
-        assert retry_states[0].effects is not None
-
-        reconciled = _purge_barrier._build_restore_purge_barrier_decision(
-            recovery_point=retry_time + timedelta(seconds=1),
-        )
-        assert reconciled.allowed
-        assert reconciled.plan.organizations == ()
-        assert reconciled.plan.pending_organization_ids == ()
 
 
 def test_in_place_restore_reapplies_the_database_purge_history(
@@ -589,7 +447,7 @@ def test_in_place_restore_reapplies_the_database_purge_history(
 ) -> None:
     """A pre-purge backup restored in place does not resurrect the organization."""
     with _isolated_environment(tmp_path, monkeypatch) as (
-        base_dir,
+        _base_dir,
         media_root,
         backup_directory,
     ):
@@ -656,8 +514,6 @@ def test_in_place_restore_reapplies_the_database_purge_history(
         assert restored_history.completed_at == completed_at
         assert Organization.objects.filter(pk=unrelated.pk).exists()
         assert all(path.exists() for path in unrelated_media.values())
-        exists = get_purge_authority_directory(base_dir).exists()
-        assert exists
 
 
 def test_cross_database_restore_applies_the_source_purge_history(
@@ -667,7 +523,7 @@ def test_cross_database_restore_applies_the_source_purge_history(
 ) -> None:
     """A copy whose target lost the history row still reconciles the source purge."""
     with _isolated_environment(tmp_path, monkeypatch) as (
-        base_dir,
+        _base_dir,
         media_root,
         backup_directory,
     ):
@@ -757,7 +613,6 @@ def test_cross_database_restore_applies_the_source_purge_history(
         assert restored_history.completed_at == record.completed_at
         assert Organization.objects.filter(pk=unrelated.pk).exists()
         assert all(path.exists() for path in unrelated_media.values())
-        assert get_purge_authority_directory(base_dir).exists()
 
 
 def test_reapplication_keeps_history_an_archive_omitted(
@@ -831,9 +686,9 @@ def test_unavailable_history_refuses_before_any_replay_or_copy(
     monkeypatch: pytest.MonkeyPatch,
     superuser: object,
 ) -> None:
-    """A live purge with no independent history refuses both recovery paths."""
+    """A live tombstone with no database history refuses both recovery paths."""
     with _isolated_environment(tmp_path, monkeypatch) as (
-        base_dir,
+        _base_dir,
         media_root,
         backup_directory,
     ):
@@ -846,67 +701,44 @@ def test_unavailable_history_refuses_before_any_replay_or_copy(
             organization.pk,
             "blog/uploads/would-be-replayed.png",
         )
+        OrganizationPurgeHistory.objects.all().delete()
 
-        empty_base = tmp_path / "empty-authority"
-        empty_base.mkdir()
-        get_purge_authority_directory(empty_base).mkdir(parents=True)
+        decision = _purge_barrier._build_restore_purge_barrier_decision(
+            recovery_point=snapshot.created_at,
+        )
+        assert not decision.allowed
+        assert decision.plan.missing_organization_ids == (organization.pk,)
+        assert any(
+            "no durable purge-history row" in issue
+            for issue in decision.blocking_issues
+        )
 
-        with override_settings(BASE_DIR=empty_base):
-            decision = _purge_barrier._build_restore_purge_barrier_decision(
-                recovery_point=snapshot.created_at,
+        with pytest.raises(
+            BackupRestoreBlocked,
+            match="no durable purge-history row",
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                dry_run=True,
+                shell_runner=MagicMock(),
             )
-            assert not decision.allowed
-            assert decision.plan.missing_organization_ids == (organization.pk,)
-            assert any(
-                "no durable purge-authority history" in issue
-                for issue in decision.blocking_issues
-            )
 
-            with pytest.raises(
+        with (
+            patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
+            pytest.raises(
                 BackupRestoreBlocked,
-                match="no durable purge-authority history",
-            ):
-                restore_backup_artifact(
-                    artifact,
-                    confirmation=artifact.filename,
-                    dry_run=True,
-                    shell_runner=MagicMock(),
-                )
-
-            with (
-                patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
-                pytest.raises(
-                    BackupRestoreBlocked,
-                    match="no durable purge-authority history",
-                ),
-            ):
-                _media.sync_backup_snapshot_media(
-                    snapshot.snapshot_id,
-                    dry_run=True,
-                    target_runtime_settings={},
-                )
-            copier.assert_not_called()
-
-        assert restored.exists()
-
-        missing_base = tmp_path / "missing-authority"
-        missing_base.mkdir()
-        with override_settings(BASE_DIR=missing_base):
-            missing = _purge_barrier._build_restore_purge_barrier_decision(
-                recovery_point=snapshot.created_at,
+                match="no durable purge-history row",
+            ),
+        ):
+            _media.sync_backup_snapshot_media(
+                snapshot.snapshot_id,
+                dry_run=True,
+                target_runtime_settings={},
             )
-            assert not missing.allowed
-            assert any("store is missing" in issue for issue in missing.blocking_issues)
-            with pytest.raises(BackupRestoreBlocked, match="store is missing"):
-                restore_backup_artifact(
-                    artifact,
-                    confirmation=artifact.filename,
-                    dry_run=True,
-                    shell_runner=MagicMock(),
-                )
+        copier.assert_not_called()
 
         assert restored.exists()
-        assert base_dir.exists()
 
 
 def test_preserved_history_table_is_reconciled_with_an_older_archive() -> None:

@@ -252,5 +252,4 @@ def test_capture_between_a_failed_media_delete_and_its_retry_requires_replay(
     assert organization.pk in {
         item.organization_id for item in media_decision.plan.organizations
     }
-    assert media_decision.plan.pending_organization_ids == ()
     assert after_retry.allowed

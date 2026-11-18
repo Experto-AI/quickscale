@@ -130,14 +130,13 @@ def test_production_settings_exempt_both_probes() -> None:
     assert 'config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)' in (production)
 
 
-def test_production_settings_declare_the_durable_journal_directory() -> None:
-    """Serving projects declare the journal volume, not the container default."""
+def test_production_settings_retire_the_file_journal_setting() -> None:
+    """Fresh projects carry no journal location and name the database history."""
     production = _render("project_name/settings/production.py.j2")
 
-    assert "QS_PURGE_AUTHORITY_DIRECTORY" in production
-    declared = production.rsplit("QS_PURGE_AUTHORITY_DIRECTORY", 1)[1][:200]
-    assert 'default=""' in declared
-    assert "persistent volume" in production
+    assert "QS_PURGE_AUTHORITY_DIRECTORY = " not in production
+    assert "QS_ALLOW_LOCAL_PURGE_AUTHORITY = " not in production
+    assert "Purge history lives in the database" in production
 
 
 def _execute_email_block(
@@ -274,6 +273,8 @@ def _boot_environment(project_name: str, **overrides: str) -> dict[str, str]:
         "QS_NON_DB_COMMAND",
         "QS_ALLOW_BYPASSRLS",
         "QS_ALLOW_LOCAL_MEDIA",
+        "QS_ALLOW_LOCAL_PURGE_AUTHORITY",
+        "QS_PURGE_AUTHORITY_DIRECTORY",
         "REDIS_URL",
     ):
         environment.pop(variable, None)
@@ -368,6 +369,38 @@ def test_generated_deployment_refuses_a_retired_env_name_in_the_dotenv_file(
     assert refused.returncode != 0, output
     assert "QUICKSCALE_ENVIRONMENT" in output
     assert "QS_ENVIRONMENT" in output
+
+
+def test_generated_deployment_refuses_the_retired_purge_journal_variables(
+    tmp_path: Path,
+) -> None:
+    """A leftover journal location fails settings load and names the variable."""
+    project_name, project_path = _generate_project(tmp_path)
+
+    refused = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ALLOW_LOCAL_MEDIA="1",
+            QS_PURGE_AUTHORITY_DIRECTORY="/data/quickscale/purge-authority",
+        ),
+    )
+    output = refused.stdout + refused.stderr
+    assert refused.returncode != 0, output
+    assert "QS_PURGE_AUTHORITY_DIRECTORY" in output
+    assert "purge history lives in the database" in output.lower()
+
+    local_refused = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ALLOW_LOCAL_MEDIA="1",
+            QS_ALLOW_LOCAL_PURGE_AUTHORITY="1",
+        ),
+    )
+    local_output = local_refused.stdout + local_refused.stderr
+    assert local_refused.returncode != 0, local_output
+    assert "QS_ALLOW_LOCAL_PURGE_AUTHORITY" in local_output
 
 
 def test_generated_deployment_bootstrap_modes_are_exempt_from_the_media_guard(

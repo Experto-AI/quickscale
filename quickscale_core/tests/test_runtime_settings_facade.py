@@ -228,6 +228,25 @@ class TestRetiredEnvVarRefusal:
                 environ={"QUICKSCALE_ENVIRONMENT": value}
             )
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "QS_PURGE_AUTHORITY_DIRECTORY",
+            "QS_ALLOW_LOCAL_PURGE_AUTHORITY",
+        ],
+    )
+    def test_retired_purge_journal_name_is_refused_without_replacement(
+        self, name: str
+    ) -> None:
+        assert facade.retired_env_var_replacements({name: "value"}) == {}
+
+        with pytest.raises(ImproperlyConfigured) as excinfo:
+            facade.require_no_retired_env_vars(environ={name: "value"})
+
+        message = str(excinfo.value)
+        assert name in message
+        assert "purge history lives in the database" in message.lower()
+
     def test_dotenv_leftover_is_refused(self, tmp_path: Path) -> None:
         (tmp_path / ".env").write_text(
             "QUICKSCALE_ENVIRONMENT=production\n", encoding="utf-8"

@@ -1,17 +1,16 @@
 """Durable organization-purge records outside the restorable database.
 
 This is the retained legacy v1 record surface.  The orgs purge command no
-longer writes these records; new purges record approved intent through
-:mod:`quickscale_core.purge_authority`, which reads these records as legacy
-terminal history.  The write and read helpers remain for callers that still
-use the v1 format.
+longer writes these records, and the database purge history is the sole
+authority for restore and media sync.  The write and read helpers remain for
+callers that still use the v1 format and for the legacy journal import; the DR
+barrier no longer reads these records.
 
 One JSON record per purged organization lives under the project's private
 ``.quickscale/backups/purge-records/`` directory.  That directory sits outside
-both the database dump and ``MEDIA_ROOT``, so restoring a pre-purge dump does
-not erase the record; the authority reads committed records as legacy terminal
-history and exposes an uncommitted record as unreconciled provisional evidence,
-which the DR restore preflight refuses.
+both the database dump and ``MEDIA_ROOT``.  A v1 caller may still read a
+committed record as legacy history; an uncommitted record stays provisional
+evidence for that caller, not for the current restore barrier.
 
 The path is fixed rather than read from the optional backups module's policy:
 the record must exist when that module is not installed, and the generated
@@ -27,7 +26,7 @@ record a purge that did not happen.  A mark that replaced the state but failed
 its directory fsync may already be visible as committed; a legacy v1 caller
 must re-run its own mark to rewrite and fsync the state before reporting
 success.  The current orgs purge command and its tombstone retry do not repair
-v1 state; they record authority intent and terminal events.  An unmarked
+v1 state; they record database history.  An unmarked
 record remains recoverable through
 :func:`read_provisional_purge_records`.  Destructive purges must be top-level;
 the orgs boundary refuses a caller-owned outer transaction or disabled
@@ -335,9 +334,9 @@ def read_provisional_purge_records(
 
     A provisional record can come from an aborted transaction or from a
     committed purge whose state mark failed.  It is never returned by
-    :func:`read_purge_records`; the purge authority exposes it through
-    ``read_legacy_provisional`` and the DR restore preflight refuses an
-    unresolved attempt explicitly.
+    :func:`read_purge_records`; the legacy reader exposes it for callers that
+    still inspect the v1 format, and the current DR restore preflight reads
+    database history instead.
     """
     return _read_records_by_state(directory, committed=False)
 

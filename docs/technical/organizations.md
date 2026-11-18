@@ -728,7 +728,7 @@ This section records the current repository slice, not the eventual end-state de
 | Server-rendered invitation flow: invite send/revoke on org admin surfaces, notifications registry-backed email, and slugless public accept continuation under `/orgs` | ✅ implemented |
 | Org-authoritative billing bridge (organization ownership fields, canonical org billing routes, and flat compatibility shims) | ✅ implemented |
 | `quickscale_orgs_promote_to_saas` management command | ✅ implemented |
-| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge records approved intent in the append-only purge-authority journal before deleting rows, and the core exposes that contract |
+| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge writes its database history row in the same transaction as the deletion, and the core exposes the restore/replay registry |
 | Django org-management pages on the kit | ✅ implemented (`org_list.html`, `org_create.html`, `org_dashboard.html`, `members.html`, `settings.html`); the former React pages are retired |
 | Subdomain routing | ❌ future-ready (middleware decoupled; DNS/NGINX config deferred) |
 | Hard seat-count enforcement at DB layer | ❌ deferred |
@@ -736,74 +736,57 @@ This section records the current repository slice, not the eventual end-state de
 | Operator debug mode: "view app as this org" (VIEW-AS) | ✅ implemented — superuser session-scoped impersonation with debug banner and audit trail |
 | Cross-org admin tooling beyond VIEW-AS | ❌ deferred |
 
-The organization purge records approved deletion intent outside the database before any row is
-deleted. It appends an intent to the append-only
-`.quickscale/backups/purge-authority/<organization-id>.jsonl` journal inside the row transaction
-and appends its deferred-file-effects completion, then marks it terminal, so a failed write refuses the purge before deletion
-and an aborted purge is never read as complete. A failed terminal mark may leave the intent
-pending or visible as terminal without a durable confirmation; a re-run through the tombstone
-path records a new intent and completes the outstanding effects. The heal keeps the tombstone's
-original purge completion as the terminal time and records its later effects time, so a database
-restore accepts a recovery point captured between the purge and the heal while a media sync still
-requires the heal's effects completion. A
-destructive purge must be a top-level transaction; the command refuses a caller-owned outer
-transaction or disabled autocommit before any provider or destructive work. A destructive purge also holds the project's target-database PostgreSQL advisory lock for its whole operation — the same lock a database restore or media sync takes over the direct backup connection — so the three operations exclude one another across hosts and two host spellings of one database contend for the same lock; a lease file from an earlier release still blocks during the transition, and a refused operation reports that another lifecycle operation is running and asks the operator to wait. The journal is outside
-the database and `MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the
-restore preflight. A production deployment names its journal directory through
-`QS_PURGE_AUTHORITY_DIRECTORY` on a mounted persistent volume; purge, capture, restore and media
-sync refuse an undeclared or container-local location; the adapter never creates a missing store,
-and the purge and capture commands create it only when no recovery point exists. The purge reaches the shared core surface through
-`quickscale_core.runtime`; it names no `dr_engine` internal. The pre-authority
-`.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
-`read_legacy_terminal`; the command no longer writes them. `quickscale_orgs_import_journal_history`
-reads the file journal without changing it and records each terminal purge in
-`OrganizationPurgeHistory`, so the journal's history can move before its retirement; it takes the
-shared purge/restore/media-sync lease and refuses a missing or unreadable journal, a pending intent
-with no terminal intent recorded after it, or another lifecycle operation running, writing no
-rows on a refusal, and a rerun adds nothing.
+The organization purge writes its history row in the same transaction as the
+deletion: organization UUID, purge ID and completion time. The history table is
+excluded from every DR dump, so restoring a pre-purge dump leaves the record in
+place for the restore preflight. The purge reaches the shared core surface
+through `quickscale_core.runtime`; it names no `dr_engine` internal. A failed
+history write rolls back the deletion. A tombstone heal writes a missing row for
+an older tombstone and keeps the original purge completion. A destructive purge
+must be a top-level transaction; the command refuses a caller-owned outer
+transaction or disabled autocommit before any provider or destructive work. A
+destructive purge also holds the project's target-database PostgreSQL advisory
+lock for its whole operation — the same lock a database restore or media sync
+takes over the direct backup connection — so the three operations exclude one
+another across hosts and two host spellings of one database contend for the
+same lock; a lease file from an earlier release still blocks during the
+transition, and a refused operation reports that another lifecycle operation is
+running and asks the operator to wait. The pre-authority
+`.quickscale/backups/purge-records/` entries remain readable as legacy terminal
+history; the command no longer writes them. `quickscale_orgs_import_journal_history`
+reads a legacy file journal without changing it and records each terminal purge
+in `OrganizationPurgeHistory`; it takes the shared purge/restore/media-sync
+lease and refuses a missing or unreadable journal, a pending intent with no
+terminal intent recorded after it, or another lifecycle operation running,
+writing no rows on a refusal, and a rerun adds nothing. The retired
+`QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` names fail
+the generated settings at startup.
 
-The shared core also exposes the module-neutral purge-authority port
-(`PurgeAuthorityPort`) and its filesystem adapter (`FilesystemPurgeAuthority`). The adapter keeps an
-append-only JSON Lines journal per organization under the configured journal directory
-(`.quickscale/backups/purge-authority/<organization-id>.jsonl` by default, or
-`QS_PURGE_AUTHORITY_DIRECTORY/<organization-id>.jsonl` when declared): a stream header records the schema
-version and organization, each `intent` event records one approved deletion intent, each
-`terminal` event records its row completion, and each `effects` event records the deferred
-file-effects completion. A pending intent has no terminal event; a retry appends a
-new intent instead of rewriting an earlier attempt; an identical repeated write is idempotent, and a
-conflicting repeat or conflicting terminal outcome fails closed. The journal's content is never
-rewritten or pruned by this surface; an append publishes the existing content plus the new event
-atomically, so an interrupted append leaves the previous complete journal. Writes for one
-organization are serialized by an advisory filesystem lock, so concurrent writers cannot erase an
-acknowledged event. An unreadable, malformed, truncated, or symlinked store fails the
-read or write closed. For the port's own readers, a missing authority directory reads as no
-records; a write requires an explicitly established store and fails closed instead of creating one.
-The settings-aware capture and purge paths create the store only when the project retains no recovery
-point, and the DR preflight adds the known-empty marker a capture establishes, so it refuses a
-configured project whose store is absent.
-It sits outside the database and `MEDIA_ROOT`, so
-restoring a pre-purge dump cannot erase it. This surface performs no conversion or pruning of the
-legacy history, and a future retention decision must establish its own evidence across every
-retained recovery point. The adapter is local-filesystem-only; a future external adapter
-implements the same port contract.
+The shared core exposes the database purge-history registry
+(`register_purge_history_table`) so a module that owns a history table declares
+its reader, re-applier and optional restore preparer. Every dump excludes the
+registered table, and a restore re-applies the union without core naming the
+owning module. The file purge journal and its module-neutral port are retired;
+only a read-only legacy reader remains for the import command, and a future
+retention decision must establish its own evidence across every retained
+recovery point.
 
-A destructive database restore or media sync reconciles that journal before it runs. A database
-restore also reads the target's database purge-history table and, after `pg_restore`, re-applies
-every recorded purge inside the same target-database advisory lock, so a recovery point captured before a
-completed purge restores without resurrecting the organization; a complete purge with no database
-history refuses instead of being replayed. Both paths refuse a pending or provisional intent, an
-unreadable or missing authority, or a live `OrganizationTombstone` with no journal or legacy record.
-The preflight emits a dry-run replay plan naming each affected organization's
-`org/<organization-hex>/` media prefix and the discovered `DELETE_FILE` obligations; the media path
-executes no deletion, while the restore path re-applies the recorded purges, and an isolated
-test-support acceptance drives the installed apps' idempotent executors through the port in
-disposable fixtures. A media sync also refuses a recovery point at or before a completed purge and
-requires a durable file-effects completion before the recovery point; a terminal alone is not proof
-that the captured set is free of purged objects. The first backup capture creates the store when it
-is absent and no recovery point is retained, so a configured project with no store refuses recovery
-instead of reading absence as no history; a pending attempt with a later terminal outcome is
-reconciled by that terminal, because the retry re-ran the same idempotent effects. A snapshot
-captured after the latest completed purge and effects passes the preflight.
+A destructive database restore or media sync reconciles the recorded database
+history before it runs. A database restore reads the target's table, the
+artifact's captured history and, for a copy, the source database's current
+history, and after `pg_restore` re-applies every recorded purge inside the same
+target-database advisory lock, so a recovery point captured before a completed
+purge restores without resurrecting the organization; a complete purge with no
+history row refuses instead of being replayed. Both paths refuse a live
+`OrganizationTombstone` with no history row and an unreadable history. The
+preflight emits a dry-run replay plan naming each affected organization's
+`org/<organization-hex>/` media prefix and the discovered `DELETE_FILE`
+obligations; the media path executes no deletion, while the restore path
+re-applies the recorded purges. A media sync refuses a recovery point at or
+before a completed purge or its recorded file-effects completion and does not
+re-apply history; a row with no effects completion is unproven. A snapshot
+captured after the latest completed purge and its effects completion passes the
+preflight.
 
 ---
 

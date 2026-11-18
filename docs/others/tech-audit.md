@@ -22,7 +22,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 
 **Actors.** Anonymous visitors, org members/admins/owners, operators, host-library consumers, and release maintainers.
 
-**Crown jewels.** Tenant data, credentials and keys, billing payloads, uploaded media, full database/media backups, the purge-authority journal, local project files, and the release pipeline.
+**Crown jewels.** Tenant data, credentials and keys, billing payloads, uploaded media, full database/media backups, the database purge history, local project files, and the release pipeline.
 
 **Configuration axes:**
 - the module selection;
@@ -30,7 +30,6 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 - local vs S3 media;
 - local vs remote backups;
 - the Redis vs database cache;
-- `QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` (new in SA410);
 - `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`;
 - `CSRF_COOKIE_HTTPONLY` (on in production).
 
@@ -43,7 +42,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 - The client-report sink is bounded and redacted, and generated logs redact tokens, query strings and email addresses (SA413).
 - `QS_BACKUPS_DB_URL` must name the default database; a different host or port needs `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` (answered question 2 of the prior pass).
 - Purge, restore and media sync share one target-database advisory lock and re-run the purge preflight inside it (SA408; SA442 moved the lifecycle lock to PostgreSQL).
-- The purge journal must live at a declared durable location (SA410).
+- Purge history lives in the target database; a media sync requires the database-recorded file-effects completion, and the file journal is retired.
 - A changed contract step gets a new ID, and adopted IDs are bound to their evidence (SA412).
 - An update resume never restores over later operator work (SA411).
 - The tenant M2M through-table classification is derived, not hand-listed (SA421).
@@ -51,7 +50,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 
 **Data sensitivity.** The previous pass's line still holds. The kit report sink now keeps only allowlisted, token-stripped fields, and the forms log records a recipient count instead of addresses.
 
-**Guarantees and platforms.** Django 6.0.x, PostgreSQL 18, single-transaction restore, and a target-database PostgreSQL session advisory lock for lifecycle exclusion (SA442). Cross-host purge/restore/media-sync exclusion is supported over a direct session; a transaction-mode pooler is outside the supported path. The purge journal remains host-local until SA444b.
+**Guarantees and platforms.** Django 6.0.x, PostgreSQL 18, single-transaction restore, and a target-database PostgreSQL session advisory lock for lifecycle exclusion (SA442). Cross-host purge/restore/media-sync exclusion is supported over a direct session; a transaction-mode pooler is outside the supported path. The purge history lives in the target database; the file journal is retired.
 
 **Measurements.** In re-run mode the delta replaces the churn ranking.
 
@@ -93,7 +92,7 @@ Source snapshot: HEAD `68d55acb`. The staged diff is empty. The unstaged source 
 - **Test-diff pass:**
   - No weakened test was found.
   - The `test_media_purge.py` inversion in `d4a9ef14` matches the new SA409 semantics.
-  - The global `QS_ALLOW_LOCAL_PURGE_AUTHORITY=1` in the backups test settings (`1f0ecc9f`) leaves the production refusal covered by `test_purge_authority_location.py`.
+  - The retired purge-journal variables are refused by the generated settings; the generator boot tests cover both names, and the import command requires an explicit `--directory`.
   - The removed literal-hash, banner and `spa_routes` asserts each have a structural replacement or went away with the retired field.
 - **Chains.** The resolved `dr-restore-target-identity-unchecked` no longer pairs with the lifecycle lease; SA442 resolved `lifecycle-lease-host-local` by moving the lock to the target database. No other pairing raises a severity.
 - **Failure scenarios (§3b):**
@@ -156,7 +155,6 @@ items:
   - {id: restore-lock-tmp-predictable, status: watchlist, last_verified: 2026-11-17}
   - {id: script-name-path-prefix-gaps, status: watchlist, last_verified: 2026-11-17}
   - {id: log-redaction-email-regex-quadratic, status: watchlist, last_verified: 2026-11-17}
-  - {id: purge-authority-check-blocks-manage-commands, status: watchlist, last_verified: 2026-11-17}
   - {id: update-resume-records-disk-not-writes, status: watchlist, last_verified: 2026-11-17}
   - {id: update-resume-fail-closed-wedges, status: watchlist, last_verified: 2026-11-17}
   - {id: kit-csrf-meta-render-time-decision, status: watchlist, last_verified: 2026-11-17}
@@ -169,7 +167,7 @@ items:
 Open: **S1 0 · S2 0 · S3 0 · S4 0**.
 - **New:** 2 (both resolved by SA433 and SA435).
 - **Resolved this pass:** 1 (`kit-report-sink-unthrottled-unredacted`).
-- **Watchlist:** 33 (26 carried, 7 new; 1 new resolved). No accepted items.
+- **Watchlist:** 31 current entries after the retired purge-journal check watch was removed. No accepted items.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
@@ -191,7 +189,7 @@ V = verified at the named layer; U = unverified (missing evidence named); N/A = 
 | Generated htmx / shell | V page auth reused | V CSRF meta only on never-public pages (SA416); watch render-time decision | V `get_token` forces private | V VIEW-AS banner only for superuser session |
 | DR restore | V privileged role | V target identity (SA435) | V lifecycle advisory lock (PostgreSQL session) | V single-transaction; V preflight inside the lock |
 | DR capture | V privileged role | V identity NAME/HOST/PORT (SA407); V URL redaction | V backup-creation file lock | V migration identity |
-| Orgs purge | V exact confirmation | V journal at declared location (SA410) | V target-database advisory lock (SA442) | V heal keeps completion time (SA409) |
+| Orgs purge | V exact confirmation | V database purge history is the sole authority (SA444b) | V target-database advisory lock (SA442) | V heal keeps completion time (SA409) |
 | CLI update/remove | N/A local operator | V digest-bound resume (SA411) | V journal lock | V refuses unowned commits; watch fail-closed wedges |
 | Tenant M2M | V derived classification (SA421) | N/A | N/A | U mixed tenant/non-tenant through tables (watch) |
 | CRM / listings / forms services | V session + role + org filter | V price/date validation (SA419); V price-error attribution (SA433) | V | V conditional saves, 409 (SA418) |
@@ -209,7 +207,7 @@ All other rows (public pages, auth/org pages, forms public, contract/UI package,
 - **Kit/UI:** clean.
   - SA413 closes the report sink, and SA416 closes the htmx CSRF gap.
   - The shell fragments (SA415), the VIEW-AS banner (SA417), the CSP sources and the middleware order were all read clean.
-- **DR/backups:** F12 is resolved by SA435: capture and restore resolve through the guarded identity entry point, the post-restore target reuses that connection, and an AST guard rejects the pre-fix form. The lease, the heal time, the journal location and URL redaction were verified.
+- **DR/backups:** F12 is resolved by SA435: capture and restore resolve through the guarded identity entry point, the post-restore target reuses that connection, and an AST guard rejects the pre-fix form. The lease, the heal time, the database purge history (the retired journal location) and URL redaction were verified.
 - **Orgs/tenancy:** clean at the inspected anchors. SA420 and SA421 were verified, with a latent mixed-M2M cell on the watchlist.
 - **CLI:** clean. The SA411 closure was verified, and its fail-closed wedges are watched.
 - **CRM / forms / blog:** clean. The SA418 and SA419 closures were verified.
@@ -233,7 +231,7 @@ All other rows (public pages, auth/org pages, forms public, contract/UI package,
 
 ## Structural smells
 
-- **Lease and journal live in different failure domains.** SA442 moved the lifecycle lease to a target-database advisory lock; SA410's purge journal stays on a declared durable volume until SA444b retires it, so the two stores remain deliberately different while the journal migration is pending.
+- **The lifecycle lease and the purge history share the target database.** SA442 moved the lease to a target-database advisory lock and SA444b moved the purge history there as the sole authority; the retired file journal no longer creates a second failure domain.
 - **The gate roster drives the section list but not the per-section recipes.** Make and CI still enumerate sections by hand (see the watch `gate-recipes-not-roster-derived`). The architecture companion owns the station inventory.
 
 ## Tooling gaps
@@ -270,10 +268,9 @@ No team-accepted items. Not fired means the mechanism remains and no trigger evi
 | `media-storage-orphans` | direct row deletion orphans objects | an erasure obligation | not fired |
 | `backups-artifact-path-trust` | trusts a restored row's paths | a crafted row reaches the admin | not fired |
 | `media-sync-secrets-on-argv` | cloud secrets on argv | a shared host or CI runner | not fired |
-| `restore-lock-tmp-predictable` | an unconfigured process falls back to a predictable `/tmp` lease | a supported run without project state | not fired: SA410 refuses ephemeral journal roots for configured projects |
+| `restore-lock-tmp-predictable` | an unconfigured process falls back to a predictable `/tmp` lease | a supported run without project state | not fired: SA442 takes the target-database advisory lock for configured projects |
 | `script-name-path-prefix-gaps` | cache and redirect prefixes break under `SCRIPT_NAME` | a supported subpath deployment | not fired |
 | `log-redaction-email-regex-quadratic` | `redact_sensitive_text` costs about 2.9 s on 64 KB of input with no `@` (measured); every generated log record passes through it, but no log site was found carrying unbounded attacker text, because the report view bounds its fields first | a log message or traceback carrying tens of KB of request-controlled text | **new** |
-| `purge-authority-check-blocks-manage-commands` | the Error-level `quickscale_purge_authority.E001` fails every checked management command when the variable is unset; it is deliberate and fails closed with a clear fix message | an upgrade note omits it, or a scheduled job wedges silently | **new** |
 | `update-resume-records-disk-not-writes` | SA411 records on-disk digests, not the bytes it wrote, so an editor save made during `poetry lock`, followed by a crash, is restored away on resume | two rare preconditions line up, or a report of lost edits | **new** |
 | `update-resume-fail-closed-wedges` | a v1 journal from the old CLI, a kill during wiring or lock, `apply`/`embed` after an interrupted update, and symlinked tracked paths all leave the resume refusing, so a manual reconcile is needed | users hit it; no recovery doc yet | **new** |
 | `kit-csrf-meta-render-time-decision` | the shell drops the CSRF meta before the response exists, so a page that ends up private (a marked view's 404, or an `hx-post` page with no form token) has no token and its htmx POST gets a 403; this fails safe | a marked view with an htmx unsafe action outside a form | **new** |

@@ -10,7 +10,7 @@ resurrected by the recovery point.
 
 These tests use the suite's disposable PostgreSQL database.  The destructive
 restore is replaced with a result stub, and the purge is the real management
-command with its real journal, database history and row deletion.
+command with its real database history and row deletion.
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ from quickscale_core.dr_engine import _lock
 from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine._restore import restore_backup_artifact
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
-from quickscale_core.runtime import get_purge_authority_directory
 from quickscale_modules_backups.models import BackupArtifact
 from quickscale_modules_orgs.management.commands import (
     quickscale_orgs_purge_organization as _purge_command,  # noqa: F401
@@ -77,7 +76,6 @@ def test_purge_between_restore_preflight_and_load_is_reapplied(
     tmp_path: Path,
 ) -> None:
     """A purge that wins the race leaves the org absent and refuses the restore."""
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
     captured_at = timezone.now() - timedelta(hours=2)
     artifact = _artifact(tmp_path, captured_at=captured_at)
     organization = Organization.objects.create(name="Lease Drill", slug="lease-drill")
@@ -131,7 +129,8 @@ def test_purge_between_restore_preflight_and_load_is_reapplied(
         assert checkpoint.wait(30), "the restore never reached its lease checkpoint"
 
         # The real purge wins the race while the restore waits to take the
-        # lease, so the journal records a completed purge after the capture.
+        # lease, so the database history records a completed purge after the
+        # capture.
         call_command(
             "quickscale_orgs_purge_organization",
             organization_id=str(organization.pk),
@@ -162,7 +161,6 @@ def test_restore_is_refused_while_another_session_holds_the_lock(
     tmp_path: Path,
 ) -> None:
     """A restore on another connection cannot run under an active purge lock."""
-    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
     artifact = _artifact(tmp_path, captured_at=timezone.now() - timedelta(hours=2))
     execute = MagicMock(
         return_value=RestoreResult(executed=True, dry_run=False, message="restored")
