@@ -116,7 +116,7 @@ Track 1: ✓ SA455 ────────────────────�
 Track 2: ✓ SA452 ─► ✓ SA454 (queue complete)        │
 Track 3: ✓ SA456 ─► ✓ SA451 ─► SA453 ───────────────┴─► SA458 ─► SA459 ─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Cross-track: every wave-C sink ─► SA458 (1).
-Next ready work: SA453 (Track 3).
+Next ready work: SA453 (Track 3); Track 1 waits for it and Track 2 has no queued item until SA459.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
