@@ -563,6 +563,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A purge records its history in the database.** A completed organization purge writes the
     organization UUID, purge ID and completion time to a purge-history table that every QuickScale
     database dump excludes, so restoring an older recovery point cannot overwrite it.
+  - **An existing purge journal imports into the database history.**
+    `quickscale_orgs_import_journal_history` reads the configured file purge journal without
+    changing it and records each terminal purge in `OrganizationPurgeHistory`; a missing or
+    unreadable journal, a pending intent with no terminal intent recorded after it, or another lifecycle
+    operation running refuses with no rows written, a rerun adds nothing, and `--dry-run` reports
+    the counts.
   - **An in-place restore re-applies recorded purges.** A database restore reads the target's purge
     history before `pg_restore`, keeps it through the restore, and re-applies every recorded purge
     inside the same lifecycle lease, so a restore cannot resurrect a purged organization; an

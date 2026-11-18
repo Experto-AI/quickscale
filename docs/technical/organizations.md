@@ -755,7 +755,12 @@ sync refuse an undeclared or container-local location; the adapter never creates
 and the purge and capture commands create it only when no recovery point exists. The purge reaches the shared core surface through
 `quickscale_core.runtime`; it names no `dr_engine` internal. The pre-authority
 `.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
-`read_legacy_terminal`; the command no longer writes them.
+`read_legacy_terminal`; the command no longer writes them. `quickscale_orgs_import_journal_history`
+reads the file journal without changing it and records each terminal purge in
+`OrganizationPurgeHistory`, so the journal's history can move before its retirement; it takes the
+shared purge/restore/media-sync lease and refuses a missing or unreadable journal, a pending intent
+with no terminal intent recorded after it, or another lifecycle operation running, writing no
+rows on a refusal, and a rerun adds nothing.
 
 The shared core also exposes the module-neutral purge-authority port
 (`PurgeAuthorityPort`) and its filesystem adapter (`FilesystemPurgeAuthority`). The adapter keeps an
