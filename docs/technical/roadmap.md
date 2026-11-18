@@ -94,7 +94,8 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA444b | Wave B: retire the file purge journal | 3 | — | Required |
-| SA448 | M5: full quality check and fix iteration after wave B | 1 | SA444b | Required |
+| SA449 | Wave B: align the contract-vintage package minimums | 1 | — | Required |
+| SA448 | M5: full quality check and fix iteration after wave B | 1 | SA444b, SA449 | Required |
 | SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
 | SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA441 | Required |
 | SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Required |
@@ -107,11 +108,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave B (re-audit fixes)                M5
-Track 1: ✓ SA443b ────────────┐       ┌─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
+Track 1: SA449 ───────────────┐       ┌─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
 Track 2: ✓ SA444a ────────────┼───────┤
 Track 3: SA444b ──────────────┘
 Cross-track: SA444b (3) ─► SA448 (1).
-Next ready work: SA444b (Track 3); SA448 (Track 1) waits for SA444b.
+Next ready work: SA444b (Track 3) and SA449 (Track 1); SA448 (Track 1) waits for SA444b and SA449.
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -124,7 +125,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Track 3 (SA444b) | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks other than the log-redaction step; M5 closeouts |
+| 1 | SA449 → SA448 → SA441 → SA395 → SA396 → SA397 | SA448 waits for Track 3 (SA444b); SA449 precedes it in the Track 1 queue | SA448 joins all tracks | Owns release stations (`publish.yml`, `ci.yml`, `e2e.yml`, publish/install scripts), the workspace roster, `security_suppressions.json`, the contract vintage gate and `project_contract.yml` checks other than the log-redaction step; M5 closeouts. SA449 owns `quickscale_core/tests/test_manifest_loader.py`; SA444b's adoption step may extend the same package-minimum pin |
 | 2 | — | — | — | Owns listings services, the runtime env-var refusal, the database purge-history table and its write/re-apply path, `dr_engine/_lock.py` (advisory lock) |
 | 3 | SA444b | — | SA448 | Owns `dr_engine/_connection.py`, `_restore.py`, `adapter.py`, `recovery.py`, the backups restore path, `runtime/purge_authority.py`, rule 37/rule 5 detectors, `module_conventions.md`, and the log-redaction contract check |
 
@@ -132,7 +133,7 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | no | — | after its gate | after review, serialized queue | SA444b |
+| 1 | SA449 | yes | yes | after its gate | after review, serialized queue | — |
 | 2 | — | no | — | — | — | no queued item; watches wait on their triggers |
 | 3 | SA444b | yes | yes | after its gate | after review, serialized queue | — |
 
@@ -151,8 +152,9 @@ risk stop rule applies.
 **Parallelism.** SA443b delivered the cross-database union in `_restore.py`,
 `_cross_database.py` and the backups restore command; SA444a's journal import is landed on Track 2.
 SA444b removes the journal readers and uses the imported history, and both predecessors are now
-landed, so it is ready on Track 3. SA448 joins every wave-B sink; M5 is one serial chain on green
-commits. These are the complete task dependencies.
+landed, so it is ready on Track 3. SA449 carries SA448's SA439 package-minimum fix and is independent
+of Track 3's work; SA448 joins every wave-B sink after SA449 and SA444b; M5 is one serial chain on
+green commits. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
@@ -244,17 +246,21 @@ deletion is operator-gated.
 - [x] **SA428 — Schedule the re-audit findings.**
 - [x] **SA443a — Capture records the source purge history in the artifact metadata.**
 - [x] **SA443b — Cross-database restore applies the captured purge history.**
+- [ ] **SA449 — Align the contract-vintage package minimums with SA439. Tier 1; Track 1.**
+  **Scope:** add the `sa439-purge-consumer-declaration` package step to the exact package-minimum
+  expectation in `TestLoadProjectContractVintage::test_packaged_declaration_loads`; SA439's merge
+  left that expectation at the pre-SA439 set. **Files:**
+  `quickscale_core/tests/test_manifest_loader.py`. **Acceptance:** the focused test passes.
+  **Dependencies:** —. **Gate:** change tier. **Why:** clears SA448's named pre-gate fix while
+  Track 1 waits on SA444b.
 - [ ] **SA448 — Run the full quality check and fix iteration after wave B. Tier 2-full; Track 1.**
-  **Scope:** as SA394 before the SA398 audits: after every wave-B task (SA429–SA444b) merges, run
-  `make ci-e2e`, then `make release-gate`; generate a project from the candidate with every module
-  and walk its public and logged-in pages JS-off and JS-on. Fix every failure in QuickScale with its
-  test and rerun until both the gates and the base project pass (a fix past Tier 2 splits into its
-  own ticket first). The SA439 merge leaves
-  `quickscale_core/tests/test_manifest_loader.py::TestLoadProjectContractVintage::test_packaged_declaration_loads`
-  expecting the pre-SA439 package minimums; add the SA439 step to that expectation before the gates.
-  **Files:** whatever the failures name. **Acceptance:** gates green and every
-  page renders on one commit. **Dependencies:** SA444b (with its predecessors,
-  every wave-B task). **Gate:** release tier.
+  **Scope:** as SA394 before the SA398 audits: after every wave-B task (SA429–SA444b) and SA449 have
+  merged, run `make ci-e2e`, then `make release-gate`; generate a project from the candidate with
+  every module and walk its public and logged-in pages JS-off and JS-on. Fix every failure in
+  QuickScale with its test and rerun until both the gates and the base project pass (a fix past
+  Tier 2 splits into its own ticket first). **Files:** whatever the failures name.
+  **Acceptance:** gates green and every page renders on one commit.
+  **Dependencies:** SA444b (with its predecessors, every wave-B task), SA449. **Gate:** release tier.
   **Why:** wave B changed restore, purge and release tooling; its fallout is fixed before the
   confirming pass.
 - [ ] **SA441 — Rerun the full quality check and build a fresh base project. Tier 2-full; Track 1.**
