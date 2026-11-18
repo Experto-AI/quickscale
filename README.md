@@ -201,6 +201,11 @@ refused.
   (`__system__` and personal organizations). Destructive execution and `--dry-run` are refused
   while a current Stripe-backed subscription, a pending subscription checkout, or a
   preparing/open one-time purchase checkout exists.
+- `quickscale_orgs_import_journal_history` — import the terminal purges the configured file purge
+  journal records into `OrganizationPurgeHistory` so the journal's history can move before the
+  journal is retired. The journal is read-only; a missing or unreadable journal, a pending
+  intent with no terminal intent recorded after it, or another lifecycle operation running
+  refuses with no rows written, a rerun adds nothing, and `--dry-run` reports the counts without writing.
 - `quickscale_orgs_promote_to_saas` — normalize every personal organization to a valid unique
   slug and print the required `QS_ORGS_MODE` SaaS setting change. `--dry-run` reports
   the slug changes without saving them.
@@ -265,6 +270,12 @@ names `QS_PURGE_AUTHORITY_DIRECTORY` on a mounted persistent volume; the purge r
 or container-local journal instead of writing history a redeploy discards. Existing
 `.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
 `read_legacy_terminal`; the command no longer writes them.
+
+`quickscale_orgs_import_journal_history` moves the journal's terminal purges into the database
+history without changing the journal file, so a project can retire the journal only after the
+import records its history. The command takes the shared purge/restore/media-sync lease and
+refuses a missing or unreadable journal, a pending intent with no terminal intent recorded after it, or
+another lifecycle operation running; it writes no rows on a refusal, and a rerun adds nothing.
 
 ### Tenant isolation
 
