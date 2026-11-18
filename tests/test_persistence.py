@@ -447,6 +447,38 @@ class TestArtifactProviderRestoreMetadata:
         assert snapshot.status == BackupSnapshot.Status.READY
         assert snapshot.child_descriptors_json == snapshot_descriptors
 
+    def test_records_the_restore_decision_metadata_on_the_recreated_row(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """A request-specific restore decision is durably recorded."""
+        artifact_id = postgresql_backup_artifact.pk
+        existing_metadata = dict(postgresql_backup_artifact.metadata_json)
+        BackupArtifact.objects.filter(pk=artifact_id).delete()
+        record = {
+            "source_lost_acknowledgement": {
+                "source_database": "production_db",
+                "warning_code": "source_lost_purges_not_reapplied",
+            }
+        }
+
+        artifact_provider.update_artifact_after_restore(
+            postgresql_backup_artifact,
+            restored_at=datetime.now(timezone.utc),
+            metadata_updates=record,
+        )
+
+        restored = BackupArtifact.objects.get(
+            filename=postgresql_backup_artifact.filename
+        )
+        assert (
+            restored.metadata_json["source_lost_acknowledgement"]
+            == record["source_lost_acknowledgement"]
+        )
+        for key, value in existing_metadata.items():
+            assert restored.metadata_json[key] == value
+
     def test_raises_when_the_restored_snapshot_row_is_missing(
         self,
         artifact_provider: _BackupArtifactPersistenceProvider,
