@@ -322,7 +322,11 @@ def _resume_new_artifact(
     """Build a new dump artifact during resume.
 
     A dump left on disk without a recorded artifact is refused because its
-    capture-time migration identity cannot be proven.
+    capture-time migration identity cannot be proven.  The source purge
+    history is read before the new dump is written, so a refusal leaves the
+    database directory empty and a later resume can retry once the history is
+    readable; reading here also keeps the recorded history aligned with the
+    dump this attempt creates.
     """
     candidate_dump_files = sorted(
         path for path in database_directory.iterdir() if path.is_file()
@@ -338,6 +342,11 @@ def _resume_new_artifact(
             "database dump was created before its migration identity was recorded; "
             "capture a new snapshot instead."
         )
+
+    source_database_identity = _metadata._source_database_identity(
+        django.db.connections["default"].settings_dict
+    )
+    source_purge_history = _metadata._collect_source_purge_history()
 
     (
         local_path,
@@ -369,6 +378,8 @@ def _resume_new_artifact(
         database_server_major=database_server_major,
         dump_client_version=dump_client_version,
         dump_client_major=dump_client_major,
+        source_database_identity=source_database_identity,
+        source_purge_history=source_purge_history,
     )
     metadata["snapshot_id"] = snapshot.snapshot_id
     if snapshot.remote_root_key:
@@ -402,7 +413,13 @@ def _resume_new_artifact(
 def _resume_existing_artifact(
     artifact: Any, snapshot: Any, resolved_policy: BackupPolicySnapshot
 ) -> Path:
-    """Validate and refresh an existing authoritative dump artifact on resume."""
+    """Validate and refresh an existing authoritative dump artifact on resume.
+
+    A resumed artifact must already record the capture-carried source identity
+    and purge history.  A pre-feature artifact records neither, and resume-time
+    state cannot prove what the reused dump predates, so its reuse is refused
+    rather than relabeled with values read now.
+    """
     if artifact.status == "deleted":
         raise _primitives.BackupError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because its authoritative dump artifact has been deleted."
@@ -438,6 +455,21 @@ def _resume_existing_artifact(
     ):
         artifact.status = "ready"
         update_fields.append("status")
+
+    metadata = (
+        artifact.metadata_json if isinstance(artifact.metadata_json, dict) else {}
+    )
+    if (
+        _metadata.SOURCE_DATABASE_IDENTITY_KEY not in metadata
+        or _metadata.SOURCE_PURGE_HISTORY_KEY not in metadata
+    ):
+        raise _primitives.BackupConfigurationError(
+            "Cannot resume snapshot "
+            f"'{snapshot.snapshot_id}' because its authoritative dump artifact "
+            "records no capture-time source database identity and purge history; "
+            "capture a new snapshot instead."
+        )
+
     if update_fields:
         _persistence.save_artifact(
             artifact, update_fields=[*update_fields, "updated_at"]
@@ -610,8 +642,9 @@ def create_backup(
     _primitives._ensure_private_directory(local_directory)
 
     with _lock._backup_creation_lock(local_directory, now=backup_started_at):
+        default_connection_settings = django.db.connections["default"].settings_dict
         backup_connection = _connection.resolve_guarded_backup_connection(
-            django.db.connections["default"].settings_dict,
+            default_connection_settings,
             operation="capture",
         )
         engine = str(backup_connection.settings.get("ENGINE", ""))
@@ -637,6 +670,10 @@ def create_backup(
         )
 
         try:
+            source_database_identity = _metadata._source_database_identity(
+                default_connection_settings
+            )
+            source_purge_history = _metadata._collect_source_purge_history()
             (
                 local_path,
                 backup_format,
@@ -693,6 +730,8 @@ def create_backup(
                 database_server_major=database_server_major,
                 dump_client_version=dump_client_version,
                 dump_client_major=dump_client_major,
+                source_database_identity=source_database_identity,
+                source_purge_history=source_purge_history,
             )
             metadata["snapshot_id"] = snapshot.snapshot_id
             if snapshot.remote_root_key:
