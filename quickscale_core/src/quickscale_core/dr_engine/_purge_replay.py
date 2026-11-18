@@ -19,6 +19,8 @@ from quickscale_core.dr_engine.primitives import BackupError
 from quickscale_core._purge_authority_types import PurgeAuthorityError
 from quickscale_core.purge_authority import (
     PurgeHistoryRecord,
+    clear_purge_history_replay_pending,
+    mark_purge_history_replay_pending,
     merge_purge_history as _merge_purge_history,
     prepare_purge_history_restore,
     reapply_purge_history,
@@ -37,6 +39,46 @@ def merge_purge_history(
     so a media capture can prove its set postdates the deferred deletion.
     """
     return _merge_purge_history(*histories)
+
+
+def mark_replay_pending(history: Sequence[PurgeHistoryRecord]) -> None:
+    """Record the durable replay-pending marker before ``pg_restore``.
+
+    The restore calls this once it has the final known history and is about to
+    replace the database.  The registry runs every registered table's marker,
+    including with an empty history, so a source that records its first purge
+    only after the restore still has a durable pending state.  A failure
+    refuses the restore before ``pg_restore``: a restore that cannot leave a
+    durable marker must not start, because a crash afterwards would serve the
+    restored database with nothing to detect a missed re-application.  A
+    project with no registered history table has nothing to mark.
+    """
+    try:
+        mark_purge_history_replay_pending(history)
+    except PurgeAuthorityError as exc:
+        raise BackupError(
+            "The database restore was refused before pg_restore because the "
+            f"replay-pending marker could not be recorded: {exc}"
+        ) from exc
+
+
+def clear_replay_pending(history: Sequence[PurgeHistoryRecord]) -> None:
+    """Clear the durable replay-pending marker after the re-application.
+
+    The caller has already re-applied every record, or has no records to
+    re-apply and is clearing the restore-level marker.  A failure is reported
+    as a backup error rather than a warning: the database is correct, but the
+    durable state still says a re-application is pending, and the operator must
+    retry the restore so the marker is cleared before a deploy.
+    """
+    try:
+        clear_purge_history_replay_pending(history)
+    except PurgeAuthorityError as exc:
+        raise BackupError(
+            "The database restore completed and re-applied the recorded "
+            f"purges, but the replay-pending marker could not be cleared: {exc}. "
+            "Retry the restore before deploying."
+        ) from exc
 
 
 def prepare_recorded_purge_history() -> None:

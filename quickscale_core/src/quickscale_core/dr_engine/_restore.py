@@ -290,7 +290,12 @@ def _execute_restore_for_resolved_source(
     that history, and the restore re-applies every record inside the same
     lifecycle lease after ``pg_restore``.  A purge with no database history
     still refuses, and an unreadable history refuses before any destructive
-    step.
+    step.  Immediately before ``pg_restore`` the owners record a durable
+    restore-level replay-pending marker for the known history (and even when
+    that history is empty), and it is cleared only after every record is
+    re-applied; a failure after ``pg_restore`` re-applies the already-known
+    history before it is reported, while the marker keeps the incomplete
+    outcome detectable if the process stops or the replay is incomplete.
 
     An artifact captured from a different database contributes its captured
     history and requires the operator's read-only source declaration
@@ -364,6 +369,10 @@ def _execute_restore_for_resolved_source(
         recorded_manifest_version=recorded_manifest_version,
     )
 
+    def _record_replay_marker() -> None:
+        """Record the durable restore-level marker before ``pg_restore``."""
+        _purge_replay.mark_replay_pending(purge_history)
+
     def _run() -> RestoreResult:
         nonlocal purge_history
         result = _core_execute_restore_for_resolved_source(
@@ -385,40 +394,63 @@ def _execute_restore_for_resolved_source(
             recorded_manifest_version=recorded_manifest_version,
             recorded_project_migration_hashes=recorded_project_migration_hashes,
             allow_forward=allow_forward,
+            before_restore=None if dry_run else _record_replay_marker,
         )
 
         if result.executed:
-            # The history table is preserved while the migration recorder is
-            # restored from the archive; reconcile it before a forward
-            # migration would try to recreate it.
-            _purge_replay.prepare_recorded_purge_history()
-        if result.executed and post_restore is not None:
-            # A forward restore replaces the schema with the recovery point's
-            # older one.  Advance it before current-model purge logic or
-            # persistence touches tables that may not have caught up yet.
-            post_restore()
-        if result.executed:
-            # A purge can complete on the source while pg_restore runs; it is
-            # not covered by the target's advisory lock.  Re-read the source
-            # once the database is replaced, before re-applying the union, so
-            # the latest recorded purge still wins.
             try:
-                purge_history = _purge_replay.merge_purge_history(
-                    purge_history,
-                    cross_database_history.refresh(),
-                )
-            except BackupRestoreBlocked as exc:
-                raise _primitives.BackupError(
-                    "The database restore completed, but the source database "
-                    f"purge history could not be re-read: {exc}. Retry the "
-                    "restore before serving it."
-                ) from exc
-        if result.executed and purge_history:
-            # The restore replaced the database with the recovery point, so a
-            # purge recorded after that point is no longer reflected in it.
-            # Re-apply every recorded purge before the restore is reported
-            # complete; the caller still holds the lifecycle lease.
-            _purge_replay.reapply_recorded_purges(purge_history)
+                # The history table is preserved while the migration recorder is
+                # restored from the archive; reconcile it before a forward
+                # migration would try to recreate it.
+                _purge_replay.prepare_recorded_purge_history()
+                if post_restore is not None:
+                    # A forward restore replaces the schema with the recovery
+                    # point's older one.  Advance it before current-model purge
+                    # logic or persistence touches tables that may not have
+                    # caught up yet.
+                    post_restore()
+                # A purge can complete on the source while pg_restore runs; it is
+                # not covered by the target's advisory lock.  Re-read the source
+                # once the database is replaced, before re-applying the union, so
+                # the latest recorded purge still wins.
+                try:
+                    purge_history = _purge_replay.merge_purge_history(
+                        purge_history,
+                        cross_database_history.refresh(),
+                    )
+                except BackupRestoreBlocked as exc:
+                    raise _primitives.BackupError(
+                        "The database restore completed, but the source database "
+                        f"purge history could not be re-read: {exc}. Retry the "
+                        "restore before serving it."
+                    ) from exc
+            except Exception as exc:
+                # A step after pg_restore failed.  The database may already
+                # contain a purged organization, so re-apply every purge that
+                # was known before the failure.  The durable marker stays set
+                # even when that fallback replay succeeds: a failed source
+                # re-read may have missed a purge, so only a complete retry
+                # may clear it.
+                if purge_history:
+                    try:
+                        _purge_replay.reapply_recorded_purges(purge_history)
+                    except _primitives.BackupError as replay_exc:
+                        replay_exc.add_note(
+                            "The post-restore step that raised first was "
+                            f"{type(exc).__name__}: {exc}"
+                        )
+                        raise replay_exc from exc
+                raise
+            if purge_history:
+                # The restore replaced the database with the recovery point, so
+                # a purge recorded after that point is no longer reflected in
+                # it.  Re-apply every recorded purge before the restore is
+                # reported complete.
+                _purge_replay.reapply_recorded_purges(purge_history)
+            # A restore that started with no known purge still wrote the
+            # restore-level marker; clear it only after every step above
+            # succeeded.
+            _purge_replay.clear_replay_pending(purge_history)
         replay_warnings = _purge_replay.purge_replay_warnings(
             purge_history,
             executed=result.executed,

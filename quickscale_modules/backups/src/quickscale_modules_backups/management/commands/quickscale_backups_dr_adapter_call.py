@@ -36,6 +36,12 @@ class Command(BaseCommand):
 
     help = "Call a DR adapter function (CLI bridge, not for admin use)"
 
+    # The CLI's DR bridge is the supported retry route for an interrupted
+    # restore, so it must run while the replay-pending check is red.  Ordinary
+    # deployment commands (migrate, check) still run the check, and the
+    # restore adapter's own gate and guards remain in force.
+    requires_system_checks: list[str] = []
+
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
             "function_name",

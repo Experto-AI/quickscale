@@ -332,14 +332,17 @@ class QuickscaleOrgsConfig(AppConfig):
         # Declare the database purge-history table to the DR engine, so every
         # dump excludes it and a restore of an older recovery point cannot
         # overwrite the live history.  The same registration carries orgs' own
-        # reader and re-applier, so an in-place restore replays the recorded
-        # purges after pg_restore without the core naming this module's table
-        # or its purge command.
+        # reader, re-applier and replay-pending marker hooks, so an in-place
+        # restore replays the recorded purges after pg_restore and leaves an
+        # interrupted replay detectable without the core naming this module's
+        # table or its purge command.
         from quickscale_core.runtime import (
             register_purge_history_table,
             register_recorded_purge_table,
         )
         from quickscale_modules_orgs._purge_history import (
+            clear_organization_purge_replay_pending,
+            mark_organization_purge_replay_pending,
             prepare_organization_purge_history_restore,
             read_organization_purge_history,
             reapply_organization_purges,
@@ -354,6 +357,8 @@ class QuickscaleOrgsConfig(AppConfig):
             read=read_organization_purge_history,
             reapply=reapply_organization_purges,
             prepare_restore=prepare_organization_purge_history_restore,
+            mark_replay_pending=mark_organization_purge_replay_pending,
+            clear_replay_pending=clear_organization_purge_replay_pending,
         )
         register_recorded_purge_table(OrganizationTombstone._meta.db_table)
 

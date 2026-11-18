@@ -562,6 +562,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     history before `pg_restore`, keeps it through the restore, and re-applies every recorded purge
     inside the same lifecycle lease, so a restore cannot resurrect a purged organization; an
     unreadable history refuses the restore.
+  - **An interrupted restore leaves a durable replay-pending mark.** A database restore writes a
+    restore-level replay-pending marker into the preserved purge history immediately before
+    `pg_restore` and clears it only after every recorded purge is re-applied; a process that stops
+    in between leaves the marker, so the orgs system check fails `manage.py check` and the next
+    deploy until a retry clears it.
   - **A capture carries the source's purge history.** Capture stores the database's registered
     purge history and a non-secret source database identity in the artifact metadata, and refuses
     the capture when that history cannot be read, so a cross-database restore can prove which

@@ -10,8 +10,11 @@ resurrecting a purged organization.
 A module that owns a purge-history table registers it with
 :func:`register_purge_history_table`; the registration carries the owner's
 reader and re-applier, so the DR engine excludes the table from dumps and
-re-applies its rows without naming the owning module.  The file journal that
-earlier releases wrote is retired: a read-only legacy reader remains for the
+re-applies its rows without naming the owning module.  An owner that also
+supports a durable replay-pending marker declares its marker and clear hooks,
+so a restore that stops after ``pg_restore`` leaves the pending re-application
+visible to the owner's deploy-blocking check.  The file journal that earlier
+releases wrote is retired: a read-only legacy reader remains for the
 :mod:`quickscale_modules_orgs` import command, but no restore path reads it and
 no purge path writes it.
 """
@@ -59,13 +62,19 @@ class PurgeHistorySource:
     lease of its own.  The optional ``prepare_restore`` hook runs after
     ``pg_restore`` and before a forward migration: the table is deliberately
     preserved, so the owner reconciles it with the restored migration state
-    before the ordinary migration tries to create it again.
+    before the ordinary migration tries to create it again.  The paired
+    ``mark_replay_pending`` hook runs immediately before ``pg_restore`` for
+    every restore, including when the table has no known records, so the owner
+    can record restore-level state; ``clear_replay_pending`` runs only after the
+    re-application succeeds.
     """
 
     table_name: str
     read: Callable[[], Sequence[PurgeHistoryRecord]]
     reapply: Callable[[Sequence[PurgeHistoryRecord]], None]
     prepare_restore: Callable[[], None] | None = None
+    mark_replay_pending: Callable[[Sequence[PurgeHistoryRecord]], None] | None = None
+    clear_replay_pending: Callable[[], None] | None = None
 
 
 _PURGE_HISTORY_TABLES: set[str] = set()
@@ -78,6 +87,8 @@ def register_purge_history_table(
     read: Callable[[], Sequence[PurgeHistoryRecord]] | None = None,
     reapply: Callable[[Sequence[PurgeHistoryRecord]], None] | None = None,
     prepare_restore: Callable[[], None] | None = None,
+    mark_replay_pending: (Callable[[Sequence[PurgeHistoryRecord]], None] | None) = None,
+    clear_replay_pending: Callable[[], None] | None = None,
 ) -> None:
     """Declare one database purge-history table the DR engine must exclude.
 
@@ -91,6 +102,16 @@ def register_purge_history_table(
     re-application.  A table declared without both hooks still participates in
     dump exclusion, but a restore refuses to proceed while a registered table
     declares no reader, because it cannot prove which purges must win.
+
+    An owner that can also record a durable replay-pending marker passes
+    ``mark_replay_pending`` and ``clear_replay_pending``: the marker writer
+    receives the table's known history, possibly empty, before ``pg_restore``,
+    and the clearer runs after the re-application succeeds.  Every registered
+    table's marker hook runs on every restore, so a source that records its
+    first purge only after ``pg_restore`` still has a durable pending state.  A
+    restore that carries history for a table without both hooks refuses before
+    ``pg_restore``, because a crash after the restore could otherwise leave a
+    purged organization served with nothing to detect it.
     """
     if not isinstance(table_name, str):
         raise TypeError("a purge-history table name must be a string")
@@ -107,6 +128,20 @@ def register_purge_history_table(
         raise TypeError("a purge-history replayer must be callable")
     if prepare_restore is not None and not callable(prepare_restore):
         raise TypeError("a purge-history restore preparer must be callable")
+    if (mark_replay_pending is None) != (clear_replay_pending is None):
+        raise TypeError(
+            "a purge-history table declares both its replay-pending marker hooks, "
+            "or neither"
+        )
+    if mark_replay_pending is not None and (read is None or reapply is None):
+        raise TypeError(
+            "a purge-history table declares replay-pending marker hooks only "
+            "with its read and reapply hooks"
+        )
+    if mark_replay_pending is not None and not callable(mark_replay_pending):
+        raise TypeError("a purge-history replay-pending marker must be callable")
+    if clear_replay_pending is not None and not callable(clear_replay_pending):
+        raise TypeError("a purge-history replay-pending clearer must be callable")
     _PURGE_HISTORY_TABLES.add(normalized)
     if read is not None and reapply is not None:
         _PURGE_HISTORY_SOURCES[normalized] = PurgeHistorySource(
@@ -114,6 +149,8 @@ def register_purge_history_table(
             read=read,
             reapply=reapply,
             prepare_restore=prepare_restore,
+            mark_replay_pending=mark_replay_pending,
+            clear_replay_pending=clear_replay_pending,
         )
 
 
@@ -237,16 +274,10 @@ def prepare_purge_history_restore() -> None:
             ) from exc
 
 
-def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
-    """Re-apply every recorded purge through its registered source.
-
-    The caller reads the target's history before ``pg_restore`` and passes the
-    same records here afterwards, inside the same guarded operation.  Each
-    record goes back to its own table's re-applier, so the deletion and its
-    tombstone stay owned by the module that recorded them.  A record whose
-    table is no longer registered, or whose re-applier raises, fails the
-    restore closed.
-    """
+def _grouped_purge_history(
+    records: Sequence[PurgeHistoryRecord],
+) -> dict[str, tuple[PurgeHistoryRecord, ...]]:
+    """Return validated records grouped by table in stable organization order."""
     grouped: dict[str, dict[uuid.UUID, PurgeHistoryRecord]] = {}
     for record in merge_purge_history(records):
         validated = _validate_purge_history_record(
@@ -257,17 +288,42 @@ def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
         current = table_records.get(validated.organization_id)
         if current is None or validated.completed_at >= current.completed_at:
             table_records[validated.organization_id] = validated
-    for table_name in sorted(grouped):
-        source = _PURGE_HISTORY_SOURCES.get(table_name)
-        if source is None:
-            raise PurgeAuthorityError(
-                f"the purge-history table {table_name!r} is no longer "
-                "registered, so its recorded purges cannot be re-applied"
-            )
-        ordered = tuple(
-            grouped[table_name][organization_id]
-            for organization_id in sorted(grouped[table_name], key=str)
+    return {
+        table_name: tuple(
+            table_records[organization_id]
+            for organization_id in sorted(table_records, key=str)
         )
+        for table_name, table_records in grouped.items()
+    }
+
+
+def _registered_source_for(
+    table_name: str,
+    *,
+    operation: str,
+) -> PurgeHistorySource:
+    """Return one table's registered source or refuse the operation."""
+    source = _PURGE_HISTORY_SOURCES.get(table_name)
+    if source is None:
+        raise PurgeAuthorityError(
+            f"the purge-history table {table_name!r} is no longer "
+            f"registered, so its recorded purges cannot be {operation}"
+        )
+    return source
+
+
+def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
+    """Re-apply every recorded purge through its registered source.
+
+    The caller reads the target's history before ``pg_restore`` and passes the
+    same records here afterwards, inside the same guarded operation.  Each
+    record goes back to its own table's re-applier, so the deletion and its
+    tombstone stay owned by the module that recorded them.  A record whose
+    table is no longer registered, or whose re-applier raises, fails the
+    restore closed.
+    """
+    for table_name, ordered in sorted(_grouped_purge_history(records).items()):
+        source = _registered_source_for(table_name, operation="re-applied")
         try:
             source.reapply(ordered)
         except PurgeAuthorityError:
@@ -276,6 +332,88 @@ def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
             raise PurgeAuthorityError(
                 "the recorded purges for the purge-history table "
                 f"{table_name!r} could not be re-applied: {exc}"
+            ) from exc
+
+
+def mark_purge_history_replay_pending(
+    records: Sequence[PurgeHistoryRecord],
+) -> None:
+    """Record the durable replay-pending marker for every registered table.
+
+    Every registered table's marker hook runs, even when the table has no known
+    records: a cross-database source can record its first purge only after
+    ``pg_restore``, and the restore-level marker must already exist for that
+    case.  A table with known records but no marker hook refuses the restore
+    before the database is replaced; a table with neither records nor a hook
+    has nothing to mark.
+    """
+    grouped = _grouped_purge_history(records)
+    unregistered = sorted(set(grouped) - set(_PURGE_HISTORY_SOURCES))
+    if unregistered:
+        raise PurgeAuthorityError(
+            f"the purge-history table {unregistered[0]!r} is no longer "
+            "registered, so its recorded purges cannot be marked replay-pending"
+        )
+    for table_name in sorted(_PURGE_HISTORY_SOURCES):
+        ordered = grouped.get(table_name, ())
+        source = _PURGE_HISTORY_SOURCES[table_name]
+        marker = source.mark_replay_pending
+        if marker is None:
+            if ordered:
+                raise PurgeAuthorityError(
+                    f"the purge-history table {table_name!r} cannot record a "
+                    "replay-pending marker, so an interrupted restore would leave "
+                    "a purged organization undetectable"
+                )
+            continue
+        try:
+            marker(ordered)
+        except PurgeAuthorityError:
+            raise
+        except Exception as exc:
+            raise PurgeAuthorityError(
+                "the replay-pending marker for the purge-history table "
+                f"{table_name!r} could not be recorded: {exc}"
+            ) from exc
+
+
+def clear_purge_history_replay_pending(
+    records: Sequence[PurgeHistoryRecord],
+) -> None:
+    """Clear the durable replay-pending marker after a successful re-apply.
+
+    Every registered table's clearer runs, even when the table has no known
+    records, so a restore-level marker written for an empty history is removed.
+    A marker that cannot be cleared fails the restore closed: leaving it set is
+    safe, because the owner's check keeps refusing and a retry clears it, but
+    reporting a clean restore would hide that the durable state is stale.
+    """
+    grouped = _grouped_purge_history(records)
+    unregistered = sorted(set(grouped) - set(_PURGE_HISTORY_SOURCES))
+    if unregistered:
+        raise PurgeAuthorityError(
+            f"the purge-history table {unregistered[0]!r} is no longer "
+            "registered, so its replay-pending marker cannot be cleared"
+        )
+    for table_name in sorted(_PURGE_HISTORY_SOURCES):
+        ordered = grouped.get(table_name, ())
+        source = _PURGE_HISTORY_SOURCES[table_name]
+        clear = source.clear_replay_pending
+        if clear is None:
+            if ordered:
+                raise PurgeAuthorityError(
+                    f"the purge-history table {table_name!r} declares no "
+                    "replay-pending clearer, so its marker cannot be cleared"
+                )
+            continue
+        try:
+            clear()
+        except PurgeAuthorityError:
+            raise
+        except Exception as exc:
+            raise PurgeAuthorityError(
+                "the replay-pending marker for the purge-history table "
+                f"{table_name!r} could not be cleared: {exc}"
             ) from exc
 
 
@@ -404,6 +542,8 @@ __all__ = [
     "PurgeHistoryRecord",
     "PurgeHistorySource",
     "RecordedPurgeSource",
+    "clear_purge_history_replay_pending",
+    "mark_purge_history_replay_pending",
     "merge_purge_history",
     "register_recorded_purge_table",
     "registered_recorded_purge_sources",

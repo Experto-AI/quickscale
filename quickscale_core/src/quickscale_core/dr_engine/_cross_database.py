@@ -44,6 +44,10 @@ SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"
 
 _IDENTITY_KEYS = ("engine", "host", "port", "name")
 
+#: A restore-level replay-pending marker is stored under the nil organization
+#: UUID.  It is never a real organization and never joins a purge-history read.
+_RESTORE_MARKER_ORGANIZATION_ID = uuid.UUID(int=0)
+
 
 @dataclass(frozen=True)
 class CrossDatabaseHistory:
@@ -536,7 +540,11 @@ def _read_source_table(
             f"({type(exc).__name__}); the source history is unreadable."
         ) from None
 
-    return tuple(_record_from_row(table_name, row) for row in cursor.fetchall())
+    return tuple(
+        _record_from_row(table_name, row)
+        for row in cursor.fetchall()
+        if row[0] != _RESTORE_MARKER_ORGANIZATION_ID
+    )
 
 
 def _record_from_row(

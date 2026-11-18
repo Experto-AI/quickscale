@@ -531,6 +531,14 @@ class OrganizationPurgeHistory(models.Model):
     reference is a plain UUID, not a foreign key, because the organization row
     is gone.
 
+    ``replay_pending`` is set on the known rows and on one reserved
+    restore-level row (the nil organization UUID) immediately before a database
+    restore replaces the database and cleared only after every recorded purge
+    is re-applied.  The reserved row exists even when no purge row is known, so
+    a purge first discovered after ``pg_restore`` still has a durable pending
+    state.  A restore that stops in between leaves the marker set, and the orgs
+    system check blocks a deploy until a retry clears it.
+
     Control-plane model: purge-history records are tenancy-infrastructure, not
     tenant-owned data.
     """
@@ -558,6 +566,13 @@ class OrganizationPurgeHistory(models.Model):
         blank=True,
         null=True,
         help_text="When the purge's deferred file effects completed; null while unproven.",
+    )
+    replay_pending = models.BooleanField(
+        default=False,
+        help_text=(
+            "Set before pg_restore and cleared after the recorded purges are "
+            "re-applied; a set value blocks deploy until a retry clears it."
+        ),
     )
 
     class Meta:

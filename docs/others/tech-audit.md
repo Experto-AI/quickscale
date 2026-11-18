@@ -131,7 +131,6 @@ continuation:
     - {id: failure-scenarios, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: paper traces found two S3s; live interruption needs a scratch PostgreSQL drill"}
 items:
   - {id: dr-cross-db-restore-blocked-when-source-lost, status: open, severity: S2, category: VI, title: "Restore into a replacement database is refused when the source database is lost", effort: Small, confidence: High, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_cross_database.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_cross_database.py, docs/deployment/railway-operations.md, docs/technical/module_architecture.md], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
-  - {id: restore-reapply-not-guaranteed-after-pg-restore, status: open, severity: S3, category: II, title: "Purged orgs stay live when a restore stops between pg_restore and re-apply", effort: Medium, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: retired-env-guard-refuses-manifest-accepted-names, status: open, severity: S4, category: VI, title: "Startup guard refuses custom QUICKSCALE_* names that manifests accept", effort: Small, confidence: High, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py, quickscale_modules/backups/module.yml], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: retired-env-guard-reads-only-project-dotenv, status: open, severity: S4, category: VI, title: "Guard reads BASE_DIR/.env while decouple searches settings.ini and parents", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: deploy-preflight-misses-guard-refused-vars, status: open, severity: S4, category: VI, title: "Railway deploy preflight checks fewer names than the startup guard refuses", effort: Small, confidence: Medium, reality: cli, anchors: [quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
@@ -181,12 +180,11 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 1 · S3 1 · S4 5**. All seven are new this pass, and none regressed. The watchlist has **40** entries, and there are no accepted items.
+Open: **S1 0 · S2 1 · S3 0 · S4 5**. All six remaining are new this pass, and none regressed. The watchlist has **40** entries, and there are no accepted items.
 
 | ID | Sev | Cat | Effort | Conf | Since |
 |---|---|---|---|---|---|
 | `dr-cross-db-restore-blocked-when-source-lost` | S2 | VI | Small | High | new |
-| `restore-reapply-not-guaranteed-after-pg-restore` | S3 | II | Medium | Medium | new |
 | `retired-env-guard-refuses-manifest-accepted-names` | S4 | VI | Small | High | new |
 | `retired-env-guard-reads-only-project-dotenv` | S4 | VI | Small | Medium | new |
 | `deploy-preflight-misses-guard-refused-vars` | S4 | VI | Small | Medium | new |
@@ -231,6 +229,8 @@ Finding numbers 1–12 are retired and stay reserved. Numbering continues at 13.
 - **Deliberate?** Yes. The fail-closed rule is deliberate (SA443b `414cefd0`), but it is no longer defensible now that DR is ranked above purge.
 
 ### Finding 14 — `restore-reapply-not-guaranteed-after-pg-restore` (S3)
+
+**Status:** resolved by SA452. The durable replay-pending marker, the re-apply-before-raise path and the orgs deploy-blocking check below are in code, and the fault-injection and live-organization tests pin them. The audit re-run (SA458) verifies the fix independently.
 
 - **Severity:** S3.
   - Rubric cell: High × Rare. The trigger is a process death, a forward-migration failure, or a source re-read failure between the committed `pg_restore` and the re-apply.
@@ -491,3 +491,14 @@ The prior log is preserved verbatim below the 2026-11-18 entries for this pass. 
     an out-of-range price still answers the shaped `price` field error.
   Total open after SA433 was **1** (S3 1 · S4 0); SA435 then resolved the S3, so the current total is **0** and the watchlist stays **34**.
 - 2026-11-18 — `lifecycle-lease-host-local`: **resolved** (SA442). The lifecycle lease is a PostgreSQL session advisory lock on the target database, acquired over the direct privileged connection through the guarded resolver; purge, restore and media sync contend across hosts and two host spellings of one database take one lock, while a file lease from an earlier release still blocks during the transition. The `_lock.py` docstring no longer says "beside the journal". The `session-advisory-lock-pooling` watch remains: a transaction-mode pooler cannot hold a session advisory lock, so the lock connection must be direct. Watchlist **34 → 33**.
+
+- 2026-11-18 — `restore-reapply-not-guaranteed-after-pg-restore`: **resolved** (SA452); SA458 re-verifies it independently:
+  - a durable `replay_pending` marker is written to the preserved history rows immediately before
+    `pg_restore` and cleared only after every recorded purge is re-applied;
+  - a history-reconciliation, forward-migration or source re-read failure after `pg_restore`
+    re-applies the already-known history before it raises, and the marker stays set if the process
+    stops or the re-apply fails;
+  - an orgs system check errors at `manage.py check` and the pre-deploy `migrate` while a marker is
+    set or a live organization has a completed history row; the restore command and its forward
+    migration are exempt so a retry can clear the marker.
+  Total open is **6** (S1 0 · S2 1 · S3 0 · S4 5); the watchlist is **40**.

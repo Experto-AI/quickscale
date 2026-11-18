@@ -480,6 +480,16 @@ def test_restore_passes_the_external_history_to_both_preflights(
             "reapply_recorded_purges",
             reapply,
         ),
+        patch.object(
+            _restore._purge_replay,
+            "mark_replay_pending",
+            MagicMock(),
+        ),
+        patch.object(
+            _restore._purge_replay,
+            "clear_replay_pending",
+            MagicMock(),
+        ),
     ):
         result = _restore._execute_restore_for_resolved_source(
             source,
@@ -638,3 +648,25 @@ def test_captured_history_dedupes_the_latest_completion() -> None:
     history = _cross_database._recorded_history(artifact)
 
     assert history == (newer,)
+
+
+def test_source_read_ignores_the_restore_level_marker_row() -> None:
+    """The nil-UUID marker row is restore state, never a purge history row."""
+    marker_organization_id = uuid.UUID(int=0)
+    real_organization_id = uuid.uuid4()
+
+    class Cursor:
+        @staticmethod
+        def execute(statement: object) -> None:
+            return None
+
+        @staticmethod
+        def fetchall() -> list[tuple[object, ...]]:
+            return [
+                (marker_organization_id, uuid.uuid4(), NOW, None),
+                (real_organization_id, uuid.uuid4(), NOW, None),
+            ]
+
+    records = _cross_database._read_source_table(Cursor(), "history_table")
+
+    assert [record.organization_id for record in records] == [real_organization_id]

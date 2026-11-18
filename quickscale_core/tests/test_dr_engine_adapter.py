@@ -598,7 +598,7 @@ class TestExecuteDatabaseRestore:
 
         command = run.call_args.args[0]
         assert command[0] == sys.executable
-        assert command[-2:] == ["migrate", "--noinput"]
+        assert command[-3:] == ["migrate", "--noinput", "--skip-checks"]
         environment = run.call_args.kwargs["env"]
         assert environment["QS_PRIVILEGED_COMMAND"] == "migrate"
         assert environment["QS_RUNTIME_DB_URL"] == ""
@@ -739,7 +739,7 @@ class TestExecuteDatabaseRestore:
         run.assert_called_once()
         command = run.call_args.args[0]
         assert command[0] == sys.executable
-        assert command[-2:] == ["migrate", "--noinput"]
+        assert command[-3:] == ["migrate", "--noinput", "--skip-checks"]
         environment = run.call_args.kwargs["env"]
         assert "DATABASE_URL" not in environment
         assert "QS_PRIVILEGED_COMMAND" not in environment

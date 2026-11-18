@@ -388,3 +388,35 @@ def test_dr_adapter_call_stdin_with_unknown_function() -> None:
                     stdout=StringIO(),
                     stderr=StringIO(),
                 )
+
+
+def test_dr_adapter_call_runs_without_system_checks(monkeypatch) -> None:
+    """The CLI recovery bridge must run while the replay-pending check is red."""
+    called: list[dict] = []
+
+    def fake_prune(**kwargs: object) -> dict[str, int]:
+        called.append(dict(kwargs))
+        return {"deleted_count": 0}
+
+    from quickscale_modules_backups.management.commands import (
+        quickscale_backups_dr_adapter_call as bridge,
+    )
+
+    monkeypatch.setitem(bridge.ADAPTER_FUNCTIONS, "prune_backups", fake_prune)
+
+    def fail_check(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("the DR bridge must not run system checks")
+
+    monkeypatch.setattr(Command, "check", fail_check)
+
+    Command().run_from_argv(
+        [
+            "manage.py",
+            "quickscale_backups_dr_adapter_call",
+            "prune_backups",
+            "--args-json",
+            '{"dry_run": true}',
+        ]
+    )
+
+    assert called == [{"dry_run": True}]
