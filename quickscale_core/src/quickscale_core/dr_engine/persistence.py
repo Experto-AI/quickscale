@@ -181,6 +181,7 @@ class BackupArtifactPersistence(Protocol):
         restored_at: datetime,
         *,
         snapshot: PersistedBackupSnapshot | None = None,
+        metadata_updates: dict[str, Any] | None = None,
     ) -> tuple[RestoreWarning, ...]: ...
 
     def iter_expired_unlinked_artifacts(
@@ -349,12 +350,19 @@ def update_artifact_after_restore(
     restored_at: datetime,
     *,
     snapshot: PersistedBackupSnapshot | None = None,
+    metadata_updates: dict[str, Any] | None = None,
 ) -> tuple[RestoreWarning, ...]:
-    """Persist restore metadata after a successful restore execution."""
+    """Persist restore metadata after a successful restore execution.
+
+    *metadata_updates* are merged into the restored artifact's capture
+    metadata, so a request-specific restore decision (such as a source-lost
+    acknowledgement) is recorded on the artifact rather than only printed.
+    """
     return _get_artifact_persistence().update_artifact_after_restore(
         artifact,
         restored_at=restored_at,
         snapshot=snapshot,
+        metadata_updates=metadata_updates,
     )
 
 

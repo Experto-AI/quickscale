@@ -248,7 +248,10 @@ class TestRestoreResolutionAndGuards:
             )
         assert executed.warnings == (warning,)
         persist.assert_called_once_with(
-            source.artifact, restored_at=_NOW, snapshot=restore_snapshot
+            source.artifact,
+            restored_at=_NOW,
+            snapshot=restore_snapshot,
+            metadata_updates=None,
         )
         assert core.call_args.kwargs["current_engine"] == "pg"
         assert core.call_args.kwargs["connection_settings"] == {"ENGINE": "pg"}
@@ -394,10 +397,35 @@ class TestRestoreResolutionAndGuards:
             recorded_source_metadata=None,
             recovery_point=None,
             allow_forward=False,
+            source_lost_confirmation=None,
             policy=None,
             guarded_connection_observer=None,
             post_restore=None,
         )
+
+    def test_restore_backup_source_forwards_the_source_lost_acknowledgement(
+        self,
+    ) -> None:
+        source = _source(Path("/tmp/file.dump"))
+        result = RestoreResult(executed=False, dry_run=True, message="ok")
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore._resolve_restore_source"
+            ) as resolver,
+            patch(
+                "quickscale_core.dr_engine._restore._execute_restore_for_resolved_source",
+                return_value=result,
+            ) as execute,
+        ):
+            resolver.return_value.__enter__.return_value = source
+            resolver.return_value.__exit__.return_value = None
+            _restore.restore_backup_source(
+                file_path="/tmp/file.dump",
+                confirmation="file.dump",
+                dry_run=True,
+                source_lost_confirmation="source_db",
+            )
+        assert execute.call_args.kwargs["source_lost_confirmation"] == "source_db"
 
     def test_restore_backup_source_passes_recorded_migration_hashes(self) -> None:
         source = _source(Path("/tmp/file.dump"))
@@ -613,7 +641,12 @@ class TestAdminUploadStaging:
                 artifact, restored_at=_NOW, snapshot=snapshot
             ) == (warning,)
         resolve.assert_called_once_with(checksum_sha256="sum", size_bytes=4)
-        persist.assert_called_once_with(artifact, restored_at=_NOW, snapshot=snapshot)
+        persist.assert_called_once_with(
+            artifact,
+            restored_at=_NOW,
+            snapshot=snapshot,
+            metadata_updates=None,
+        )
 
 
 class TestAdminUploadRestore:

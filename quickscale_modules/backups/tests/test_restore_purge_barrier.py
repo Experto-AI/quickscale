@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -88,6 +89,16 @@ def _different_source_identity() -> dict[str, str]:
         "host": "production.example",
         "port": "5432",
         "name": "production_db",
+    }
+
+
+def _serialized_history(record: PurgeHistoryRecord) -> dict[str, str]:
+    """Render one history record into the artifact capture-metadata shape."""
+    return {
+        "table_name": record.table_name,
+        "organization_id": str(record.organization_id),
+        "purge_id": str(record.purge_id),
+        "completed_at": record.completed_at.isoformat(),
     }
 
 
@@ -823,6 +834,108 @@ def test_restore_refuses_a_cross_database_artifact_without_a_declared_source(
     runner.assert_not_called()
 
 
+def test_restore_accepts_an_acknowledged_lost_source(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed lost-source acknowledgement skips the source read and warns."""
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    artifact = postgresql_backup_artifact
+    _set_artifact_capture_time(artifact, timezone.now() - timedelta(hours=2))
+    captured = _history_record(completed_at=timezone.now() - timedelta(hours=1))
+    _set_source_capture_metadata(
+        artifact,
+        identity=_different_source_identity(),
+        history=[_serialized_history(captured)],
+    )
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: ())
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    runner = MagicMock()
+
+    with override_settings(BASE_DIR=tmp_path):
+        result = restore_backup_artifact(
+            artifact,
+            confirmation=artifact.filename,  # type: ignore[attr-defined]
+            dry_run=True,
+            shell_runner=runner,
+            source_lost_confirmation="production_db",
+        )
+
+    runner.assert_not_called()
+    warnings = {warning.code: warning for warning in result.warnings}
+    assert "source_lost_purges_not_reapplied" in warnings
+    assert "production_db" in warnings["source_lost_purges_not_reapplied"].message
+    assert "purge_history_replay_planned" in warnings
+
+
+def test_restore_accepts_an_acknowledged_lost_source_beside_an_unreachable_declaration(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The override skips a declared source that cannot be reached."""
+    monkeypatch.setenv(
+        "QS_BACKUPS_SOURCE_DB_URL",
+        "postgresql://postgres@127.0.0.1:1/source_db",
+    )
+    artifact = postgresql_backup_artifact
+    _set_artifact_capture_time(artifact, timezone.now() - timedelta(hours=2))
+    captured = _history_record(completed_at=timezone.now() - timedelta(hours=1))
+    _set_source_capture_metadata(
+        artifact,
+        identity={
+            "engine": "django.db.backends.postgresql",
+            "host": "127.0.0.1",
+            "port": "1",
+            "name": "source_db",
+        },
+        history=[_serialized_history(captured)],
+    )
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: ())
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+
+    with override_settings(BASE_DIR=tmp_path):
+        result = restore_backup_artifact(
+            artifact,
+            confirmation=artifact.filename,  # type: ignore[attr-defined]
+            dry_run=True,
+            source_lost_confirmation="source_db",
+        )
+
+    warnings = {warning.code: warning for warning in result.warnings}
+    assert "source_lost_purges_not_reapplied" in warnings
+    assert "purge_history_replay_planned" in warnings
+
+
+def test_restore_refuses_a_mismatched_lost_source_name(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The acknowledgement must name the source database the artifact records."""
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    artifact = postgresql_backup_artifact
+    _set_source_capture_metadata(
+        artifact,
+        identity=_different_source_identity(),
+        history=[],
+    )
+    runner = MagicMock()
+
+    with override_settings(BASE_DIR=tmp_path):
+        with pytest.raises(BackupRestoreBlocked, match="does not match"):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,  # type: ignore[attr-defined]
+                dry_run=True,
+                shell_runner=runner,
+                source_lost_confirmation="other_db",
+            )
+
+    runner.assert_not_called()
+
+
 def test_restore_refuses_an_unreachable_declared_source(
     tmp_path: Path,
     postgresql_backup_artifact: object,
@@ -905,6 +1018,41 @@ def test_management_command_refuses_a_cross_database_artifact_without_a_source(
                 dry_run=True,
                 verbosity=0,
             )
+
+
+def test_management_command_accepts_an_acknowledged_lost_source(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The command surface forwards the acknowledgement and prints its warning."""
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    artifact = postgresql_backup_artifact
+    _set_artifact_capture_time(artifact, timezone.now() - timedelta(hours=2))
+    captured = _history_record(completed_at=timezone.now() - timedelta(hours=1))
+    _set_source_capture_metadata(
+        artifact,
+        identity=_different_source_identity(),
+        history=[_serialized_history(captured)],
+    )
+    monkeypatch.setattr(_purge_barrier, "_collect_history", lambda: ())
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    stdout = StringIO()
+
+    with override_settings(BASE_DIR=tmp_path):
+        call_command(
+            "quickscale_backups_restore",
+            artifact_id=artifact.pk,  # type: ignore[attr-defined]
+            confirm=artifact.filename,  # type: ignore[attr-defined]
+            source_lost="production_db",
+            dry_run=True,
+            stdout=stdout,
+            verbosity=0,
+        )
+
+    output = stdout.getvalue()
+    assert "Warning [source_lost_purges_not_reapplied]" in output
+    assert "production_db" in output
 
 
 def test_report_recovery_point_ignores_the_post_dump_artifact_time() -> None:

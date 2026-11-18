@@ -146,6 +146,48 @@ def _collect_media_restore_warnings(
     )
 
 
+def _collect_source_lost_restore_warnings(
+    history: _cross_database.CrossDatabaseHistory,
+) -> tuple[RestoreWarning, ...]:
+    """Warn that a lost source's post-capture purges cannot be re-applied."""
+    if history.source_lost_database is None:
+        return ()
+    source_database = history.source_lost_database
+    return (
+        RestoreWarning(
+            code="source_lost_purges_not_reapplied",
+            message=(
+                f"The source database '{source_database}' was acknowledged lost; "
+                "purges completed on it after this backup's capture time cannot "
+                "be re-applied, so verify them before serving the restored "
+                "database."
+            ),
+            details={"source_database": source_database},
+        ),
+    )
+
+
+def _source_lost_restore_record(
+    history: _cross_database.CrossDatabaseHistory,
+    *,
+    restored_at: datetime,
+) -> dict[str, Any] | None:
+    """Return the durable record for an acknowledged lost source, if any."""
+    if history.source_lost_database is None:
+        return None
+    return {
+        "source_lost_acknowledgement": {
+            "source_database": history.source_lost_database,
+            "acknowledged_at": restored_at.isoformat(),
+            "warning_code": "source_lost_purges_not_reapplied",
+            "unrecoverable_window": (
+                "purges completed on the source database after the capture "
+                "time cannot be re-applied"
+            ),
+        }
+    }
+
+
 def _get_restore_compatibility_issues(artifact: Any) -> list[str]:
     """Return restore guardrail issues — delegates to the core implementation."""
     current_engine = str(
@@ -272,6 +314,7 @@ def _execute_restore_for_resolved_source(
     recorded_source_metadata: Mapping[str, Any] | None = None,
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
+    source_lost_confirmation: str | None = None,
     policy: BackupPolicySnapshot | None = None,
     guarded_connection_observer: (
         Callable[[_connection.ResolvedBackupConnection], None] | None
@@ -297,9 +340,13 @@ def _execute_restore_for_resolved_source(
     (``QS_BACKUPS_SOURCE_DB_URL``); the source's current history joins the same
     union and is re-read inside the lease.  An unreachable or unreadable source
     refuses before the database is replaced, because a purge recorded after the
-    capture could otherwise return.  *recorded_source_metadata* supplies the
-    same capture keys for a source with no artifact row, such as a snapshot
-    report restored by file path.
+    capture could otherwise return.  *source_lost_confirmation* is the typed
+    acknowledgement of that source database's name when it is permanently lost;
+    it skips the source read, keeps the captured history, emits a warning that
+    purges completed on the source after the capture cannot be re-applied, and
+    records the acknowledgement on the restored artifact's metadata.
+    *recorded_source_metadata* supplies the same capture keys for a source with
+    no artifact row, such as a snapshot report restored by file path.
 
     The restore resolves its target through
     :func:`resolve_guarded_backup_connection`, so the identity guard also
@@ -318,6 +365,7 @@ def _execute_restore_for_resolved_source(
         artifact=restore_source.artifact,
         target_settings=default_connection_settings,
         recorded_metadata=recorded_source_metadata,
+        source_lost_confirmation=source_lost_confirmation,
     )
 
     restore_snapshot: Any = None
@@ -363,6 +411,7 @@ def _execute_restore_for_resolved_source(
         restore_snapshot,
         recorded_manifest_version=recorded_manifest_version,
     )
+    source_lost_warnings = _collect_source_lost_restore_warnings(cross_database_history)
 
     def _run() -> RestoreResult:
         nonlocal purge_history
@@ -423,6 +472,7 @@ def _execute_restore_for_resolved_source(
             purge_history,
             executed=result.executed,
             cross_database=cross_database_history.cross_database,
+            source_lost=cross_database_history.source_lost_database is not None,
         )
         if replay_warnings:
             result = replace(
@@ -431,10 +481,15 @@ def _execute_restore_for_resolved_source(
             )
 
         if result.executed and restore_source.artifact is not None:
+            restored_at = _django_timezone.now()
             restore_warnings = _persist_restore_artifact_metadata(
                 restore_source.artifact,
-                restored_at=_django_timezone.now(),
+                restored_at=restored_at,
                 snapshot=restore_snapshot,
+                metadata_updates=_source_lost_restore_record(
+                    cross_database_history,
+                    restored_at=restored_at,
+                ),
             )
             if restore_warnings:
                 result = replace(
@@ -482,6 +537,8 @@ def _execute_restore_for_resolved_source(
 
     if media_warnings:
         result = replace(result, warnings=(*media_warnings, *result.warnings))
+    if source_lost_warnings:
+        result = replace(result, warnings=(*source_lost_warnings, *result.warnings))
     return result
 
 
@@ -506,6 +563,7 @@ def restore_backup_source(
     recorded_source_metadata: Mapping[str, Any] | None = None,
     recovery_point: datetime | None = None,
     allow_forward: bool = False,
+    source_lost_confirmation: str | None = None,
     guarded_connection_observer: (
         Callable[[_connection.ResolvedBackupConnection], None] | None
     ) = None,
@@ -524,7 +582,9 @@ def restore_backup_source(
     identity and purge history for a report restored by file path.  An artifact
     captured from a different database reads that database's current purge
     history over the read-only connection declared in
-    ``QS_BACKUPS_SOURCE_DB_URL`` and refuses when it is unreachable.  Pass
+    ``QS_BACKUPS_SOURCE_DB_URL`` and refuses when it is unreachable; a request
+    that types the recorded source database name in
+    *source_lost_confirmation* skips that read when the database is lost.  Pass
     *allow_forward* only when the caller completes the forward migration; pass
     that step as *post_restore* so it runs inside the lease before the recorded
     purges are re-applied and the artifact metadata is persisted.  A caller
@@ -555,6 +615,7 @@ def restore_backup_source(
             recorded_source_metadata=recorded_source_metadata,
             recovery_point=recovery_point,
             allow_forward=allow_forward,
+            source_lost_confirmation=source_lost_confirmation,
             policy=policy,
             guarded_connection_observer=guarded_connection_observer,
             post_restore=post_restore,
@@ -574,6 +635,7 @@ def restore_backup_artifact(
     shell_runner: ShellCommandRunner | None = None,
     policy: BackupPolicySnapshot | None = None,
     remote_materializer: RemoteMaterializer | None = None,
+    source_lost_confirmation: str | None = None,
 ) -> RestoreResult:
     """Run guarded restore validation or execution for a backup artifact."""
     return restore_backup_source(
@@ -586,6 +648,7 @@ def restore_backup_artifact(
         shell_runner=shell_runner,
         policy=policy,
         remote_materializer=remote_materializer,
+        source_lost_confirmation=source_lost_confirmation,
     )
 
 
@@ -690,12 +753,15 @@ def _persist_restore_artifact_metadata(
     *,
     restored_at: datetime,
     snapshot: Any = None,
+    metadata_updates: dict[str, Any] | None = None,
 ) -> tuple[RestoreWarning, ...]:
     """Persist the restored artifact and snapshot metadata.
 
     The provider recreates the artifact row the restored database no longer
-    contains and relinks its snapshot.  A metadata failure raises; it is never
-    reported as a warning on an otherwise successful restore.
+    contains and relinks its snapshot.  *metadata_updates* records a
+    request-specific restore decision on the recreated artifact.  A metadata
+    failure raises; it is never reported as a warning on an otherwise
+    successful restore.
 
     SA89b Phase 1: delegates to the persistence provider.
     """
@@ -703,6 +769,7 @@ def _persist_restore_artifact_metadata(
         artifact,
         restored_at=restored_at,
         snapshot=snapshot,
+        metadata_updates=metadata_updates,
     )
 
 
