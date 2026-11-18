@@ -14,6 +14,7 @@ import quickscale_core.dr_engine._prune as _prune
 
 import json
 import os
+import uuid
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,6 +29,7 @@ from quickscale_core.dr_engine.primitives import (
     BackupError,
     BackupPolicySnapshot,
 )
+from quickscale_core.purge_authority import PurgeAuthorityError, PurgeHistoryRecord
 
 
 _ORCH = "quickscale_core.dr_engine.orchestration"
@@ -203,6 +205,121 @@ class TestMetadataOrchestration:
         assert result["project_migration_hashes"] == {
             "properties": {"0001_initial.py": "project-hash"},
         }
+
+    def test_source_database_identity_names_the_database_without_credentials(
+        self,
+    ) -> None:
+        identity = _metadata._source_database_identity(
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "HOST": "DB.Example.COM",
+                "PORT": "",
+                "NAME": "app",
+                "USER": "backup_role",
+                "PASSWORD": "s3cr3t",
+            }
+        )
+
+        assert identity["engine"] == "django.db.backends.postgresql"
+        assert identity["host"] == "db.example.com"
+        assert identity["port"] == "5432"
+        assert identity["name"] == "app"
+        assert len(identity["fingerprint"]) == 16
+        assert "backup_role" not in str(identity)
+        assert "s3cr3t" not in str(identity)
+
+    def test_source_purge_history_serializes_every_record(self) -> None:
+        organization_id = uuid.UUID("11111111-1111-4111-8111-111111111111")
+        purge_id = uuid.UUID("22222222-2222-4222-8222-222222222222")
+        record = PurgeHistoryRecord(
+            table_name="quickscale_orgs_purgehistory",
+            organization_id=organization_id,
+            purge_id=purge_id,
+            completed_at=_NOW,
+        )
+        with patch(
+            "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+            return_value=(record,),
+        ):
+            history = _metadata._collect_source_purge_history()
+
+        assert history == [
+            {
+                "table_name": "quickscale_orgs_purgehistory",
+                "organization_id": str(organization_id),
+                "purge_id": str(purge_id),
+                "completed_at": "2026-06-15T14:30:00+00:00",
+            }
+        ]
+
+    def test_source_purge_history_refusal_names_the_capture(self) -> None:
+        with patch(
+            "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+            side_effect=PurgeAuthorityError("table unavailable"),
+        ):
+            with pytest.raises(
+                BackupConfigurationError,
+                match="purge history could not be read",
+            ):
+                _metadata._collect_source_purge_history()
+
+    def test_backup_metadata_records_capture_carried_purge_state(self) -> None:
+        identity = {
+            "engine": "django.db.backends.sqlite3",
+            "host": "",
+            "port": "5432",
+            "name": "db",
+            "fingerprint": "0123456789abcdef",
+        }
+        history = [
+            {
+                "table_name": "history",
+                "organization_id": "organization",
+                "purge_id": "purge",
+                "completed_at": "2026-06-15T14:30:00+00:00",
+            }
+        ]
+        with (
+            patch("django.get_version", return_value="5.2"),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_versions",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_project_migration_hashes",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_database_server_version",
+                return_value=None,
+            ),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
+        ):
+            recorded = _metadata._build_backup_metadata(
+                created_at=_NOW,
+                backup_format="json",
+                database_engine="django.db.backends.sqlite3",
+                database_name="db",
+                target_mode="local",
+                source_database_identity=identity,
+                source_purge_history=history,
+            )
+            omitted = _metadata._build_backup_metadata(
+                created_at=_NOW,
+                backup_format="json",
+                database_engine="django.db.backends.sqlite3",
+                database_name="db",
+                target_mode="local",
+            )
+
+        assert recorded["source_database_identity"] == identity
+        assert recorded["source_purge_history"] == history
+        assert "source_database_identity" not in omitted
+        assert "source_purge_history" not in omitted
 
     def test_module_migration_hash_collection_hashes_numbered_migrations(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -878,6 +995,373 @@ class TestCaptureResumeOrchestration:
         create_artifact.assert_not_called()
         save_snapshot.assert_called_once()
 
+    def test_create_backup_records_source_purge_history_and_identity(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(status="pending", local_root_path=str(tmp_path / "snap"))
+        artifact = _artifact(
+            local_path=str(tmp_path / "snap" / "database" / "dump.json")
+        )
+        dump_path = Path(artifact.local_path)
+        dump_path.parent.mkdir(parents=True)
+        dump_path.write_text("{}")
+        dump_result = (dump_path, "json", artifact.filename, None, None, None, None)
+        organization_id = uuid.UUID("11111111-1111-4111-8111-111111111111")
+        purge_id = uuid.UUID("22222222-2222-4222-8222-222222222222")
+        with (
+            patch(
+                "quickscale_core.dr_engine._policy._validate_policy_snapshot_internal",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths.get_local_backup_directory",
+                return_value=tmp_path,
+            ),
+            patch(
+                "quickscale_core.dr_engine._lock._backup_creation_lock",
+                return_value=nullcontext(),
+            ),
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine.primitives._mint_snapshot_id",
+                return_value="snap-001",
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths._build_snapshot_local_root",
+                return_value=tmp_path / "snap",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._create_database_dump",
+                return_value=dump_result,
+            ),
+            patch(
+                "quickscale_core.dr_engine.primitives._compute_sha256",
+                return_value="checksum",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_versions",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_project_migration_hashes",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_database_server_version",
+                return_value=None,
+            ),
+            patch("django.get_version", return_value="5.2"),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
+            patch(
+                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+                return_value=(
+                    PurgeHistoryRecord(
+                        table_name="quickscale_orgs_purgehistory",
+                        organization_id=organization_id,
+                        purge_id=purge_id,
+                        completed_at=_NOW,
+                    ),
+                ),
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_artifact",
+                return_value=artifact,
+            ) as create_artifact,
+            patch(
+                "quickscale_core.dr_engine._paths._build_snapshot_database_descriptor",
+                return_value={"status": "ready"},
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_snapshot"),
+            patch(
+                "quickscale_core.dr_engine._capture._complete_capture_after_dump",
+                return_value=artifact,
+            ),
+        ):
+            result = _capture.create_backup(policy=_policy(), now=_NOW)
+
+        assert result is artifact
+        metadata = create_artifact.call_args.kwargs["metadata_json"]
+        identity = metadata["source_database_identity"]
+        assert identity["engine"] == "django.db.backends.sqlite3"
+        assert identity["host"] == ""
+        assert identity["port"] == "5432"
+        assert identity["name"] == "db"
+        assert len(identity["fingerprint"]) == 16
+        assert metadata["source_purge_history"] == [
+            {
+                "table_name": "quickscale_orgs_purgehistory",
+                "organization_id": str(organization_id),
+                "purge_id": str(purge_id),
+                "completed_at": "2026-06-15T14:30:00+00:00",
+            }
+        ]
+
+    def test_create_backup_refuses_unreadable_source_purge_history(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(status="pending", local_root_path=str(tmp_path / "snap"))
+        artifact = _artifact(
+            local_path=str(tmp_path / "snap" / "database" / "dump.json")
+        )
+        dump_path = Path(artifact.local_path)
+        dump_path.parent.mkdir(parents=True)
+        dump_path.write_text("{}")
+        dump_result = (dump_path, "json", artifact.filename, None, None, None, None)
+        with (
+            patch(
+                "quickscale_core.dr_engine._policy._validate_policy_snapshot_internal",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths.get_local_backup_directory",
+                return_value=tmp_path,
+            ),
+            patch(
+                "quickscale_core.dr_engine._lock._backup_creation_lock",
+                return_value=nullcontext(),
+            ),
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine.primitives._mint_snapshot_id",
+                return_value="snap-001",
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths._build_snapshot_local_root",
+                return_value=tmp_path / "snap",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._create_database_dump",
+                return_value=dump_result,
+            ),
+            patch(
+                "quickscale_core.dr_engine.primitives._compute_sha256",
+                return_value="checksum",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+                side_effect=PurgeAuthorityError("history unavailable"),
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_artifact"
+            ) as create_artifact,
+            patch("quickscale_core.dr_engine.persistence.save_snapshot"),
+        ):
+            with pytest.raises(BackupError, match="purge history"):
+                _capture.create_backup(policy=_policy(), now=_NOW)
+
+        assert not (tmp_path / "snap").exists()
+        assert snapshot.status == "failed"
+        create_artifact.assert_not_called()
+
+    def test_resume_existing_artifact_refuses_an_artifact_without_capture_state(
+        self, tmp_path: Path
+    ) -> None:
+        dump = tmp_path / "dump.json"
+        dump.write_text("{}")
+        artifact = _artifact(
+            local_path=str(dump),
+            status="failed",
+            checksum_sha256="checksum",
+            size_bytes=2,
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._capture._collect_local_backup_validation_issues",
+                return_value=[],
+            ),
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history"
+            ) as read_history,
+            patch(
+                "quickscale_core.dr_engine.persistence.save_artifact"
+            ) as save_artifact,
+        ):
+            with pytest.raises(
+                BackupConfigurationError,
+                match="no capture-time source database identity",
+            ):
+                _capture._resume_existing_artifact(
+                    artifact,
+                    _snapshot(local_root_path=str(tmp_path)),
+                    _policy(),
+                )
+
+        read_history.assert_not_called()
+        save_artifact.assert_not_called()
+
+    def test_resume_existing_artifact_keeps_recorded_capture_state(
+        self, tmp_path: Path
+    ) -> None:
+        dump = tmp_path / "dump.json"
+        dump.write_text("{}")
+        existing = {
+            "source_database_identity": {"name": "source"},
+            "source_purge_history": [{"table_name": "kept"}],
+        }
+        artifact = _artifact(
+            local_path=str(dump),
+            status="ready",
+            checksum_sha256="checksum",
+            size_bytes=2,
+            metadata_json=existing,
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._capture._collect_local_backup_validation_issues",
+                return_value=[],
+            ),
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history"
+            ) as read_history,
+            patch(
+                "quickscale_core.dr_engine.persistence.save_artifact"
+            ) as save_artifact,
+        ):
+            _capture._resume_existing_artifact(
+                artifact,
+                _snapshot(local_root_path=str(tmp_path)),
+                _policy(),
+            )
+
+        read_history.assert_not_called()
+        save_artifact.assert_not_called()
+        assert artifact.metadata_json == existing
+
+    def test_resume_new_artifact_refuses_before_writing_the_dump(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(local_root_path=str(tmp_path / "snap"))
+        database_directory = tmp_path / "snap" / "database"
+        database_directory.mkdir(parents=True)
+        with (
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_source_purge_history",
+                side_effect=PurgeAuthorityError("history unavailable"),
+            ) as read_history,
+            patch(
+                "quickscale_core.dr_engine._metadata._create_database_dump"
+            ) as create_dump,
+        ):
+            with pytest.raises(PurgeAuthorityError, match="history unavailable"):
+                _capture._resume_new_artifact(
+                    snapshot,
+                    database_directory,
+                    engine="django.db.backends.sqlite3",
+                    database_name="db",
+                    resolved_policy=_policy(),
+                    shell_runner=None,
+                    initiated_by=None,
+                    trigger="manual",
+                    now=_NOW,
+                    backup_connection=MagicMock(),
+                )
+
+        read_history.assert_called_once_with()
+        create_dump.assert_not_called()
+        assert list(database_directory.iterdir()) == []
+
+    def test_resume_new_artifact_retries_after_a_history_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(local_root_path=str(tmp_path / "snap"))
+        database_directory = tmp_path / "snap" / "database"
+        database_directory.mkdir(parents=True)
+        dump_path = database_directory / "dump.json"
+        artifact = _artifact(local_path=str(dump_path))
+
+        def _write_dump(*args: object, **kwargs: object) -> tuple[object, ...]:
+            del args, kwargs
+            dump_path.write_text("{}")
+            return (dump_path, "json", dump_path.name, None, None, None, None)
+
+        with (
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_source_purge_history",
+                side_effect=[PurgeAuthorityError("history unavailable"), []],
+            ) as read_history,
+            patch(
+                "quickscale_core.dr_engine._metadata._create_database_dump",
+                side_effect=_write_dump,
+            ) as create_dump,
+            patch(
+                "quickscale_core.dr_engine.primitives._compute_sha256",
+                return_value="checksum",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_versions",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_project_migration_hashes",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_database_server_version",
+                return_value=None,
+            ),
+            patch("django.get_version", return_value="5.2"),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_artifact",
+                return_value=artifact,
+            ) as create_artifact,
+        ):
+            with pytest.raises(PurgeAuthorityError, match="history unavailable"):
+                _capture._resume_new_artifact(
+                    snapshot,
+                    database_directory,
+                    engine="django.db.backends.sqlite3",
+                    database_name="db",
+                    resolved_policy=_policy(),
+                    shell_runner=None,
+                    initiated_by=None,
+                    trigger="manual",
+                    now=_NOW,
+                    backup_connection=MagicMock(),
+                )
+            assert list(database_directory.iterdir()) == []
+
+            result, local_path = _capture._resume_new_artifact(
+                snapshot,
+                database_directory,
+                engine="django.db.backends.sqlite3",
+                database_name="db",
+                resolved_policy=_policy(),
+                shell_runner=None,
+                initiated_by=None,
+                trigger="manual",
+                now=_NOW,
+                backup_connection=MagicMock(),
+            )
+
+        assert result is artifact
+        assert local_path == dump_path
+        assert read_history.call_count == 2
+        create_dump.assert_called_once()
+        metadata = create_artifact.call_args.kwargs["metadata_json"]
+        assert metadata["source_purge_history"] == []
+        assert metadata["source_database_identity"]["name"] == "db"
+
     def test_resume_success_reuses_valid_dump_and_clears_failure_state(
         self, tmp_path: Path
     ) -> None:
@@ -889,6 +1373,10 @@ class TestCaptureResumeOrchestration:
             status="failed",
             checksum_sha256="checksum",
             size_bytes=2,
+            metadata_json={
+                "source_database_identity": {"name": "recorded"},
+                "source_purge_history": [],
+            },
         )
         snapshot = _snapshot(
             status="failed",
