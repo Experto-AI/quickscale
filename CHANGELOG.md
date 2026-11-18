@@ -570,6 +570,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the target's, the artifact's and the source database's recorded purges over a declared
     read-only `QS_BACKUPS_SOURCE_DB_URL` connection and re-applies their union, and refuses before
     replacing the target when that source history is unreachable.
+  - **A lost source no longer blocks disaster recovery.** A cross-database restore accepts a
+    typed `--source-lost` acknowledgement naming the recorded source database, applies the target's
+    and artifact's purge history without reading the lost source, and warns that purges completed
+    on it after the capture cannot be re-applied.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

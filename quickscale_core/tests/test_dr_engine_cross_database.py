@@ -260,6 +260,127 @@ def test_cross_database_unions_the_captured_and_source_history(
     assert reader.call_count == 2
 
 
+def test_source_lost_override_uses_the_captured_history_without_a_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    captured = _record()
+
+    with patch.object(
+        _cross_database,
+        "_read_source_purge_history",
+    ) as reader:
+        history = _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=SOURCE_IDENTITY,
+                history=[_serialized(captured)],
+            ),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="source_db",
+        )
+
+        assert history.cross_database is True
+        assert history.history == (captured,)
+        assert history.refresh() == (captured,)
+        assert history.source_lost_database == "source_db"
+
+    reader.assert_not_called()
+
+
+def test_source_lost_override_must_name_the_recorded_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked, match="does not match"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="other_db",
+        )
+
+
+def test_source_lost_override_skips_a_declared_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        _cross_database.SOURCE_DB_URL_ENV_VAR,
+        "postgresql://postgres@prod.example:5432/source_db",
+    )
+    captured = _record()
+
+    with patch.object(
+        _cross_database,
+        "_read_source_purge_history",
+    ) as reader:
+        history = _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=SOURCE_IDENTITY,
+                history=[_serialized(captured)],
+            ),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="source_db",
+        )
+
+        assert history.history == (captured,)
+        assert history.source_lost_database == "source_db"
+
+    reader.assert_not_called()
+
+
+def test_source_lost_override_refuses_for_an_in_place_restore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked, match="does not apply"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=TARGET_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="target_db",
+        )
+
+
+def test_source_lost_override_requires_capture_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked, match="cannot be verified"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=None, history=None),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="source_db",
+        )
+
+
+def test_empty_source_lost_acknowledgement_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked, match="acknowledgement is empty"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="   ",
+        )
+
+
+def test_padded_source_lost_acknowledgement_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The acknowledgement is compared exactly, not whitespace-normalized."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked, match="does not match"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation=" source_db ",
+        )
+
+
 class _FakeCursor:
     """A cursor double for the read-only source reader."""
 
@@ -507,6 +628,115 @@ def test_restore_passes_the_external_history_to_both_preflights(
         if warning.code == "purge_history_reapplied"
     )
     assert "source database's purge history" in purge_warning.message
+
+
+def test_restore_warns_when_the_source_is_acknowledged_lost(
+    tmp_path: Path,
+) -> None:
+    captured = _record()
+    external = _cross_database.CrossDatabaseHistory(
+        history=(captured,),
+        cross_database=True,
+        refresh=MagicMock(return_value=(captured,)),
+        source_lost_database="source_db",
+    )
+    barrier = MagicMock(side_effect=[_decision((captured,)), _decision((captured,))])
+    reapply = MagicMock()
+    persist = MagicMock(return_value=())
+    source = ResolvedRestoreSource(
+        confirmation_value="dump",
+        local_path=tmp_path / "dump",
+        backup_format="pg_dump_custom",
+        artifact=SimpleNamespace(),
+    )
+
+    with (
+        patch(
+            "django.db",
+            SimpleNamespace(connections={"default": SimpleNamespace(settings_dict={})}),
+        ),
+        patch(
+            "django.conf.settings",
+            SimpleNamespace(DEBUG=True, BASE_DIR=tmp_path),
+        ),
+        patch("django.utils.timezone.now", return_value=NOW),
+        patch.object(
+            _restore._cross_database,
+            "resolve_cross_database_history",
+            return_value=external,
+        ) as resolver,
+        patch.object(
+            _restore._purge_barrier,
+            "_require_restore_purge_barrier",
+            barrier,
+        ),
+        patch.object(
+            _restore._connection,
+            "resolve_guarded_backup_connection",
+            return_value=SimpleNamespace(settings={}),
+        ),
+        patch.object(
+            _restore,
+            "_core_execute_restore_for_resolved_source",
+            return_value=RestoreResult(executed=True, dry_run=False, message="done"),
+        ),
+        patch.object(
+            _restore,
+            "_persist_restore_artifact_metadata",
+            persist,
+        ),
+        patch.object(
+            _restore,
+            "_persistence",
+            SimpleNamespace(get_authoritative_snapshot_for_artifact=lambda _: None),
+        ),
+        patch.object(
+            _restore._metadata,
+            "_collect_module_migration_hashes",
+            return_value={},
+        ),
+        patch.object(
+            _restore._metadata,
+            "_collect_project_migration_hashes",
+            return_value={},
+        ),
+        patch.object(
+            _restore._purge_replay,
+            "reapply_recorded_purges",
+            reapply,
+        ),
+    ):
+        result = _restore._execute_restore_for_resolved_source(
+            source,
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recorded_source_metadata={
+                "source_database_identity": SOURCE_IDENTITY,
+                "source_purge_history": [],
+            },
+            recovery_point=NOW,
+            source_lost_confirmation="source_db",
+        )
+
+    assert resolver.call_args.kwargs["source_lost_confirmation"] == "source_db"
+    reapply.assert_called_once_with((captured,))
+    record = persist.call_args.kwargs["metadata_updates"]["source_lost_acknowledgement"]
+    assert record["source_database"] == "source_db"
+    assert record["warning_code"] == "source_lost_purges_not_reapplied"
+    source_lost_warning = next(
+        warning
+        for warning in result.warnings
+        if warning.code == "source_lost_purges_not_reapplied"
+    )
+    assert "source_db" in source_lost_warning.message
+    replay_warning = next(
+        warning
+        for warning in result.warnings
+        if warning.code == "purge_history_reapplied"
+    )
+    assert "acknowledged lost" in replay_warning.message
 
 
 def test_same_name_at_a_different_host_is_not_an_in_place_restore(

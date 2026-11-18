@@ -130,7 +130,6 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
     - {id: failure-scenarios, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: paper traces found two S3s; live interruption needs a scratch PostgreSQL drill"}
 items:
-  - {id: dr-cross-db-restore-blocked-when-source-lost, status: open, severity: S2, category: VI, title: "Restore into a replacement database is refused when the source database is lost", effort: Small, confidence: High, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_cross_database.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_cross_database.py, docs/deployment/railway-operations.md, docs/technical/module_architecture.md], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: restore-reapply-not-guaranteed-after-pg-restore, status: open, severity: S3, category: II, title: "Purged orgs stay live when a restore stops between pg_restore and re-apply", effort: Medium, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/dr_engine/_restore.py], fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: retired-env-guard-refuses-manifest-accepted-names, status: open, severity: S4, category: VI, title: "Startup guard refuses custom QUICKSCALE_* names that manifests accept", effort: Small, confidence: High, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py, quickscale_modules/backups/module.yml], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: retired-env-guard-reads-only-project-dotenv, status: open, severity: S4, category: VI, title: "Guard reads BASE_DIR/.env while decouple searches settings.ini and parents", effort: Small, confidence: Medium, reality: generated-app, anchors: [quickscale_core/src/quickscale_core/runtime/_env_retirement.py], depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
@@ -181,11 +180,10 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 1 · S3 1 · S4 5**. All seven are new this pass, and none regressed. The watchlist has **40** entries, and there are no accepted items.
+Open: **S1 0 · S2 0 · S3 1 · S4 5**. Seven were new this pass; six remain open and none regressed, and the seventh was resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
 
 | ID | Sev | Cat | Effort | Conf | Since |
 |---|---|---|---|---|---|
-| `dr-cross-db-restore-blocked-when-source-lost` | S2 | VI | Small | High | new |
 | `restore-reapply-not-guaranteed-after-pg-restore` | S3 | II | Medium | Medium | new |
 | `retired-env-guard-refuses-manifest-accepted-names` | S4 | VI | Small | High | new |
 | `retired-env-guard-reads-only-project-dotenv` | S4 | VI | Small | Medium | new |
@@ -201,34 +199,9 @@ Finding numbers 1–12 are retired and stay reserved. Numbering continues at 13.
 
 `legacy-tombstones-not-carried-into-purge-history` is withdrawn: every trigger depends on 0.89 tombstones or artifacts, and the team does not support upgrades from 0.89 (answer, 2026-11-18). The number stays reserved.
 
-### Finding 15 — `dr-cross-db-restore-blocked-when-source-lost` (S2)
+### Finding 15 — `dr-cross-db-restore-blocked-when-source-lost` (S2) — resolved
 
-- **Severity:** S2.
-  - Rubric cell: Critical impact × Rare reachability. Once the production database is lost, the system of record cannot be recovered through the supported path. The team ranks disaster recovery as critical and purge as important but not critical (answer, 2026-11-18).
-  - Preconditions: none unverified; the refusal is unconditional.
-  - Reality: the generated app.
-  - The defect is the documented rule itself: "MUST refuse … when a cross-database source history is unreachable" (`module_architecture.md:155-167`; `railway-operations.md:89-95`).
-- **Category:** VI (fail-closed safeguard with no recovery override).
-- **Confidence:** High. The resolve path was read end to end, and the docs state the same behaviour.
-- **Location:** `quickscale_core/src/quickscale_core/dr_engine/_cross_database.py:323-345` (`resolve_cross_database_history`), `:352-393` (`_read_only_source_cursor`).
-- **Defect.** The restore compares the artifact's recorded source identity (name, host, port) with the target. A replacement database has a different host, so the restore is cross-database. It then requires `QS_BACKUPS_SOURCE_DB_URL`, and refuses when it is unset, unreachable, unreadable, or names another database. There is no override, so the source being lost always blocks the restore.
-- **Failure scenario (paper).**
-  1. Production PostgreSQL is destroyed.
-  2. The operator provisions a new database (new host) and runs the restore of the latest artifact.
-  3. With no source URL: "Restore blocked because the backup artifact was captured from database … Declare the source database's read-only connection".
-  4. With the old URL declared: "the declared read-only source connection … is unreachable".
-  - Result: no supported way to restore. Pointing the source URL at the empty new database fails the identity check.
-- **Refutation.**
-  - The artifact's captured purge history is applied in every mode, so only purges recorded after the capture are at risk without the source.
-  - Re-using the old host is not possible on a replacement database.
-  - `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` relaxes only the declared source check, which still needs a reachable source. It is not used for the target comparison.
-  - None survived.
-- **Fix.** Add an explicit, named override, for example `--source-lost` (or `QS_BACKUPS_SOURCE_LOST=1` plus a typed confirmation). It restores using the target's history plus the artifact's captured history, skips the source read, and prints and records in the restore report that purges completed on the source after the capture time cannot be re-applied. Document it in the DR runbook. **Effort:** Small.
-- **Fix files:** `_cross_database.py`, the backups restore command and `quickscale dr execute`, `railway-operations.md` and `module_architecture.md`. **Depends on:** none.
-- **Verification.** A test that restores a cross-database artifact with an unreachable source plus the override: it proceeds, applies the captured history, and the report carries the warning. A test that the same restore without the override still refuses.
-- **Fix risk.** An override used casually on a prod → staging copy would skip the source's later purges. Keep the normal copy path unchanged, and require the override to be explicit, logged, and never implied by `--yes`.
-- **Detection signal.** The refusal text above, at the worst possible moment. Nothing exercises it today; add a DR drill that restores into a fresh database with the source offline.
-- **Deliberate?** Yes. The fail-closed rule is deliberate (SA443b `414cefd0`), but it is no longer defensible now that DR is ranked above purge.
+Resolved by SA450 after the re-run: a cross-database restore accepts an explicit, typed `--source-lost <recorded source database>` acknowledgement on the backups restore command and `quickscale dr execute --database`, applies the target's and artifact's history without the source read, re-applies it after `pg_restore`, and warns that purges completed on the source after the capture cannot be re-applied. The backups command records the acknowledgement on the restored artifact's metadata, and the DR execute report stores it in the promotion-verification record. The normal copy path and the fail-closed refusal without the acknowledgement remain. The number stays reserved; the fix-regression evidence is in the reconciliation log.
 
 ### Finding 14 — `restore-reapply-not-guaranteed-after-pg-restore` (S3)
 
@@ -298,7 +271,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 | Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
 |---|---|---|---|---|
 | DR restore, in place | V privileged role (SA435) | V target history plus tombstone corroboration | V advisory lock (SA442); watch unfenced loss | **F14** re-apply after commit, no durable marker |
-| DR restore, cross-db | V read-only source session | V source history; **F15** no override when the source is lost | V lock on target only | **F14** refresh failure skips the known re-apply |
+| DR restore, cross-db | V read-only source session | V source history; F15 override delivered (SA450) | V lock on target only | **F14** refresh failure skips the known re-apply |
 | DR capture | V identity (SA407/SA443a) | V captured history and identity | V creation lock | V migration identity |
 | Media sync | V privileged role | V destination tombstones and history | V lock; watch the routed fallback | V effects proof required |
 | Orgs purge | V exact confirmation | V database history sole authority (SA444b) | V advisory lock | V heal keeps completion time (SA409) |
@@ -310,7 +283,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 ## Fix order and batching
 
 - **Batch H (restore):**
-  1. `dr-cross-db-restore-blocked-when-source-lost` (S2): add the source-lost override and the runbook entry.
+  1. `dr-cross-db-restore-blocked-when-source-lost` (S2): **delivered by SA450** (typed `--source-lost`, capture-only history, warning and artifact record); the retained-report union remains SA451.
   2. `restore-reapply-not-guaranteed-after-pg-restore`.
 
   Both touch the restore path, so land them in that order to avoid conflicts.
@@ -444,6 +417,13 @@ The prior log is preserved verbatim below the 2026-11-18 entries for this pass. 
   - `session-advisory-lock-pooling`: **carried**, with the trigger "pooling support added".
 
   Total open is **7** (S2 1 · S3 1 · S4 5); the watchlist is **40**.
+- 2026-11-18 (post-delivery) — `dr-cross-db-restore-blocked-when-source-lost`: **resolved** (SA450), verified in code and tests:
+  - The backups restore command and `quickscale dr execute --database` accept `--source-lost SOURCE_DATABASE`; the value must exactly match the artifact's recorded source database name.
+  - The override skips the source read, keeps the artifact's captured history, and the post-`pg_restore` refresh returns that same captured history instead of re-reading the lost source.
+  - The restore report emits `source_lost_purges_not_reapplied`, the restored artifact's metadata records `source_lost_acknowledgement`, and the purge-replay warning names the source as acknowledged lost and unread rather than claiming it was read.
+  - A mismatched name, a same-database restore, or an artifact with no capture identity refuses before any destructive step; a declared `QS_BACKUPS_SOURCE_DB_URL` is ignored, and `--allow-production` and `--yes` do not imply the acknowledgement.
+  - Fix-regression: the normal copy path, the captured-history union and the fail-closed refusals are unchanged; the new tests cover the override, the refusal controls, the command and CLI forwarding, and the PostgreSQL dry-run acceptance.
+  Total open is **6** (S2 0 · S3 1 · S4 5).
 
 ### Prior log (audited `68d55acb`), preserved
 

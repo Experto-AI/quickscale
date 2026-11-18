@@ -11,10 +11,14 @@ restore.
 
 The source connection opens in a read-only session and only reads the
 registered history tables.  A missing, malformed, unreachable or unreadable
-source history refuses the restore before any destructive step.  An artifact
-with neither capture key keeps the in-place behavior when no source is
-declared; a source declared for it refuses, because the artifact cannot prove
-which recorded purges its recovery point predates.
+source history refuses the restore before any destructive step, unless the
+request explicitly acknowledges that the source database is permanently lost
+by typing its recorded name.  That acknowledgement skips the source read,
+applies the captured history only, and is carried on the returned history so
+the caller reports the unrecoverable window.  An artifact with neither capture
+key keeps the in-place behavior when no source is declared; a source declared
+for it refuses, because the artifact cannot prove which recorded purges its
+recovery point predates.
 """
 
 from __future__ import annotations
@@ -47,16 +51,40 @@ _IDENTITY_KEYS = ("engine", "host", "port", "name")
 
 @dataclass(frozen=True)
 class CrossDatabaseHistory:
-    """One restore's captured/source history and how to refresh the source read."""
+    """One restore's captured/source history and how to refresh the source read.
+
+    *source_lost_database* names the recorded source database that the request
+    explicitly acknowledged as lost.  Its presence selects the captured-only
+    history and a source-free refresh, so the caller can warn that purges
+    completed on the lost source after the capture cannot be re-applied.
+    """
 
     history: tuple[PurgeHistoryRecord, ...]
     cross_database: bool
     refresh: Callable[[], tuple[PurgeHistoryRecord, ...]]
+    source_lost_database: str | None = None
 
 
 def _empty_history() -> tuple[PurgeHistoryRecord, ...]:
     """Return no external history for an in-place restore without capture keys."""
     return ()
+
+
+def _acknowledged_source_lost(confirmation: str | None) -> str | None:
+    """Return the acknowledged lost-source database name, or ``None``.
+
+    The acknowledgement is the recorded source database name typed by the
+    operator.  An empty value refuses; ``resolve_cross_database_history``
+    compares the name with the artifact's recorded identity.
+    """
+    if confirmation is None:
+        return None
+    if not confirmation.strip():
+        raise BackupRestoreBlocked(
+            "Restore blocked because the source-lost acknowledgement is empty; "
+            "type the recorded source database name to proceed."
+        )
+    return confirmation
 
 
 def _metadata_document(
@@ -269,17 +297,23 @@ def resolve_cross_database_history(
     artifact: Any,
     target_settings: Mapping[str, Any],
     recorded_metadata: Mapping[str, Any] | None = None,
+    source_lost_confirmation: str | None = None,
 ) -> CrossDatabaseHistory:
     """Resolve one restore's captured/source history against the target database.
 
     *recorded_metadata* supplies the artifact's capture keys for a restore
     source that has no artifact row, such as a snapshot report restored by
-    file path.  Returns no external history for a non-PostgreSQL target or for
-    a pre-feature artifact restored with no declared source.  An artifact that
-    carries only one capture key is refused.  An artifact captured from the
-    same database contributes its captured history, and one captured from a
-    different database requires the read-only source declaration and reads the
-    source's current history.
+    file path.  *source_lost_confirmation* is the operator's explicit,
+    typed acknowledgement that the recorded source database is permanently
+    lost; it must name that database exactly, it is never implied by another
+    flag, and it skips the source read (a declared source connection is
+    ignored).  Returns no external history for a
+    non-PostgreSQL target or for a pre-feature artifact restored with no
+    declared source.  An artifact that carries only one capture key is
+    refused.  An artifact captured from the same database contributes its
+    captured history, and one captured from a different database requires
+    either the read-only source declaration or the source-lost
+    acknowledgement.
     """
     target_engine = str(target_settings.get("ENGINE") or "").strip()
     if _primitives._database_engine_family(target_engine) != "postgresql":
@@ -287,9 +321,17 @@ def resolve_cross_database_history(
 
     recorded_identity = _recorded_identity(artifact, recorded_metadata)
     captured_history = _recorded_history(artifact, recorded_metadata)
+    source_lost_name = _acknowledged_source_lost(source_lost_confirmation)
     declared_url = _declared_source_url()
 
     if recorded_identity is None and captured_history is None:
+        if source_lost_name is not None:
+            raise BackupRestoreBlocked(
+                "Restore blocked because the source-lost acknowledgement cannot "
+                "be verified: the backup artifact records no source database "
+                "identity or captured purge history. Capture a fresh recovery "
+                "point before restoring without the source."
+            )
         if declared_url:
             raise BackupRestoreBlocked(
                 "Restore blocked because a read-only source connection is "
@@ -316,10 +358,35 @@ def resolve_cross_database_history(
         # when a history row was lost locally.  The host-alias declaration is
         # deliberately not used here: it describes the privileged backup
         # connection's proxy alias, not the artifact's captured source.
+        if source_lost_name is not None:
+            raise BackupRestoreBlocked(
+                "Restore blocked because the source-lost acknowledgement does "
+                "not apply: the artifact was captured from the database being "
+                "restored, so the source is not a different database. Remove "
+                "the acknowledgement."
+            )
         return CrossDatabaseHistory(
             captured_history,
             False,
             lambda: captured_history,
+        )
+
+    if source_lost_name is not None:
+        # An operator may still carry the old read-only declaration when the
+        # source is gone; the explicit acknowledgement is the authority for
+        # this restore and the declared connection is never opened.
+        if source_lost_name != recorded_identity["name"]:
+            raise BackupRestoreBlocked(
+                "Restore blocked because the source-lost acknowledgement "
+                f"'{source_lost_name}' does not match the source database the "
+                f"artifact records ('{recorded_identity['name']}'). Type the "
+                "recorded source database name to acknowledge it is lost."
+            )
+        return CrossDatabaseHistory(
+            captured_history,
+            True,
+            lambda: captured_history,
+            source_lost_database=recorded_identity["name"],
         )
 
     if not declared_url:
@@ -329,7 +396,8 @@ def resolve_cross_database_history(
             f"'{target_identity['name']}'. Declare the source database's "
             f"read-only connection in {SOURCE_DB_URL_ENV_VAR} so its current "
             "purge history can be read; without it a purge recorded after the "
-            "capture could return."
+            "capture could return. If the source database is permanently lost, "
+            "acknowledge that explicitly instead."
         )
 
     source_connection = _resolve_source_connection(

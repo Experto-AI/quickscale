@@ -122,6 +122,18 @@ def test_replay_warnings_name_the_scope_and_tense() -> None:
     assert purge_replay_warnings((), executed=True) == ()
 
 
+def test_replay_warning_marks_a_lost_source_as_unread() -> None:
+    warning = purge_replay_warnings(
+        (_record(),),
+        executed=True,
+        cross_database=True,
+        source_lost=True,
+    )[0]
+
+    assert "source database was acknowledged lost" in warning.message
+    assert "could not be read" in warning.message
+
+
 def _restore_source(tmp_path: Path) -> ResolvedRestoreSource:
     return ResolvedRestoreSource(
         confirmation_value="dump",

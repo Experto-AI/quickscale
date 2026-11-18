@@ -156,12 +156,15 @@ def _build_database_plan(
 def _execute_database_restore(
     context: DisasterRecoveryContext,
     snapshot_report: dict[str, Any],
+    *,
+    source_lost_confirmation: str | None = None,
 ) -> dict[str, Any]:
     allow_production = context.route.target_environment == "railway-production"
     return _call_adapter(
         "execute_database_restore",
         snapshot_report=snapshot_report,
         allow_production=allow_production,
+        source_lost_confirmation=source_lost_confirmation,
     )
 
 

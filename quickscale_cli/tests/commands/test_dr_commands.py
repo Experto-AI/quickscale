@@ -796,6 +796,92 @@ def test_execute_resume_subset_retry_preserves_omitted_open_surfaces() -> None:
     }
 
 
+def test_execute_forwards_the_source_lost_acknowledgement() -> None:
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={"status": "completed"},
+        ) as mocked_db,
+        patch("quickscale_cli.commands._dr_adapter._record_verification"),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--source-lost",
+                "production_db",
+            ],
+        )
+
+    assert result.exit_code == 0
+    mocked_db.assert_called_once_with(
+        context,
+        snapshot_report,
+        source_lost_confirmation="production_db",
+    )
+
+
+def test_execute_source_lost_requires_the_database_surface() -> None:
+    runner = CliRunner()
+    context = _context()
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--media",
+                "--source-lost",
+                "production_db",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "--source-lost requires the --database surface" in result.output
+
+
 def test_execute_requires_at_least_one_selected_surface() -> None:
     runner = CliRunner()
 
@@ -1527,6 +1613,7 @@ def test_execute_database_restore_runs_production_flow_and_missing_metadata_rais
         "execute_database_restore",
         snapshot_report=snapshot_report,
         allow_production=True,
+        source_lost_confirmation=None,
     )
 
     with patch.object(

@@ -96,13 +96,12 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA450 | Wave C: explicit source-lost override for a cross-database restore | 3 | — | Required |
-| SA451 | Wave C: restore unions the purge history of every retained report | 3 | SA450, SA452 | Required |
+| SA451 | Wave C: restore unions the purge history of every retained report | 3 | SA452 | Required |
 | SA452 | Wave C: guarantee purge re-apply after `pg_restore` commits | 2 | — | Required |
 | SA453 | Wave C: a lock-release error does not mask a completed restore | 3 | SA451 | Required |
 | SA454 | Wave C: align the retired-env guard with manifests, decouple and deploy preflight | 1 | — | Required |
 | SA455 | Wave C: E2E triggers cover the roster inputs | 1 | — | Required |
-| SA456 | Wave C: list the source-history env site under rule 37 and fix the probe trigger | 2 | SA450 | Required |
+| SA456 | Wave C: list the source-history env site under rule 37 and fix the probe trigger | 3 | — | Required |
 | SA458 | Re-run the architecture, technical and coherence audits after wave C | 1 | SA453, SA454, SA455, SA456 | Required |
 | SA459 | Schedule the SA458 findings (wave D) | 1 | SA458 | Required |
 | SA448 | M5: general quality check and fix iteration after the SA458 audit | 1 | SA459 | Required |
@@ -118,11 +117,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 ```text
          Wave C (2026-11-18 audit fixes)                Audit round       M5
-Track 1: SA455 ─► SA454 ──────────────────────┐
-Track 2: SA452 ─┬──────────► SA456 ───────────┼─► SA458 ─► SA459 ─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
-Track 3: SA450 ─┴─► SA451 ─► SA453 ───────────┘
-Cross-track: SA450 (3) ─► SA456 (2); SA452 (2) ─► SA451 (3); every wave-C sink ─► SA458 (1).
-Next ready work: SA455 and SA454 (Track 1), SA452 (Track 2), SA450 (Track 3).
+Track 1: SA455 ─► SA454 ────────────────────────────┐
+Track 2: SA452 ─────────────────────────────────────┤
+Track 3: SA456 ─► SA451 ─► SA453 ───────────────────┴─► SA458 ─► SA459 ─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
+Cross-track: SA452 (2) ─► SA451 (3); every wave-C sink ─► SA458 (1).
+Next ready work: SA455 and SA454 (Track 1), SA452 (Track 2), SA456 (Track 3).
 ```
 
 Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
@@ -135,9 +134,9 @@ and continue with ready independent work on that track. Mark landed tasks with �
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA455 → SA454 → SA458 → SA459 → SA448 → SA441 → SA395 → SA396 → SA397 | SA458 waits for SA453 (3) and SA456 (2) | SA458 joins all tracks | Owns release stations and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`, `e2e.yml`), the workspace roster, `security_suppressions.json`, the vintage gate, the runtime retired-env guard (`runtime/_env_retirement.py`), the module `*_env_var` manifest options and the Railway deploy preflight; audit rounds and M5 closeouts |
-| 2 | SA452 → SA456 | SA456 waits for SA450 (3) | SA451 (3) | Owns `_purge_replay.py`, orgs `_purge_history.py` and its system check; SA456 owns `rules_identity.py`'s rule 37 table and `_purge_barrier.py`'s listed trigger text. SA452's `_restore.py` edit lands before SA451 touches the same file |
-| 3 | SA450 → SA451 → SA453 | SA451 waits for SA452 (2) | SA456 (2) | Owns `_cross_database.py`, the backups restore command, `quickscale dr` restore wiring, `_lock.py`, `recovery.py` and the DR runbook sections of `railway-operations.md`/`module_architecture.md`; all three tasks share the restore command, so they run in order |
+| 1 | SA455 → SA454 → SA458 → SA459 → SA448 → SA441 → SA395 → SA396 → SA397 | SA458 waits for SA453 (3) and SA456 (3) | SA458 joins all tracks | Owns release stations and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`, `e2e.yml`), the workspace roster, `security_suppressions.json`, the vintage gate, the runtime retired-env guard (`runtime/_env_retirement.py`), the module `*_env_var` manifest options and the Railway deploy preflight; audit rounds and M5 closeouts |
+| 2 | SA452 | — | SA451 (3) | Owns `_purge_replay.py`, orgs `_purge_history.py` and its system check. SA452's `_restore.py` edit lands before SA451 touches the same file |
+| 3 | SA456 → SA451 → SA453 | SA451 waits for SA452 (2) | SA458 via SA453 (1) | Owns `_cross_database.py`, the backups restore command, `quickscale dr` restore wiring, `_lock.py`, `recovery.py`, the DR runbook sections of `railway-operations.md`/`module_architecture.md`, `rules_identity.py`'s rule 37 table and `_purge_barrier.py`'s listed-site text (SA456); SA451 and SA453 share the restore command, so they run in order |
 
 **Track states.**
 
@@ -145,43 +144,43 @@ and continue with ready independent work on that track. Mark landed tasks with �
 |---|---|---|---|---|---|---|
 | 1 | SA455 | yes | yes | after its gate | after review, serialized queue | — |
 | 2 | SA452 | yes | yes | after its gate | after review, serialized queue | — |
-| 3 | SA450 | yes | yes | after its gate | after review, serialized queue | — |
+| 3 | SA456 | yes | yes | after its gate | after review, serialized queue | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA450 | tech `dr-cross-db-restore-blocked-when-source-lost` (S2, batch H1); arch `purge-history-shares-database-fate` option 2 (override half) | 2-full | 3 | — | C |
-| SA451 | arch `purge-history-shares-database-fate` option 2 (retained-report union); tech tooling gap "DR drill into a fresh database" | 2-full | 3 | SA450, SA452 | C |
+| SA451 | arch `purge-history-shares-database-fate` option 2 (retained-report union); tech tooling gap "DR drill into a fresh database" | 2-full | 3 | SA452 | C |
 | SA452 | tech `restore-reapply-not-guaranteed-after-pg-restore` (S3, batch H2); arch watch `restore-outcome-not-durable` and Finding 1 detection signal | 2-full | 2 | — | C |
 | SA453 | tech `restore-release-error-masks-completed-restore` (S4, batch J) | 1 | 3 | SA451 | C |
 | SA454 | tech `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv`, `deploy-preflight-misses-guard-refused-vars` (S4, batch I) | 2-full | 1 | — | C |
 | SA455 | tech `e2e-trigger-paths-omit-roster-inputs` (S4, batch K) | 1 | 1 | — | C |
-| SA456 | coherence `core-module-name-references` re-run recheck, gap 51 | 1 | 2 | SA450 | C |
+| SA456 | coherence `core-module-name-references` re-run recheck, gap 51 | 1 | 3 | — | C |
 | SA458 | next audit round; coherence full census of the 24 sampled pairs and `packages/U` | 2-full | 1 | every wave-C sink | audit |
 | SA459 | schedule SA458's findings | 2-full | 1 | SA458 | audit |
 | SA448 | general quality check and fix iteration (as SA394) | 2-full | 1 | SA459 and its wave | M5 |
 | SA441 | third quality check and fresh base (as SA400) | 2-full | 1 | SA448 | M5 |
 
 **Sizing.** No wave-C task is Tier 3. The restore batch (tech batch H) splits along its two
-independent failure paths: the lost-source branch (SA450, then its retained-report widening SA451)
-and the post-commit re-apply branch (SA452). Neither is an incompatible transition: the override is
-additive and opt-in, the union only adds purges, and the marker plus check only refuse. The three
-env-guard S4s are one Tier 2-full concern (batch I: one guard, its manifest grammar and its one
-reuse) rather than three Tier 1 tasks. SA453, SA455 and SA456 are single bounded fixes (Tier 1).
-Watch-only items (arch watchlist, tech watchlist, arch Finding 2) stay in Deferred and monitored.
+independent failure paths: the lost-source branch (SA450 delivered the override; its retained-report
+widening is SA451) and the post-commit re-apply branch (SA452). Neither is an incompatible
+transition: the override is additive and opt-in, the union only adds purges, and the marker plus
+check only refuse. The three env-guard S4s are one Tier 2-full concern (batch I: one guard, its
+manifest grammar and its one reuse) rather than three Tier 1 tasks. SA453, SA455 and SA456 are
+single bounded fixes (Tier 1). Watch-only items (arch watchlist, tech watchlist, arch Finding 2)
+stay in Deferred and monitored.
 
-**Parallelism.** Tracks 1, 2 and 3 start together. Track 1's env-guard and E2E work shares no file
-with the restore path. SA452 (Track 2) and SA450 (Track 3) touch disjoint files (`_restore.py`,
-`_purge_replay.py`, orgs versus `_cross_database.py`, the restore command); SA451 reads both and
-waits for each. SA456 lists the env-read sites that exist after SA450. SA458 joins every track.
-These are the complete task dependencies.
+**Parallelism.** Tracks 1, 2 and 3 continue together. Track 1's env-guard and E2E work shares no
+file with the restore path. SA452 (Track 2) and SA451 (Track 3) meet at `_restore.py`: SA452 edits
+it first and SA451's decision input waits for it. SA456 (Track 3) lists the env-read sites that
+exist after SA450's delivery and shares no production file with SA451 or SA453. SA458 joins every
+track. These are the complete task dependencies.
 
 ### Ownership and merge coordination
 
 - Track 1 owns: the workspace roster and its export, release stations (`.github/workflows/publish.yml`, `ci.yml`, `e2e.yml`, `scripts/check_release_published.py`, `prepare_publish.py`, `publish.sh`, `_installed_wheel_venv.sh`, `install_global.sh`) and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`), `security_suppressions.json` and its checker, `project_contract.yml` checks other than the log-redaction step and the vintage gate, kit templatetags; the runtime retired-env refusal (`runtime/_env_retirement.py`), the modules' `*_env_var` manifest options and `quickscale_cli/.../_deploy_service_config.py` (SA454); audit rounds and M5 closeouts.
-- Track 2 owns: listings services; the orgs purge-history table, its writer, `_purge_history.py`, its replay-pending marker and system check, and SA444a's import command; `dr_engine/_purge_replay.py`; rule 37's exception table in `scripts/module_conventions/rules_identity.py` and the `_purge_barrier.py` listed-site text (SA456).
-- Track 3 owns: `dr_engine/_connection.py`, `_cross_database.py`, `_restore.py` (after SA452's edit), `_lock.py`, `adapter.py`, `recovery.py`; the backups restore command and admin path; `quickscale dr` restore wiring (`dr_commands.py`, `_dr_adapter.py`); `runtime/purge_authority.py`; orgs/backups `apps.py` registrations; rule 5 detectors, `module_conventions.md` and the log-redaction contract check; the DR runbook (`railway-operations.md`).
+- Track 2 owns: listings services; the orgs purge-history table, its writer, `_purge_history.py`, its replay-pending marker and system check, and SA444a's import command; `dr_engine/_purge_replay.py`.
+- Track 3 owns: `dr_engine/_connection.py`, `_cross_database.py`, `_restore.py` (after SA452's edit), `_lock.py`, `adapter.py`, `recovery.py`; the backups restore command and admin path; `quickscale dr` restore wiring (`dr_commands.py`, `_dr_adapter.py`); `runtime/purge_authority.py`; orgs/backups `apps.py` registrations; rule 5 detectors, `module_conventions.md` and the log-redaction contract check; the DR runbook (`railway-operations.md`); rule 37's exception table in `scripts/module_conventions/rules_identity.py` and the `_purge_barrier.py` listed-site text (SA456).
 - One active delivery per track. Reviewed merges into `v90` go one at a time.
 - **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
   `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
@@ -386,7 +385,7 @@ deletion is operator-gated.
 - [x] **SA442 — Replace the lifecycle lease file with a database advisory lock.**
 - [x] **SA444a — Import an existing file journal into the database purge history.**
 
-#### Wave-B audit fixes — restore re-apply and module-name listing (wave C)
+#### Wave-B audit fixes — restore re-apply (wave C)
 
 - [ ] **SA452 — Guarantee the purge re-apply after `pg_restore` commits. Tier 2-full; Track 2.**
   **Scope:** tech `restore-reapply-not-guaranteed-after-pg-restore` (batch H2). (a) When the
@@ -403,17 +402,7 @@ deletion is operator-gated.
   **Dependencies:** —. **Sizing:** risk stop rule applies; an appended migration only, never an edit
   to a frozen one. **Gate:** change tier plus PostgreSQL integration. **Why:** since SA437 a crash
   after `pg_restore` serves a purged organization with nothing to detect it.
-- [ ] **SA456 — List the source-history env site under rule 37 and fix the probe trigger. Tier 1; Track 2.**
-  **Scope:** coherence `core-module-name-references` re-run recheck (gap 51). Add a
-  `RULE_37_ALLOWED_STRING_SITES` entry for `dr_engine/_cross_database.py` → backups
-  (`QS_BACKUPS_SOURCE_DB_URL` and its second `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` read) with reason,
-  revisit trigger SA446 and conforming fix; replace `_purge_barrier.py`'s self-referential revisit
-  trigger with SA457; document both backups connection names in the backups README. **Files:**
-  `scripts/module_conventions/rules_identity.py`, `module_conventions.md` rule 37,
-  `dr_engine/_purge_barrier.py` (listed-site text only), backups README. **Acceptance:**
-  `check-module-conventions` passes; rejecting control: the unlisted constant; accepting control:
-  `_connection.py:43`. **Dependencies:** SA450 (lists the sites as SA450 leaves them).
-  **Gate:** change tier. **Why:** gap 51 predicts a red convention gate.
+
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
@@ -437,23 +426,21 @@ deletion is operator-gated.
 - [x] **SA440 — Detect string-form module names in core and kit.**
 - [x] **SA444b — Retire the file purge journal.**
 
-#### Wave-B audit fixes — lost-source restore (wave C)
+#### Wave-B audit fixes — lost-source restore and module-name listing (wave C)
 
-- [ ] **SA450 — Add an explicit source-lost override to the cross-database restore. Tier 2-full; Track 3.**
-  **Scope:** tech `dr-cross-db-restore-blocked-when-source-lost` (S2, batch H1). A named override
-  (`--source-lost` plus a typed confirmation) on the backups restore command and `quickscale dr`
-  restore; backups passes it on the restore request (as SA438 did for `allow_restore`), so core
-  reads no new env var. With it, `resolve_cross_database_history` skips the source read, unions the
-  target's and the artifact's history, and the restore report records that purges completed on the
-  source after the capture time cannot be re-applied. Never implied by `--yes`; the normal copy path
-  is unchanged. Document it in the DR runbook and update `module_architecture.md:155-167`'s MUST.
-  **Files:** `dr_engine/_cross_database.py`, `dr_engine/recovery.py` (request field), backups
-  `quickscale_backups_restore.py`, CLI `dr_commands.py`/`_dr_adapter.py`,
-  `railway-operations.md`/`module_architecture.md`. **Acceptance:** unreachable source + override
-  proceeds, applies the captured history and the report carries the warning; the same restore
-  without the override still refuses; `--yes` alone refuses. **Dependencies:** —. **Gate:** change
-  tier plus PostgreSQL integration. **Why:** disaster recovery into a replacement database has no
-  supported path today.
+- [x] **SA450 — Add an explicit source-lost override to the cross-database restore.**
+
+- [ ] **SA456 — List the source-history env site under rule 37 and fix the probe trigger. Tier 1; Track 3.**
+  **Scope:** coherence `core-module-name-references` re-run recheck (gap 51). Add a
+  `RULE_37_ALLOWED_STRING_SITES` entry for `dr_engine/_cross_database.py` → backups
+  (`QS_BACKUPS_SOURCE_DB_URL` and its second `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` read) with reason,
+  revisit trigger SA446 and conforming fix; replace `_purge_barrier.py`'s self-referential revisit
+  trigger with SA457; document both backups connection names in the backups README. **Files:**
+  `scripts/module_conventions/rules_identity.py`, `module_conventions.md` rule 37,
+  `dr_engine/_purge_barrier.py` (listed-site text only), backups README. **Acceptance:**
+  `check-module-conventions` passes; rejecting control: the unlisted constant; accepting control:
+  `_connection.py:43`. **Dependencies:** —. **Gate:** change tier. **Why:** gap 51 predicts a red
+  convention gate.
 - [ ] **SA451 — Union the purge history of every retained report on restore. Tier 2-full; Track 3.**
   **Scope:** arch `purge-history-shares-database-fate` option 2 (retained-report half): the restore
   decision reads `source_purge_history` from every retained snapshot report of the same source, not
@@ -462,7 +449,7 @@ deletion is operator-gated.
   drill test: empty target, two reports, purge recorded only in the newer one. **Files:**
   `_cross_database.py`, `_restore.py` (decision input), the backups report reader that lists
   retained reports, restore tests. **Acceptance:** the drill keeps the organization absent;
-  source-checkable that the decision reads every retained report. **Dependencies:** SA450, SA452
+  source-checkable that the decision reads every retained report. **Dependencies:** SA452
   (shared `_restore.py`). **Gate:** change tier plus PostgreSQL integration. **Why:** narrows the
   lost-database window to purges since the newest capture.
 - [ ] **SA453 — Keep a lock-release error from masking a completed restore. Tier 1; Track 3.**
@@ -524,7 +511,7 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457). Rule 37's string-form detector keeps the exception list from growing silently. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`, re-verified 2026-11-17; check slice SA421 landed; tech watch `tenant-m2m-mixed-through-unclassified`) | 2 | The migration release (MIG re-freeze) or a new tenant M2M a project needs. Then pick explicit org-scoped through models with RLS or a same-org trigger, as appended migrations or inside the re-freeze; Tier 2-full per module after the decision. |
-| SA339 production activation (arch `media-ownership-unmodeled`; purge authority is in the database since SA444b) | 1–3 | First real upload/erasure. The purge-history store is delivered by wave B; still establish retention authority, media identity, fail-closed coverage of every restore entry and a tested recovery path; then decompose into Tier 1/2 tasks or keep out of scope. Arch `purge-history-shares-database-fate` option 1 (each purge writes an immutable record to the backup store) is promoted with this watch; SA450/SA451 deliver option 2. Until then, refuse recovery that cannot prove recorded purges survive. |
+| SA339 production activation (arch `media-ownership-unmodeled`; purge authority is in the database since SA444b) | 1–3 | First real upload/erasure. The purge-history store is delivered by wave B; still establish retention authority, media identity, fail-closed coverage of every restore entry and a tested recovery path; then decompose into Tier 1/2 tasks or keep out of scope. Arch `purge-history-shares-database-fate` option 1 (each purge writes an immutable record to the backup store) is promoted with this watch; SA450 delivered the source-lost override and SA451 delivers the retained-report remainder. Until then, refuse recovery that cannot prove recorded purges survive. |
 
 **Audit-side watches** (not scheduled until their triggers fire): the
 [architecture](../others/arch-audit.md), [technical](../others/tech-audit.md) and
