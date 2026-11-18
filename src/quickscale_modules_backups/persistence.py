@@ -291,12 +291,15 @@ class _BackupArtifactPersistenceProvider:
         restored_at: datetime,
         *,
         snapshot: Any = None,
+        metadata_updates: dict[str, Any] | None = None,
     ) -> tuple[RestoreWarning, ...]:
         """Re-record one restored artifact and relink its snapshot.
 
         ``pg_restore`` replaces the database with a dump taken before the
         artifact row existed, so the row is recreated through the restored
         database's identity sequence and the snapshot row is relinked.
+        *metadata_updates* are merged into the capture metadata so a
+        request-specific restore decision survives the replacement.
         Metadata failures raise a visible ``BackupError``; they are never
         downgraded to a warning on a successful restore.
         """
@@ -305,7 +308,9 @@ class _BackupArtifactPersistenceProvider:
         try:
             with transaction.atomic():
                 restored_artifact = self._recreate_restored_artifact(
-                    artifact, restored_at
+                    artifact,
+                    restored_at,
+                    metadata_updates=metadata_updates,
                 )
                 self._relink_restored_snapshot(restored_artifact, snapshot)
         except DatabaseError as exc:
@@ -323,6 +328,8 @@ class _BackupArtifactPersistenceProvider:
         self,
         artifact: Any,
         restored_at: datetime,
+        *,
+        metadata_updates: dict[str, Any] | None = None,
     ) -> Any:
         """Re-record the restored artifact and return its row.
 
@@ -342,6 +349,10 @@ class _BackupArtifactPersistenceProvider:
         ):
             initiated_by_id = None
 
+        metadata_json = dict(artifact.metadata_json or {})
+        if metadata_updates:
+            metadata_json.update(metadata_updates)
+
         values = {
             "filename": artifact.filename,
             "storage_target": artifact.storage_target,
@@ -358,7 +369,7 @@ class _BackupArtifactPersistenceProvider:
             "database_name": artifact.database_name or "",
             "database_server_major": artifact.database_server_major,
             "dump_client_major": artifact.dump_client_major,
-            "metadata_json": artifact.metadata_json or {},
+            "metadata_json": metadata_json,
             "status": BackupArtifact.Status.RESTORED,
             "trigger": artifact.trigger or "manual",
             "initiated_by_id": initiated_by_id,
