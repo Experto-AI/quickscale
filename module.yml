@@ -90,7 +90,7 @@ config:
       validation:
         required_when:
           target_mode: private_remote
-        pattern: '^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?:[A-Z][A-Z0-9_]*)?$'
+        pattern: '^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$'
         excludes:
           values: ["QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"]
 
@@ -102,7 +102,7 @@ config:
       validation:
         required_when:
           target_mode: private_remote
-        pattern: '^(?:[A-Z][A-Z0-9_]*)?$'
+        pattern: '^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$'
         excludes:
           values: ["QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"]
 
