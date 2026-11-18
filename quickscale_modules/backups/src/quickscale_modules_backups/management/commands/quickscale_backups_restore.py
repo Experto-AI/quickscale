@@ -11,6 +11,11 @@ The ``--local-only`` flag forces
 back to remote materialization even when the local file disappears
 after enqueue.
 
+A restore into a different database also reads the source database's current
+purge history over the read-only connection declared in
+``QS_BACKUPS_SOURCE_DB_URL``; an unreachable source refuses before the target
+database is replaced.
+
 The admin parent now persists Status.RESTORING before
 Popen (not after), so a fast child terminal update is never missed or
 overwritten.  The failure handler here catches all ``Exception``

@@ -1,0 +1,631 @@
+"""Hermetic tests for cross-database restore history selection and reads."""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Iterator
+from unittest.mock import MagicMock, patch
+
+import psycopg2
+import pytest
+
+from quickscale_core.dr_engine import _cross_database, _restore
+from quickscale_core.dr_engine._purge_replay import merge_purge_history
+from quickscale_core.dr_engine.purge_barrier import (
+    PurgeReplayPlan,
+    PurgeRestoreBarrierDecision,
+)
+from quickscale_core.dr_engine.recovery import (
+    BackupRestoreBlocked,
+    ResolvedRestoreSource,
+    RestoreResult,
+)
+from quickscale_core.purge_authority import PurgeHistoryRecord
+
+NOW = datetime(2026, 11, 18, 10, 0, tzinfo=timezone.utc)
+TARGET_SETTINGS = {
+    "ENGINE": "django.db.backends.postgresql",
+    "HOST": "db.example",
+    "PORT": "5432",
+    "NAME": "target_db",
+}
+SOURCE_IDENTITY = {
+    "engine": "django.db.backends.postgresql",
+    "host": "prod.example",
+    "port": "5432",
+    "name": "source_db",
+}
+TARGET_IDENTITY = {
+    "engine": "django.db.backends.postgresql",
+    "host": "db.example",
+    "port": "5432",
+    "name": "target_db",
+}
+
+
+def _record(
+    table_name: str = "history_table",
+    *,
+    organization_id: uuid.UUID | None = None,
+    completed_at: datetime = NOW,
+) -> PurgeHistoryRecord:
+    return PurgeHistoryRecord(
+        table_name=table_name,
+        organization_id=organization_id or uuid.uuid4(),
+        purge_id=uuid.uuid4(),
+        completed_at=completed_at,
+    )
+
+
+def _artifact(
+    *,
+    identity: dict[str, str] | None,
+    history: list[dict[str, str]] | None,
+) -> SimpleNamespace:
+    metadata: dict[str, Any] = {"created_at": NOW.isoformat()}
+    if identity is not None:
+        metadata["source_database_identity"] = dict(identity)
+    if history is not None:
+        metadata["source_purge_history"] = [dict(record) for record in history]
+    return SimpleNamespace(metadata_json=metadata)
+
+
+def _serialized(record: PurgeHistoryRecord) -> dict[str, str]:
+    return {
+        "table_name": record.table_name,
+        "organization_id": str(record.organization_id),
+        "purge_id": str(record.purge_id),
+        "completed_at": record.completed_at.isoformat(),
+    }
+
+
+def test_non_postgresql_target_keeps_no_cross_database_history() -> None:
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+        target_settings={"ENGINE": "django.db.backends.sqlite3", "NAME": "db"},
+    )
+
+    assert history.history == ()
+    assert history.cross_database is False
+
+
+def test_artifact_without_capture_keys_keeps_in_place_behavior(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(identity=None, history=None),
+        target_settings=TARGET_SETTINGS,
+    )
+
+    assert history.history == ()
+    assert history.cross_database is False
+
+
+def test_declared_source_without_capture_keys_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        _cross_database.SOURCE_DB_URL_ENV_VAR,
+        "postgresql://postgres@prod.example:5432/source_db",
+    )
+
+    with pytest.raises(BackupRestoreBlocked, match="records no source database"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=None, history=None),
+            target_settings=TARGET_SETTINGS,
+        )
+
+
+def test_partial_capture_metadata_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked, match="only one of"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=SOURCE_IDENTITY, history=None),
+            target_settings=TARGET_SETTINGS,
+        )
+
+
+def test_malformed_captured_history_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    artifact = _artifact(identity=TARGET_IDENTITY, history=[])
+    artifact.metadata_json["source_purge_history"] = [
+        {
+            "table_name": "history_table",
+            "organization_id": "not-a-uuid",
+            "purge_id": str(uuid.uuid4()),
+            "completed_at": NOW.isoformat(),
+        }
+    ]
+
+    with pytest.raises(BackupRestoreBlocked, match="no valid UUID"):
+        _cross_database.resolve_cross_database_history(
+            artifact=artifact,
+            target_settings=TARGET_SETTINGS,
+        )
+
+
+def test_naive_captured_completion_time_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    artifact = _artifact(identity=TARGET_IDENTITY, history=[])
+    artifact.metadata_json["source_purge_history"] = [
+        {
+            "table_name": "history_table",
+            "organization_id": str(uuid.uuid4()),
+            "purge_id": str(uuid.uuid4()),
+            "completed_at": "2026-11-18T10:00:00",
+        }
+    ]
+
+    with pytest.raises(BackupRestoreBlocked, match="naive completion time"):
+        _cross_database.resolve_cross_database_history(
+            artifact=artifact,
+            target_settings=TARGET_SETTINGS,
+        )
+
+
+def test_same_database_contributes_the_captured_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    record = _record()
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(
+            identity=TARGET_IDENTITY,
+            history=[_serialized(record)],
+        ),
+        target_settings=TARGET_SETTINGS,
+    )
+
+    assert history.history == (record,)
+    assert history.cross_database is False
+    assert history.refresh() == (record,)
+
+
+def test_different_database_without_a_source_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(
+        BackupRestoreBlocked,
+        match=_cross_database.SOURCE_DB_URL_ENV_VAR,
+    ):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+        )
+
+
+def test_declared_source_must_name_the_recorded_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        _cross_database.SOURCE_DB_URL_ENV_VAR,
+        "postgresql://postgres@prod.example:5432/other_db",
+    )
+
+    with pytest.raises(BackupRestoreBlocked, match="names database 'other_db'"):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+        )
+
+
+def test_cross_database_unions_the_captured_and_source_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        _cross_database.SOURCE_DB_URL_ENV_VAR,
+        "postgresql://postgres@prod.example:5432/source_db",
+    )
+    captured = _record()
+    source_record = _record()
+
+    with patch.object(
+        _cross_database,
+        "_read_source_purge_history",
+        return_value=(source_record,),
+    ) as reader:
+        history = _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=SOURCE_IDENTITY,
+                history=[_serialized(captured)],
+            ),
+            target_settings=TARGET_SETTINGS,
+        )
+
+        assert history.cross_database is True
+        assert history.history == merge_purge_history((captured,), (source_record,))
+        assert history.refresh() == merge_purge_history(
+            (captured,),
+            (source_record,),
+        )
+
+    assert reader.call_count == 2
+
+
+class _FakeCursor:
+    """A cursor double for the read-only source reader."""
+
+    def __init__(
+        self,
+        *,
+        transaction_read_only: str = "on",
+        rows: list[tuple[object, object, object]] | None = None,
+        undefined_table: bool = False,
+    ) -> None:
+        self.transaction_read_only = transaction_read_only
+        self.rows = rows or []
+        self.undefined_table = undefined_table
+        self.mode = ""
+        self.statements: list[str] = []
+
+    def execute(self, statement: object) -> None:
+        rendered = str(statement)
+        self.statements.append(rendered)
+        if rendered == "SHOW transaction_read_only":
+            self.mode = "show"
+            return
+        if self.undefined_table:
+            from psycopg2 import errors
+
+            raise errors.UndefinedTable("missing table")
+        self.mode = "table"
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        if self.mode == "show":
+            return (self.transaction_read_only,)
+        return None
+
+    def fetchall(self) -> list[tuple[object, object, object]]:
+        if self.mode == "table":
+            return self.rows
+        return []
+
+
+@contextmanager
+def _fake_source_cursor(cursor: _FakeCursor) -> Iterator[_FakeCursor]:
+    yield cursor
+
+
+def _source_connection() -> _cross_database._connection.ResolvedBackupConnection:
+    return _cross_database._connection.ResolvedBackupConnection(
+        settings={},
+        url="postgresql://postgres@prod.example:5432/source_db",
+        source=_cross_database.SOURCE_DB_URL_ENV_VAR,
+    )
+
+
+def test_source_reader_reads_the_registered_table_over_a_read_only_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = _record()
+    cursor = _FakeCursor(
+        rows=[(record.organization_id, record.purge_id, record.completed_at)]
+    )
+    monkeypatch.setattr(
+        _cross_database,
+        "registered_purge_history_tables",
+        lambda: ("history_table",),
+    )
+
+    with patch.object(
+        _cross_database,
+        "_read_only_source_cursor",
+        lambda _connection: _fake_source_cursor(cursor),
+    ):
+        history = _cross_database._read_source_purge_history(
+            _source_connection(),
+            (),
+        )
+
+    assert history == (record,)
+    assert any("history_table" in statement for statement in cursor.statements)
+
+
+def test_source_reader_refuses_a_writable_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _FakeCursor(transaction_read_only="off")
+    monkeypatch.setattr(
+        _cross_database,
+        "registered_purge_history_tables",
+        lambda: (),
+    )
+
+    with patch.object(
+        _cross_database,
+        "_read_only_source_cursor",
+        lambda _connection: _fake_source_cursor(cursor),
+    ):
+        with pytest.raises(BackupRestoreBlocked, match="did not open a read-only"):
+            _cross_database._read_source_purge_history(_source_connection(), ())
+
+
+def test_source_reader_refuses_a_table_absent_on_the_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _FakeCursor(undefined_table=True)
+    monkeypatch.setattr(
+        _cross_database,
+        "registered_purge_history_tables",
+        lambda: ("history_table",),
+    )
+
+    with patch.object(
+        _cross_database,
+        "_read_only_source_cursor",
+        lambda _connection: _fake_source_cursor(cursor),
+    ):
+        with pytest.raises(BackupRestoreBlocked, match="no reachable"):
+            _cross_database._read_source_purge_history(_source_connection(), ())
+
+
+def test_source_connection_failure_refuses_without_the_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(_url: str) -> None:
+        raise psycopg2.OperationalError("password=super-secret")
+
+    monkeypatch.setattr(psycopg2, "connect", refuse)
+
+    with pytest.raises(BackupRestoreBlocked, match="unreachable") as raised:
+        with _cross_database._read_only_source_cursor(_source_connection()):
+            pass  # pragma: no cover - the connection must fail first
+
+    assert "super-secret" not in str(raised.value)
+
+
+def _decision(
+    history: tuple[PurgeHistoryRecord, ...],
+) -> PurgeRestoreBarrierDecision:
+    return PurgeRestoreBarrierDecision(
+        plan=PurgeReplayPlan(recovery_point=NOW),
+        replay_allowed=True,
+        replay_history=history,
+    )
+
+
+def test_restore_passes_the_external_history_to_both_preflights(
+    tmp_path: Path,
+) -> None:
+    captured = _record()
+    refreshed = _record(
+        organization_id=captured.organization_id,
+        completed_at=NOW + timedelta(hours=1),
+    )
+    external = _cross_database.CrossDatabaseHistory(
+        history=(captured,),
+        cross_database=True,
+        refresh=MagicMock(return_value=(refreshed,)),
+    )
+    barrier = MagicMock(side_effect=[_decision((captured,)), _decision((refreshed,))])
+    reapply = MagicMock()
+    source = ResolvedRestoreSource(
+        confirmation_value="dump",
+        local_path=tmp_path / "dump",
+        backup_format="pg_dump_custom",
+        artifact=None,
+    )
+
+    with (
+        patch(
+            "django.db",
+            SimpleNamespace(connections={"default": SimpleNamespace(settings_dict={})}),
+        ),
+        patch(
+            "django.conf.settings",
+            SimpleNamespace(DEBUG=True, BASE_DIR=tmp_path),
+        ),
+        patch.object(
+            _restore._cross_database,
+            "resolve_cross_database_history",
+            return_value=external,
+        ) as resolver,
+        patch.object(
+            _restore._purge_barrier,
+            "_require_restore_purge_barrier",
+            barrier,
+        ),
+        patch.object(
+            _restore._connection,
+            "resolve_guarded_backup_connection",
+            return_value=SimpleNamespace(settings={}),
+        ),
+        patch.object(
+            _restore,
+            "_core_execute_restore_for_resolved_source",
+            return_value=RestoreResult(executed=True, dry_run=False, message="done"),
+        ),
+        patch.object(
+            _restore,
+            "_persist_restore_artifact_metadata",
+            return_value=(),
+        ),
+        patch.object(
+            _restore._metadata,
+            "_collect_module_migration_hashes",
+            return_value={},
+        ),
+        patch.object(
+            _restore._metadata,
+            "_collect_project_migration_hashes",
+            return_value={},
+        ),
+        patch.object(
+            _restore._purge_replay,
+            "reapply_recorded_purges",
+            reapply,
+        ),
+    ):
+        result = _restore._execute_restore_for_resolved_source(
+            source,
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recorded_source_metadata={
+                "source_database_identity": SOURCE_IDENTITY,
+                "source_purge_history": [],
+            },
+            recovery_point=NOW,
+        )
+
+    assert resolver.call_args.kwargs["recorded_metadata"] == {
+        "source_database_identity": SOURCE_IDENTITY,
+        "source_purge_history": [],
+    }
+    assert barrier.call_args_list[0].kwargs["external_history"] == (captured,)
+    assert barrier.call_args_list[1].kwargs["external_history"] == (refreshed,)
+    reapply.assert_called_once_with((refreshed,))
+    purge_warning = next(
+        warning
+        for warning in result.warnings
+        if warning.code == "purge_history_reapplied"
+    )
+    assert "source database's purge history" in purge_warning.message
+
+
+def test_same_name_at_a_different_host_is_not_an_in_place_restore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The target's host-alias option never masks a different source database."""
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_DB_HOST_ALIAS", "1")
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(
+        BackupRestoreBlocked, match=_cross_database.SOURCE_DB_URL_ENV_VAR
+    ):
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity={**SOURCE_IDENTITY, "name": TARGET_IDENTITY["name"]},
+                history=[],
+            ),
+            target_settings=TARGET_SETTINGS,
+        )
+
+
+def test_report_metadata_drives_a_cross_database_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A snapshot-report restore supplies the capture keys without an artifact row."""
+    monkeypatch.setenv(
+        _cross_database.SOURCE_DB_URL_ENV_VAR,
+        "postgresql://postgres@prod.example:5432/source_db",
+    )
+    source_record = _record()
+
+    with patch.object(
+        _cross_database,
+        "_read_source_purge_history",
+        return_value=(source_record,),
+    ) as reader:
+        history = _cross_database.resolve_cross_database_history(
+            artifact=None,
+            target_settings=TARGET_SETTINGS,
+            recorded_metadata={
+                "source_database_identity": SOURCE_IDENTITY,
+                "source_purge_history": [],
+            },
+        )
+
+    assert history.cross_database is True
+    assert history.history == (source_record,)
+    reader.assert_called_once()
+
+
+def test_report_collects_the_source_capture_metadata() -> None:
+    """The snapshot report carries both capture keys for a report restore."""
+    from quickscale_core.dr_engine import _report
+
+    record = _record()
+    artifact = _artifact(identity=SOURCE_IDENTITY, history=[_serialized(record)])
+
+    assert (
+        _report._collect_artifact_source_database_identity(artifact) == SOURCE_IDENTITY
+    )
+    assert _report._collect_artifact_source_purge_history(artifact) == [
+        _serialized(record)
+    ]
+
+
+def test_snapshot_report_payload_carries_the_source_capture_metadata() -> None:
+    """The built report exposes the keys the report restore reads back."""
+    from quickscale_core.dr_engine import _report
+
+    record = _record()
+    artifact = _artifact(identity=SOURCE_IDENTITY, history=[_serialized(record)])
+    artifact.pk = 7
+    artifact.filename = "dump.dump"
+    artifact.status = "ready"
+    artifact.storage_target = "local"
+    artifact.backup_format = "pg_dump_custom"
+    artifact.local_path = "/tmp/dump.dump"
+    artifact.remote_key = ""
+    artifact.checksum_sha256 = "checksum"
+    artifact.size_bytes = 10
+    artifact.created_at = NOW
+    artifact.effective_restore_scope = lambda: "full"
+    artifact.restore_scope_label = lambda: "Full database"
+    snapshot = SimpleNamespace(
+        snapshot_id="snap-001",
+        status="ready",
+        source_environment="local",
+        created_at=NOW,
+        updated_at=NOW,
+        failure_note="",
+        local_root_path="/tmp/snap-001",
+        remote_root_key="",
+        has_active_rollback_pin=lambda **_kwargs: False,
+        rollback_pin_expires_at=None,
+        rollback_pin_reason="",
+        authoritative_dump=artifact,
+    )
+
+    with (
+        patch.object(
+            _report._paths,
+            "_get_snapshot_report_children",
+            return_value=(None, {}, {}),
+        ),
+        patch.object(
+            _report,
+            "_build_snapshot_full_backup_contract",
+            return_value={},
+        ),
+    ):
+        report = _report.build_backup_snapshot_report(snapshot, now=NOW)
+
+    assert report["authoritative_dump"]["source_database_identity"] == SOURCE_IDENTITY
+    assert report["authoritative_dump"]["source_purge_history"] == [_serialized(record)]
+
+
+def test_captured_history_dedupes_the_latest_completion() -> None:
+    organization = uuid.uuid4()
+    older = _record(organization_id=organization)
+    newer = _record(
+        organization_id=organization,
+        completed_at=NOW + timedelta(hours=1),
+    )
+    artifact = _artifact(
+        identity=TARGET_IDENTITY,
+        history=[_serialized(older), _serialized(newer)],
+    )
+
+    history = _cross_database._recorded_history(artifact)
+
+    assert history == (newer,)

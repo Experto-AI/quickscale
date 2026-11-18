@@ -403,11 +403,13 @@ the dump. Restore MUST refuse a missing or unknown version, a manifest without p
 migration file absent or changed, and a newer installed migration unless the caller completes it through a fresh
 privileged command bound to the restored target, never elevating the serving connection, and MUST hold a restore
 lock for its whole run. A database restore MUST read the target's registered purge-history tables before it
-overwrites the database, MUST reconcile a preserved history table with the restored migration state before any
-forward migration, MUST re-apply every recorded purge inside the same guarded operation, and MUST refuse when that
-history is unreadable or records no database history for a purge. Media sync MUST copy the captured
-set, refuse a damaged capture, and name version 1 live reads. Backup directories MUST be 0700; dump, media,
-sidecar and lock files MUST be 0600.
+overwrites the database, MUST read the artifact's captured history when the artifact records it and, when it was
+captured from a different database, the source's current history over a connection the operator declares read-only,
+MUST apply the union of those reads, MUST reconcile a preserved history table with the restored migration state
+before any forward migration, MUST re-apply every recorded purge inside the same guarded operation, and MUST refuse
+when that history is unreadable, when a cross-database source history is unreachable, or when it records no
+database history for a purge. Media sync MUST copy the captured set, refuse a damaged capture, and name version 1
+live reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
 
 ---
 

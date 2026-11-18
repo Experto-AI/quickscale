@@ -155,10 +155,15 @@ files.
 - ✅ Capture MUST refuse while the database has an unapplied migration, so the
   recorded module and project migration identity describes the dumped schema
 - ✅ A destructive restore MUST read the target's database purge history before it
-  overwrites the database, MUST reconcile a preserved history table with the
-  restored migration state before any forward migration, and MUST re-apply every
-  recorded purge inside the same guarded operation; it MUST refuse when that
-  history is unreadable or records no database history for a purge
+  overwrites the database, MUST read the artifact's captured history when it
+  records one and, for an artifact captured from a different database, the
+  source database's current history over the operator-declared read-only
+  `QS_BACKUPS_SOURCE_DB_URL` connection, MUST apply the union before replay,
+  MUST reconcile a preserved history table with the restored migration state
+  before any forward migration, and MUST re-apply every recorded purge inside
+  the same guarded operation; it MUST refuse when that history is unreadable,
+  when a cross-database source history is unreachable, or when it records no
+  database history for a purge
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`

@@ -255,9 +255,44 @@ class TestBuildDatabasePlan:
             recorded_project_migration_hashes={
                 "properties": {"0001_initial.py": "project-hash"},
             },
+            recorded_source_metadata=None,
             recovery_point=None,
             allow_forward=True,
         )
+
+    def test_report_forwards_the_source_capture_metadata(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """A copy's report carries the dump's capture identity and history."""
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=False, dry_run=True, message="Plan ready"
+        )
+        report = self._valid_report()
+        report["authoritative_dump"] = {
+            **report["authoritative_dump"],
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
+
+        build_database_plan(report)
+
+        assert mock_orch.restore_backup_source.call_args.kwargs[
+            "recorded_source_metadata"
+        ] == {
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
 
     def test_report_without_recorded_hashes_passes_empty_mapping(
         self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
@@ -502,6 +537,48 @@ class TestExecuteDatabaseRestore:
                 "details": None,
             }
         ]
+
+    def test_execute_forwards_the_source_capture_metadata(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """The destructive report restore carries the same capture metadata."""
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True, dry_run=False, message="done"
+        )
+        report = dict(self._SNAPSHOT_REPORT)
+        report["authoritative_dump"] = {
+            **report["authoritative_dump"],
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            execute_database_restore(report)
+
+        assert mock_orch.restore_backup_source.call_args.kwargs[
+            "recorded_source_metadata"
+        ] == {
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
 
     def test_execute_migrates_in_a_privileged_child_bound_to_the_restore_target(
         self,
