@@ -531,7 +531,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **CI and install follow the release roster.** The hosted lint, typecheck, unit and codecov
     stations, the E2E wheelhouse and the global install build derive their package and coverage
     lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
-    test refuses a literal list at every known station.
+    test refuses a literal list at every known station; the E2E path filter also runs on a change
+    to any wheel-build input — the roster, its registry, a release package's `pyproject.toml`,
+    `VERSION` or `README.md` — and the gate-parity check fails when that filter stops covering one.
   - **Bandit suppressions are keyed by file and rule.** The security ledger records each
     `quickscale_ui` finding once per file and Bandit test ID, so shifting a suppressed line needs
     no ledger edit while an unlisted finding still fails the gate.
@@ -578,6 +580,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the target's, the artifact's and the source database's recorded purges over a declared
     read-only `QS_BACKUPS_SOURCE_DB_URL` connection and re-applies their union, and refuses before
     replacing the target when that source history is unreachable.
+  - **Backups documents its source connection.** The backups README names the read-only
+    `QS_BACKUPS_SOURCE_DB_URL` declaration and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`, which
+    relaxes only a connection's host and port comparison and never the database name.
   - **A lost source no longer blocks disaster recovery.** A cross-database restore accepts a
     typed `--source-lost` acknowledgement naming the recorded source database, applies the target's
     and artifact's purge history without reading the lost source, and warns that purges completed

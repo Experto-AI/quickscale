@@ -1217,6 +1217,34 @@ def test_string_form_module_name_controls() -> None:
     assert checker.rule_37_module_lists(accepted) == []
 
 
+def test_rule_37_cross_database_source_site_is_listed(monkeypatch) -> None:
+    """The source-history site is listed; removing its entry fails the check."""
+    from scripts.module_conventions import rules_identity
+
+    corpus = replace(
+        _corpus(_golden_module("backups")),
+        core_files={
+            "dr_engine/_cross_database.py": (
+                'SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"\n'
+            ),
+            "dr_engine/_connection.py": 'BACKUP_DB_URL_ENV_VAR = "QS_BACKUPS_DB_URL"\n',
+        },
+    )
+    assert checker.rule_37_module_lists(corpus) == []
+    without_site = {
+        key: site
+        for key, site in RULE_37_ALLOWED_STRING_SITES.items()
+        if key != ("core", "dr_engine/_cross_database.py", "backups")
+    }
+    monkeypatch.setattr(rules_identity, "RULE_37_ALLOWED_STRING_SITES", without_site)
+    findings = checker.rule_37_module_lists(corpus)
+    assert any(
+        "dr_engine/_cross_database.py" in finding
+        and "names module 'backups' in a string: QS_BACKUPS_SOURCE_DB_URL" in finding
+        for finding in findings
+    )
+
+
 def test_rule_37_string_sites_state_reason_trigger_and_fix() -> None:
     """Every string-form exception records why, when it retires, and its fix."""
     assert RULE_37_ALLOWED_STRING_SITES
