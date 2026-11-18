@@ -1,9 +1,9 @@
-"""A completed purge records its database history beside the file journal.
+"""A completed purge records its history in the database.
 
-The history row is written in the same transaction as the purge, carries the
-journal's purge ID, and lives in a table every DR dump excludes, so a restore
-of an older recovery point cannot erase it.  These tests prove the normal
-agreement, the failed-purge rollback, the registration, and a real dump's
+The history row is written in the same transaction as the purge and lives in a
+table every DR dump excludes, so a restore of an older recovery point cannot
+erase it.  These tests prove the normal row, the failed-purge rollback, the
+registration, the tombstone heal for an older record, and a real dump's
 archive contents.
 """
 
@@ -22,12 +22,7 @@ from django.db import connection
 from django.test import override_settings
 
 from quickscale_core.dr_engine.primitives import _build_pg_dump_command
-from quickscale_core.runtime import (
-    FilesystemPurgeAuthority,
-    PurgeAuthorityError,
-    PurgeIntentState,
-    registered_purge_history_tables,
-)
+from quickscale_core.runtime import registered_purge_history_tables
 from quickscale_modules_orgs.management.commands.quickscale_orgs_purge_organization import (
     Command,
 )
@@ -62,18 +57,6 @@ def _purge_by_id(organization_id: uuid.UUID, *, base_dir: Path) -> None:
         )
 
 
-def _terminal_state(
-    base_dir: Path,
-    organization_id: uuid.UUID,
-) -> PurgeIntentState:
-    authority = FilesystemPurgeAuthority(base_dir=base_dir)
-    return next(
-        state
-        for state in authority.read_terminal()
-        if state.intent.organization_id == organization_id
-    )
-
-
 def _registered_history_table() -> str:
     return str(OrganizationPurgeHistory._meta.db_table)
 
@@ -83,7 +66,7 @@ def test_orgs_registers_its_purge_history_table_for_dump_exclusion() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_purge_writes_the_database_history_with_the_journal_identity(
+def test_purge_writes_the_database_history_with_the_purge(
     tmp_path: Path,
 ) -> None:
     organization = Organization.objects.create(
@@ -97,16 +80,16 @@ def test_purge_writes_the_database_history_with_the_journal_identity(
         organization_id=organization.pk,
     )
     tombstone = OrganizationTombstone.objects.get(organization_id=organization.pk)
-    state = _terminal_state(tmp_path, organization.pk)
 
-    assert history.purge_id == state.intent.intent_id
+    assert history.purge_id is not None
     assert history.completed_at == tombstone.purged_at
-    assert state.terminal is not None
-    assert state.terminal.completed_at >= history.completed_at
+    assert history.effects_completed_at is not None
+    assert history.effects_completed_at >= history.completed_at
+    assert not (tmp_path / ".quickscale" / "backups" / "purge-authority").exists()
 
 
 @pytest.mark.django_db(transaction=True)
-def test_failed_purge_writes_no_history_or_terminal(
+def test_failed_purge_writes_no_history(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -131,13 +114,6 @@ def test_failed_purge_writes_no_history_or_terminal(
         organization_id=organization.pk
     ).exists()
 
-    authority = FilesystemPurgeAuthority(base_dir=tmp_path)
-    assert authority.read_terminal() == ()
-    # The pre-delete journal intent stays as the existing recovery evidence.
-    assert [state.intent.organization_id for state in authority.read_pending()] == [
-        organization.pk
-    ]
-
 
 @pytest.mark.django_db(transaction=True)
 def test_history_write_failure_rolls_back_the_purge(
@@ -154,7 +130,7 @@ def test_history_write_failure_rolls_back_the_purge(
 
     monkeypatch.setattr(
         Command,
-        "_record_purge_history",
+        "_record_purge_history_values",
         fail_history_write,
     )
 
@@ -169,63 +145,27 @@ def test_history_write_failure_rolls_back_the_purge(
         organization_id=organization.pk
     ).exists()
 
-    authority = FilesystemPurgeAuthority(base_dir=tmp_path)
-    assert authority.read_terminal() == ()
-    assert [state.intent.organization_id for state in authority.read_pending()] == [
-        organization.pk
-    ]
-
 
 @pytest.mark.django_db(transaction=True)
-def test_healed_purge_realigns_the_history_with_the_terminal_intent(
+def test_tombstone_heal_restores_a_missing_history_row(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     organization = Organization.objects.create(
         name="History Heal",
         slug="history-heal",
     )
-
-    def fail_mark_terminal(
-        _self: FilesystemPurgeAuthority,
-        _intent: object,
-        *,
-        completed_at: object,
-    ) -> None:
-        raise PurgeAuthorityError("state write failed")
-
-    monkeypatch.setattr(
-        FilesystemPurgeAuthority,
-        "mark_terminal",
-        fail_mark_terminal,
-    )
-    with pytest.raises(CommandError, match="could not be marked terminal"):
-        _purge(organization, base_dir=tmp_path)
-
+    _purge(organization, base_dir=tmp_path)
     tombstone = OrganizationTombstone.objects.get(organization_id=organization.pk)
-    first_record = OrganizationPurgeHistory.objects.get(
-        organization_id=organization.pk,
-    )
-    authority = FilesystemPurgeAuthority(base_dir=tmp_path)
-    assert [state.intent.intent_id for state in authority.read_pending()] == [
-        first_record.purge_id
-    ]
-    assert authority.read_terminal() == ()
+    OrganizationPurgeHistory.objects.filter(organization_id=organization.pk).delete()
 
-    # The tombstone retry records a new intent and completes the outstanding
-    # effects; the history follows the intent whose terminal now exists.
-    monkeypatch.undo()
     with pytest.raises(CommandError, match="already purged"):
         _purge_by_id(organization.pk, base_dir=tmp_path)
 
-    state = _terminal_state(tmp_path, organization.pk)
-    healed_record = OrganizationPurgeHistory.objects.get(
+    healed = OrganizationPurgeHistory.objects.get(
         organization_id=organization.pk,
     )
-    assert healed_record.purge_id == state.intent.intent_id
-    assert state.terminal is not None
-    assert healed_record.completed_at == state.terminal.completed_at
-    assert healed_record.completed_at == tombstone.purged_at
+    assert healed.completed_at == tombstone.purged_at
+    assert healed.effects_completed_at is not None
 
 
 @pytest.mark.django_db(transaction=True)

@@ -126,23 +126,6 @@ def test_invalidate_organization_cache_collects_declared_keys(monkeypatch) -> No
     assert cache.get("qs-test-org-cache-key") is None
 
 
-def test_ready_declares_the_purge_authority_check(monkeypatch) -> None:
-    """An installed orgs app declares its purge-journal consumer."""
-    declared: list[bool] = []
-    monkeypatch.setattr(
-        "quickscale_modules_orgs.apps.register_purge_authority_check",
-        lambda: declared.append(True),
-    )
-    monkeypatch.setattr(
-        "quickscale_modules_orgs.apps.register_module_checks",
-        lambda *args, **kwargs: None,
-    )
-
-    apps.get_app_config("quickscale_orgs").ready()
-
-    assert declared == [True]
-
-
 def test_startup_check_refuses_a_missing_mode(settings) -> None:
     """Rule 3: the generic settings check refuses a missing declared setting."""
     del settings.QS_ORGS_MODE

@@ -22,12 +22,12 @@ Contract rules enforced by this command:
 * Tombstone and the database purge-history row (organization identity, purge
   ID, completion time) are created in the same transaction as the purge; the
   history table is excluded from DR database dumps, so a restore cannot erase
-  it.
-* A destructive purge must be a top-level transaction: approved deletion intent
-  is recorded in the append-only purge-authority journal before any row is
-  deleted and marked terminal only after the deferred file effects succeed, and
-  a caller-owned outer transaction or disabled autocommit is refused before any
-  provider or destructive work.
+  it.  The history row is the sole purge authority; the retired file journal is
+  never written.
+* A destructive purge must be a top-level transaction: the purge-history row
+  must commit with the deletion it records, and the deferred file effects run
+  at that commit boundary, so a caller-owned outer transaction or disabled
+  autocommit is refused before any provider or destructive work.
 * A destructive purge holds the shared project lifecycle lease for its whole
   operation, so it excludes a concurrent database restore or media sync; a
   refused purge reports that another lifecycle operation is running and asks the operator to wait.
@@ -68,7 +68,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, models, transaction
 from django.utils import timezone
 
-from quickscale_core.runtime import PurgeIntent, collect_capabilities
+from quickscale_core.runtime import collect_capabilities
 from quickscale_modules_orgs._purge_plan import (
     _PURGE_ORDER_OVERRIDES as _PURGE_ORDER_OVERRIDES,
     _carries_provider_value as _carries_provider_value,
@@ -245,16 +245,19 @@ class Command(_PurgeSupportMixin, BaseCommand):
             # performs no provider write at all; _purge_by_uuid rechecks under
             # the organization lock before deleting.
             self._require_confirmation(org_id, confirm)
-            # A caller-owned outer transaction cannot roll back after its
-            # commit, so a failed terminal mark could not be retried by the
-            # command.  Refuse before any provider or destructive work instead
-            # of claiming an outcome the boundary cannot guarantee.
+            # A caller-owned outer transaction cannot make the purge-history
+            # row and the deletion commit together at this command's boundary,
+            # and the deferred file effects would run after a commit this
+            # command does not own.  Refuse before any provider or destructive
+            # work instead of claiming an outcome the boundary cannot
+            # guarantee.
             if connection.in_atomic_block or not connection.get_autocommit():
                 raise CommandError(
                     "The purge cannot run inside an outer transaction or with "
-                    "autocommit disabled because its durable purge intent must "
-                    "be recorded before the deletion and completed after it. "
-                    "Run the command as a top-level transaction."
+                    "autocommit disabled because its purge-history row must "
+                    "commit with the deletion and its file effects run at that "
+                    "commit boundary. Run the command as a top-level "
+                    "transaction."
                 )
 
         coordinator = RemovalCoordinator(RemovalBoundary.PURGE)
@@ -341,15 +344,16 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator and calls ``finish`` at the real commit boundary, after
         the deferred media deletion has run, so an obligation this boundary
         never performed fails the purge instead of passing silently.  The
-        durable intent is recorded before the destructive deletes and marked
-        terminal only after the deferred effects complete.  The transaction lives below the
-        command in ``_execute_purge_transaction`` (rule 17); the discharge
-        calls stay on this module so the declared ``Command.handle`` entry path
-        keeps routing every stage (rule 34).
+        purge-history row is written in the destructive transaction; the
+        deferred file effects and the completeness guard run at the commit
+        boundary.  The transaction lives below the command in
+        ``_execute_purge_transaction`` (rule 17); the discharge calls stay on
+        this module so the declared ``Command.handle`` entry path keeps routing
+        every stage (rule 34).
         """
         ownership_map: dict[str, int] = {}
         try:
-            organization, ownership_map, _, intent = self._execute_purge_transaction(
+            organization, ownership_map, _ = self._execute_purge_transaction(
                 org_id, confirm=confirm
             )
         except Organization.DoesNotExist:
@@ -367,25 +371,17 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator.discharge_stage(RemovalAction.DELETE)
         coordinator.discharge_stage(RemovalAction.RECORD)
 
-        # A normal purge always records an intent before its deletes; a
-        # restore re-application supplies the recorded history instead.
-        assert intent is not None  # noqa: S101 - the normal purge records one
-
-        # The pending durable intent is already recorded before the row
-        # deletes.  The media deletion and the completeness guard run at the
-        # real commit boundary: deleting at an inner savepoint's release would
-        # lose the files to a later rollback, and the guard must judge every
-        # stage after its deferred work actually ran.  The terminal outcome is
-        # appended only after those effects succeed, so a terminal event means
-        # the purge, including its file obligations, is complete; a failure
-        # leaves the intent pending and a re-run through the tombstone path
-        # retries the outstanding effects and appends a new terminal.
+        # The purge-history row already committed with the row deletes.  The
+        # media deletion and the completeness guard run at the real commit
+        # boundary: deleting at an inner savepoint's release would lose the
+        # files to a later rollback, and the guard must judge every stage after
+        # its deferred work actually ran.  A failed file deletion fails the
+        # command and leaves the tombstone so a re-run retries it.
         self._invalidate_organization_caches(organization.pk, coordinator=coordinator)
         transaction.on_commit(
             lambda: self._finish_purge_after_commit(
                 organization.pk,
                 coordinator=coordinator,
-                intent=intent,
             )
         )
         self._print_purge_summary(organization, ownership_map)
@@ -488,17 +484,14 @@ class Command(_PurgeSupportMixin, BaseCommand):
         org_id: uuid.UUID,
         *,
         coordinator: RemovalCoordinator,
-        intent: PurgeIntent,
     ) -> None:
-        """Delete media, run the guard, then mark the effects and terminal."""
+        """Delete media, record its completion, then run the guard."""
         self._delete_organization_media(org_id, coordinator=coordinator)
-        coordinator.finish()
-        effects_completed_at = timezone.now()
-        self._mark_purge_effects_complete(
-            intent,
-            completed_at=effects_completed_at,
+        self._record_purge_effects_completion(
+            org_id,
+            completed_at=timezone.now(),
         )
-        self._mark_purge_terminal(intent, completed_at=effects_completed_at)
+        coordinator.finish()
 
     def _delete_organization_media(
         self,

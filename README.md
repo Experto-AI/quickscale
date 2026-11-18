@@ -201,11 +201,12 @@ refused.
   (`__system__` and personal organizations). Destructive execution and `--dry-run` are refused
   while a current Stripe-backed subscription, a pending subscription checkout, or a
   preparing/open one-time purchase checkout exists.
-- `quickscale_orgs_import_journal_history` — import the terminal purges the configured file purge
-  journal records into `OrganizationPurgeHistory` so the journal's history can move before the
-  journal is retired. The journal is read-only; a missing or unreadable journal, a pending
-  intent with no terminal intent recorded after it, or another lifecycle operation running
-  refuses with no rows written, a rerun adds nothing, and `--dry-run` reports the counts without writing.
+- `quickscale_orgs_import_journal_history` — import the terminal purges a legacy file purge journal
+  records into `OrganizationPurgeHistory` so a project can retire the journal. Pass
+  `--directory <journal path>` to name the journal explicitly. The journal is read-only; a missing
+  or unreadable journal, a pending intent with no terminal intent recorded after it, or another
+  lifecycle operation running refuses with no rows written, a rerun adds nothing, and `--dry-run`
+  reports the counts without writing.
 - `quickscale_orgs_promote_to_saas` — normalize every personal organization to a valid unique
   slug and print the required `QS_ORGS_MODE` SaaS setting change. `--dry-run` reports
   the slug changes without saving them.
@@ -249,33 +250,23 @@ declaration without its executor hook fails the orgs system check. Account delet
 billing outside its database transaction and records the data-removal obligations deliberately
 skipped when organization data is retained.
 
-The purge also records durable intent outside the database. It appends an intent to the
-append-only `.quickscale/backups/purge-authority/<organization-id>.jsonl` journal before any row
-is deleted, appends its deferred-file-effects completion, and marks it terminal, so a failed write refuses the purge before
-deletion and an aborted purge is never read as complete. A terminal mark that fails may leave the
-intent pending or visible as terminal without a durable confirmation; the tombstone retry records a
-new intent and completes the outstanding effects. The heal keeps the tombstone's original purge
-completion and records its later effects time, so a database restore accepts a recovery point
-captured between the purge and the heal while a media sync still requires the heal's effects.
-The same transaction writes an `OrganizationPurgeHistory` row with the organization UUID, the
-purge ID and the purge completion time; its table is excluded from every database dump, so a
-restore of an older recovery point does not overwrite the live history, and a heal re-points the
-row to the intent whose terminal the journal records.
-A destructive purge must
-be a top-level transaction; the command refuses a caller-owned outer transaction or disabled
-autocommit before any provider or destructive work. The journal is outside the database and
-`MEDIA_ROOT`, so restoring a pre-purge dump leaves the record in place for the DR restore preflight,
-which refuses a recovery point the independent history cannot reconcile. A production deployment
-names `QS_PURGE_AUTHORITY_DIRECTORY` on a mounted persistent volume; the purge refuses an undeclared
-or container-local journal instead of writing history a redeploy discards. Existing
-`.quickscale/backups/purge-records/` entries remain readable as legacy terminal history through
-`read_legacy_terminal`; the command no longer writes them.
+The purge also writes its history in the database. The same transaction that deletes the
+organization's rows writes an `OrganizationPurgeHistory` row with the organization UUID, the purge
+ID and the purge completion time; its table is excluded from every database dump, so a restore of
+an older recovery point does not overwrite the live history. A failed history write rolls back the
+deletion. A destructive purge must be a top-level transaction; the command refuses a caller-owned
+outer transaction or disabled autocommit before any provider or destructive work. A tombstone heal
+writes a missing history row for an older tombstone and keeps the original purge completion. The
+retired file journal is never written; existing `.quickscale/backups/purge-records/` entries remain
+readable as legacy terminal history. Media sync refuses a purge whose file-effects completion is
+missing or later than the capture.
 
-`quickscale_orgs_import_journal_history` moves the journal's terminal purges into the database
-history without changing the journal file, so a project can retire the journal only after the
-import records its history. The command takes the shared purge/restore/media-sync lease and
-refuses a missing or unreadable journal, a pending intent with no terminal intent recorded after it, or
-another lifecycle operation running; it writes no rows on a refusal, and a rerun adds nothing.
+`quickscale_orgs_import_journal_history` moves a legacy journal's terminal purges into the database
+history without changing the journal file, so a project can retire the journal after the import
+records its history. Pass `--directory <journal path>` to name the journal explicitly. The command
+takes the shared purge/restore/media-sync lease and refuses a missing or unreadable journal, a
+pending intent with no terminal intent recorded after it, or another lifecycle operation running;
+it writes no rows on a refusal, and a rerun adds nothing.
 
 ### Tenant isolation
 

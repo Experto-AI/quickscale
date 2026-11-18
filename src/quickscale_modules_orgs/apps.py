@@ -36,7 +36,6 @@ from django.db.backends.signals import connection_created
 from quickscale_core.runtime import (
     register_module_checks,
     register_module_settings_check,
-    register_purge_authority_check,
 )
 from quickscale_modules_orgs.removal import (
     CACHE_STATE,
@@ -330,25 +329,25 @@ class QuickscaleOrgsConfig(AppConfig):
             ],
         )
 
-        # The journal-location check is a normal system check, not an eager
-        # startup refusal: a serving process that never purges keeps running,
-        # while the purge command refuses an undeclared location itself.
-        # Calling the registrar declares orgs as a purge-journal consumer.
-        register_purge_authority_check()
-
         # Declare the database purge-history table to the DR engine, so every
         # dump excludes it and a restore of an older recovery point cannot
         # overwrite the live history.  The same registration carries orgs' own
         # reader and re-applier, so an in-place restore replays the recorded
         # purges after pg_restore without the core naming this module's table
         # or its purge command.
-        from quickscale_core.runtime import register_purge_history_table
+        from quickscale_core.runtime import (
+            register_purge_history_table,
+            register_recorded_purge_table,
+        )
         from quickscale_modules_orgs._purge_history import (
             prepare_organization_purge_history_restore,
             read_organization_purge_history,
             reapply_organization_purges,
         )
-        from quickscale_modules_orgs.models import OrganizationPurgeHistory
+        from quickscale_modules_orgs.models import (
+            OrganizationPurgeHistory,
+            OrganizationTombstone,
+        )
 
         register_purge_history_table(
             OrganizationPurgeHistory._meta.db_table,
@@ -356,6 +355,7 @@ class QuickscaleOrgsConfig(AppConfig):
             reapply=reapply_organization_purges,
             prepare_restore=prepare_organization_purge_history_restore,
         )
+        register_recorded_purge_table(OrganizationTombstone._meta.db_table)
 
         # ---- GUC priming execute wrapper ------------------
         # Install on any connections already created (defensive — at

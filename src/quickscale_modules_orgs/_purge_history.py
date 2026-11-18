@@ -1,7 +1,7 @@
 """Read and re-apply the organization database purge history.
 
-A completed purge writes one row per organization beside the append-only
-journal.  The DR engine registers this module's reader and re-applier with the
+A completed purge writes one row per organization to the database purge
+history.  The DR engine registers this module's reader and re-applier with the
 core purge-history registry, so an in-place restore reads the target's recorded
 purges before ``pg_restore`` and re-applies them afterwards inside the same
 lifecycle lease.
@@ -34,17 +34,15 @@ from pathlib import Path
 from django.conf import settings
 from django.db import IntegrityError, connection, connections, transaction
 from django.db.migrations.recorder import MigrationRecorder
+from django.utils import timezone
 
 from quickscale_core.runtime import (
     BackupError,
+    LegacyPurgeJournalState,
     PurgeAuthorityError,
-    PurgeAuthorityPort,
     PurgeHistoryRecord,
-    PurgeIntentState,
-    PurgeTerminal,
-    configured_purge_authority_directory,
-    get_purge_authority,
     lifecycle_lease,
+    read_legacy_purge_journal,
 )
 
 from quickscale_modules_orgs.models import (
@@ -61,6 +59,7 @@ from quickscale_modules_orgs.removal import RemovalCoordinator
 #: these labels, so a migration added for the table must be added here.
 _PURGE_HISTORY_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("quickscale_orgs", "0002_organizationpurgehistory"),
+    ("quickscale_orgs", "0003_organizationpurgehistory_effects_completed_at"),
 )
 
 
@@ -112,6 +111,7 @@ def read_organization_purge_history() -> tuple[PurgeHistoryRecord, ...]:
                 "organization_id",
                 "purge_id",
                 "completed_at",
+                "effects_completed_at",
             )
         )
     except Exception as exc:
@@ -124,8 +124,9 @@ def read_organization_purge_history() -> tuple[PurgeHistoryRecord, ...]:
             organization_id=organization_id,
             purge_id=purge_id,
             completed_at=completed_at,
+            effects_completed_at=effects_completed_at,
         )
-        for organization_id, purge_id, completed_at in rows
+        for organization_id, purge_id, completed_at, effects_completed_at in rows
     )
 
 
@@ -136,6 +137,7 @@ class PurgeHistoryImportEntry:
     organization_id: uuid.UUID
     purge_id: uuid.UUID
     completed_at: datetime
+    effects_completed_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -152,25 +154,37 @@ class PurgeHistoryImportSummary:
 
 def import_organization_purge_history(
     *,
+    directory: str | Path | None = None,
     dry_run: bool = False,
 ) -> PurgeHistoryImportSummary:
-    """Import every terminal purge the configured file journal records.
+    """Import every terminal purge a legacy file journal records.
 
-    The journal is read exactly as the purge command wrote it and is never
-    appended to, rewritten, or pruned.  A pending intent with no later terminal
-    outcome makes the journal incomplete, so the whole import refuses before any
-    database row is written.  A repeated run updates only a history row whose
-    recorded purge identity changed and leaves every other row untouched.
+    *directory* names the legacy journal explicitly.  The retired project
+    setting and environment variable are never read, so an operator unsets them
+    first, keeps the journal path and volume, and runs this command with
+    ``--directory``.  The journal is read exactly as the purge command wrote it
+    and is never appended to, rewritten, or pruned.  A pending intent with no
+    later terminal outcome makes the journal incomplete, so the whole import
+    refuses before any database row is written.  A repeated run updates only a
+    history row whose recorded purge identity or effects completion changed and
+    leaves every other row untouched.
 
     One history row is written per organization: a retried purge appends a new
     intent and may carry several terminal records for that organization, and the
     latest terminal is the completed purge the database records.
     """
-    directory = _configured_journal_directory()
+    journal_directory = _configured_journal_directory(directory)
     with _journal_import_lease():
-        authority = _journal_authority(directory)
-        pending_states = authority.read_pending()
-        terminal_states = authority.read_terminal()
+        states = read_legacy_purge_journal(
+            _configured_base_dir(),
+            journal_directory,
+        )
+        pending_states = tuple(
+            state for state in states if state.terminal_completed_at is None
+        )
+        terminal_states = tuple(
+            state for state in states if state.terminal_completed_at is not None
+        )
         latest_terminal = _latest_terminal_states(terminal_states)
         unreconciled = _unreconciled_pending_organization_ids(
             pending_states,
@@ -186,10 +200,11 @@ def import_organization_purge_history(
         entries = tuple(
             PurgeHistoryImportEntry(
                 organization_id=organization_id,
-                purge_id=latest_terminal[organization_id].intent.intent_id,
-                completed_at=_require_terminal(
-                    latest_terminal[organization_id]
-                ).completed_at,
+                purge_id=latest_terminal[organization_id].intent_id,
+                completed_at=_require_terminal(latest_terminal[organization_id]),
+                effects_completed_at=latest_terminal[
+                    organization_id
+                ].effects_completed_at,
             )
             for organization_id in sorted(latest_terminal, key=str)
         )
@@ -200,9 +215,29 @@ def import_organization_purge_history(
         )
 
 
-def _configured_journal_directory() -> Path:
-    """Return the declared journal directory, refusing a missing store."""
-    directory = configured_purge_authority_directory()
+def _configured_journal_directory(declared: str | Path | None) -> Path:
+    """Return the journal directory the operator declares, refusing a miss.
+
+    The retired environment variable and its project setting are no longer
+    read.  An explicit ``--directory`` value is required: the operator removes
+    the retired names from the environment, keeps the journal path, and names
+    the legacy journal once.
+    """
+    if declared is None:
+        raise PurgeAuthorityError(
+            "The purge-history import needs --directory <journal path>: the "
+            "retired QS_PURGE_AUTHORITY_DIRECTORY setting is no longer read."
+        )
+    text = str(declared).strip()
+    if not text:
+        raise PurgeAuthorityError(
+            "The purge-history import needs a non-empty --directory value."
+        )
+    directory = Path(text).expanduser()
+    if not directory.is_absolute():
+        raise PurgeAuthorityError(
+            f"The file purge journal directory must be absolute, got {str(directory)!r}."
+        )
     try:
         directory_stat = os.stat(directory, follow_symlinks=False)
     except FileNotFoundError:
@@ -236,14 +271,6 @@ def _configured_base_dir() -> Path:
             "be located."
         )
     return Path(base_dir)
-
-
-def _journal_authority(directory: Path) -> PurgeAuthorityPort:
-    """Return the read-only journal port rooted at the project's base dir."""
-    return get_purge_authority(
-        _configured_base_dir(),
-        journal_directory=directory,
-    )
 
 
 @contextmanager
@@ -291,8 +318,8 @@ def _journal_import_lease() -> Iterator[None]:
 
 
 def _latest_terminal_states(
-    terminal_states: Sequence[PurgeIntentState],
-) -> dict[uuid.UUID, PurgeIntentState]:
+    terminal_states: Sequence[LegacyPurgeJournalState],
+) -> dict[uuid.UUID, LegacyPurgeJournalState]:
     """Return the latest terminal state per organization.
 
     A retried purge appends a new intent, so one organization may carry several
@@ -305,43 +332,44 @@ def _latest_terminal_states(
     successful heal records its actual execution time as the deferred-effects
     completion before it marks the terminal, so that time orders repeated heals.
     """
-    latest: dict[uuid.UUID, PurgeIntentState] = {}
+    latest: dict[uuid.UUID, LegacyPurgeJournalState] = {}
     for state in terminal_states:
-        organization_id = state.intent.organization_id
+        organization_id = state.organization_id
         current = latest.get(organization_id)
         if current is None or _attempt_sort_key(state) > _attempt_sort_key(current):
             latest[organization_id] = state
     return latest
 
 
-def _attempt_sort_key(state: PurgeIntentState) -> tuple[datetime, datetime, str]:
+def _attempt_sort_key(
+    state: LegacyPurgeJournalState,
+) -> tuple[datetime, datetime, str]:
     """Return the deterministic order of one journal attempt."""
     effects_completed_at = (
-        state.effects.completed_at
-        if state.effects is not None
-        else state.intent.recorded_at
+        state.effects_completed_at
+        if state.effects_completed_at is not None
+        else state.recorded_at
     )
     return (
-        state.intent.recorded_at,
+        state.recorded_at,
         effects_completed_at,
-        str(state.intent.intent_id),
+        str(state.intent_id),
     )
 
 
-def _require_terminal(state: PurgeIntentState) -> PurgeTerminal:
-    """Return one state's terminal outcome, refusing an impossible pending state."""
-    terminal = state.terminal
-    if terminal is None:
+def _require_terminal(state: LegacyPurgeJournalState) -> datetime:
+    """Return one state's terminal completion, refusing a pending state."""
+    if state.terminal_completed_at is None:
         raise PurgeAuthorityError(
             "The file purge journal returned a terminal state without a terminal "
             "outcome."
         )
-    return terminal
+    return state.terminal_completed_at
 
 
 def _unreconciled_pending_organization_ids(
-    pending_states: Sequence[PurgeIntentState],
-    latest_terminal: dict[uuid.UUID, PurgeIntentState],
+    pending_states: Sequence[LegacyPurgeJournalState],
+    latest_terminal: dict[uuid.UUID, LegacyPurgeJournalState],
 ) -> tuple[uuid.UUID, ...]:
     """Return organizations whose pending intent no later terminal reconciles.
 
@@ -353,12 +381,12 @@ def _unreconciled_pending_organization_ids(
     """
     unreconciled: set[uuid.UUID] = set()
     for state in pending_states:
-        organization_id = state.intent.organization_id
+        organization_id = state.organization_id
         terminal_state = latest_terminal.get(organization_id)
         if terminal_state is None:
             unreconciled.add(organization_id)
             continue
-        if terminal_state.intent.recorded_at <= state.intent.recorded_at:
+        if terminal_state.recorded_at <= state.recorded_at:
             unreconciled.add(organization_id)
     return tuple(sorted(unreconciled, key=str))
 
@@ -412,17 +440,30 @@ def _write_purge_history_entries(
                 if current is None:
                     created += 1
                     completed_at = entry.completed_at
+                    effects_completed_at = entry.effects_completed_at
                 elif current.purge_id == entry.purge_id:
                     # The database already records this purge.  Its completion
                     # time is the purge transaction's, which is earlier than the
-                    # journal's post-commit terminal; never advance it.
-                    unchanged += 1
-                    continue
+                    # journal's post-commit terminal; never advance it.  Newly
+                    # supplied or later effects evidence is still an update.
+                    completed_at = current.completed_at
+                    effects_completed_at = _max_effects_completion(
+                        current.effects_completed_at,
+                        entry.effects_completed_at,
+                    )
+                    if effects_completed_at == current.effects_completed_at:
+                        unchanged += 1
+                    else:
+                        updated += 1
                 else:
                     # A heal re-points the row to its new intent while keeping
                     # the original purge completion the database already holds.
                     updated += 1
                     completed_at = current.completed_at
+                    effects_completed_at = _max_effects_completion(
+                        current.effects_completed_at,
+                        entry.effects_completed_at,
+                    )
                 if dry_run:
                     continue
                 OrganizationPurgeHistory.objects.update_or_create(
@@ -430,6 +471,7 @@ def _write_purge_history_entries(
                     defaults={
                         "purge_id": entry.purge_id,
                         "completed_at": completed_at,
+                        "effects_completed_at": effects_completed_at,
                     },
                 )
     except IntegrityError as exc:
@@ -445,6 +487,18 @@ def _write_purge_history_entries(
         unchanged=unchanged,
         dry_run=dry_run,
     )
+
+
+def _max_effects_completion(
+    left: datetime | None,
+    right: datetime | None,
+) -> datetime | None:
+    """Return the later non-null effects completion."""
+    if left is None:
+        return right
+    if right is None:
+        return left
+    return max(left, right)
 
 
 def reapply_organization_purges(records: Sequence[PurgeHistoryRecord]) -> None:
@@ -476,6 +530,10 @@ def reapply_organization_purges(records: Sequence[PurgeHistoryRecord]) -> None:
             record.organization_id,
             coordinator=coordinator,
         )
+        command._record_purge_effects_completion(
+            record.organization_id,
+            completed_at=timezone.now(),
+        )
         command._invalidate_organization_caches(
             record.organization_id,
             coordinator=coordinator,
@@ -495,6 +553,7 @@ def _restore_history_row(record: PurgeHistoryRecord) -> None:
         defaults={
             "purge_id": record.purge_id,
             "completed_at": record.completed_at,
+            "effects_completed_at": record.effects_completed_at,
         },
     )
     OrganizationTombstone.objects.get_or_create(

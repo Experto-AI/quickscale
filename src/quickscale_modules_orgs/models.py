@@ -521,14 +521,15 @@ class OrganizationTombstone(models.Model):
 class OrganizationPurgeHistory(models.Model):
     """Durable database record of one completed organization purge.
 
-    Written in the same transaction as the purge, beside the append-only file
-    journal, and excluded from every DR database dump so a restore never
-    overwrites it.  The row carries the organization identity, the purge ID the
-    journal records for the completed purge, and the purge completion time
-    recovery points are compared with.  A tombstone heal updates the purge ID
-    to the attempt whose terminal the journal records, while keeping the
-    original completion time.  The organization reference is a plain UUID, not
-    a foreign key, because the organization row is gone.
+    Written in the same transaction as the purge and excluded from every DR
+    database dump so a restore never overwrites it.  The row carries the
+    organization identity, the purge ID the purge command records, and the purge
+    completion time recovery points are compared with.  ``effects_completed_at``
+    records when the purge's deferred file deletion completed; it stays null
+    while the effects are outstanding, so a media sync cannot treat a capture
+    between the purge and the retry as free of purged objects.  The organization
+    reference is a plain UUID, not a foreign key, because the organization row
+    is gone.
 
     Control-plane model: purge-history records are tenancy-infrastructure, not
     tenant-owned data.
@@ -552,6 +553,11 @@ class OrganizationPurgeHistory(models.Model):
     )
     completed_at = models.DateTimeField(
         help_text="When the purge's database transaction completed.",
+    )
+    effects_completed_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="When the purge's deferred file effects completed; null while unproven.",
     )
 
     class Meta:
