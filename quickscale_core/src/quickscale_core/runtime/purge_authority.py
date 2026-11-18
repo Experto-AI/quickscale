@@ -30,9 +30,8 @@ import stat
 from pathlib import Path
 
 import django.conf as _conf
-from django.apps import apps
 from django.core.checks import CheckMessage, Error, register
-from django.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured
 
 from quickscale_core._purge_authority_files import (
     _ensure_private_directory,
@@ -65,6 +64,7 @@ _EPHEMERAL_DIRECTORY_ROOTS = (
     Path("/dev/shm"),  # noqa: S108 - refused as a journal location, never written
 )
 _check_registered = False
+_consumer_declared = False
 
 
 def configured_purge_authority_directory() -> Path:
@@ -200,11 +200,12 @@ def check_purge_authority_location(
 ) -> list[CheckMessage]:
     """Report a production process whose journal location is not durable.
 
-    The check reports only when a journal consumer is installed: the
-    organizations module (purge) or an enabled backups engine (capture,
-    restore, media sync).  It is a normal Django system check, not an eager
-    startup refusal, so a web process that never purges or captures keeps
-    serving; the purge and capture commands refuse independently.
+    The check reports only after a journal consumer declares itself through
+    :func:`register_purge_authority_check`.  The declaring module decides when
+    its journal-using operations apply, so core reads a declaration rather
+    than a module's name or setting.  It is a normal Django system check, not
+    an eager startup refusal, so a web process that never purges or captures
+    keeps serving; the purge and capture commands refuse independently.
     """
     if bool(getattr(_conf.settings, "DEBUG", True)):
         return []
@@ -212,7 +213,7 @@ def check_purge_authority_location(
         # One-shot launcher modes (migrate, createcachetable, collectstatic)
         # never purge, capture or serve; they must not require the journal.
         return []
-    if not _purge_authority_consumer_installed():
+    if not _consumer_declared:
         return []
     try:
         configured_purge_authority_directory()
@@ -230,18 +231,16 @@ def check_purge_authority_location(
     return []
 
 
-def _purge_authority_consumer_installed() -> bool:
-    try:
-        if apps.is_installed("quickscale_modules_orgs"):
-            return True
-    except AppRegistryNotReady:
-        return False
-    return bool(getattr(_conf.settings, "QS_BACKUPS_ENABLED", False))
-
-
 def register_purge_authority_check() -> None:
-    """Register the journal-location check once for an installed consumer."""
-    global _check_registered
+    """Declare that the calling app consumes the purge journal.
+
+    Call it from ``AppConfig.ready()`` when the app's journal-using operations
+    apply, so the location check reports for exactly the installed consumers
+    that declared it.  The call is the capability declaration: core needs no
+    module name or setting, and repeated calls register the check once.
+    """
+    global _check_registered, _consumer_declared
+    _consumer_declared = True
     if _check_registered:
         return
     register("quickscale_purge_authority")(check_purge_authority_location)

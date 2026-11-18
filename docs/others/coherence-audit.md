@@ -46,7 +46,7 @@ The prior `manifest-wiring-fields` population counted five fields, including `sp
 
 All namespace rows from the prior run hold. The delta added no new public name.
 
-**New consumer edge.** SA410 added a core-owned check, `quickscale_purge_authority.E001` (`runtime/purge_authority.py:48`). It is registered by both orgs and backups through one shared registrar, `register_purge_authority_check()`, which is idempotent (`purge_authority.py:229-235`; `orgs/apps.py:336`; `backups/apps.py:84`). Whether the check applies is decided in core, from orgs' app label and backups' `QS_BACKUPS_ENABLED` setting (`purge_authority.py:220-226`). That predicate is a member of `core-module-name-sites`.
+**New consumer edge.** SA410 added a core-owned check, `quickscale_purge_authority.E001` (`runtime/purge_authority.py:48`). It is registered by both orgs and backups through one shared registrar, `register_purge_authority_check()`, which is idempotent (`purge_authority.py:229-235`; `orgs/apps.py:336`; `backups/apps.py:84`). At the audit basis, whether the check applied was decided in core, from orgs' app label and backups' `QS_BACKUPS_ENABLED` setting (`purge_authority.py:220-226`); that predicate was a member of `core-module-name-sites`. SA439 replaced it with the consumer declaration recorded in Item 2.
 
 ### Delta after the prior source basis (`ce5933b7..68d55acb`)
 
@@ -196,12 +196,12 @@ items:
     secondary_aspects: [B, N]
     cost: ["ambiguity", "tax"]
     population: core-module-name-sites
-    members_affected: null # all 11 sites are listed by SA440; retirements are SA439 and SA445–SA447
+    members_affected: null # all 11 sites are listed by SA440; SA439 retired the purge predicate, and SA445–SA447 retire the rest
     rule_ref: "module_conventions.md:169-170 (rule 5), :722 (rule 35), :738-775 (rule 37); decisions.md:377-378 vs module_architecture.md:140-142"
     check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: ["arch"]
     first_seen: "2026-11-17"
-    last_verified: "2026-11-17"
+    last_verified: "2026-11-18"
   - id: view-as-banner-coverage
     kind: rule-violation
     status: resolved
@@ -509,7 +509,7 @@ counts:
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 11 sites listed; retirements are SA439 and SA445–SA447 | open / high (cost: medium) |
+| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | the 11-site population is fully listed; SA439 retired the purge predicate; SA445–SA447 remain | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
@@ -827,6 +827,8 @@ Count at the audit basis: 3 of 3 capture paths carry both guards; 0 of 2 restore
 | Kit shell banner | orgs template path | outside rule 37's corpus | `quickscale_ui/templatetags/_shell.py:36` |
 
 Count: 1 of 11 sites is listed. 8 are unlisted core sites. 2 are kit sites that no rule covers.
+SA439 retired the two purge-check predicate rows and SA438 retired the restore-gate row; the
+remaining listed exceptions retire with SA445–SA447.
 
 **Already consistent (keep):**
 - `contracts/module_options.py` and `manifest/social_manifest.py` constants are listed, with reasons.
@@ -920,7 +922,7 @@ The restore gate has two contradicting authorities:
 authority: the backups module reads `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on
 the restore request, core `recovery.py` no longer reads the environment and refuses a request
 that omits the value outside local `DEBUG`, and `module_architecture.md:140-142` states the
-same contract. The purge predicate remains open (SA439).
+same contract. The purge predicate is resolved by SA439 (below).
 
 The planning naming doc already flags the restore-gate read as unassessed (`naming-conventions.md:100-102`).
 
@@ -967,9 +969,16 @@ Counterevidence checked:
 
 **Delivered (SA440, 2026-11-17).** Rule 37's detector now scans core and the kit for these
 forms, and every remaining site is listed with its reason, revisit trigger and conforming fix
-(`module_conventions.md` rule 37); gaps 48 and 50 are closed. The live purge predicate stays a
-temporary listed exception until SA439, and the storage, backups and kit shell sites retire with
+(`module_conventions.md` rule 37); gaps 48 and 50 are closed. The purge predicate's two listed
+exceptions were retired by SA439, and the storage, backups and kit shell sites retire with
 SA445–SA447.
+
+**Partial resolution (SA439, 2026-11-18).** `register_purge_authority_check()` is now the
+capability declaration: orgs always declares, backups declares while its module is enabled, and
+the location check reports only after a declaration. Core's `apps.is_installed("quickscale_modules_orgs")`
+and `QS_BACKUPS_ENABLED` predicate is deleted, and rule 37's two temporary purge-predicate
+exceptions are removed. The item remains open for the listed storage, backup-connection and kit
+shell sites (SA445–SA447).
 
 **Migration / acceptance:** depends on the option chosen.
 - Option (a) or (c) changes backups' policy dataclass and the restore request signature. The environment variable names and the operator documentation (`railway.md:204-206,254`; the backups README) stay valid, because backups would read them.
@@ -1006,7 +1015,7 @@ Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver i
 
 All prior entries hold. The delta adds the following:
 
-- **`register_purge_authority_check()` in two `apps.py` files** (arch lead). Both modules call one core registrar, which is idempotent (`purge_authority.py:229-235`). This is a shared helper, not a copy. Whether the check *applies* is decided by the predicate in Item 2. Registering a startup check is not an `extension_surfaces` mechanism, because rule 52's vocabulary covers project-facing extension points.
+- **`register_purge_authority_check()` in two `apps.py` files** (arch lead). Both modules call one core registrar, which is idempotent. This is a shared helper, not a copy, and since SA439 the call also declares whether the check applies. Registering a startup check is not an `extension_surfaces` mechanism, because rule 52's vocabulary covers project-facing extension points.
 - **Three generated `LOGGING` blocks** (arch lead). `local` and `production` legitimately differ from `base`:
   - `local` has no file handler and logs at DEBUG;
   - `production` adds `mail_admins` through `RedactingAdminEmailHandler` and `require_debug_false`, and writes process and thread fields.
@@ -1027,8 +1036,7 @@ All prior entries hold. The delta adds the following:
 
 - **`core-module-name-references`** widens `core-holds-module-vocabulary`:
   - `dr_engine` reads backups' environment and imports storage by name;
-  - SA410's predicate names orgs and a backups setting;
-  - `decisions.md:377-378` contradicts the current restore gate.
+  - the purge predicate (SA439) and the restore-gate contradiction (SA438) are retired.
 - **Standalone lead: `kit-shell-fragment-registration`.** The kit tag names orgs' label and template path. A second module needing a shell fragment would copy the pattern. Registration owned by the module would keep the kit module-agnostic. This is not a coherence item while only one member exists.
 
 ### Companion leads triaged (seven)
@@ -1039,7 +1047,7 @@ All prior entries hold. The delta adds the following:
 | DataError attribution | Consistent by design (single-member defect, technical) |
 | Lease docstring | Rejected: single text, technical |
 | `frontend_resources` / contract-step citation | Consistent by design (recorded exception; dated step) |
-| `register_purge_authority_check()` copies | Consistent by design (shared registrar); its predicate feeds Item 2 |
+| `register_purge_authority_check()` copies | Consistent by design (shared registrar); SA439 made the call the consumer declaration |
 | Kit shell tag names orgs | Item 2 (gap 50) plus the architectural lead |
 | LOGGING copies | Consistent by design; SA432 checks every handler lists the shared filter (gap 49 closed) |
 
@@ -1049,7 +1057,7 @@ No new aspect letter is needed.
 
 **Add-one-more probe (paper):**
 - A new DR operation author now finds one guarded entry point and an AST check that refuses a bare resolver call (Item 1, resolved).
-- A new module that needs a purge-journal check, or a shell fragment, must edit core's predicate or the kit tag (Item 2).
+- A new module that needs a purge-journal check declares it through the registrar; a new shell fragment still edits the kit tag (Item 2).
 
 The rest of the prior probe holds. A new wiring field must join `_WIRING_FIELDS`, and a retired field is refused by name.
 
@@ -1059,8 +1067,7 @@ The rest of the prior probe holds. A new wiring field must join `_WIRING_FIELDS`
 
 The other scenarios are carried from the prior run.
 
-**Pending candidates (excluded from totals):** all eight prior leads carry, unchanged by the delta: module-template-i18n-tags, theme-social-card-class, authoring-checklist-ui-contract, orgs-select-vs-detail-route, public-page-list-discovery, notifications-validation-status, analytics initialization recovery, and runtime dependency set equality. One lead is new:
-- **`purge-consumer-capability`:** whether purge-journal applicability should become a declared capability. This is folded into Item 2 option (c).
+**Pending candidates (excluded from totals):** all eight prior leads carry, unchanged by the delta: module-template-i18n-tags, theme-social-card-class, authoring-checklist-ui-contract, orgs-select-vs-detail-route, public-page-list-discovery, notifications-validation-status, analytics initialization recovery, and runtime dependency set equality. The former `purge-consumer-capability` lead is resolved by SA439.
 
 **Remaining coverage:**
 - `packages/U` is partial (artifacts not built).
@@ -1071,7 +1078,7 @@ A continuation should start with those sampled pairs, then `packages/U`.
 
 ## 11. Questions that would change a rule
 
-1. Answered 2026-11-17 for 0.90: option (c), the explicit `allow_restore` request parameter, with the backups module owning the environment read (SA438). The purge predicate (SA439) remains under Item 2; the open-world detector is delivered (SA440).
+1. Answered 2026-11-17 for 0.90: option (c), the explicit `allow_restore` request parameter, with the backups module owning the environment read (SA438). The purge predicate was replaced by a consumer declaration (SA439); the open-world detector is delivered (SA440).
 2. Answered for 0.90: the identity check binds restore as well as capture; `module_architecture.md` now states it, and the post-restore target reuses the guarded connection (SA435).
 3. Should shell fragments in the kit be registered by their owning module, or is orgs' VIEW-AS banner a permanent, listed exception? This affects gap 50. Answered for 0.90 (SA440): a listed temporary exception; orgs' fragment registration is SA447, whose trigger is a second module needing a shell fragment.
 4. Prior question 2 (whether `quickscale-ui` is a project-level kit dependency) was answered by SA422: it is per-module, under rule 39. Prior question 3 (`spa_routes`) was answered by SA423: refused now. Prior question 5 (the notifications template surface) was answered on 2026-11-17: it is a project override surface.
@@ -1087,6 +1094,8 @@ A continuation should start with those sampled pairs, then `packages/U`.
 **2026-11-17 — post-delivery SA440.** Rule 37's detector now reads core and the kit for module package names, app labels, stem paths, `QS_<MODULE>_` names, and the literal arguments of `getattr`, `os.getenv`, `import_module` and `is_installed`. Every remaining site is listed with its reason, revisit trigger and conforming fix; gaps 48 and 50 are closed. `core-module-name-references` stays open for the purge predicate (SA439) and the listed site retirements (SA445–SA447), whose triggers are recorded in rule 37. Counts: one open item, one open enforcement gap.
 
 **2026-11-17 — post-delivery SA432.** The log-redaction adoption step is reissued as `sa413-log-redaction-v2`, and its check now parses each generated settings file's module-level `LOGGING` blocks and requires every handler's `filters` list to name `redaction`; a value built outside a dict literal or extended after assignment fails closed. The generator test pins the same coverage, and the rejecting `mail_admins` control and accepting template control are recorded. Gap 49 is closed. Counts: one open item, no open enforcement gaps.
+
+**2026-11-18 — post-delivery SA439.** The purge predicate is now a declared capability: orgs and an enabled backups app call `register_purge_authority_check()` from their `AppConfig.ready()`, the location check reports only after such a declaration, and `runtime/purge_authority.py` no longer reads `apps.is_installed("quickscale_modules_orgs")` or `QS_BACKUPS_ENABLED`. Rule 37's two temporary purge-predicate exceptions are removed and the detector passes. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447). Counts: one open item, no open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

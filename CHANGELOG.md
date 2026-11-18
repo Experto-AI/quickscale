@@ -291,14 +291,14 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     only when no recovery point is retained, so a lost store stays a refusal. The refusal names the
     affected `org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations, and
     no replay executes.
-- **Purge and recovery operations exclude each other.** The organization purge, a database
-  restore and media sync take one PostgreSQL advisory lock on the target database over the direct
-  backup connection for the whole operation, so they exclude each other across hosts; a routed
-  media sync locks the target service's database when the target runtime supplies one, and a lease
-  file from an earlier release still blocks during the transition. Restore and media sync re-run
-  the purge-authority preflight after acquiring the lock, so a completed erasure is not
-  resurrected by an overlapping recovery point, and a refused operation reports that another
-  lifecycle operation is running and asks the operator to wait.
+  - **Purge and recovery operations exclude each other.** The organization purge, a database
+    restore and media sync take one PostgreSQL advisory lock on the target database over the direct
+    backup connection for the whole operation, so they exclude each other across hosts; a routed
+    media sync locks the target service's database when the target runtime supplies one, and a lease
+    file from an earlier release still blocks during the transition. Restore and media sync re-run
+    the purge-authority preflight after acquiring the lock, so a completed erasure is not
+    resurrected by an overlapping recovery point, and a refused operation reports that another
+    lifecycle operation is running and asks the operator to wait.
   - **Purge authority requires a durable journal location.** Production serving refuses the
     organization purge and backup capture unless `QS_PURGE_AUTHORITY_DIRECTORY` names an
     absolute directory on a mounted persistent volume, and a missing journal store is never
@@ -567,6 +567,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     history before `pg_restore`, keeps it through the restore, and re-applies every recorded purge
     inside the same lifecycle lease, so a restore cannot resurrect a purged organization; an
     unreadable history refuses the restore.
+  - **Purge-journal applicability is declared.** A module that uses the purge journal declares
+    itself through the runtime registrar, and the production journal-location check reports an
+    undeclared directory for exactly the installed consumers that declared it.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
