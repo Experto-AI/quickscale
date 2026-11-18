@@ -615,6 +615,119 @@ def test_cross_database_restore_applies_the_source_purge_history(
         assert all(path.exists() for path in unrelated_media.values())
 
 
+def test_restore_of_older_report_uses_every_retained_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A purge recorded only in the newer report survives the older restore.
+
+    The target starts without the history row or live tombstone, and the source
+    is acknowledged lost, so the newer retained report is the only proof of the
+    purge.  Restoring the older report must still keep the organization absent.
+    """
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, unrelated_media = _seed_organizations_and_media(
+            media_root
+        )
+        older_artifact, older_snapshot = _capture(
+            backup_directory,
+            superuser,
+            now=timezone.now(),
+        )
+        _purge(organization)
+        record = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        newer_artifact, _ = _capture(
+            backup_directory,
+            superuser,
+            now=timezone.now() + timedelta(seconds=1),
+        )
+
+        # The target is empty of purge evidence: no history row, no tombstone.
+        OrganizationPurgeHistory.objects.all().delete()
+        OrganizationTombstone.objects.filter(organization_id=organization.pk).delete()
+
+        lost_identity = _source_database_identity("lost_source_db")
+        older_artifact.metadata_json = {
+            **older_artifact.metadata_json,
+            "source_database_identity": lost_identity,
+            "source_purge_history": [],
+        }
+        older_artifact.save(update_fields=["metadata_json"])
+        newer_capture = newer_artifact.metadata_json["source_purge_history"]
+        assert any(
+            entry["organization_id"] == str(organization.pk) for entry in newer_capture
+        )
+        newer_artifact.metadata_json = {
+            **newer_artifact.metadata_json,
+            "source_database_identity": lost_identity,
+        }
+        newer_artifact.save(update_fields=["metadata_json"])
+
+        def simulate_restore(*_args: object, **_kwargs: object) -> RestoreResult:
+            """Bring back the rows the pre-purge older recovery point contains."""
+            Organization.objects.create(
+                pk=organization.pk,
+                name="Restored retained-report copy",
+                slug="restored-retained-report-copy",
+            )
+            return RestoreResult(executed=True, dry_run=False, message="restored")
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=simulate_restore,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=SimpleNamespace(
+                    settings=dict(connections["default"].settings_dict)
+                ),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
+                return_value=(),
+            ),
+            patch(
+                "quickscale_core.dr_engine._cross_database._read_source_purge_history"
+            ) as source_reader,
+        ):
+            result = restore_backup_artifact(
+                older_artifact,
+                confirmation=older_artifact.filename,
+                allow_restore=True,
+                source_lost_confirmation="lost_source_db",
+            )
+
+        source_reader.assert_not_called()
+        assert older_snapshot.created_at < record.completed_at
+        purge_warning = next(
+            warning
+            for warning in result.warnings
+            if warning.code == "purge_history_reapplied"
+        )
+        assert "retained backup reports" in purge_warning.message
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        assert OrganizationTombstone.objects.filter(
+            organization_id=organization.pk
+        ).exists()
+        restored_history = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        assert restored_history.purge_id == record.purge_id
+        assert restored_history.completed_at == record.completed_at
+        assert Organization.objects.filter(pk=unrelated.pk).exists()
+        assert all(path.exists() for path in unrelated_media.values())
+
+
 def test_reapplication_keeps_history_an_archive_omitted(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
