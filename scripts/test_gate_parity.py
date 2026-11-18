@@ -2283,6 +2283,79 @@ class TestE2eWorkflowGeneration:
         for path in expected:
             assert paths.count(path) == 1
 
+    def test_regenerated_region_lists_every_wheel_build_input(self) -> None:
+        """Every file the E2E wheel build reads is a trigger path."""
+        workflow = yaml.load(E2E_YML.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        paths = workflow["on"]["pull_request"]["paths"]
+        for path in (
+            "VERSION",
+            "README.md",
+            "scripts/workspace_packages.py",
+            "scripts/gate_registry.json",
+            "quickscale_cli/pyproject.toml",
+            "quickscale/pyproject.toml",
+        ):
+            assert paths.count(path) == 1, path
+
+    def test_allowlist_covers_every_wheel_build_input(self) -> None:
+        """Every wheel-build input is an E2E trigger path."""
+        assert (
+            check_gate_parity_module._e2e_trigger_gaps(
+                DEFAULT_REGISTRY, _parse_registry(DEFAULT_REGISTRY)
+            )
+            == []
+        )
+
+    @pytest.mark.parametrize(
+        "removed",
+        [
+            "VERSION",
+            "README.md",
+            "scripts/workspace_packages.py",
+            "scripts/gate_registry.json",
+            "quickscale_cli/pyproject.toml",
+            "quickscale/pyproject.toml",
+            "quickscale_core/pyproject.toml",
+            "quickscale_ui/pyproject.toml",
+        ],
+    )
+    def test_removed_wheel_build_input_is_reported_after_regeneration(
+        self, removed: str, tmp_path: Path
+    ) -> None:
+        """A removed wheel-build input is reported even when the region agrees."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        for gate in data["gates"]:
+            if removed in gate.get("trigger_inputs", []):
+                gate["trigger_inputs"].remove(removed)
+                break
+        else:  # pragma: no cover - the real registry carries every input
+            raise AssertionError(f"{removed} is not a registry trigger path")
+        registry_path = tmp_path / "registry.json"
+        registry_path.write_text(json.dumps(data), encoding="utf-8")
+        gates = _parse_registry(registry_path)
+
+        assert removed not in _expected_e2e_paths(gates)
+        assert check_gate_parity_module._e2e_trigger_gaps(registry_path, gates) == [removed]
+
+    def test_checker_fails_when_a_wheel_build_input_is_not_a_trigger_path(
+        self, tmp_path: Path
+    ) -> None:
+        """The parity checker exits 2 when the allowlist drops a wheel-build input."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        for gate in data["gates"]:
+            if gate["id"] == "smoke-install":
+                gate["trigger_inputs"].remove("VERSION")
+                break
+        else:  # pragma: no cover - the real registry always carries this gate
+            raise AssertionError("smoke-install gate missing from the registry")
+        registry_path = _repo_fixture_file(tmp_path, "missing-wheel-trigger.json")
+        registry_path.write_text(json.dumps(data), encoding="utf-8")
+
+        result = _run_checker(["--registry", str(registry_path)])
+        assert result.returncode == 2, result.stderr
+        assert "E2E_TRIGGER_GAP" in result.stderr
+        assert "VERSION" in result.stderr
+
     def test_markerless_exact_paths_check_write_and_clean_exit_contract(
         self, tmp_path: Path
     ) -> None:

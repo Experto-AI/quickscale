@@ -531,7 +531,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **CI and install follow the release roster.** The hosted lint, typecheck, unit and codecov
     stations, the E2E wheelhouse and the global install build derive their package and coverage
     lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
-    test refuses a literal list at every known station.
+    test refuses a literal list at every known station; the E2E path filter also runs on a change
+    to any wheel-build input — the roster, its registry, a release package's `pyproject.toml`,
+    `VERSION` or `README.md` — and the gate-parity check fails when that filter stops covering one.
   - **Bandit suppressions are keyed by file and rule.** The security ledger records each
     `quickscale_ui` finding once per file and Bandit test ID, so shifting a suppressed line needs
     no ledger edit while an unlisted finding still fails the gate.

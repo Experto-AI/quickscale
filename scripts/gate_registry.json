@@ -440,7 +440,13 @@
             "depends_on": [],
             "trigger_inputs": [
                 ".github/workflows/ci.yml",
-                ".github/workflows/e2e.yml"
+                ".github/workflows/e2e.yml",
+                "VERSION",
+                "README.md",
+                "scripts/workspace_packages.py",
+                "scripts/gate_registry.json",
+                "quickscale_cli/pyproject.toml",
+                "quickscale/pyproject.toml"
             ]
         },
         {
