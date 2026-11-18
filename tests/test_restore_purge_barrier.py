@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -117,6 +119,17 @@ def _local_runtime(tmp_path: Path) -> dict[str, object]:
         "use_s3_compatible": False,
         "media_root": tmp_path,
     }
+
+
+def _test_database_url() -> str:
+    """Build the suite database URL used by a routed media-sync target."""
+    settings = connection.settings_dict
+    user = str(settings.get("USER") or "")
+    password = str(settings.get("PASSWORD") or "")
+    host = str(settings.get("HOST") or "localhost")
+    port = str(settings.get("PORT") or "5432")
+    name = str(settings.get("NAME") or "")
+    return f"postgresql://{user}:{password}@{host}:{port}/{name}"
 
 
 def test_restore_refuses_a_pending_intent_before_a_destructive_primitive(
@@ -305,14 +318,11 @@ def test_media_sync_holds_the_lease_during_copy(tmp_path: Path) -> None:
     snapshot = _media_snapshot(tmp_path)
     manifest = _media_manifest(tmp_path)
     get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
-    observed: list[Path] = []
 
     def copy_while_leased(**_kwargs: object) -> bool:
-        directory = lifecycle_lease_directory(tmp_path, connection.settings_dict)
-        observed.append(directory)
         with pytest.raises(BackupLockError, match="already in progress"):
-            with lifecycle_lease(directory):
-                pass  # pragma: no cover - a held lease must refuse this
+            with lifecycle_lease(tmp_path, connection.settings_dict):
+                pass  # pragma: no cover - a held lock must refuse this
         return True
 
     with override_settings(BASE_DIR=tmp_path):
@@ -342,9 +352,101 @@ def test_media_sync_holds_the_lease_during_copy(tmp_path: Path) -> None:
 
     assert result["status"] == "completed"
     copier.assert_called_once()
-    assert not (observed[0] / ".quickscale-lifecycle.lock").exists()
-    with lifecycle_lease(observed[0]):
+    assert not (
+        lifecycle_lease_directory(tmp_path, connection.settings_dict)
+        / ".quickscale-lifecycle.lock"
+    ).exists()
+    with lifecycle_lease(tmp_path, connection.settings_dict):
         pass
+
+
+def test_media_sync_locks_the_explicit_target_runtime_database(
+    tmp_path: Path,
+) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    target_url = "postgresql://target:secret@target.example:5432/target_db"
+    observed: list[tuple[Any, dict[str, Any], Any]] = []
+
+    @contextmanager
+    def fake_lease(
+        base_dir: Any,
+        settings: dict[str, Any],
+        **kwargs: Any,
+    ) -> Any:
+        observed.append((base_dir, dict(settings), kwargs.get("resolved_connection")))
+        yield
+
+    with override_settings(BASE_DIR=tmp_path):
+        with (
+            patch(
+                "quickscale_core.dr_engine._media._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._sidecar._load_snapshot_sidecar_payload",
+                return_value=manifest,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._resolve_media_runtime",
+                side_effect=[_local_runtime(tmp_path), _local_runtime(tmp_path)],
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._copy_media_item",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_core.dr_engine._media._lock.lifecycle_lease",
+                fake_lease,
+            ),
+        ):
+            _media.sync_backup_snapshot_media(
+                "snap-purge-barrier",
+                dry_run=False,
+                target_runtime_settings={"DATABASE_URL": target_url},
+            )
+
+    _, settings, resolved_connection = observed[0]
+    assert settings["NAME"] == "target_db"
+    assert resolved_connection.url == target_url
+    assert resolved_connection.source == "target runtime DATABASE_URL"
+
+
+def test_routed_media_sync_refuses_while_the_destination_database_is_locked(
+    tmp_path: Path,
+) -> None:
+    snapshot = _media_snapshot(tmp_path)
+    manifest = _media_manifest(tmp_path)
+    get_purge_authority_directory(tmp_path).mkdir(parents=True, exist_ok=True)
+    target_url = _test_database_url()
+
+    with override_settings(BASE_DIR=tmp_path):
+        with lifecycle_lease(tmp_path, connection.settings_dict):
+            with (
+                patch(
+                    "quickscale_core.dr_engine._media._state.get_backup_snapshot",
+                    return_value=snapshot,
+                ),
+                patch(
+                    "quickscale_core.dr_engine._media._sidecar"
+                    "._load_snapshot_sidecar_payload",
+                    return_value=manifest,
+                ),
+                patch(
+                    "quickscale_core.dr_engine._media._resolve_media_runtime"
+                ) as resolve,
+                patch("quickscale_core.dr_engine._media._copy_media_item") as copier,
+            ):
+                with pytest.raises(BackupLockError, match="already in progress"):
+                    _media.sync_backup_snapshot_media(
+                        "snap-purge-barrier",
+                        dry_run=False,
+                        target_runtime_settings={"DATABASE_URL": target_url},
+                    )
+
+    resolve.assert_not_called()
+    copier.assert_not_called()
 
 
 def test_media_sync_proceeds_without_purge_history(tmp_path: Path) -> None:
